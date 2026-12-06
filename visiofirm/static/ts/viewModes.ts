@@ -13,7 +13,7 @@ import { api } from './api.js';
 import { byId, queryAll } from './dom.js';
 import {
     annotations, confidenceThreshold, currentImageKey, isAnnotationLabelHidden,
-    selectedClass, setAnnotations,
+    onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setupType,
 } from './globals.js';
 import type { Annotation, Box3D, DepthInfo, DepthModel } from './types.js';
 import type { View3D } from './view3d.js';
@@ -28,6 +28,7 @@ let viewer: View3D | null = null;
 let depthByImage = new Map<string, DepthInfo>();
 let projectName = '';
 let onSave: (() => void) | null = null;
+let redrawCanvas: (() => void) | null = null;
 /**
  * Annotations the current filters keep out of the viewer.
  *
@@ -172,7 +173,13 @@ function showPanel(box: Box3D | null, label: string): void {
     const panel = byId('view3d-panel');
     const chip = byId('view3d-label');
     if (!panel || !chip) return;
-    panel.classList.toggle('hide', mode !== '3d');
+    // Shown on the photograph too, not only in the cloud: a box drawn on the
+    // image has to be adjustable without switching views to reach the only
+    // controls that can adjust it. But only while one is selected -- it is a
+    // wide panel over a wide canvas, and it has no business covering the
+    // image while there is nothing for it to edit.
+    const wanted = mode === '3d' || (mode === 'image' && is3D() && box !== null);
+    panel.classList.toggle('hide', !wanted);
     chip.textContent = box ? label : 'none selected';
     chip.classList.toggle('is-empty', box === null);
     for (const [field, id] of FIELDS) {
@@ -181,17 +188,68 @@ function showPanel(box: Box3D | null, label: string): void {
         input.value = box ? String(Number(box[field].toFixed(3))) : '';
         input.disabled = box === null;
     }
+    for (const id of ['box3d-yaw-left', 'box3d-yaw-square', 'box3d-yaw-right', 'box3d-delete']) {
+        const button = byId<HTMLButtonElement>(id);
+        if (button) button.disabled = box === null;
+    }
 }
 
+function is3D(): boolean {
+    return setupType === '3D Bounding Box';
+}
+
+/**
+ * Apply a change to whichever box is selected, in whichever view.
+ *
+ * The viewer owns the box while it is open, because it is also drawing it;
+ * on the photograph there is no viewer and the annotation is edited directly.
+ */
+function applyToSelected(patch: Partial<Box3D>): void {
+    if (mode === '3d' && viewer) {
+        viewer.update(patch);
+        return;
+    }
+    const chosen = selectedAnnotation;
+    if (!chosen?.box3d) return;
+    chosen.box3d = { ...chosen.box3d, ...patch };
+    showPanel(chosen.box3d, chosen.label);
+    redrawCanvas?.();
+    onSave?.();
+}
+
+let panelBound = false;
+
 function bindPanel(): void {
+    // Bound once. The 3D viewer binds it on first open and a 3D project binds
+    // it at start-up; twice would apply every edit twice.
+    if (panelBound) return;
+    panelBound = true;
     for (const [field, id] of FIELDS) {
         const input = byId<HTMLInputElement>(id);
         input?.addEventListener('change', () => {
             const value = Number(input.value);
-            if (Number.isFinite(value)) viewer?.update({ [field]: value } as Partial<Box3D>);
+            if (Number.isFinite(value)) applyToSelected({ [field]: value } as Partial<Box3D>);
         });
     }
-    byId('box3d-delete')?.addEventListener('click', () => viewer?.removeSelected());
+    byId('box3d-delete')?.addEventListener('click', () => {
+        if (mode === '3d' && viewer) { viewer.removeSelected(); return; }
+        const chosen = selectedAnnotation;
+        if (!chosen) return;
+        setAnnotations((annotations as Annotation[]).filter(a => a !== chosen));
+        showPanel(null, '');
+        redrawCanvas?.();
+        onSave?.();
+    });
+    // Yaw by hand is the one number a single view cannot give you, so it is
+    // nudged rather than measured.
+    for (const [id, degrees] of [['box3d-yaw-left', -15], ['box3d-yaw-square', 90],
+                                 ['box3d-yaw-right', 15]] as const) {
+        byId(id)?.addEventListener('click', () => {
+            const current = mode === '3d' ? null : selectedAnnotation?.box3d ?? null;
+            if (mode === '3d') viewer?.rotateSelected(degrees);
+            else if (current) applyToSelected({ yaw: current.yaw + (degrees * Math.PI) / 180 });
+        });
+    }
 }
 
 async function enter3D(): Promise<void> {
@@ -294,6 +352,17 @@ export function initViewModes(options: ViewModeOptions): void {
     projectName = options.project;
     setCurrentCanvasImage = options.setImage;
     onSave = options.save;
+    redrawCanvas = options.redraw;
+
+    if (is3D()) {
+        bindPanel();
+        // The panel follows the canvas as well as the viewer, so a box drawn
+        // on the photograph is immediately adjustable.
+        onSelectionChange((chosen) => {
+            if (mode === '3d') return;
+            showPanel(chosen?.box3d ?? null, chosen?.label ?? '');
+        });
+    }
 
     for (const button of queryAll<HTMLElement>('.view-switch-btn')) {
         button.addEventListener('click', () => {

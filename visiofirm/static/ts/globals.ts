@@ -72,7 +72,24 @@ export function setIsDrawing(value: boolean) { isDrawing = value; }
 export function setMode(value: string) { mode = value; }
 export function setCurrentImageKey(value: string | null) { currentImageKey = value; }
 export function setAnnotations(value: Annotation[]) { annotations = value; }
-export function setSelectedAnnotation(value: Annotation | null) { selectedAnnotation = value; }
+/**
+ * Told whenever the selection changes, wherever it changes.
+ *
+ * One choke point rather than a call beside each of the dozen places that
+ * select something: the 3D panel has to follow the canvas as well as the
+ * viewer, and chasing every assignment would be a standing invitation to
+ * miss one.
+ */
+let selectionListener: ((value: Annotation | null) => void) | null = null;
+
+export function onSelectionChange(listener: (value: Annotation | null) => void) {
+    selectionListener = listener;
+}
+
+export function setSelectedAnnotation(value: Annotation | null) {
+    selectedAnnotation = value;
+    selectionListener?.(value);
+}
 export function setCurrentImage(value: HTMLImageElement | null) { currentImage = value; }
 export function setCurrentImageIndex(value: number) { currentImageIndex = value; }
 export function setGridEnabled(value: boolean) { gridEnabled = value; }

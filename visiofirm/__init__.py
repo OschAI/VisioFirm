@@ -4,7 +4,36 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-__version__ = "1.3.2"
+
+def _resolve_version() -> str:
+    """The installed version, which comes from the git tag it was built at.
+
+    Three sources, in order of how much they can be trusted:
+
+    1. The installed distribution's metadata -- authoritative, because it is
+       what was actually installed.
+    2. `_version.py`, which setuptools_scm writes at build time. Present in a
+       built tree that has not been installed.
+    3. A placeholder, for running straight out of a git clone that has never
+       been built or installed. Obviously wrong rather than plausibly wrong.
+
+    Nothing here records a version by hand: the tag is the only source, so a
+    release cannot disagree with the package it produced.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("visiofirm")
+    except PackageNotFoundError:
+        pass
+    try:
+        from visiofirm._version import version as built  # type: ignore[import-not-found]
+    except ImportError:
+        return "0.0.0+unknown"
+    return built
+
+
+__version__ = _resolve_version()
 
 # Importing the API surface eagerly would pull torch, ultralytics and CLIP into
 # every `import visiofirm`, costing seconds and ~1GB of RSS before any work is

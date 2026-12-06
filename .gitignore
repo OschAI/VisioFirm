@@ -219,3 +219,6 @@ node_modules/
 
 # Sample COCO data used to record the tutorial videos; fetched locally, not shipped.
 cocosample/
+
+# Written at build time by setuptools_scm from the git tag.
+visiofirm/_version.py

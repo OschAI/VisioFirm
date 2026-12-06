@@ -1,4 +1,4 @@
-from setuptools import setup, find_packages
+from setuptools import find_packages, setup
 
 # Serving annotations and running models are separate jobs with wildly
 # different footprints, so they are separate installs:
@@ -66,19 +66,13 @@ DOCS_REQUIRES = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 DEV_REQUIRES = ["pytest>=8.0", "httpx>=0.27", "ruff>=0.8"] + DOCS_REQUIRES
 
 
-def get_version():
-    with open('visiofirm/__init__.py', 'r', encoding='utf-8') as f:
-        for line in f:
-            if line.startswith('__version__'):
-                return line.split('=')[1].strip().strip("'\"")
-    raise RuntimeError('Unable to find version string in visiofirm/__init__.py')
-
-with open('README.md', 'r', encoding='utf-8') as f:
+with open('README.md', encoding='utf-8') as f:
     long_description = f.read()
 
 setup(
     name='visiofirm',
-    version=get_version(),
+    # No version here: setuptools_scm derives it from the git tag. See
+    # [tool.setuptools_scm] in pyproject.toml.
     author='Safouane El Ghazouali',
     author_email='safouane.elghazouali@gmail.com',
     description='Fast almost fully automated image annotation tool for computer vision tasks detection, oriented bounding boxes and segmentation.',

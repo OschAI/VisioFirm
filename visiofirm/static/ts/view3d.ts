@@ -24,6 +24,7 @@ import {
     LineSegments,
     Object3D,
     PerspectiveCamera,
+    Plane,
     Points,
     PointsMaterial,
     Raycaster,
@@ -34,6 +35,9 @@ import {
 import { OrbitControls } from './jslib/three/OrbitControls.js';
 
 import type { Annotation, Box3D, Camera } from './types.js';
+
+/** How close the ray must pass to a point to count as hitting it, in metres. */
+const PICK_THRESHOLDS = [0.05, 0.2, 0.6, 1.5] as const;
 
 /** What a freshly placed box measures, before the annotator adjusts it. */
 const DEFAULT_EXTENT = { length: 4.0, width: 1.8, height: 1.5 };
@@ -122,6 +126,8 @@ export class View3D {
     private cloud: Points | null = null;
     private boxes: Annotation[] = [];
     private selected = -1;
+    private dragging: { offset: Vector3; depth: Vector3 } | null = null;
+    private readonly dragPlane = new Plane();
     private running = false;
     private readonly resize: () => void;
 
@@ -158,6 +164,9 @@ export class View3D {
 
         this.raycaster.params.Points.threshold = 0.05;
         this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+        this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
+        this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
+        this.renderer.domElement.addEventListener('pointercancel', this.onPointerUp);
 
         this.resize = () => this.fit();
         window.addEventListener('resize', this.resize);
@@ -243,26 +252,117 @@ export class View3D {
         this.options.onChange(this.boxes);
     }
 
-    private readonly onPointerDown = (event: PointerEvent): void => {
-        // Shift is the modifier, so an ordinary drag still orbits: placing a
-        // box and turning the camera are the two things done most often.
-        if (event.button !== 0 || !event.shiftKey) return;
+    /** Aim the raycaster at a pointer event. */
+    private aim(event: PointerEvent): void {
         const bounds = this.renderer.domElement.getBoundingClientRect();
-        const coords = {
+        this.raycaster.setFromCamera({
             x: ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
             y: -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
-        };
-        this.raycaster.setFromCamera(coords, this.camera);
+        }, this.camera);
+    }
+
+    /**
+     * The pointer, on a plane facing the camera through `through`.
+     *
+     * Dragging a box this way keeps it at the distance it was already at and
+     * slides it across the view, which is what the hand expects: the box
+     * follows the cursor rather than diving away from it.
+     */
+    private onViewPlane(through: Vector3): Vector3 | null {
+        const normal = this.camera.getWorldDirection(new Vector3());
+        this.dragPlane.setFromNormalAndCoplanarPoint(normal, through);
+        return this.raycaster.ray.intersectPlane(this.dragPlane, new Vector3());
+    }
+
+    /**
+     * The mouse belongs to the boxes; Ctrl gives it to the camera.
+     *
+     * The other way round -- orbit on a plain drag, boxes behind a modifier --
+     * is what this was, and it meant the thing the view exists for was the
+     * awkward one. Ctrl is held for as long as the drag lasts, so the two
+     * never fight over the same gesture.
+     */
+    private readonly onPointerDown = (event: PointerEvent): void => {
+        if (event.button !== 0) return;
+        if (event.ctrlKey || event.metaKey) {
+            this.controls.enabled = true;
+            return;
+        }
+        this.controls.enabled = false;
+        this.aim(event);
 
         const onBox = this.raycaster.intersectObjects(this.boxLayer.children, false);
         if (onBox.length > 0) {
             this.select(Number(onBox[0].object.userData.index));
+            const box = this.boxes[this.selected].box3d as Box3D;
+            const centre = new Vector3(box.cx, box.cy, box.cz);
+            const grabbed = this.onViewPlane(centre);
+            // Remember where in the box it was grabbed, so it does not jump
+            // its own centre onto the cursor on the first pixel of movement.
+            this.dragging = grabbed
+                ? { offset: centre.clone().sub(grabbed), depth: centre.clone() }
+                : null;
+            this.renderer.domElement.setPointerCapture(event.pointerId);
             return;
         }
-        if (!this.cloud) return;
-        const hit = this.raycaster.intersectObject(this.cloud, false);
-        if (hit.length > 0) this.place(hit[0].point);
+
+        this.dragging = null;
+        const hit = this.pickCloud();
+        if (!hit) return;
+        // Creating is deliberate, so it keeps a modifier of its own; a plain
+        // click on the cloud only clears the selection.
+        if (event.shiftKey) this.place(hit);
+        else this.select(-1);
     };
+
+    /**
+     * Where the pointer meets the cloud, widening the net until it catches.
+     *
+     * A point cloud is mostly empty space, and the gaps grow with distance:
+     * at a fixed 5 cm the ray sailed between the points of anything more than
+     * a few metres away and the click did nothing at all. Starting tight
+     * keeps the pick accurate where the cloud is dense, and the wider passes
+     * only matter where there was nothing better to hit.
+     */
+    private pickCloud(): Vector3 | null {
+        if (!this.cloud) return null;
+        for (const threshold of PICK_THRESHOLDS) {
+            this.raycaster.params.Points.threshold = threshold;
+            const hit = this.raycaster.intersectObject(this.cloud, false);
+            if (hit.length > 0) {
+                this.raycaster.params.Points.threshold = PICK_THRESHOLDS[0];
+                return hit[0].point;
+            }
+        }
+        this.raycaster.params.Points.threshold = PICK_THRESHOLDS[0];
+        return null;
+    }
+
+    private readonly onPointerMove = (event: PointerEvent): void => {
+        if (!this.dragging || this.selected < 0) return;
+        this.aim(event);
+        const at = this.onViewPlane(this.dragging.depth);
+        if (!at) return;
+        const moved = at.add(this.dragging.offset);
+        this.update({ cx: moved.x, cy: moved.y, cz: Math.max(0.05, moved.z) });
+    };
+
+    private readonly onPointerUp = (event: PointerEvent): void => {
+        if (this.dragging) {
+            this.renderer.domElement.releasePointerCapture(event.pointerId);
+            this.dragging = null;
+        }
+        // Back to the camera the moment the gesture ends, so a Ctrl-drag
+        // started next does not need a click to wake the controls up.
+        this.controls.enabled = true;
+    };
+
+    /** Turn the selected box, in degrees. */
+    rotateSelected(degrees: number): void {
+        const current = this.selected >= 0 ? this.boxes[this.selected]?.box3d : undefined;
+        if (!current) return;
+        this.update({ yaw: current.yaw + (degrees * Math.PI) / 180 });
+    }
 
     /** Put a new box where the annotator shift-clicked the cloud. */
     private place(at: Vector3): void {
@@ -323,6 +423,9 @@ export class View3D {
         this.stop();
         window.removeEventListener('resize', this.resize);
         this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+        this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
+        this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
+        this.renderer.domElement.removeEventListener('pointercancel', this.onPointerUp);
         this.disposeCloud();
         this.controls.dispose();
         this.renderer.dispose();

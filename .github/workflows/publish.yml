@@ -1,7 +1,8 @@
 name: Publish VisioFirm to PyPI
 
 # Releases are cut by pushing a version tag (v1.3.3), not by branching per
-# version.  The tag is the single source of truth and must match __version__.
+# version.  The tag IS the version: setuptools_scm reads it at build time, so
+# there is nothing in the tree to keep in step and nothing to forget.
 on:
   push:
     tags:
@@ -20,22 +21,16 @@ jobs:
     environment: publish
     steps:
       - uses: actions/checkout@v4
+        with:
+          # setuptools_scm derives the version from the tag and the commits
+          # since it. The default shallow checkout has neither, and would
+          # publish a package numbered 0.1.dev1 no matter what was tagged.
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: Verify tag matches package version
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          PKG=$(python -c "import re, pathlib; print(re.search(r'__version__\s*=\s*[\"\x27]([^\"\x27]+)', pathlib.Path('visiofirm/__init__.py').read_text()).group(1))")
-          echo "tag=$TAG  package=$PKG"
-          if [ "$TAG" != "$PKG" ]; then
-            echo "::error::Tag v$TAG does not match __version__ $PKG in visiofirm/__init__.py"
-            exit 1
-          fi
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -57,6 +52,20 @@ jobs:
           python -m pip install --upgrade pip build twine
           python -m build
           twine check dist/*
+
+      - name: Verify the built version is the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          # Not a formality: a shallow checkout, a missing tag fetch or a
+          # dirty tree all show up here as a version that is not the tag,
+          # and publishing one of those to PyPI cannot be undone.
+          TAG="${GITHUB_REF_NAME#v}"
+          BUILT=$(ls dist/*.whl | head -1 | sed -E 's/.*visiofirm-([^-]+)-py3.*/\1/')
+          echo "tag=$TAG  built=$BUILT"
+          if [ "$TAG" != "$BUILT" ]; then
+            echo "::error::Tag v$TAG produced version $BUILT; the checkout is not clean at the tag"
+            exit 1
+          fi
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

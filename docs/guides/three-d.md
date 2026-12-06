@@ -83,6 +83,11 @@ Two ways, and they produce the same thing:
 * **In the point cloud.** Open the 3D view and shift-click where the object
   stands.
 
+In the 3D view the mouse belongs to the boxes: click one to select it, drag
+to move it. **Ctrl**-drag turns the camera, and the scroll wheel zooms. Yaw
+is the one number no single view can measure, so the panel nudges it in
+fifteen- and ninety-degree steps rather than pretending to derive it.
+
 Either way the extent *along the view direction* is a guess rather than a
 measurement — a single photograph only ever shows the front surface — so it
 starts conservative and is the field most worth adjusting in the panel. The

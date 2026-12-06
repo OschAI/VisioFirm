@@ -3,6 +3,7 @@ import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation } from './annotationDrawing.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds } from './annotationCore.js';
 import { segmentArea } from './sam.js';
+import { silhouetteContains } from './camera3d.js';
 export function getMousePos(canvas, e) {
     const rect = canvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -22,6 +23,11 @@ export function isPointInAnnotation(point, annotation) {
         const halfW = annotation.width / 2;
         const halfH = annotation.height / 2;
         return localX >= -halfW && localX <= halfW && localY >= -halfH && localY <= halfH;
+    }
+    else if (annotation.type === 'box3d') {
+        return annotation.box3d
+            ? silhouetteContains(annotation.box3d, imgPoint.x, imgPoint.y)
+            : false;
     }
     else if (annotation.type === 'polygon') {
         let inside = false;
@@ -680,14 +686,18 @@ async function liftToBox3D(rect) {
         });
         await loadCamera(project, filename);
         pushToUndoStack();
-        annotations.push({
+        const placed = {
             type: 'box3d',
             label: rect.label,
             rotation: 0,
             box3d,
             isPreannotation: false,
             confidence: null,
-        });
+        };
+        annotations.push(placed);
+        // Selected on arrival, so the panel's numbers and the rotate buttons
+        // are live on the box just drawn rather than needing a second click.
+        setSelectedAnnotation(placed);
         updateTagHighlights();
     }
     catch (error) {
@@ -733,8 +743,19 @@ export function initAnnotationInteraction() {
         return;
     }
     canvas.addEventListener('mousedown', handleMouseDown);
+    // Hover highlighting only wants events actually over the image.
     canvas.addEventListener('mousemove', handleMouseMove);
-    canvas.addEventListener('mouseup', handleMouseUp);
+    // A gesture, once started, belongs to the window. The canvas has floating
+    // panels over it and the image can be smaller than the viewport, so a drag
+    // regularly passes outside the canvas -- and every event it missed was a
+    // frame the rectangle did not grow. Tracked on the canvas alone, a drag
+    // that strayed over the 3D panel finished as a zero-sized box, and one
+    // released there never finished at all.
+    window.addEventListener('mousemove', (event) => {
+        if (isDrawing || isDragging || isRotating)
+            handleMouseMove(event);
+    });
+    window.addEventListener('mouseup', handleMouseUp);
     canvas.addEventListener('wheel', handleWheel);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 }

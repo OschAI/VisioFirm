@@ -747,6 +747,20 @@
 .view3d-btn--danger:hover:not(:disabled) {
     background: var(--vf-danger-soft, #fef2f2); border-color: var(--vf-danger, #dc2626);
 }
+.view3d-rotate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 9px; }
+.view3d-step {
+    padding: 6px 4px; font: inherit; font-weight: 600; font-size: 11px;
+    color: var(--vf-ink-2, #334155); background: var(--vf-surface, #fff);
+    border: 1px solid var(--vf-line-strong, #cbd5e1);
+    border-radius: var(--vf-r-sm, 6px); cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+}
+.view3d-step:hover:not(:disabled) {
+    background: var(--vf-accent-soft, #eff4ff);
+    border-color: var(--vf-accent-border, #bfd4fe);
+    color: var(--vf-accent, #2563eb);
+}
+.view3d-step:disabled { opacity: .45; cursor: default; }
 .view3d-actions { margin-top: 9px; }
 .view3d-hint {
     margin: 0; padding: 10px 14px; line-height: 1.5;
@@ -990,12 +1004,18 @@
                                 <label>Centre Y <input type="number" id="box3d-cy" step="0.05"></label>
                                 <label>Depth Z <input type="number" id="box3d-cz" step="0.05" min="0.05"></label>
                             </div>
+                            <div class="view3d-rotate">
+                                <button type="button" id="box3d-yaw-left" class="view3d-step" title="Turn 15 degrees left">&#8634; 15&deg;</button>
+                                <button type="button" id="box3d-yaw-square" class="view3d-step" title="Turn a quarter turn">90&deg;</button>
+                                <button type="button" id="box3d-yaw-right" class="view3d-step" title="Turn 15 degrees right">15&deg; &#8635;</button>
+                            </div>
                             <div class="view3d-actions">
                                 <button type="button" id="box3d-delete" class="view3d-btn view3d-btn--danger">Delete box</button>
                             </div>
                         </div>
-                        <p class="view3d-hint"><kbd>Shift</kbd>+click the cloud to place a box, or a box to
-                            select it. Drag to orbit, scroll to zoom.</p>
+                        <p class="view3d-hint">Click a box to select it, drag to move it.
+                            <kbd>Shift</kbd>+click the cloud to place a new one.
+                            <kbd>Ctrl</kbd>+drag orbits the scene; scroll zooms.</p>
                     </div>
                     {% endif %}
                     <div class="shortcuts-sidebar">

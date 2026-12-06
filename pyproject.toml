@@ -1,6 +1,20 @@
 [build-system]
-requires = ["setuptools>=42"]
+requires = ["setuptools>=64", "setuptools_scm>=8"]
 build-backend = "setuptools.build_meta"
+
+# The git tag is the version. Nothing in the tree records it, so a release is
+# `git tag v1.3.3 && git push --tags` and nothing else -- there is no second
+# place to forget to update, and no way for a tag and a package to disagree.
+#
+# Between tags this produces a development version like 1.3.3.dev4+g37c36e2,
+# which is what `visiofirm --version` then reports: the last release, how far
+# past it you are, and the commit.
+[tool.setuptools_scm]
+version_file = "visiofirm/_version.py"
+# Building from a source archive with no .git and no PKG-INFO -- a GitHub
+# "Download ZIP", say -- cannot know the version. Produce an obviously wrong
+# one rather than failing the install.
+fallback_version = "0.0.0+unknown"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -56,6 +56,36 @@ def test_migration_scripts_are_shipped_as_data() -> None:
     assert "db/migrations/versions/*.py" in (ROOT / "setup.py").read_text()
 
 
+def test_the_version_is_not_written_down_anywhere() -> None:
+    """The git tag is the only source, so nothing may hard-code a version.
+
+    A second copy is a second thing to forget: releases used to need an edit
+    to `__init__.py` before tagging, and a mismatch failed the publish job
+    after the tag had already been pushed.
+    """
+    init = (PACKAGE / "__init__.py").read_text()
+    assert '__version__ = "' not in init, "__version__ is hard-coded again"
+    assert "_resolve_version" in init
+
+    setup = (ROOT / "setup.py").read_text()
+    assert "version=" not in setup, "setup.py sets a version setuptools_scm should supply"
+
+    project = (ROOT / "pyproject.toml").read_text()
+    assert "[tool.setuptools_scm]" in project
+
+    publish = (ROOT / ".github" / "workflows" / "publish.yml").read_text()
+    # Without the full history setuptools_scm cannot see the tag, and the job
+    # would happily publish a development version under a release number.
+    assert "fetch-depth: 0" in publish
+
+
+def test_the_version_resolves_at_runtime() -> None:
+    import visiofirm
+
+    assert visiofirm.__version__
+    assert visiofirm.__version__ != "0.0.0+unknown", "running from an uninstalled checkout"
+
+
 def test_the_vendored_licences_ship_with_the_code_they_cover() -> None:
     """Apache 2.0 obliges it for DINOv2, and MIT for MoGe."""
     assert (PACKAGE / "inference" / "moge" / "vendor" / "LICENSE").is_file()

@@ -75,4 +75,44 @@ export function project(point) {
         y: point[1] * camera.fy / point[2] + camera.cy,
     };
 }
+/**
+ * Is an image-space point inside a box's silhouette?
+ *
+ * The silhouette, not the bounding rectangle: a box seen end-on is a thin
+ * parallelogram across a wide rectangle, and hit-testing the rectangle would
+ * select it from well outside anything drawn. The convex hull of the eight
+ * projected corners is exactly what the wireframe encloses.
+ */
+export function silhouetteContains(box, x, y) {
+    const points = corners(box).map(project).filter((p) => p !== null);
+    if (points.length < 3)
+        return false;
+    const hull = convexHull(points);
+    let inside = false;
+    for (let i = 0, j = hull.length - 1; i < hull.length; j = i++) {
+        const a = hull[i];
+        const b = hull[j];
+        if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+/** Andrew's monotone chain, over at most eight points. */
+function convexHull(points) {
+    const sorted = [...points].sort((a, b) => (a.x - b.x) || (a.y - b.y));
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const half = (source) => {
+        const out = [];
+        for (const point of source) {
+            while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], point) <= 0) {
+                out.pop();
+            }
+            out.push(point);
+        }
+        out.pop();
+        return out;
+    };
+    return [...half(sorted), ...half([...sorted].reverse())];
+}
 //# sourceMappingURL=camera3d.js.map

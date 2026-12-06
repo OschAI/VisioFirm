@@ -58,6 +58,7 @@ export class PerspectiveCamera extends Object3D {
     far: number;
     updateProjectionMatrix(): void;
     lookAt(x: number | Vector3, y?: number, z?: number): void;
+    getWorldDirection(target: Vector3): Vector3;
 }
 export class BufferAttribute {
     constructor(array: ArrayLike<number>, itemSize: number, normalized?: boolean);
@@ -101,8 +102,20 @@ export class GridHelper extends Object3D {
 export class AxesHelper extends Object3D {
     constructor(size?: number);
 }
+export class Ray {
+    origin: Vector3;
+    direction: Vector3;
+    intersectPlane(plane: Plane, target: Vector3): Vector3 | null;
+}
+
+export class Plane {
+    constructor(normal?: Vector3, constant?: number);
+    setFromNormalAndCoplanarPoint(normal: Vector3, point: Vector3): this;
+}
+
 export class Raycaster {
     params: { Points: { threshold: number } };
+    ray: Ray;
     setFromCamera(coords: { x: number; y: number }, camera: PerspectiveCamera): void;
     intersectObject(object: Object3D, recursive?: boolean): {
         distance: number; point: Vector3; index?: number; object: Object3D;
