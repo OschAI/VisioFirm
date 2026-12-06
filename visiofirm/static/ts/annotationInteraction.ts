@@ -261,7 +261,7 @@ function handleMouseDown(e) {
         return;
     }
 
-    if (mode === 'rect' && e.button === 0) {
+    if ((mode === 'rect' || mode === 'box3d') && e.button === 0) {
         setIsDrawing(true);
         const clampedPos = clampToImageBounds(imgPos);
         if (e.altKey && setupType === "Oriented Bounding Box") {
@@ -395,7 +395,7 @@ function handleMouseMove(e) {
         viewport.y = pos.y - startY;
         drawImage();
     }
-    else if (mode === 'rect' && isDrawing && currentAnnotation) {
+    else if ((mode === 'rect' || mode === 'box3d') && isDrawing && currentAnnotation) {
         const clampedPos = clampToImageBounds(imgPos);
         const newX = Math.min(currentAnnotation.origX, clampedPos.x);
         const newY = Math.min(currentAnnotation.origY, clampedPos.y);
@@ -704,9 +704,54 @@ function handleMouseMove(e) {
     }
 }
 
+/**
+ * Turn the rectangle just dragged into a 3D box.
+ *
+ * A 3D project is annotated on the photograph, not only in the point cloud:
+ * draw the object's rectangle and the depth behind those pixels decides how
+ * far away it is and how big it has to be to subtend that rectangle. The
+ * server does the measuring, because it already holds the depth map and the
+ * camera and a 16-bit depth PNG loses precision going through a canvas.
+ */
+async function liftToBox3D(rect) {
+    const { api } = await import('./api.js');
+    const { loadCamera } = await import('./camera3d.js');
+    const { currentImageKey } = await import('./globals.js');
+    const filename = (currentImageKey ?? '').split('/').pop();
+    // The folder name, which is what the API routes on -- #app-config carries
+    // it already, and the URL's last segment is the same thing.
+    const project = JSON.parse(
+        document.getElementById('app-config')?.textContent ?? '{}').projectName
+        ?? window.location.pathname.split('/').filter(Boolean).pop();
+    try {
+        const box3d = await api.depth.lift(project, filename, {
+            x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+        });
+        await loadCamera(project, filename);
+        pushToUndoStack();
+        annotations.push({
+            type: 'box3d',
+            label: rect.label,
+            rotation: 0,
+            box3d,
+            isPreannotation: false,
+            confidence: null,
+        } as Annotation);
+        updateTagHighlights();
+    } catch (error) {
+        // Almost always "no depth map yet": say so rather than leaving the
+        // annotator wondering why the drag did nothing.
+        alert(`Could not place a 3D box: ${(error).message}`);
+    }
+    drawImage();
+}
+
 function handleMouseUp(e) {
-    if (mode === 'rect' && isDrawing && currentAnnotation) {
-        if (Math.abs(currentAnnotation.width) > 5 && Math.abs(currentAnnotation.height) > 5) {
+    if ((mode === 'rect' || mode === 'box3d') && isDrawing && currentAnnotation) {
+        const big = Math.abs(currentAnnotation.width) > 5 && Math.abs(currentAnnotation.height) > 5;
+        if (big && mode === 'box3d') {
+            void liftToBox3D(currentAnnotation);
+        } else if (big) {
             pushToUndoStack();
             annotations.push(currentAnnotation);
             updateTagHighlights();

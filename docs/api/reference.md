@@ -180,12 +180,17 @@ Run the depth pass over every image that does not have one yet.
 
 | Status | Returns |
 |---|---|
-| 200 | `JobStatus` |
+| 202 | `JobStatus` |
 | 422 | `HTTPValidationError` |
 
 #### `GET /api/v1/projects/{name}/depth/models`
 
 Depth models available
+
+The catalogue, best first.
+
+The client needs more than the names: whether a model infers the camera
+decides whether the field-of-view control is worth showing at all.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -194,12 +199,44 @@ Depth models available
 
 | Status | Returns |
 |---|---|
-| 200 | `string[]` |
+| 200 | `DepthModelOut[]` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/box3d`
+
+Stand a 3D box in a 2D rectangle
+
+Turn a rectangle drawn on the photograph into a metric 3D box.
+
+Synchronous and `def`, like the depth estimate it leans on: the work is
+numpy over a cached array, and Starlette runs a sync handler in its
+threadpool rather than stalling the event loop.
+
+A read, for the same reason the depth endpoints are: it derives a
+measurement from the image and stores no annotation. Saving the box is a
+separate, authenticated write through the annotations endpoint.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `LiftRequest`
+
+| Status | Returns |
+|---|---|
+| 200 | `Box3DIn` |
 | 422 | `HTTPValidationError` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/camera`
 
-The camera a point cloud assumes
+The camera a point cloud is unprojected with
+
+What the cloud was built with: the inferred camera, or an assumed one.
+
+`inferred` tells the viewer which it got, so it can show the field-of-view
+control only when there is nothing better to use.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -234,8 +271,14 @@ Estimate depth for one image
 
 Estimate, or return what is cached.
 
-Synchronous: one image takes a second or two, and the 3D view cannot show
-anything until it is done, so a job id would only add a poll.
+Synchronous and `def`, not `async def`: the model takes a second or two,
+and Starlette runs a sync handler in its threadpool rather than stalling
+the event loop for every other request.
+
+A read despite the POST and despite writing a cache entry. Depth is
+derived from the image the way a thumbnail is -- it adds no annotation and
+changes no data -- so a viewer who may look at the photograph may look at
+its depth. The POST is only because it carries a body.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -248,6 +291,30 @@ anything until it is done, so a job id would only add a poll.
 | Status | Returns |
 |---|---|
 | 200 | `DepthOut` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/projects/{name}/images/{filename}/depth/preview`
+
+The depth map as a colour image
+
+The Depth view's image.
+
+The stored map is a 16-bit PNG, which a browser renders as a flat grey
+smear: the sky and the near kerb come out nearly the same shade because
+the range is linear in metres and most of it is spent on the far field.
+This serves the same data inverse-scaled and colour-mapped, with the
+pixels the model could not judge painted flat rather than coloured as if
+it had.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `object` |
 | 422 | `HTTPValidationError` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/pointcloud`
@@ -335,6 +402,8 @@ Remove images from disk and the database; annotations cascade.
 #### `POST /api/v1/projects/{name}/images/archive`
 
 Download images as a zip
+
+Zip the selected images. Sync so the zip runs off the event loop.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -812,6 +881,10 @@ Export annotations
 
 Build the dataset archive and stream it back.
 
+Declared `def`, not `async def`: building the archive is seconds of CPU
+and disk, and Starlette runs a sync handler in its threadpool rather than
+stalling the event loop for everyone else.
+
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
@@ -1179,6 +1252,7 @@ The pinhole model a point cloud was unprojected with.
 | `cx` | number | yes |  |
 | `cy` | number | yes |  |
 | `hfov_degrees` | number | yes |  |
+| `inferred` | boolean | no | True when the depth backend estimated this camera rather than it being assumed. |
 
 ### `ChunkAccepted`
 
@@ -1230,6 +1304,20 @@ have its settings silently dropped by today's server.
 |---|---|---|---|
 | `deleted` | integer | yes |  |
 
+### `DepthModelOut`
+
+One depth backend on offer.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `label` | string | yes |  |
+| `backend` | `moge` | `yolo` | yes |  |
+| `parameters_m` | number | yes | Parameter count, in millions. |
+| `predicts_intrinsics` | boolean | yes | Whether it infers the camera, making the field of view setting unnecessary. |
+| `note` | string | yes |  |
+| `default` | boolean | yes |  |
+
 ### `DepthOut`
 
 Where an image's depth map is and what it spans.
@@ -1243,6 +1331,8 @@ Where an image's depth map is and what it spans.
 | `width` | integer | yes |  |
 | `height` | integer | yes |  |
 | `url` | string | yes | The 16-bit PNG, scaled between min and max depth. |
+| `preview_url` | string | no | The same map colour-mapped for display; what the Depth view shows. |
+| `camera` | CameraOut | no | The camera the backend inferred, if it inferred one. |
 
 ### `DepthRequest`
 
@@ -1250,7 +1340,7 @@ Ask for one image's depth map.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `model` | string | no | A YOLO26 depth weight. |
+| `model` | string | no | A name from GET /depth/models. |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `refresh` | boolean | no | Re-estimate even if one is cached. |
 
@@ -1352,6 +1442,19 @@ Add an existing upload's contents to a project already created.
 | `progress` | number | yes |  |
 | `detail` | string | no |  |
 | `result` | object | no | Counters the finished job reported, e.g. {'processed': 12}. |
+
+### `LiftRequest`
+
+A 2D rectangle to stand a 3D box in.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `x` | number | yes | Left edge, in image pixels. |
+| `y` | number | yes | Top edge, in image pixels. |
+| `width` | number | yes |  |
+| `height` | number | yes |  |
+| `model` | string | no | Depth model; the cached one by default. |
+| `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 
 ### `MemberOut`
 

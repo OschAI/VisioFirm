@@ -42,6 +42,12 @@ INFERENCE_REQUIRES = [
     "ultralytics>=8.4.227",
     "transformers>=5.26.0",
     "networkx>=3.4.2",
+    # The vendored MoGe-2 depth backend: scipy solves for the focal length and
+    # shift, huggingface-hub fetches the checkpoint.  See
+    # visiofirm/inference/moge/VENDOR.md for why it is vendored rather than
+    # installed -- MoGe is not on PyPI and pulls a CUDA extension.
+    "scipy>=1.11",
+    "huggingface-hub>=0.26",
 ]
 
 PLOTS_REQUIRES = ["matplotlib>=3.8.0"]
@@ -84,7 +90,11 @@ setup(
     # Alembic looks these up on disk at runtime; they are not imported, so
     # find_packages() would not carry them into the wheel on its own.
     package_data={"visiofirm": ["db/migrations/*.py", "db/migrations/*.mako",
-                                "db/migrations/versions/*.py"]},
+                                "db/migrations/versions/*.py",
+                                # Apache 2.0 requires the notice to travel with
+                                # the vendored DINOv2 and MoGe code.
+                                "inference/moge/VENDOR.md",
+                                "inference/moge/vendor/LICENSE"]},
     # Platform: the API, the UI and storage.  No torch -- roughly 120 MB of
     # dependencies rather than 1.9 GB, so a server that only serves annotation
     # work does not carry a machine-learning stack it never calls.

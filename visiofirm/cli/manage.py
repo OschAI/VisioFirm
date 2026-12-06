@@ -162,7 +162,8 @@ def doctor(args: argparse.Namespace) -> int:
     rows = []
     for module, purpose in (
         ("torch", "model inference"),
-        ("ultralytics", "YOLO detection, segmentation and depth"),
+        ("ultralytics", "YOLO detection and segmentation"),
+        ("scipy", "MoGe-2 monocular depth, for 3D boxes"),
         ("transformers", "open-vocabulary detection"),
         ("cv2", "video decoding and object tracking"),
         ("redis", "the distributed job queue"),

@@ -1044,18 +1044,40 @@ label .req { color: var(--vf-danger); font-weight: 600; }
     right: 72px;
     z-index: 6;
     flex-direction: column !important;
-    align-items: stretch !important;
-    width: 148px;
-    gap: 10px !important;
+    align-items: center !important;
+    /* setup.css gives this height:100%, which stretched an empty card down
+       the whole canvas. It should be as tall as the two controls in it. */
+    height: auto !important;
+    width: auto !important;
+    min-width: 92px;
+    padding: 12px 10px !important;
+    gap: 12px !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r-lg) !important;
+    box-shadow: var(--vf-shadow-md) !important;
 }
-.confidence-slider { flex-direction: column !important; align-items: stretch !important; gap: 6px !important; }
-.confidence-slider label { display: flex; justify-content: space-between; }
+/* The confidence control is vertical: it reads as a level, and a tall thin
+   track costs the canvas far less width than a full-width horizontal one.
+   Built with `writing-mode`, not `-webkit-appearance: slider-vertical` --
+   Chrome removed that in 121, which is what had been rendering it flat. */
+.confidence-slider {
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+.confidence-slider label {
+    display: flex; gap: 6px; align-items: baseline;
+    font-variant-numeric: tabular-nums;
+}
 #confidence-slider {
     -webkit-appearance: none !important;
     appearance: none !important;
-    writing-mode: horizontal-tb !important;
-    width: 100% !important;
-    height: 4px !important;
+    /* rtl puts the low end at the bottom, which is the way a level reads. */
+    writing-mode: vertical-lr !important;
+    direction: rtl !important;
+    width: 6px !important;
+    height: 136px !important;
     padding: 0 !important;
     background: var(--vf-line-strong);
     border-radius: var(--vf-r-pill);

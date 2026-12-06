@@ -50,6 +50,10 @@ export interface DepthInfo {
     width: number;
     height: number;
     url: string;
+    /** The same map colour-mapped for display; what the Depth view shows. */
+    preview_url: string;
+    /** The camera the backend inferred, when it infers one. */
+    camera: Camera | null;
 }
 
 /** The pinhole camera a point cloud was unprojected with. */
@@ -59,6 +63,19 @@ export interface Camera {
     cx: number;
     cy: number;
     hfov_degrees: number;
+    /** True when the depth backend estimated this, rather than it being assumed. */
+    inferred: boolean;
+}
+
+/** One depth backend the server offers. */
+export interface DepthModel {
+    name: string;
+    label: string;
+    backend: 'moge' | 'yolo';
+    parameters_m: number;
+    predicts_intrinsics: boolean;
+    note: string;
+    default: boolean;
 }
 
 export interface WireAnnotation {

@@ -56,6 +56,15 @@ def test_migration_scripts_are_shipped_as_data() -> None:
     assert "db/migrations/versions/*.py" in (ROOT / "setup.py").read_text()
 
 
+def test_the_vendored_licences_ship_with_the_code_they_cover() -> None:
+    """Apache 2.0 obliges it for DINOv2, and MIT for MoGe."""
+    assert (PACKAGE / "inference" / "moge" / "vendor" / "LICENSE").is_file()
+    assert (PACKAGE / "inference" / "moge" / "VENDOR.md").is_file()
+    setup = (ROOT / "setup.py").read_text()
+    assert "inference/moge/vendor/LICENSE" in setup
+    assert "include visiofirm/inference/moge/vendor/LICENSE" in (ROOT / "MANIFEST.in").read_text()
+
+
 def test_every_directory_of_modules_is_a_package() -> None:
     missing = [
         str(d.relative_to(ROOT))

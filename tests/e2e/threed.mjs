@@ -55,10 +55,17 @@ const depth = await page.evaluate(async (project) => {
     const images = await api.images.list(project);
     const name = images[0].filename;
     const info = await api.depth.get(project, name);
-    return { name, model: info.model, min: info.min_depth, max: info.max_depth, url: info.url };
+    return { name, model: info.model, min: info.min_depth, max: info.max_depth,
+             url: info.url, camera: info.camera };
 }, PROJECT);
 step('a depth map was estimated and cached', depth.max > depth.min,
     `${depth.model} ${depth.min.toFixed(2)}..${depth.max.toFixed(2)} m`);
+step('the default backend is the metric one', depth.model.startsWith('moge-'), depth.model);
+step('MoGe reported the camera it inferred',
+    depth.camera !== null && depth.camera.inferred === true
+    && depth.camera.hfov_degrees > 10 && depth.camera.hfov_degrees < 170,
+    depth.camera ? `fx=${depth.camera.fx.toFixed(0)}px, ${depth.camera.hfov_degrees.toFixed(1)} deg`
+                 : 'no camera on the response');
 
 const depthResponse = await page.request.get(`${BASE}${depth.url}`);
 step('the depth PNG is served', depthResponse.status() === 200,
@@ -99,6 +106,25 @@ const rendered = await page.evaluate(() => {
 });
 step('WebGL is rendering the stage', rendered.hasContext && rendered.width > 0,
     `${rendered.width}x${rendered.height}`);
+
+// The cloud must be built with the camera MoGe inferred, not an assumed 60 deg.
+step('the cloud uses the inferred camera',
+    depth.camera !== null && Math.abs(cloud.fx - depth.camera.fx) < 1,
+    `cloud fx=${cloud.fx.toFixed(1)} vs inferred ${depth.camera?.fx.toFixed(1)}`);
+
+const picker = await page.evaluate(() => {
+    const select = document.getElementById('depth-model');
+    return {
+        options: Array.from(select?.options ?? []).map((o) => o.value),
+        selected: select?.value,
+        camera: document.getElementById('depth-camera')?.textContent ?? '',
+    };
+});
+step('the depth model picker is populated',
+    picker.options.includes('moge-2-vits') && picker.options.some((o) => o.startsWith('yolo26')),
+    `${picker.options.length} models, ${picker.selected} selected`);
+step('the panel says which camera is in use',
+    picker.camera.includes('inferred'), picker.camera);
 
 // --------------------------------------------------------- placing a box
 await page.locator('.class-tag, .classes-bottom td').first().click().catch(() => {});

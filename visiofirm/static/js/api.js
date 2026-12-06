@@ -177,7 +177,10 @@ export const api = {
         models: (name) => request('GET', `${project(name)}/depth/models`),
         estimate: (name, filename, body = {}) => request('POST', `${project(name)}/images/${encodeURIComponent(filename)}/depth`, { json: body }),
         get: (name, filename) => request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/depth`),
-        camera: (name, filename, hfov) => request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/camera`, { query: { hfov } }),
+        /** Omit `hfov` to get the camera the depth backend inferred. */
+        camera: (name, filename, hfov) => request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/camera`, hfov === undefined ? {} : { query: { hfov } }),
+        /** Stand a 3D box in a rectangle drawn on the photograph. */
+        lift: (name, filename, rect) => request('POST', `${project(name)}/images/${encodeURIComponent(filename)}/box3d`, { json: rect }),
         /** The packed point cloud. Binary, so it bypasses `request`'s JSON path. */
         cloud: async (name, filename, query) => {
             const response = await send('GET', `${project(name)}/images/${encodeURIComponent(filename)}/pointcloud`, { query });

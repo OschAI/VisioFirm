@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+     stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <!-- A cuboid in cabinet projection: front face, back face, four uprights. -->
+  <rect x="3" y="7.5" width="12" height="11" rx="0.6"/>
+  <path d="M9 3.5h12v11"/>
+  <path d="M3 7.5 9 3.5"/>
+  <path d="M15 7.5 21 3.5"/>
+  <path d="M15 18.5 21 14.5"/>
+</svg>

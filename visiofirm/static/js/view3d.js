@@ -84,6 +84,11 @@ export class View3D {
         this.options = options;
         const { clientWidth: width, clientHeight: height } = container;
         this.camera = new PerspectiveCamera(60, Math.max(1, width) / Math.max(1, height), 0.05, 500);
+        // The scene is in the camera frame the server stores boxes in, which is
+        // OpenCV's: +y points DOWN. three.js assumes +y is up, so without this
+        // the whole cloud rendered upside down -- and OrbitControls orbited
+        // about the wrong pole with it.
+        this.camera.up.set(0, -1, 0);
         this.camera.position.set(0, -1.5, -2.5);
         this.renderer = new WebGLRenderer({ antialias: true });
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -139,6 +144,13 @@ export class View3D {
     }
     setBoxes(annotations) {
         this.boxes = annotations.filter(a => a.type === 'box3d' && a.box3d);
+        // The selection is an index into the list that just changed. Hiding a
+        // class shortens it, and a stale index then read as undefined the next
+        // time the panel edited "the selected box".
+        if (this.selected >= this.boxes.length) {
+            this.select(-1);
+            return;
+        }
         this.redrawBoxes();
     }
     /** Every 3D annotation currently in the view. */
@@ -153,9 +165,9 @@ export class View3D {
     }
     /** Apply a change from the numeric panel to the selected box. */
     update(values) {
-        if (this.selected < 0)
+        const current = this.selected >= 0 ? this.boxes[this.selected] : undefined;
+        if (!current?.box3d)
             return;
-        const current = this.boxes[this.selected];
         this.boxes[this.selected] = {
             ...current,
             box3d: { ...current.box3d, ...values },

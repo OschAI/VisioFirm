@@ -449,9 +449,50 @@ class ImportResult(Schema):
 class DepthRequest(Schema):
     """Ask for one image's depth map."""
 
-    model: str = Field(default="yolo26n-depth.pt", description="A YOLO26 depth weight.")
+    model: str = Field(default="moge-2-vitl",
+                       description="A name from GET /depth/models.")
     device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     refresh: bool = Field(default=False, description="Re-estimate even if one is cached.")
+
+
+class LiftRequest(Schema):
+    """A 2D rectangle to stand a 3D box in."""
+
+    x: float = Field(ge=0, description="Left edge, in image pixels.")
+    y: float = Field(ge=0, description="Top edge, in image pixels.")
+    width: float = Field(gt=0)
+    height: float = Field(gt=0)
+    model: str | None = Field(default=None,
+                              description="Depth model; the cached one by default.")
+    device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
+
+
+class DepthModelOut(Schema):
+    """One depth backend on offer."""
+
+    name: str
+    label: str
+    backend: Literal["moge", "yolo"]
+    parameters_m: float = Field(description="Parameter count, in millions.")
+    predicts_intrinsics: bool = Field(
+        description="Whether it infers the camera, making the field of view setting unnecessary."
+    )
+    note: str
+    default: bool
+
+
+class CameraOut(Schema):
+    """The pinhole model a point cloud was unprojected with."""
+
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+    hfov_degrees: float
+    inferred: bool = Field(
+        default=False,
+        description="True when the depth backend estimated this camera rather than it being assumed.",
+    )
 
 
 class DepthOut(Schema):
@@ -464,16 +505,13 @@ class DepthOut(Schema):
     width: int
     height: int
     url: str = Field(description="The 16-bit PNG, scaled between min and max depth.")
-
-
-class CameraOut(Schema):
-    """The pinhole model a point cloud was unprojected with."""
-
-    fx: float
-    fy: float
-    cx: float
-    cy: float
-    hfov_degrees: float
+    preview_url: str = Field(
+        default="",
+        description="The same map colour-mapped for display; what the Depth view shows.",
+    )
+    camera: CameraOut | None = Field(
+        default=None, description="The camera the backend inferred, if it inferred one."
+    )
 
 
 class Health(Schema):

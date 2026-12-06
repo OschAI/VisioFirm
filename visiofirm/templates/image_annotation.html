@@ -653,19 +653,113 @@
 .view3d-stage.hide, .view3d-panel.hide { display: none; }
 
 .view3d-panel {
-    position: absolute; top: 48px; right: 12px; z-index: 6; width: 212px;
-    background: rgba(255, 255, 255, .96); border: 1px solid #d0d5dd;
-    border-radius: 8px; padding: 10px; font-size: 12px;
-    box-shadow: 0 6px 20px rgba(16, 24, 40, .18);
+    /* Clear of the two control columns on the right: the tool rail occupies
+       the first 56px and the confidence slider the next 100. Overlapping them
+       put the panel's controls under theirs and clipped its right edge. */
+    position: absolute; top: 48px; right: 170px; z-index: 6; width: 268px;
+    max-height: calc(100% - 72px); overflow-y: auto;
+    display: flex; flex-direction: column;
+    background: var(--vf-surface, #fff);
+    border: 1px solid var(--vf-line, #e2e8f0);
+    border-radius: var(--vf-r-lg, 12px);
+    box-shadow: var(--vf-shadow-lg, 0 16px 48px rgba(15, 23, 42, .16));
+    font-size: 12px; color: var(--vf-ink-2, #334155);
+    overflow: hidden;
 }
-.view3d-panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.view3d-chip { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: #eef2ff; color: #3730a3; }
-.view3d-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.view3d-fields label { display: flex; flex-direction: column; gap: 2px; color: #475467; }
-.view3d-fields input { width: 100%; padding: 3px 5px; border: 1px solid #d0d5dd; border-radius: 4px; font-size: 12px; }
-.view3d-actions { margin-top: 8px; }
-.view3d-actions button { width: 100%; padding: 5px; border: 1px solid #fda29b; background: #fff; color: #b42318; border-radius: 4px; cursor: pointer; }
-.view3d-hint { margin: 8px 0 0; color: #667085; line-height: 1.4; }
+.view3d-panel-head {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 8px; padding: 11px 14px;
+    background: var(--vf-surface-2, #f8fafc);
+    border-bottom: 1px solid var(--vf-line, #e2e8f0);
+}
+.view3d-panel-head strong {
+    font-size: 11px; font-weight: 650; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--vf-ink-3, #64748b);
+}
+.view3d-chip {
+    font-size: 11px; font-weight: 600; padding: 3px 9px;
+    border-radius: var(--vf-r-pill, 999px);
+    background: var(--vf-accent-soft, #eff4ff);
+    color: var(--vf-accent, #2563eb);
+    border: 1px solid var(--vf-accent-border, #bfd4fe);
+    max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.view3d-chip.is-empty {
+    background: var(--vf-surface-3, #f1f5f9); color: var(--vf-ink-4, #94a3b8);
+    border-color: var(--vf-line, #e2e8f0);
+}
+.view3d-section { padding: 12px 14px; border-bottom: 1px solid var(--vf-line, #e2e8f0); }
+.view3d-section:last-of-type { border-bottom: 0; }
+.view3d-section > label,
+.view3d-legend {
+    display: block; margin-bottom: 7px;
+    font-size: 10px; font-weight: 650; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--vf-ink-4, #94a3b8);
+}
+.view3d-depth select {
+    width: 100%; padding: 7px 9px; font-size: 12px;
+    color: var(--vf-ink, #0f172a); background: var(--vf-surface, #fff);
+    border: 1px solid var(--vf-line-strong, #cbd5e1);
+    border-radius: var(--vf-r-sm, 6px);
+}
+.view3d-depth select:focus-visible {
+    outline: none; border-color: var(--vf-accent, #2563eb);
+    box-shadow: var(--vf-ring, 0 0 0 3px rgba(37, 99, 235, .18));
+}
+.view3d-camera {
+    margin: 8px 0 0; min-height: 15px; line-height: 1.45;
+    font-size: 11px; color: var(--vf-ink-3, #64748b);
+}
+.view3d-hidden { margin: 6px 0 0; font-size: 11px; color: var(--vf-warning, #d97706); }
+.view3d-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.view3d-fields label {
+    display: flex; flex-direction: column; gap: 3px;
+    font-size: 10px; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--vf-ink-4, #94a3b8);
+}
+.view3d-fields input {
+    width: 100%; padding: 6px 8px;
+    font-size: 12px; font-variant-numeric: tabular-nums;
+    color: var(--vf-ink, #0f172a); background: var(--vf-surface, #fff);
+    border: 1px solid var(--vf-line-strong, #cbd5e1);
+    border-radius: var(--vf-r-sm, 6px);
+}
+.view3d-fields input:focus-visible {
+    outline: none; border-color: var(--vf-accent, #2563eb);
+    box-shadow: var(--vf-ring, 0 0 0 3px rgba(37, 99, 235, .18));
+}
+.view3d-fields input:disabled {
+    background: var(--vf-surface-3, #f1f5f9); color: var(--vf-ink-4, #94a3b8);
+}
+.view3d-btn {
+    width: 100%; padding: 7px 10px; font: inherit; font-weight: 600;
+    border-radius: var(--vf-r-sm, 6px); cursor: pointer;
+    border: 1px solid var(--vf-line-strong, #cbd5e1);
+    background: var(--vf-surface, #fff); color: var(--vf-ink-2, #334155);
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.view3d-btn:hover:not(:disabled) {
+    background: var(--vf-surface-2, #f8fafc);
+    border-color: var(--vf-ink-4, #94a3b8);
+}
+.view3d-btn:disabled { opacity: .55; cursor: progress; }
+.view3d-btn--danger { color: var(--vf-danger, #dc2626); border-color: #fda29b; }
+.view3d-btn--danger:hover:not(:disabled) {
+    background: var(--vf-danger-soft, #fef2f2); border-color: var(--vf-danger, #dc2626);
+}
+.view3d-actions { margin-top: 9px; }
+.view3d-hint {
+    margin: 0; padding: 10px 14px; line-height: 1.5;
+    font-size: 11px; color: var(--vf-ink-3, #64748b);
+    background: var(--vf-surface-2, #f8fafc);
+    border-top: 1px solid var(--vf-line, #e2e8f0);
+}
+.view3d-hint kbd {
+    font: 600 10px/1 ui-monospace, Menlo, monospace;
+    padding: 2px 5px; border-radius: 4px;
+    background: var(--vf-surface, #fff); color: var(--vf-ink-2, #334155);
+    border: 1px solid var(--vf-line-strong, #cbd5e1);
+}
 </style>
     <!-- Grid View -->
     <div id="grid-view" class="view-container grid-view">
@@ -874,21 +968,34 @@
                     <div id="view3d-panel" class="view3d-panel hide">
                         <div class="view3d-panel-head">
                             <strong>3D box</strong>
-                            <span id="view3d-label" class="view3d-chip">none selected</span>
+                            <span id="view3d-label" class="view3d-chip is-empty">none selected</span>
                         </div>
-                        <div class="view3d-fields">
-                            <label>Length <input type="number" id="box3d-length" step="0.05" min="0.05"></label>
-                            <label>Width <input type="number" id="box3d-width" step="0.05" min="0.05"></label>
-                            <label>Height <input type="number" id="box3d-height" step="0.05" min="0.05"></label>
-                            <label>Yaw <input type="number" id="box3d-yaw" step="0.05"></label>
-                            <label>Centre X <input type="number" id="box3d-cx" step="0.05"></label>
-                            <label>Centre Y <input type="number" id="box3d-cy" step="0.05"></label>
-                            <label>Depth Z <input type="number" id="box3d-cz" step="0.05" min="0.05"></label>
+                        <div class="view3d-section view3d-depth">
+                            <label for="depth-model">Depth model</label>
+                            <select id="depth-model"></select>
+                            <p id="depth-camera" class="view3d-camera"></p>
+                            <p id="view3d-hidden" class="view3d-hidden"></p>
+                            <div class="view3d-actions">
+                                <button type="button" id="depth-reestimate" class="view3d-btn">Re-estimate depth</button>
+                            </div>
                         </div>
-                        <div class="view3d-actions">
-                            <button type="button" id="box3d-delete">Delete box</button>
+                        <div class="view3d-section">
+                            <span class="view3d-legend">Size &amp; position (metres)</span>
+                            <div class="view3d-fields">
+                                <label>Length <input type="number" id="box3d-length" step="0.05" min="0.05"></label>
+                                <label>Width <input type="number" id="box3d-width" step="0.05" min="0.05"></label>
+                                <label>Height <input type="number" id="box3d-height" step="0.05" min="0.05"></label>
+                                <label>Yaw <input type="number" id="box3d-yaw" step="0.05"></label>
+                                <label>Centre X <input type="number" id="box3d-cx" step="0.05"></label>
+                                <label>Centre Y <input type="number" id="box3d-cy" step="0.05"></label>
+                                <label>Depth Z <input type="number" id="box3d-cz" step="0.05" min="0.05"></label>
+                            </div>
+                            <div class="view3d-actions">
+                                <button type="button" id="box3d-delete" class="view3d-btn view3d-btn--danger">Delete box</button>
+                            </div>
                         </div>
-                        <p class="view3d-hint">Shift-click the cloud to place a box, shift-click a box to select it. Drag to orbit, scroll to zoom.</p>
+                        <p class="view3d-hint"><kbd>Shift</kbd>+click the cloud to place a box, or a box to
+                            select it. Drag to orbit, scroll to zoom.</p>
                     </div>
                     {% endif %}
                     <div class="shortcuts-sidebar">
@@ -902,9 +1009,16 @@
                     </div>
                     <div class="canvas-controls">
                         {% if setup_type != 'Classification' %}
+                        {% if setup_type == '3D Bounding Box' %}
+                        {# A 3D project draws 3D boxes and nothing else: a flat rectangle or
+                           polygon cannot be exported to KITTI or nuScenes, so offering them
+                           here only produces annotations the project cannot use. #}
+                        <button class="control-btn" id="box3d-mode" data-vf-tip="3D box" title="Draw 3D Box"><img src="/static/img/logos/box3d-mode.svg" alt="Draw 3D Box"></button>
+                        {% else %}
                         <button class="control-btn" id="rect-mode" data-vf-tip="Rectangle" title="Draw Rectangle"><img src="/static/img/logos/rect-mode.svg" alt="Draw Rectangle"></button>
                         <button class="control-btn" id="polygon-mode" data-vf-tip="Polygon" title="Draw Polygon"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
                         <button class="control-btn" id="magic-mode" data-vf-tip="One-click (SAM)" title="One Click Annotation"><img src="/static/img/logos/magic-mode.svg" alt="One Click Annotation"></button>
+                        {% endif %}
                         <button class="control-btn" id="select-mode" data-vf-tip="Select" title="Select Labels"><img src="/static/img/logos/select-mode.svg" alt="Select Labels"></button>
                         <button class="control-btn vf-group-start" id="undo-btn" data-vf-tip="Undo" title="Undo Last Action"><img src="/static/img/logos/undo-btn.svg" alt="Undo Last Action"></button>
                         <button class="control-btn" id="delete-btn" data-vf-tip="Delete selected" title="Delete Selected Annotation"><img src="/static/img/logos/delete-btn.svg" alt="Delete Selected Annotation"></button>
@@ -924,7 +1038,8 @@
                     <button id="hide-prediction-btn">Hide Pred.</button>
                     <div class="confidence-slider">
                         <label for="confidence-slider">Conf.: <span id="confidence-value">0.4</span></label>
-                        <input type="range" id="confidence-slider" min="0" max="1" step="0.01" value="0.4" style="-webkit-appearance: slider-vertical; writing-mode: bt-lr; width: 8px; height: 100%;">
+                        <input type="range" id="confidence-slider" min="0" max="1" step="0.01" value="0.4"
+                               aria-label="Confidence threshold">
                     </div>
                 </div>
                 {% endif %}

@@ -24,6 +24,21 @@ export function initToolControls() {
         });
     }
 
+    const box3dBtn = document.getElementById('box3d-mode');
+    if (box3dBtn) {
+        box3dBtn.addEventListener('click', () => {
+            setMode('box3d');
+            setSelectedAnnotation(null);
+            updateButtonStates();
+        });
+        // A 3D project offers no other drawing tool, so it starts on this one
+        // rather than on a rectangle mode whose button is not even rendered.
+        if (setupType === '3D Bounding Box') {
+            setMode('box3d');
+            updateButtonStates();
+        }
+    }
+
     const selectBtn = document.getElementById('select-mode');
     if (selectBtn) {
         selectBtn.addEventListener('click', () => {

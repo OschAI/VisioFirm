@@ -860,6 +860,12 @@
           "hfov_degrees": {
             "title": "Hfov Degrees",
             "type": "number"
+          },
+          "inferred": {
+            "default": false,
+            "description": "True when the depth backend estimated this camera rather than it being assumed.",
+            "title": "Inferred",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1053,10 +1059,72 @@
         "title": "Deleted",
         "type": "object"
       },
+      "DepthModelOut": {
+        "additionalProperties": false,
+        "description": "One depth backend on offer.",
+        "properties": {
+          "backend": {
+            "enum": [
+              "moge",
+              "yolo"
+            ],
+            "title": "Backend",
+            "type": "string"
+          },
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "parameters_m": {
+            "description": "Parameter count, in millions.",
+            "title": "Parameters M",
+            "type": "number"
+          },
+          "predicts_intrinsics": {
+            "description": "Whether it infers the camera, making the field of view setting unnecessary.",
+            "title": "Predicts Intrinsics",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "backend",
+          "parameters_m",
+          "predicts_intrinsics",
+          "note",
+          "default"
+        ],
+        "title": "DepthModelOut",
+        "type": "object"
+      },
       "DepthOut": {
         "additionalProperties": false,
         "description": "Where an image's depth map is and what it spans.",
         "properties": {
+          "camera": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The camera the backend inferred, if it inferred one."
+          },
           "height": {
             "title": "Height",
             "type": "integer"
@@ -1076,6 +1144,12 @@
           },
           "model": {
             "title": "Model",
+            "type": "string"
+          },
+          "preview_url": {
+            "default": "",
+            "description": "The same map colour-mapped for display; what the Depth view shows.",
+            "title": "Preview Url",
             "type": "string"
           },
           "url": {
@@ -1116,8 +1190,8 @@
             "type": "string"
           },
           "model": {
-            "default": "yolo26n-depth.pt",
-            "description": "A YOLO26 depth weight.",
+            "default": "moge-2-vitl",
+            "description": "A name from GET /depth/models.",
             "title": "Model",
             "type": "string"
           },
@@ -1487,6 +1561,65 @@
           "progress"
         ],
         "title": "JobStatus",
+        "type": "object"
+      },
+      "LiftRequest": {
+        "additionalProperties": false,
+        "description": "A 2D rectangle to stand a 3D box in.",
+        "properties": {
+          "device": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "cpu",
+              "cuda",
+              "mps"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "height": {
+            "exclusiveMinimum": 0.0,
+            "title": "Height",
+            "type": "number"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Depth model; the cached one by default.",
+            "title": "Model"
+          },
+          "width": {
+            "exclusiveMinimum": 0.0,
+            "title": "Width",
+            "type": "number"
+          },
+          "x": {
+            "description": "Left edge, in image pixels.",
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "Top edge, in image pixels.",
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "LiftRequest",
         "type": "object"
       },
       "MemberOut": {
@@ -3547,7 +3680,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3576,6 +3709,7 @@
     },
     "/api/v1/projects/{name}/depth/models": {
       "get": {
+        "description": "The catalogue, best first.\n\nThe client needs more than the names: whether a model infers the camera\ndecides whether the field-of-view control is worth showing at all.",
         "operationId": "depth_models_api_v1_projects__name__depth_models_get",
         "parameters": [
           {
@@ -3610,7 +3744,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/DepthModelOut"
                   },
                   "title": "Response Depth Models Api V1 Projects  Name  Depth Models Get",
                   "type": "array"
@@ -3638,7 +3772,7 @@
     },
     "/api/v1/projects/{name}/exports": {
       "post": {
-        "description": "Build the dataset archive and stream it back.",
+        "description": "Build the dataset archive and stream it back.\n\nDeclared `def`, not `async def`: building the archive is seconds of CPU\nand disk, and Starlette runs a sync handler in its threadpool rather than\nstalling the event loop for everyone else.",
         "operationId": "export_project_api_v1_projects__name__exports_post",
         "parameters": [
           {
@@ -3944,6 +4078,7 @@
     },
     "/api/v1/projects/{name}/images/archive": {
       "post": {
+        "description": "Zip the selected images. Sync so the zip runs off the event loop.",
         "operationId": "archive_images_api_v1_projects__name__images_archive_post",
         "parameters": [
           {
@@ -4150,8 +4285,87 @@
         ]
       }
     },
+    "/api/v1/projects/{name}/images/{filename}/box3d": {
+      "post": {
+        "description": "Turn a rectangle drawn on the photograph into a metric 3D box.\n\nSynchronous and `def`, like the depth estimate it leans on: the work is\nnumpy over a cached array, and Starlette runs a sync handler in its\nthreadpool rather than stalling the event loop.\n\nA read, for the same reason the depth endpoints are: it derives a\nmeasurement from the image and stores no annotation. Saving the box is a\nseparate, authenticated write through the annotations endpoint.",
+        "operationId": "lift_box_api_v1_projects__name__images__filename__box3d_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Box3DIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stand a 3D box in a 2D rectangle",
+        "tags": [
+          "depth"
+        ]
+      }
+    },
     "/api/v1/projects/{name}/images/{filename}/camera": {
       "get": {
+        "description": "What the cloud was built with: the inferred camera, or an assumed one.\n\n`inferred` tells the viewer which it got, so it can show the field-of-view\ncontrol only when there is nothing better to use.",
         "operationId": "camera_api_v1_projects__name__images__filename__camera_get",
         "parameters": [
           {
@@ -4173,15 +4387,23 @@
             }
           },
           {
+            "description": "Override the inferred field of view.",
             "in": "query",
             "name": "hfov",
             "required": false,
             "schema": {
-              "default": 60.0,
-              "maximum": 170,
-              "minimum": 10,
-              "title": "Hfov",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 170,
+                  "minimum": 10,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Override the inferred field of view.",
+              "title": "Hfov"
             }
           },
           {
@@ -4223,7 +4445,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "The camera a point cloud assumes",
+        "summary": "The camera a point cloud is unprojected with",
         "tags": [
           "depth"
         ]
@@ -4296,7 +4518,7 @@
         ]
       },
       "post": {
-        "description": "Estimate, or return what is cached.\n\nSynchronous: one image takes a second or two, and the 3D view cannot show\nanything until it is done, so a job id would only add a poll.",
+        "description": "Estimate, or return what is cached.\n\nSynchronous and `def`, not `async def`: the model takes a second or two,\nand Starlette runs a sync handler in its threadpool rather than stalling\nthe event loop for every other request.\n\nA read despite the POST and despite writing a cache entry. Depth is\nderived from the image the way a thumbnail is -- it adds no annotation and\nchanges no data -- so a viewer who may look at the photograph may look at\nits depth. The POST is only because it carries a body.",
         "operationId": "estimate_depth_api_v1_projects__name__images__filename__depth_post",
         "parameters": [
           {
@@ -4372,6 +4594,72 @@
         ]
       }
     },
+    "/api/v1/projects/{name}/images/{filename}/depth/preview": {
+      "get": {
+        "description": "The Depth view's image.\n\nThe stored map is a 16-bit PNG, which a browser renders as a flat grey\nsmear: the sky and the near kerb come out nearly the same shade because\nthe range is linear in metres and most of it is spent on the far field.\nThis serves the same data inverse-scaled and colour-mapped, with the\npixels the model could not judge painted flat rather than coloured as if\nit had.",
+        "operationId": "depth_preview_api_v1_projects__name__images__filename__depth_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The depth map as a colour image",
+        "tags": [
+          "depth"
+        ]
+      }
+    },
     "/api/v1/projects/{name}/images/{filename}/pointcloud": {
       "get": {
         "description": "A packed binary cloud: a 32-byte header, then positions, then colours.\n\nBinary rather than JSON because 250 000 points is 3 MB packed and roughly\n25 MB as text, and the browser can hand the bytes straight to a\n``Float32Array``.",
@@ -4410,17 +4698,23 @@
             }
           },
           {
-            "description": "Assumed horizontal field of view, in degrees.",
+            "description": "Override the field of view instead of using the camera the depth backend inferred.",
             "in": "query",
             "name": "hfov",
             "required": false,
             "schema": {
-              "default": 60.0,
-              "description": "Assumed horizontal field of view, in degrees.",
-              "maximum": 170,
-              "minimum": 10,
-              "title": "Hfov",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 170,
+                  "minimum": 10,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Override the field of view instead of using the camera the depth backend inferred.",
+              "title": "Hfov"
             }
           },
           {

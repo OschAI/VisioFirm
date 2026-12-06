@@ -216,3 +216,6 @@ node_modules/
 
 # Per-developer tool state.
 .claude/settings.local.json
+
+# Sample COCO data used to record the tutorial videos; fetched locally, not shipped.
+cocosample/

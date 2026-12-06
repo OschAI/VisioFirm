@@ -113,14 +113,21 @@ twice.
 ## 3D annotation
 
 A `3D Bounding Box` project annotates ordinary photographs with metric boxes.
-`inference/depth.py` runs a YOLO26 depth head, which returns **metres** rather
-than disparity or a normalised map — that is the fact the whole feature rests
-on, because it means the image can be unprojected without a calibration step.
+`inference/depth.py` dispatches to one of two backends, both of which return
+**metres** rather than disparity or a normalised map — that is the fact the
+whole feature rests on, because it means the image can be unprojected without
+a calibration step.
+
+MoGe-2 (the default, vendored under `inference/moge/`) also returns a validity
+mask and the camera it inferred for the shot. The YOLO26 depth heads return
+depth alone and saturate near 51 m, so they are the fallback rather than the
+default.
 
 ```
 image ──► depth (metres) ──► cache as 16-bit PNG ──► unproject ──► point cloud
-                                                          │
-                                        assumed pinhole camera, 60° hfov
+             + mask            0 means "no estimate"      │
+             + camera        ────────────────────────► inferred camera,
+                                                       or assumed 60° hfov
 ```
 
 The cache is a PNG rather than the float32 array it came from: a 1080p map is

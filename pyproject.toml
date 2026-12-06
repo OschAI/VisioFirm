@@ -11,7 +11,9 @@ markers = [
 [tool.ruff]
 line-length = 110
 target-version = "py311"
-exclude = ["visiofirm/db/migrations/versions"]
+# Third-party code kept byte-identical to upstream; see
+# visiofirm/inference/moge/VENDOR.md.
+exclude = ["visiofirm/db/migrations/versions", "visiofirm/inference/moge/vendor"]
 
 [tool.ruff.lint]
 # F (pyflakes) and E9 (syntax) are the rules that find real defects; the rest

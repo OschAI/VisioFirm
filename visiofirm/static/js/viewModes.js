@@ -10,7 +10,7 @@
  */
 import { api } from './api.js';
 import { byId, queryAll } from './dom.js';
-import { annotations, currentImageKey, selectedClass, setAnnotations } from './globals.js';
+import { annotations, confidenceThreshold, currentImageKey, isAnnotationLabelHidden, selectedClass, setAnnotations, } from './globals.js';
 /** Sample every Nth pixel. Two keeps a 1080p image near 260 000 points. */
 const CLOUD_STRIDE = 2;
 let mode = 'image';
@@ -18,6 +18,17 @@ let viewer = null;
 let depthByImage = new Map();
 let projectName = '';
 let onSave = null;
+/**
+ * Annotations the current filters keep out of the viewer.
+ *
+ * The viewer reports its own boxes back on every edit, and those become the
+ * image's whole annotation set. Hand it a filtered list without remembering
+ * the rest and hiding a class would silently delete every box in it the next
+ * time the annotator nudged something.
+ */
+let withheld = [];
+/** Which backend estimates depth. Empty until the catalogue has been read. */
+let depthModel = '';
 const FIELDS = [
     ['length', 'box3d-length'], ['width', 'box3d-width'], ['height', 'box3d-height'],
     ['yaw', 'box3d-yaw'], ['cx', 'box3d-cx'], ['cy', 'box3d-cy'], ['cz', 'box3d-cz'],
@@ -35,13 +46,118 @@ function markActive(active) {
     }
 }
 /** The depth map for the current image, estimating it the first time. */
-async function depthFor(name) {
+async function depthFor(name, refresh = false) {
     const cached = depthByImage.get(name);
-    if (cached)
+    if (cached && !refresh && (!depthModel || cached.model === depthModel))
         return cached;
-    const info = await api.depth.estimate(projectName, name, {});
+    const body = depthModel ? { model: depthModel, refresh } : { refresh };
+    const info = await api.depth.estimate(projectName, name, body);
     depthByImage.set(name, info);
+    showCamera(info);
     return info;
+}
+/**
+ * Say which camera the cloud is being built with.
+ *
+ * It matters more than it looks: unprojection is linear in 1/f, so a guessed
+ * focal length shears the cloud and every box drawn in it leans with the
+ * shear. MoGe infers the camera per image; the YOLO26 heads do not, and then
+ * an assumed 60 degree lens is the best there is.
+ */
+function showCamera(info) {
+    const line = byId('depth-camera');
+    if (!line)
+        return;
+    const span = `${info.min_depth.toFixed(1)}-${info.max_depth.toFixed(1)} m`;
+    line.textContent = info.camera
+        ? `${span} - camera inferred, ${info.camera.hfov_degrees.toFixed(0)} degree lens`
+        : `${span} - camera assumed, 60 degree lens`;
+}
+/** Fill the model picker once; the catalogue does not change under us. */
+async function loadDepthModels() {
+    const select = byId('depth-model');
+    if (!select || select.options.length > 0)
+        return;
+    let models;
+    try {
+        models = await api.depth.models(projectName);
+    }
+    catch {
+        return; // the picker stays empty and the server default applies
+    }
+    for (const model of models) {
+        const option = document.createElement('option');
+        option.value = model.name;
+        option.textContent = model.label;
+        option.title = model.note;
+        option.selected = model.default;
+        select.append(option);
+        if (model.default)
+            depthModel = model.name;
+    }
+    select.addEventListener('change', () => {
+        depthModel = select.value;
+        void reestimate();
+    });
+    byId('depth-reestimate')?.addEventListener('click', () => void reestimate(true));
+}
+/** Re-run depth for the current image and rebuild the cloud from it. */
+async function reestimate(force = false) {
+    const name = filename();
+    const button = byId('depth-reestimate');
+    if (!name || !viewer)
+        return;
+    if (button)
+        button.disabled = true;
+    try {
+        await depthFor(name, force);
+        await loadCloud(name);
+    }
+    catch (error) {
+        console.error('Could not re-estimate depth:', error.message);
+        alert(`Could not re-estimate depth: ${error.message}`);
+    }
+    finally {
+        if (button)
+            button.disabled = false;
+    }
+}
+/** Fetch the packed cloud for one image and hand it to the viewer. */
+async function loadCloud(name) {
+    const { decodeCloud } = await import('./view3d.js');
+    const buffer = await api.depth.cloud(projectName, name, { stride: CLOUD_STRIDE });
+    viewer?.setCloud(decodeCloud(buffer));
+}
+/** Whether a box passes the same filters the 2D canvas applies. */
+function passesFilters(annotation) {
+    if (isAnnotationLabelHidden(annotation.label))
+        return false;
+    return !annotation.isPreannotation || (annotation.confidence ?? 0) >= confidenceThreshold;
+}
+/** Push the annotations into the viewer, splitting off the filtered ones. */
+function pushBoxes() {
+    if (!viewer)
+        return;
+    const all = annotations;
+    withheld = all.filter((annotation) => !passesFilters(annotation));
+    viewer.setBoxes(all.filter(passesFilters));
+    const hidden = byId('view3d-hidden');
+    if (hidden) {
+        const count = withheld.filter((a) => a.type === 'box3d').length;
+        hidden.textContent = count ? `${count} hidden by filters` : '';
+    }
+}
+/**
+ * Re-apply the class and confidence filters to the 3D view.
+ *
+ * Called from wherever those filters change. The 2D canvas redraws itself on
+ * every such change; before this the 3D view just ignored them, so hiding a
+ * class or moving the confidence slider did nothing to the boxes in the cloud.
+ */
+export function refreshBoxFilters() {
+    if (mode !== '3d')
+        return;
+    pushBoxes();
 }
 function showPanel(box, label) {
     const panel = byId('view3d-panel');
@@ -50,6 +166,7 @@ function showPanel(box, label) {
         return;
     panel.classList.toggle('hide', mode !== '3d');
     chip.textContent = box ? label : 'none selected';
+    chip.classList.toggle('is-empty', box === null);
     for (const [field, id] of FIELDS) {
         const input = byId(id);
         if (!input)
@@ -77,13 +194,14 @@ async function enter3D() {
     stage.classList.remove('hide');
     // Imported here rather than at the top of the module: three.js is 2.1 MB,
     // and an image project that never opens this view should not pay for it.
-    const { View3D, decodeCloud } = await import('./view3d.js');
+    const { View3D } = await import('./view3d.js');
     if (!viewer) {
         viewer = new View3D(stage, {
             onChange: boxes => {
-                // The 3D boxes are the whole annotation set for this project
-                // type, so the canvas list and the viewer never diverge.
-                setAnnotations(boxes);
+                // Put the filtered-out boxes back: the viewer only ever knew
+                // about the visible ones, and this list replaces the image's
+                // annotations wholesale.
+                setAnnotations([...withheld, ...boxes]);
                 onSave?.();
             },
             onSelect: (_index, box, label) => showPanel(box, label),
@@ -93,10 +211,10 @@ async function enter3D() {
     }
     viewer.start();
     viewer.fit();
+    await loadDepthModels();
     await depthFor(name);
-    const buffer = await api.depth.cloud(projectName, name, { stride: CLOUD_STRIDE });
-    viewer.setCloud(decodeCloud(buffer));
-    viewer.setBoxes(annotations);
+    await loadCloud(name);
+    pushBoxes();
     showPanel(null, '');
 }
 function leave3D() {
@@ -118,7 +236,10 @@ export async function setViewMode(next, redraw) {
             leave3D();
         if (next === 'depth') {
             const info = await depthFor(name);
-            await swapCanvasImage(info.url, redraw);
+            // The colour-mapped preview, not the stored 16-bit PNG: a browser
+            // renders that one as a flat grey smear, because the range is
+            // linear in metres and nearly all of it goes to the far field.
+            await swapCanvasImage(info.preview_url || info.url, redraw);
         }
         else if (next === 'image') {
             await swapCanvasImage(`/projects/${encodeURIComponent(projectName)}/images/${encodeURIComponent(name)}`, redraw);

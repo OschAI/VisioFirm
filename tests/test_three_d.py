@@ -104,6 +104,49 @@ def test_png16_storage_round_trips_within_one_quantisation_step() -> None:
     assert step < 2e-4
 
 
+def test_pixels_the_model_could_not_judge_survive_the_cache_as_invalid() -> None:
+    """Sky has no depth, and MoGe says so rather than guessing.
+
+    Zero is reserved in the 16-bit map for "no estimate". Without that the sky
+    clamped onto the far plane and the point cloud grew a wall across the
+    horizon.
+    """
+    data = np.full((8, 8), 5.0, dtype=np.float32)
+    data[0, :] = np.inf
+    original = DepthMap(data=data, model="test")
+
+    raw, low, high = original.to_png16()
+    assert (raw[0, :] == 0).all(), "invalid pixels must encode as zero"
+    assert (raw[1:, :] > 0).all(), "valid pixels must not collide with the reserved value"
+
+    recovered = DepthMap.from_png16(raw, low, high, "test")
+    assert not recovered.valid[0, :].any()
+    assert recovered.valid[1:, :].all()
+    assert recovered.data[1:, :] == pytest.approx(5.0, abs=1e-3)
+
+
+def test_invalid_pixels_are_left_out_of_the_point_cloud() -> None:
+    data = np.full((4, 6), 2.0, dtype=np.float32)
+    data[0, :] = np.inf
+    depth = DepthMap(data=data, model="test")
+    colours = np.zeros((4, 6, 3), dtype=np.uint8)
+
+    points, rgb = depth.unproject(colours, Intrinsics.assumed(6, 4))
+    assert len(points) == 3 * 6 and len(rgb) == len(points)
+    assert np.isfinite(points).all()
+
+
+def test_an_inferred_camera_is_carried_on_the_depth_map() -> None:
+    """What makes MoGe worth the weight: the focal length is measured, not assumed."""
+    camera = Intrinsics(fx=900.0, fy=900.0, cx=479.5, cy=269.5)
+    depth = DepthMap(data=np.full((540, 960), 3.0, dtype=np.float32),
+                     model="moge-2-vitl", intrinsics=camera)
+    assert depth.intrinsics is camera
+    assert depth.intrinsics.hfov_degrees == pytest.approx(56.1, abs=0.1)
+    # And the default stays absent for a backend that infers nothing.
+    assert DepthMap(data=depth.data, model="yolo26n-depth.pt").intrinsics is None
+
+
 def test_unprojection_puts_the_principal_point_on_the_optical_axis() -> None:
     depth = DepthMap(data=np.full((21, 31), 4.0, dtype=np.float32), model="test")
     intrinsics = Intrinsics.assumed(31, 21, hfov_degrees=60)

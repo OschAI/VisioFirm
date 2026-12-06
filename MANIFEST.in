@@ -4,6 +4,9 @@ graft visiofirm/templates
 graft visiofirm/db/migrations
 include LICENSE
 include README.md
+# Third-party licences travel with the code they cover.
+include visiofirm/inference/moge/VENDOR.md
+include visiofirm/inference/moge/vendor/LICENSE
 
 # TypeScript sources are build inputs, not runtime assets.
 prune visiofirm/static/ts

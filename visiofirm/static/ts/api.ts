@@ -1,6 +1,7 @@
 import type {
     Account, Annotation, AnnotationFileSummary, AnnotationPage, DeviceInfo, FrameSummary,
-    Camera, DepthInfo, ImageSummary, ImportResult, JobStatus, Member, ModelCatalog,
+    Box3D, Camera, DepthInfo, DepthModel, ImageSummary, ImportResult, JobStatus, Member,
+    ModelCatalog,
     Organisation, ProjectDetail,
     ProjectStatistics, ProjectSummary, Role, UploadStatus, VideoSummary, WireAnnotation,
 } from './types.js';
@@ -216,15 +217,20 @@ export const api = {
     },
 
     depth: {
-        models: (name: string) => request<string[]>('GET', `${project(name)}/depth/models`),
+        models: (name: string) => request<DepthModel[]>('GET', `${project(name)}/depth/models`),
         estimate: (name: string, filename: string, body: Record<string, unknown> = {}) =>
             request<DepthInfo>('POST', `${project(name)}/images/${encodeURIComponent(filename)}/depth`,
                                { json: body }),
         get: (name: string, filename: string) =>
             request<DepthInfo>('GET', `${project(name)}/images/${encodeURIComponent(filename)}/depth`),
-        camera: (name: string, filename: string, hfov: number) =>
+        /** Omit `hfov` to get the camera the depth backend inferred. */
+        camera: (name: string, filename: string, hfov?: number) =>
             request<Camera>('GET', `${project(name)}/images/${encodeURIComponent(filename)}/camera`,
-                            { query: { hfov } }),
+                            hfov === undefined ? {} : { query: { hfov } }),
+        /** Stand a 3D box in a rectangle drawn on the photograph. */
+        lift: (name: string, filename: string, rect: Record<string, number>) =>
+            request<Box3D>('POST', `${project(name)}/images/${encodeURIComponent(filename)}/box3d`,
+                           { json: rect }),
         /** The packed point cloud. Binary, so it bypasses `request`'s JSON path. */
         cloud: async (
             name: string, filename: string,

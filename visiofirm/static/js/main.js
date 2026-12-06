@@ -10,7 +10,7 @@ import { selectImage, resizeCanvas, observeCanvasContainer, updateAnnotationSumm
 import { api, waitForJob, downloadResponse } from './api.js';
 import { populateModelMenus } from './modelPicker.js';
 import { drawImage } from './annotationDrawing.js';
-import { initViewModes, resetViewMode } from './viewModes.js';
+import { initViewModes, refreshBoxFilters, resetViewMode } from './viewModes.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { setConfidenceThreshold } from './globals.js';
 import { initImportModal } from './importHandler.js';
@@ -154,6 +154,7 @@ function generateClassTags() {
                 generateClassTags();
                 updateAnnotationSummary();
                 drawImage();
+                refreshBoxFilters();
             });
             tag.append(swatch, label, visibilityBtn);
             container.appendChild(tag);
@@ -435,6 +436,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 updateAnnotationSummary();
                 drawImage();
+                refreshBoxFilters();
             });
         }
         if (confidenceSlider) {
@@ -445,6 +447,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 confidenceValue.textContent = value.toFixed(2);
                 updateAnnotationSummary();
                 drawImage();
+                refreshBoxFilters();
             });
         }
     }

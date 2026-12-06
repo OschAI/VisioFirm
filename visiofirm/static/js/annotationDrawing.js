@@ -1,6 +1,7 @@
 import { ctx, setupType, currentImage, viewport, annotations, confidenceThreshold, selectedAnnotation, selectedPointIndex, gridEnabled, gridSize, currentAnnotation, isDrawing, isAnnotationLabelHidden } from './globals.js';
 import { toCanvasCoords } from './annotationCore.js';
 import { getResolvedAnnotationStyle } from './annotationStyles.js';
+import { EDGES, corners, project } from './camera3d.js';
 let hoveredAnnotation = null;
 let dashOffset = 0;
 let neonOffset = 0;
@@ -90,7 +91,60 @@ function drawAnnotations() {
         else if (anno.type === 'polygon') {
             drawPolygonAnnotation(anno);
         }
+        else if (anno.type === 'box3d' && anno.box3d) {
+            drawBox3DAnnotation(anno);
+        }
     });
+}
+/**
+ * A 3D box on the photograph: its eight corners projected back through the
+ * camera that produced the depth map, drawn as a wireframe.
+ *
+ * The front face is drawn heavier than the back one, which is what makes a
+ * flat wireframe read as a solid at a glance. Nothing is drawn until the
+ * camera has arrived -- without it there is no way to know where the corners
+ * land, and guessing would put the box somewhere confidently wrong.
+ */
+function drawBox3DAnnotation(anno) {
+    const flat = corners(anno.box3d).map(project);
+    if (flat.some(point => point === null))
+        return;
+    const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
+    const screen = flat.map(point => toCanvasCoords(point.x, point.y));
+    ctx.save();
+    ctx.setLineDash(style.dash);
+    if (anno.isPreannotation)
+        ctx.lineDashOffset = dashOffset;
+    ctx.strokeStyle = style.strokeColor;
+    ctx.lineJoin = 'round';
+    // The back face and the uprights, then the front face over them.
+    ctx.lineWidth = Math.max(1, style.strokeWidth * 0.7);
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    for (const [from, to] of EDGES.slice(4)) {
+        ctx.moveTo(screen[from].x, screen[from].y);
+        ctx.lineTo(screen[to].x, screen[to].y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = style.strokeWidth;
+    ctx.beginPath();
+    for (const [from, to] of EDGES.slice(0, 4)) {
+        ctx.moveTo(screen[from].x, screen[from].y);
+        ctx.lineTo(screen[to].x, screen[to].y);
+    }
+    ctx.stroke();
+    if (style.renderMode === 'fill' || style.renderMode === 'outline_fill') {
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = style.fillColor;
+        ctx.beginPath();
+        ctx.moveTo(screen[0].x, screen[0].y);
+        for (const index of [1, 2, 3])
+            ctx.lineTo(screen[index].x, screen[index].y);
+        ctx.closePath();
+        ctx.fill();
+    }
+    ctx.restore();
 }
 function hexToRgb(hex) {
     const safeHex = `${hex}`.trim().slice(0, 7);
@@ -262,6 +316,23 @@ function drawTooltip(anno) {
         const firstPoint = toCanvasCoords(anno.points[0].x, anno.points[0].y);
         x = firstPoint.x;
         y = firstPoint.y - 20;
+    }
+    else if (anno.type === 'box3d' && anno.box3d) {
+        // Over the box's highest visible corner, so the label does not sit
+        // inside the wireframe.
+        const flat = corners(anno.box3d).map(project).filter(Boolean);
+        if (!flat.length) {
+            ctx.restore();
+            return;
+        }
+        const screen = flat.map(point => toCanvasCoords(point.x, point.y));
+        const top = screen.reduce((best, point) => (point.y < best.y ? point : best), screen[0]);
+        x = top.x;
+        y = top.y - 20;
+    }
+    if (x === undefined || y === undefined) {
+        ctx.restore();
+        return;
     }
     ctx.fillStyle = 'black';
     ctx.font = '12px Arial';

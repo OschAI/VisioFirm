@@ -193,6 +193,12 @@ depth_map = Table(
     Column("max_depth", Float, nullable=False),
     Column("width", Integer, nullable=False),
     Column("height", Integer, nullable=False),
+    # The camera the backend inferred, in pixels. Null for a backend that
+    # infers none -- the viewer then falls back to an assumed field of view.
+    Column("fx", Float, nullable=True),
+    Column("fy", Float, nullable=True),
+    Column("cx", Float, nullable=True),
+    Column("cy", Float, nullable=True),
     Column("created_at", _Timestamp, nullable=False, default=_now),
 )
 

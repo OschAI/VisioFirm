@@ -47,6 +47,15 @@ export async function selectImage(imgElement, index = -1) {
         setCurrentImageKey(imageKey);
         setCurrentImageIndex(index >= 0 ? index : Array.from(thumbnailImages).indexOf(imgElement));
         setCurrentImage(img);
+        if (setupType === '3D Bounding Box') {
+            // The camera is per image, and the 2D canvas needs it to project
+            // this image's 3D boxes. Not awaited: the boxes appear as soon as
+            // it lands, and the photograph should not wait on a round trip.
+            const { forgetCamera, loadCamera } = await import('./camera3d.js');
+            forgetCamera();
+            const project = JSON.parse(document.getElementById('app-config')?.textContent ?? '{}').projectName;
+            void loadCamera(project, imageKey.split('/').pop()).then(() => drawImage());
+        }
         let loadedAnnotations = [];
         let loadedPreannotations = [];
         let isReviewed = false;

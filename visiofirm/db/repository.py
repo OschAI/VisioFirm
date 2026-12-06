@@ -70,6 +70,12 @@ class DepthRecord:
     max_depth: float
     width: int
     height: int
+    # What the backend inferred about the camera, in pixels; None when it
+    # inferred nothing and the viewer must assume a field of view.
+    fx: float | None = None
+    fy: float | None = None
+    cx: float | None = None
+    cy: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -489,19 +495,23 @@ class ProjectRepository:
     def save_depth(
         self, image_id: int, *, path: str, model: str,
         min_depth: float, max_depth: float, width: int, height: int,
+        fx: float | None = None, fy: float | None = None,
+        cx: float | None = None, cy: float | None = None,
     ) -> DepthRecord:
         """Record a depth estimate, replacing any earlier one for the image."""
         values = {
             "image_id": image_id, "path": path, "model": model,
             "min_depth": min_depth, "max_depth": max_depth,
             "width": width, "height": height,
+            "fx": fx, "fy": fy, "cx": cx, "cy": cy,
         }
         with transaction() as conn:
             conn.execute(delete(depth_map).where(depth_map.c.image_id == image_id))
             conn.execute(insert(depth_map).values(**values))
         return DepthRecord(image_id=image_id, path=path, model=model,
                            min_depth=min_depth, max_depth=max_depth,
-                           width=width, height=height)
+                           width=width, height=height,
+                           fx=fx, fy=fy, cx=cx, cy=cy)
 
     def images_without_depth(self) -> list[ImageRecord]:
         """Images the depth pass has not reached yet, in stable id order."""
@@ -859,6 +869,7 @@ def _depth(row: RowMapping) -> DepthRecord:
         image_id=row["image_id"], path=row["path"], model=row["model"],
         min_depth=row["min_depth"], max_depth=row["max_depth"],
         width=row["width"], height=row["height"],
+        fx=row["fx"], fy=row["fy"], cx=row["cx"], cy=row["cy"],
     )
 
 

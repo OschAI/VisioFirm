@@ -35,6 +35,8 @@ export class Color {
 export class Object3D {
     children: Object3D[];
     position: Vector3;
+    /** Which way is up for this object. OrbitControls reads it too. */
+    up: Vector3;
     quaternion: Quaternion;
     scale: Vector3;
     visible: boolean;
