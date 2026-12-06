@@ -12,14 +12,14 @@ import logging
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from visiofirm.api.deps import open_project
 from visiofirm.config import PROJECTS_FOLDER, VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS
 from visiofirm.db.accounts import get_account_store
-from visiofirm.errors import VisioFirmError
+from visiofirm.errors import AuthenticationFailed, VisioFirmError
 from visiofirm.models.user import User, user_initials
 from visiofirm.security import get_current_user_from_cookie
 
@@ -32,9 +32,14 @@ RECENT_THUMBNAILS = 3
 
 
 async def current_user_optional(request: Request) -> User | None:
+    """The signed-in account, or ``None`` -- never an error.
+
+    The pages that use this choose between a redirect and a dashboard, so a
+    missing cookie is an answer rather than a failure.
+    """
     try:
         return await get_current_user_from_cookie(request)
-    except HTTPException:
+    except AuthenticationFailed:
         return None
 
 
