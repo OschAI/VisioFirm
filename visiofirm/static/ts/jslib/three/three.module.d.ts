@@ -102,6 +102,8 @@ export class GridHelper extends Object3D {
 export class AxesHelper extends Object3D {
     constructor(size?: number);
 }
+export const MOUSE: { LEFT: number; MIDDLE: number; RIGHT: number; ROTATE: number; DOLLY: number; PAN: number };
+
 export class Ray {
     origin: Vector3;
     direction: Vector3;

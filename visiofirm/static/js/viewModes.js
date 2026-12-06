@@ -165,13 +165,11 @@ function showPanel(box, label) {
     const chip = byId('view3d-label');
     if (!panel || !chip)
         return;
-    // Shown on the photograph too, not only in the cloud: a box drawn on the
-    // image has to be adjustable without switching views to reach the only
-    // controls that can adjust it. But only while one is selected -- it is a
-    // wide panel over a wide canvas, and it has no business covering the
-    // image while there is nothing for it to edit.
-    const wanted = mode === '3d' || (mode === 'image' && is3D() && box !== null);
-    panel.classList.toggle('hide', !wanted);
+    // The cloud is the panel's home. On the photograph the box is adjusted
+    // by its own handles instead: the panel is 268px of controls over a
+    // canvas the annotator is trying to click small targets on, and whichever
+    // way it was placed it swallowed the clicks meant for the box.
+    panel.classList.toggle('hide', mode !== '3d');
     chip.textContent = box ? label : 'none selected';
     chip.classList.toggle('is-empty', box === null);
     for (const [field, id] of FIELDS) {

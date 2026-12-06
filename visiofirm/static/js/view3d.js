@@ -10,7 +10,7 @@
  * three.js is vendored under static/js/jslib rather than loaded from a CDN —
  * `pip install visiofirm` has to work offline.
  */
-import { AxesHelper, BoxGeometry, BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, GridHelper, LineBasicMaterial, LineSegments, Object3D, PerspectiveCamera, Plane, Points, PointsMaterial, Raycaster, Scene, Vector3, WebGLRenderer, } from './jslib/three/three.module.js';
+import { AxesHelper, BoxGeometry, BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, GridHelper, LineBasicMaterial, LineSegments, MOUSE, Object3D, PerspectiveCamera, Plane, Points, PointsMaterial, Raycaster, Scene, Vector3, WebGLRenderer, } from './jslib/three/three.module.js';
 import { OrbitControls } from './jslib/three/OrbitControls.js';
 /** How close the ray must pass to a point to count as hitting it, in metres. */
 const PICK_THRESHOLDS = [0.05, 0.2, 0.6, 1.5];
@@ -107,6 +107,15 @@ export class View3D {
         this.scene.add(grid, new AxesHelper(0.5), this.boxLayer);
         this.controls = new OrbitControls(this.camera, this.renderer.domElement);
         this.controls.enableDamping = true;
+        // The left button is the annotator's, for the boxes. Unmapping it
+        // here rather than toggling `enabled` from a pointer handler is what
+        // makes that reliable: OrbitControls listens on the same element and
+        // its listener runs first, so by the time a pointer handler could
+        // disable it, it has already taken the drag. Zoom and the right-drag
+        // pan stay live throughout.
+        this.controls.mouseButtons = {
+            LEFT: null, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN,
+        };
         this.controls.target.set(0, 0, 6);
         this.controls.update();
         this.raycaster.params.Points.threshold = 0.05;
@@ -114,6 +123,11 @@ export class View3D {
         this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
         this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
         this.renderer.domElement.addEventListener('pointercancel', this.onPointerUp);
+        // Ctrl lends the left button back to the camera, for as long as it
+        // is held.
+        window.addEventListener('keydown', this.onModifier);
+        window.addEventListener('keyup', this.onModifier);
+        window.addEventListener('blur', this.onBlur);
         this.resize = () => this.fit();
         window.addEventListener('resize', this.resize);
     }
@@ -219,14 +233,18 @@ export class View3D {
      * awkward one. Ctrl is held for as long as the drag lasts, so the two
      * never fight over the same gesture.
      */
+    onModifier = (event) => {
+        const held = event.ctrlKey || event.metaKey;
+        this.controls.mouseButtons.LEFT = held ? MOUSE.ROTATE : null;
+    };
+    /** Releasing Ctrl outside the window would otherwise leave it stuck on. */
+    onBlur = () => {
+        this.controls.mouseButtons.LEFT = null;
+    };
     onPointerDown = (event) => {
-        if (event.button !== 0)
+        // Ctrl means the camera, and OrbitControls has already taken it.
+        if (event.button !== 0 || event.ctrlKey || event.metaKey)
             return;
-        if (event.ctrlKey || event.metaKey) {
-            this.controls.enabled = true;
-            return;
-        }
-        this.controls.enabled = false;
         this.aim(event);
         const onBox = this.raycaster.intersectObjects(this.boxLayer.children, false);
         if (onBox.length > 0) {
@@ -287,13 +305,10 @@ export class View3D {
         this.update({ cx: moved.x, cy: moved.y, cz: Math.max(0.05, moved.z) });
     };
     onPointerUp = (event) => {
-        if (this.dragging) {
-            this.renderer.domElement.releasePointerCapture(event.pointerId);
-            this.dragging = null;
-        }
-        // Back to the camera the moment the gesture ends, so a Ctrl-drag
-        // started next does not need a click to wake the controls up.
-        this.controls.enabled = true;
+        if (!this.dragging)
+            return;
+        this.renderer.domElement.releasePointerCapture(event.pointerId);
+        this.dragging = null;
     };
     /** Turn the selected box, in degrees. */
     rotateSelected(degrees) {
@@ -358,6 +373,9 @@ export class View3D {
     dispose() {
         this.stop();
         window.removeEventListener('resize', this.resize);
+        window.removeEventListener('keydown', this.onModifier);
+        window.removeEventListener('keyup', this.onModifier);
+        window.removeEventListener('blur', this.onBlur);
         this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
         this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
         this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);

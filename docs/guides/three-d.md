@@ -83,10 +83,22 @@ Two ways, and they produce the same thing:
 * **In the point cloud.** Open the 3D view and shift-click where the object
   stands.
 
-In the 3D view the mouse belongs to the boxes: click one to select it, drag
-to move it. **Ctrl**-drag turns the camera, and the scroll wheel zooms. Yaw
-is the one number no single view can measure, so the panel nudges it in
-fifteen- and ninety-degree steps rather than pretending to derive it.
+Either way the box is then adjusted where you drew it. Selecting one on the
+photograph marks its eight corners and puts a grip on the centre of each
+face: drag a face and it moves along its own axis, growing that extent while
+the opposite face stays put. The ring above the box turns it.
+
+Faces rather than corners, because in a single view a corner is ambiguous —
+it could be moving along any of three axes, and choosing one for you would be
+wrong about half the time. A face has one meaning.
+
+In the 3D view the mouse belongs to the boxes too: click one to select it,
+drag to move it. **Ctrl**-drag turns the camera, and the scroll wheel zooms.
+
+Only **yaw** can be edited, by the ring or by the panel's 15° and 90° steps.
+Pitch and roll are not offered because they are not stored: a single view
+does not constrain them, and neither KITTI nor nuScenes can carry them, so a
+box tilted here would silently lose the tilt on export.
 
 Either way the extent *along the view direction* is a guess rather than a
 measurement — a single photograph only ever shows the front surface — so it

@@ -123,3 +123,88 @@ function convexHull(points: Array<{ x: number; y: number }>): Array<{ x: number;
     };
     return [...half(sorted), ...half([...sorted].reverse())];
 }
+
+/** Which extent a face handle drags, and which way the face points. */
+export type HandleAxis = 'width' | 'height' | 'length';
+
+export interface Handle {
+    /** `width+`, `height-`, `yaw`, … — stable, so a drag can be resumed. */
+    readonly id: string;
+    readonly axis: HandleAxis | 'yaw';
+    /** +1 or -1: which of the pair of faces this one is. */
+    readonly side: number;
+    /** Where it sits on screen, in image pixels. */
+    readonly at: { x: number; y: number };
+    /**
+     * A metre along this handle's axis, in image pixels. Dragging converts
+     * through this, so a face moves with the pointer at any distance or zoom.
+     */
+    readonly perMetre: { x: number; y: number };
+}
+
+/** The unit vector of a box axis, with yaw applied. */
+function axisDirection(box: Box3D, axis: HandleAxis): [number, number, number] {
+    const cos = Math.cos(box.yaw);
+    const sin = Math.sin(box.yaw);
+    if (axis === 'height') return [0, 1, 0];
+    // +x and +z turn with the yaw; +y is the axis it turns about.
+    return axis === 'width' ? [cos, 0, -sin] : [sin, 0, cos];
+}
+
+const EXTENT: Record<HandleAxis, (box: Box3D) => number> = {
+    width: (box) => box.width,
+    height: (box) => box.height,
+    length: (box) => box.length,
+};
+
+/**
+ * The grab points for a selected box: one at the centre of each face, and one
+ * to turn it by.
+ *
+ * Face handles rather than corner ones for the dragging, because a corner is
+ * ambiguous in a single view -- it could be moving along any of three axes,
+ * and picking one for the annotator guesses wrong half the time. A face moves
+ * along its own normal and nothing else, which is a gesture with one meaning.
+ */
+export function handles(box: Box3D): Handle[] {
+    const found: Handle[] = [];
+    const centre: [number, number, number] = [box.cx, box.cy, box.cz];
+
+    for (const axis of ['width', 'height', 'length'] as const) {
+        const direction = axisDirection(box, axis);
+        const half = EXTENT[axis](box) / 2;
+        for (const side of [1, -1]) {
+            const face: [number, number, number] = [
+                centre[0] + direction[0] * half * side,
+                centre[1] + direction[1] * half * side,
+                centre[2] + direction[2] * half * side,
+            ];
+            const at = project(face);
+            const along = project([
+                face[0] + direction[0] * side,
+                face[1] + direction[1] * side,
+                face[2] + direction[2] * side,
+            ]);
+            if (!at || !along) continue;
+            found.push({
+                id: `${axis}${side > 0 ? '+' : '-'}`,
+                axis, side, at,
+                perMetre: { x: along.x - at.x, y: along.y - at.y },
+            });
+        }
+    }
+
+    // The turn handle stands off the top face, clear of the box itself.
+    const up = project([box.cx, box.cy - box.height / 2 - YAW_HANDLE_METRES, box.cz]);
+    const pivot = project(centre);
+    if (up && pivot) {
+        found.push({
+            id: 'yaw', axis: 'yaw', side: 1, at: up,
+            perMetre: { x: up.x - pivot.x, y: up.y - pivot.y },
+        });
+    }
+    return found;
+}
+
+/** How far above the box the turn handle floats, in metres. */
+const YAW_HANDLE_METRES = 0.45;

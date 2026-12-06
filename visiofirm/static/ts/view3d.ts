@@ -22,6 +22,7 @@ import {
     GridHelper,
     LineBasicMaterial,
     LineSegments,
+    MOUSE,
     Object3D,
     PerspectiveCamera,
     Plane,
@@ -159,6 +160,15 @@ export class View3D {
 
         this.controls = new OrbitControls(this.camera, this.renderer.domElement);
         this.controls.enableDamping = true;
+        // The left button is the annotator's, for the boxes. Unmapping it
+        // here rather than toggling `enabled` from a pointer handler is what
+        // makes that reliable: OrbitControls listens on the same element and
+        // its listener runs first, so by the time a pointer handler could
+        // disable it, it has already taken the drag. Zoom and the right-drag
+        // pan stay live throughout.
+        this.controls.mouseButtons = {
+            LEFT: null, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN,
+        };
         this.controls.target.set(0, 0, 6);
         this.controls.update();
 
@@ -167,6 +177,12 @@ export class View3D {
         this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
         this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
         this.renderer.domElement.addEventListener('pointercancel', this.onPointerUp);
+
+        // Ctrl lends the left button back to the camera, for as long as it
+        // is held.
+        window.addEventListener('keydown', this.onModifier);
+        window.addEventListener('keyup', this.onModifier);
+        window.addEventListener('blur', this.onBlur);
 
         this.resize = () => this.fit();
         window.addEventListener('resize', this.resize);
@@ -282,13 +298,19 @@ export class View3D {
      * awkward one. Ctrl is held for as long as the drag lasts, so the two
      * never fight over the same gesture.
      */
+    private readonly onModifier = (event: KeyboardEvent): void => {
+        const held = event.ctrlKey || event.metaKey;
+        this.controls.mouseButtons.LEFT = held ? MOUSE.ROTATE : null;
+    };
+
+    /** Releasing Ctrl outside the window would otherwise leave it stuck on. */
+    private readonly onBlur = (): void => {
+        this.controls.mouseButtons.LEFT = null;
+    };
+
     private readonly onPointerDown = (event: PointerEvent): void => {
-        if (event.button !== 0) return;
-        if (event.ctrlKey || event.metaKey) {
-            this.controls.enabled = true;
-            return;
-        }
-        this.controls.enabled = false;
+        // Ctrl means the camera, and OrbitControls has already taken it.
+        if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
         this.aim(event);
 
         const onBox = this.raycaster.intersectObjects(this.boxLayer.children, false);
@@ -348,13 +370,9 @@ export class View3D {
     };
 
     private readonly onPointerUp = (event: PointerEvent): void => {
-        if (this.dragging) {
-            this.renderer.domElement.releasePointerCapture(event.pointerId);
-            this.dragging = null;
-        }
-        // Back to the camera the moment the gesture ends, so a Ctrl-drag
-        // started next does not need a click to wake the controls up.
-        this.controls.enabled = true;
+        if (!this.dragging) return;
+        this.renderer.domElement.releasePointerCapture(event.pointerId);
+        this.dragging = null;
     };
 
     /** Turn the selected box, in degrees. */
@@ -422,6 +440,9 @@ export class View3D {
     dispose(): void {
         this.stop();
         window.removeEventListener('resize', this.resize);
+        window.removeEventListener('keydown', this.onModifier);
+        window.removeEventListener('keyup', this.onModifier);
+        window.removeEventListener('blur', this.onBlur);
         this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
         this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
         this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);

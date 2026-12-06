@@ -3,7 +3,67 @@ import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation } from './annotationDrawing.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds } from './annotationCore.js';
 import { segmentArea } from './sam.js';
-import { silhouetteContains } from './camera3d.js';
+import { handles, project, silhouetteContains } from './camera3d.js';
+/**
+ * A drag on one of a 3D box's handles.
+ *
+ * Held here rather than in globals because it lives for exactly one gesture
+ * and nothing outside this module has any business reading it.
+ */
+let box3dDrag = null;
+/** How close to a handle a click counts, in image pixels. */
+const HANDLE_GRAB = 9;
+/** The handle under an image-space point, if any. */
+function handleAt(annotation, point) {
+    if (annotation?.type !== 'box3d' || !annotation.box3d)
+        return null;
+    const reach = HANDLE_GRAB / Math.max(viewport.zoom, 0.01);
+    for (const handle of handles(annotation.box3d)) {
+        if (Math.hypot(handle.at.x - point.x, handle.at.y - point.y) <= reach)
+            return handle;
+    }
+    return null;
+}
+/**
+ * Apply a handle drag.
+ *
+ * A face handle moves along its own axis: the pointer's travel is projected
+ * onto the direction a metre of that axis takes on screen, which is what
+ * makes the face keep up with the cursor at any distance or zoom. Moving a
+ * face by `m` grows the extent by `m` and shifts the centre by half of it,
+ * so the opposite face stays put -- push the top down and the bottom does
+ * not rise to meet it.
+ */
+function dragBox3DHandle(point) {
+    const { annotation, handle, start, box } = box3dDrag;
+    const travel = { x: point.x - start.x, y: point.y - start.y };
+    if (handle.axis === 'yaw') {
+        const pivot = project([box.cx, box.cy, box.cz]);
+        if (!pivot)
+            return;
+        const angleOf = (p) => Math.atan2(p.y - pivot.y, p.x - pivot.x);
+        annotation.box3d = { ...box, yaw: box.yaw + (angleOf(point) - angleOf(start)) };
+        return;
+    }
+    const scale = Math.hypot(handle.perMetre.x, handle.perMetre.y);
+    if (scale < 1e-6)
+        return;
+    const metres = (travel.x * handle.perMetre.x + travel.y * handle.perMetre.y) / (scale * scale);
+    const extent = Math.max(0.05, box[handle.axis] + metres);
+    const shift = (extent - box[handle.axis]) / 2 * handle.side;
+    const unit = {
+        width: [Math.cos(box.yaw), 0, -Math.sin(box.yaw)],
+        height: [0, 1, 0],
+        length: [Math.sin(box.yaw), 0, Math.cos(box.yaw)],
+    }[handle.axis];
+    annotation.box3d = {
+        ...box,
+        [handle.axis]: extent,
+        cx: box.cx + unit[0] * shift,
+        cy: box.cy + unit[1] * shift,
+        cz: Math.max(0.05, box.cz + unit[2] * shift),
+    };
+}
 export function getMousePos(canvas, e) {
     const rect = canvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -190,6 +250,22 @@ function pointLineDistance(point, lineStart, lineEnd) {
 function handleMouseDown(e) {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
+    // A handle on the selected 3D box wins over everything else, including
+    // starting a new box: it is a small target deliberately placed on top of
+    // the thing it edits, so a click there can only have meant it.
+    if (e.button === 0) {
+        const grabbed = handleAt(selectedAnnotation, imgPos);
+        if (grabbed) {
+            pushToUndoStack();
+            box3dDrag = {
+                annotation: selectedAnnotation,
+                handle: grabbed,
+                start: imgPos,
+                box: { ...selectedAnnotation.box3d },
+            };
+            return;
+        }
+    }
     if (mode === 'magic' && e.button === 0) {
         const clampedPos = clampToImageBounds(imgPos);
         segmentArea(clampedPos);
@@ -345,6 +421,13 @@ function handleMouseDown(e) {
 function handleMouseMove(e) {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
+    if (box3dDrag) {
+        dragBox3DHandle(imgPos);
+        // Re-announce the selection so the panel's numbers follow the drag.
+        setSelectedAnnotation(box3dDrag.annotation);
+        drawImage();
+        return;
+    }
     // Update hovered annotation for tooltip
     const hovered = findHoveredAnnotation(pos);
     setHoveredAnnotation(hovered);
@@ -708,6 +791,10 @@ async function liftToBox3D(rect) {
     drawImage();
 }
 function handleMouseUp(e) {
+    if (box3dDrag) {
+        box3dDrag = null;
+        drawImage();
+    }
     if ((mode === 'rect' || mode === 'box3d') && isDrawing && currentAnnotation) {
         const big = Math.abs(currentAnnotation.width) > 5 && Math.abs(currentAnnotation.height) > 5;
         if (big && mode === 'box3d') {
@@ -752,7 +839,7 @@ export function initAnnotationInteraction() {
     // that strayed over the 3D panel finished as a zero-sized box, and one
     // released there never finished at all.
     window.addEventListener('mousemove', (event) => {
-        if (isDrawing || isDragging || isRotating)
+        if (isDrawing || isDragging || isRotating || box3dDrag)
             handleMouseMove(event);
     });
     window.addEventListener('mouseup', handleMouseUp);

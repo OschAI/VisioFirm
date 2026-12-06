@@ -658,6 +658,12 @@
        put the panel's controls under theirs and clipped its right edge. */
     position: absolute; top: 48px; right: 170px; z-index: 6; width: 268px;
     max-height: calc(100% - 72px); overflow-y: auto;
+}
+/* On the photograph the panel takes room from the canvas rather than floating
+   over it. The box's own grab handles are small targets drawn on the image,
+   and a panel on top of them swallowed the clicks meant for the box. */
+.image-container.has-3d-panel {
+    padding-right: 448px;
     display: flex; flex-direction: column;
     background: var(--vf-surface, #fff);
     border: 1px solid var(--vf-line, #e2e8f0);

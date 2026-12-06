@@ -15,7 +15,7 @@ import {
 } from './globals.js';
 import { toCanvasCoords } from './annotationCore.js';
 import { getResolvedAnnotationStyle } from './annotationStyles.js';
-import { EDGES, corners, project } from './camera3d.js';
+import { EDGES, corners, handles, project } from './camera3d.js';
 
 let hoveredAnnotation = null;
 let dashOffset = 0;
@@ -163,8 +163,74 @@ function drawBox3DAnnotation(anno) {
         ctx.closePath();
         ctx.fill();
     }
+
+    if (anno === selectedAnnotation) drawBox3DHandles(anno, screen, style);
+    ctx.restore();
+}
+
+/** Radius of a face grab point, and of the corner markers, in canvas pixels. */
+const HANDLE_RADIUS = 5.5;
+const CORNER_RADIUS = 3;
+const HANDLE_FACE_COLOUR = '#2563eb';
+const HANDLE_TURN_COLOUR = '#f59e0b';
+
+/**
+ * The grab points on a selected box, and the marching outline that says it is
+ * selected.
+ *
+ * Corners are marked but not grabbable: in one view a corner could be moving
+ * along any of three axes, so a drag on it has no single meaning. The face
+ * handles each move along one axis, and the ring above turns it.
+ */
+function drawBox3DHandles(anno, screen, style) {
+    // Marching ants round the near face -- the same animation the predictions
+    // use, so "this one is live" reads the same way everywhere.
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.lineDashOffset = -dashOffset;
+    ctx.strokeStyle = style.strokeColor;
+    ctx.lineWidth = Math.max(2, style.strokeWidth);
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    for (const [from, to] of EDGES.slice(0, 4)) {
+        ctx.moveTo(screen[from].x, screen[from].y);
+        ctx.lineTo(screen[to].x, screen[to].y);
+    }
+    ctx.stroke();
     ctx.restore();
 
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = style.strokeColor;
+    ctx.lineWidth = 1.5;
+    for (const corner of screen) {
+        ctx.beginPath();
+        ctx.arc(corner.x, corner.y, CORNER_RADIUS, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+    }
+
+    for (const handle of handles(anno.box3d)) {
+        const at = toCanvasCoords(handle.at.x, handle.at.y);
+        ctx.beginPath();
+        if (handle.axis === 'yaw') {
+            // An open ring, so it does not read as one more face to push.
+            ctx.arc(at.x, at.y, HANDLE_RADIUS + 1.5, 0.25 * Math.PI, 1.9 * Math.PI);
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = HANDLE_TURN_COLOUR;
+            ctx.stroke();
+        } else {
+            ctx.arc(at.x, at.y, HANDLE_RADIUS, 0, Math.PI * 2);
+            ctx.fillStyle = HANDLE_FACE_COLOUR;
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+        }
+    }
+    ctx.restore();
 }
 
 function hexToRgb(hex) {
