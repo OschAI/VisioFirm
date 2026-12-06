@@ -1,0 +1,1164 @@
+/*
+ * VisioFirm design tokens and shared components.
+ *
+ * Loaded before styles.css and setup.css, which still carry a lot of
+ * page-specific layout. The rules here are the ones that decide how the
+ * product *looks*: one palette, one spacing scale, one set of controls. A
+ * page that needs something bespoke overrides it; nothing needs to invent a
+ * new blue.
+ */
+
+:root {
+    /* --- palette -------------------------------------------------------
+       One accent, one neutral ramp, and three status colours. The old sheet
+       had four unrelated blues and a magenta; everything below is derived
+       from these. */
+    --vf-accent:        #2563eb;
+    --vf-accent-hover:  #1d4ed8;
+    --vf-accent-soft:   #eff4ff;
+    --vf-accent-border: #bfd4fe;
+
+    --vf-ink:           #0f172a;
+    --vf-ink-2:         #334155;
+    --vf-ink-3:         #64748b;
+    --vf-ink-4:         #94a3b8;
+
+    --vf-surface:       #ffffff;
+    --vf-surface-2:     #f8fafc;
+    --vf-surface-3:     #f1f5f9;
+    --vf-canvas:        #eef1f5;
+
+    --vf-line:          #e2e8f0;
+    --vf-line-strong:   #cbd5e1;
+
+    --vf-success:       #16a34a;
+    --vf-success-soft:  #f0fdf4;
+    --vf-warning:       #d97706;
+    --vf-warning-soft:  #fffbeb;
+    --vf-danger:        #dc2626;
+    --vf-danger-soft:   #fef2f2;
+
+    /* --- shape and depth ---------------------------------------------- */
+    --vf-r-sm: 6px;
+    --vf-r:    8px;
+    --vf-r-lg: 12px;
+    --vf-r-xl: 16px;
+    --vf-r-pill: 999px;
+
+    --vf-shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+    --vf-shadow:    0 1px 3px rgba(15, 23, 42, .08), 0 1px 2px rgba(15, 23, 42, .04);
+    --vf-shadow-md: 0 4px 12px rgba(15, 23, 42, .08), 0 2px 4px rgba(15, 23, 42, .04);
+    --vf-shadow-lg: 0 16px 48px rgba(15, 23, 42, .16), 0 4px 12px rgba(15, 23, 42, .08);
+    --vf-ring: 0 0 0 3px rgba(37, 99, 235, .18);
+
+    /* --- type and motion ---------------------------------------------- */
+    --vf-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --vf-fast: 120ms cubic-bezier(.4, 0, .2, 1);
+    --vf-slow: 220ms cubic-bezier(.4, 0, .2, 1);
+
+    /* The old names, mapped onto the new palette, so the two legacy sheets
+       inherit the change instead of being rewritten line by line. */
+    --primary-color: var(--vf-accent);
+    --primary-hover: var(--vf-accent-hover);
+    --success-color: var(--vf-success);
+    --success-hover: #15803d;
+    --danger-color:  var(--vf-danger);
+    --danger-hover:  #b91c1c;
+    --text-color:    var(--vf-ink);
+    --text-light:    var(--vf-ink-3);
+    --bg-color:      var(--vf-surface-2);
+    --card-bg:       var(--vf-surface);
+    --border-color:  var(--vf-line);
+    --shadow:        var(--vf-shadow);
+    --shadow-hover:  var(--vf-shadow-md);
+    --transition:    all var(--vf-fast);
+}
+
+body {
+    font-family: var(--vf-font);
+    color: var(--vf-ink);
+    background: var(--vf-surface-2);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+/* Focus is never removed, only made to match the accent: a keyboard user
+   has to be able to see where they are. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--vf-accent);
+    outline-offset: 2px;
+}
+
+::selection { background: var(--vf-accent-soft); color: var(--vf-ink); }
+
+/* ------------------------------------------------------------ scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--vf-line-strong) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+    background: var(--vf-line-strong);
+    border: 3px solid transparent;
+    border-radius: var(--vf-r-pill);
+    background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--vf-ink-4); background-clip: content-box; }
+
+/* ----------------------------------------------------------------- forms */
+.form-group { margin-bottom: 20px; }
+
+.form-group label,
+.vf-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--vf-ink-2);
+    margin-bottom: 6px;
+    letter-spacing: -.005em;
+}
+
+/* The qualifier that used to live inside the label's parentheses. */
+.vf-hint {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--vf-ink-3);
+    margin: -2px 0 8px;
+    line-height: 1.5;
+}
+
+.form-group input[type="text"],
+.form-group input[type="number"],
+.form-group input[type="email"],
+.form-group input[type="password"],
+.form-group textarea,
+.form-group select,
+.vf-input {
+    width: 100%;
+    padding: 9px 12px;
+    font-family: inherit;
+    font-size: 14px;
+    color: var(--vf-ink);
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line-strong);
+    border-radius: var(--vf-r);
+    transition: border-color var(--vf-fast), box-shadow var(--vf-fast);
+}
+
+.form-group input::placeholder,
+.vf-input::placeholder { color: var(--vf-ink-4); }
+
+.form-group input:hover,
+.form-group textarea:hover,
+.vf-input:hover { border-color: var(--vf-ink-4); }
+
+.form-group input:focus,
+.form-group textarea:focus,
+.form-group select:focus,
+.vf-input:focus {
+    outline: none;
+    border-color: var(--vf-accent);
+    box-shadow: var(--vf-ring);
+}
+
+.form-group textarea { min-height: 76px; resize: vertical; line-height: 1.55; }
+
+/* --------------------------------------------------------------- buttons */
+.vf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 9px 16px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line-strong);
+    border-radius: var(--vf-r);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background var(--vf-fast), border-color var(--vf-fast),
+                color var(--vf-fast), box-shadow var(--vf-fast);
+}
+
+.vf-btn:hover:not(:disabled) { background: var(--vf-surface-3); border-color: var(--vf-ink-4); }
+.vf-btn:active:not(:disabled) { transform: translateY(.5px); }
+.vf-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.vf-btn--primary {
+    color: #fff;
+    background: var(--vf-accent);
+    border-color: var(--vf-accent);
+    box-shadow: var(--vf-shadow-sm);
+}
+.vf-btn--primary:hover:not(:disabled) {
+    background: var(--vf-accent-hover);
+    border-color: var(--vf-accent-hover);
+}
+
+.vf-btn--danger { color: var(--vf-danger); border-color: #fecaca; background: var(--vf-danger-soft); }
+.vf-btn--danger:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
+
+.vf-btn--ghost { background: transparent; border-color: transparent; }
+.vf-btn--ghost:hover:not(:disabled) { background: var(--vf-surface-3); border-color: transparent; }
+
+/* ----------------------------------------------------------------- chips */
+.vf-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface-3);
+    border: 1px solid transparent;
+    border-radius: var(--vf-r-pill);
+    cursor: pointer;
+    transition: background var(--vf-fast), border-color var(--vf-fast), color var(--vf-fast);
+}
+.vf-chip:hover { background: var(--vf-accent-soft); border-color: var(--vf-accent-border); color: var(--vf-accent-hover); }
+.vf-chip--on { background: var(--vf-accent); border-color: var(--vf-accent); color: #fff; }
+.vf-chip--on:hover { background: var(--vf-accent-hover); color: #fff; }
+
+/* A class's colour belongs on a dot, not across the whole chip: six saturated
+   fills side by side are unreadable, and the colour still has to be legible
+   against the annotation it marks. */
+.vf-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .18);
+}
+
+/* ---------------------------------------------------------------- panels */
+.vf-panel {
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r-lg);
+    box-shadow: var(--vf-shadow);
+}
+
+.vf-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 72px 24px;
+    text-align: center;
+    color: var(--vf-ink-3);
+}
+.vf-empty__icon {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 4px;
+    font-size: 22px;
+    color: var(--vf-accent);
+    background: var(--vf-accent-soft);
+    border-radius: var(--vf-r-lg);
+}
+.vf-empty__title { font-size: 16px; font-weight: 600; color: var(--vf-ink); }
+.vf-empty__body { max-width: 420px; font-size: 14px; line-height: 1.6; }
+
+/* --------------------------------------------------------------- toasts */
+/* Bottom-right and small. These used to be a card in the middle of the page,
+   covering whatever the user had just done. */
+.flash-message,
+.vf-toast {
+    position: fixed !important;
+    right: 20px !important;
+    bottom: 20px !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    z-index: 4000;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 380px;
+    padding: 11px 16px !important;
+    font-size: 14px;
+    color: var(--vf-ink) !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line) !important;
+    border-left: 3px solid var(--vf-accent) !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-lg) !important;
+    animation: vf-toast-in var(--vf-slow) both;
+}
+.flash-message.success, .vf-toast--success { border-left-color: var(--vf-success) !important; }
+.flash-message.error,   .vf-toast--error   { border-left-color: var(--vf-danger) !important; }
+
+@keyframes vf-toast-in {
+    from { opacity: 0; transform: translateY(8px) !important; }
+    to   { opacity: 1; transform: none !important; }
+}
+
+/* --------------------------------------------------------------- tooltip */
+[data-vf-tip] { position: relative; }
+[data-vf-tip]::after {
+    content: attr(data-vf-tip);
+    position: absolute;
+    right: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 5px 9px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: #fff;
+    background: var(--vf-ink);
+    border-radius: var(--vf-r-sm);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--vf-fast);
+    z-index: 3000;
+}
+[data-vf-tip]:hover::after { opacity: 1; }
+[data-vf-tip-below]::after { right: auto; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+    }
+}
+
+/* ===================================================== create-project modal */
+
+.modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 64px);
+    padding: 0 !important;
+    border-radius: var(--vf-r-xl) !important;
+    box-shadow: var(--vf-shadow-lg) !important;
+    overflow: hidden;
+}
+
+/* Header and tabs stay put while the body scrolls; before this the modal
+   grew past the viewport and took its own title with it. */
+.modal-content > h2,
+.modal-content > .modal-title,
+.modal-content form > .tab-headers {
+    flex: 0 0 auto;
+    background: var(--vf-surface);
+}
+.modal-content > h2,
+.modal-content > .modal-title {
+    margin: 0 !important;
+    padding: 22px 28px 14px !important;
+    font-size: 19px !important;
+    font-weight: 650 !important;
+    letter-spacing: -.015em;
+    color: var(--vf-ink) !important;
+}
+.modal-content form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+.modal-content form > .tab-headers {
+    display: flex;
+    gap: 2px;
+    padding: 0 28px;
+    border-bottom: 1px solid var(--vf-line) !important;
+}
+.modal-content .tab-btn {
+    padding: 10px 14px !important;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--vf-ink-3) !important;
+    background: none !important;
+    border: none !important;
+    border-bottom: 2px solid transparent !important;
+    cursor: pointer;
+    transition: color var(--vf-fast), border-color var(--vf-fast);
+}
+.modal-content .tab-btn:hover:not(.disabled) { color: var(--vf-ink) !important; }
+.modal-content .tab-btn.active {
+    color: var(--vf-accent) !important;
+    border-bottom-color: var(--vf-accent) !important;
+}
+.modal-content .tab-btn.disabled { color: var(--vf-ink-4) !important; cursor: not-allowed; }
+
+.modal-content .tab-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 22px 28px 8px;
+    overflow-y: auto;
+}
+.modal-content .tab-content:not(.active) { display: none; }
+
+/* The action row sits on a surface of its own so it reads as a footer. */
+.modal-content .next-btn,
+.modal-content .create-btn-container,
+.modal-content > form > .create-btn-container {
+    flex: 0 0 auto;
+}
+.modal-content .next-btn {
+    margin: 0 28px 22px !important;
+    align-self: flex-start;
+}
+
+label .req { color: var(--vf-danger); font-weight: 600; }
+
+/* ------------------------------------------------------- the class picker */
+/* This was an unstyled div: a flat blue block of 80 pills with no boundary,
+   no scroll and no way to tell which were chosen. */
+.class-suggestions {
+    margin-top: 10px;
+    background: var(--vf-surface-2);
+    border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r);
+    overflow: hidden;
+}
+.class-suggestions__head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    background: var(--vf-surface);
+    border-bottom: 1px solid var(--vf-line);
+}
+.class-suggestions__title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--vf-ink-3);
+    white-space: nowrap;
+}
+.class-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px 10px !important;
+    font-size: 13px !important;
+    border: 1px solid var(--vf-line-strong) !important;
+    border-radius: var(--vf-r-sm) !important;
+    background: var(--vf-surface) !important;
+}
+.class-search:focus { outline: none; border-color: var(--vf-accent) !important; box-shadow: var(--vf-ring); }
+
+.class-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 164px;
+    padding: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.class-tags span,
+.class-tags .class-suggestion {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 11px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line-strong);
+    border-radius: var(--vf-r-pill);
+    cursor: pointer;
+    user-select: none;
+    transition: background var(--vf-fast), border-color var(--vf-fast), color var(--vf-fast);
+}
+.class-tags span:hover,
+.class-tags .class-suggestion:hover {
+    color: var(--vf-accent-hover);
+    background: var(--vf-accent-soft);
+    border-color: var(--vf-accent-border);
+}
+.class-tags span.selected,
+.class-tags .class-suggestion.selected {
+    color: #fff;
+    background: var(--vf-accent);
+    border-color: var(--vf-accent);
+}
+
+/* --------------------------------------------------------- the setup grid */
+.setup-choice {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+    gap: 14px;
+}
+.setup-btn {
+    display: flex !important;
+    flex-direction: column;
+    gap: 0;
+    padding: 0 !important;
+    text-align: left;
+    background: var(--vf-surface) !important;
+    border: 1.5px solid var(--vf-line) !important;
+    border-radius: var(--vf-r-lg) !important;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color var(--vf-fast), box-shadow var(--vf-fast), transform var(--vf-fast);
+}
+.setup-btn:hover { border-color: var(--vf-line-strong) !important; box-shadow: var(--vf-shadow-md); transform: translateY(-1px); }
+/* Selected reads as an accent border and a tint, not a flood of cyan. */
+.setup-btn.selected {
+    border-color: var(--vf-accent) !important;
+    background: var(--vf-accent-soft) !important;
+    box-shadow: var(--vf-ring);
+}
+.setup-gif {
+    width: 100%;
+    height: 132px !important;
+    object-fit: cover;
+    display: block;
+    background: var(--vf-surface-3);
+    border-bottom: 1px solid var(--vf-line);
+}
+.setup-btn__title {
+    padding: 10px 12px 2px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--vf-ink);
+}
+.setup-btn__blurb {
+    padding: 0 12px 11px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--vf-ink-3);
+}
+.setup-btn.selected .setup-btn__title { color: var(--vf-accent-hover); }
+
+@media (max-width: 860px) {
+    .setup-choice { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+    .setup-gif { height: 104px !important; }
+}
+
+/* ============================================================== dashboard */
+
+.header { padding: 18px 28px !important; border-bottom: 1px solid var(--vf-line); background: var(--vf-surface); }
+.header h1 { font-size: 20px !important; font-weight: 650 !important; letter-spacing: -.02em; }
+
+.projects-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+    gap: 18px;
+    padding: 22px 28px 40px;
+}
+
+.project-card {
+    display: flex;
+    flex-direction: column;
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r-lg);
+    box-shadow: var(--vf-shadow-sm);
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color var(--vf-fast), box-shadow var(--vf-fast), transform var(--vf-fast);
+}
+.project-card:hover {
+    border-color: var(--vf-line-strong);
+    box-shadow: var(--vf-shadow-md);
+    transform: translateY(-2px);
+}
+
+.project-images {
+    display: flex;
+    height: 150px;
+    gap: 1px;
+    background: var(--vf-surface-3);
+    border-bottom: 1px solid var(--vf-line);
+    overflow: hidden;
+}
+.project-images img,
+.project-images video { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; }
+
+.project-info { position: relative; padding: 12px 14px 14px; }
+
+.project-name {
+    display: block;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--vf-ink);
+    letter-spacing: -.01em;
+    padding-right: 28px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.project-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--vf-ink-3);
+}
+.project-type {
+    padding: 2px 8px;
+    font-weight: 500;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface-3);
+    border-radius: var(--vf-r-pill);
+}
+.project-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.project-progress {
+    height: 4px;
+    margin-top: 10px;
+    background: var(--vf-surface-3);
+    border-radius: var(--vf-r-pill);
+    overflow: hidden;
+}
+.project-progress > span {
+    display: block;
+    height: 100%;
+    background: var(--vf-success);
+    border-radius: inherit;
+    transition: width var(--vf-slow);
+}
+
+.menu-btn {
+    position: absolute;
+    top: 10px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--vf-ink-3);
+    background: none;
+    border: none;
+    border-radius: var(--vf-r-sm);
+    cursor: pointer;
+    transition: background var(--vf-fast), color var(--vf-fast);
+}
+.menu-btn:hover { background: var(--vf-surface-3); color: var(--vf-ink); }
+
+.menu-dropdown {
+    position: absolute;
+    top: 36px;
+    right: 8px;
+    z-index: 20;
+    min-width: 162px;
+    padding: 5px;
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r);
+    box-shadow: var(--vf-shadow-lg);
+}
+.menu-dropdown button {
+    display: block;
+    width: 100%;
+    padding: 7px 10px;
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    color: var(--vf-ink-2);
+    background: none;
+    border: none;
+    border-radius: var(--vf-r-sm);
+    cursor: pointer;
+}
+.menu-dropdown button:hover { background: var(--vf-surface-3); color: var(--vf-ink); }
+.menu-dropdown .delete-btn { color: var(--vf-danger); }
+.menu-dropdown .delete-btn:hover { background: var(--vf-danger-soft); }
+
+.project-org {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 1px 8px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--vf-accent-hover);
+    background: var(--vf-accent-soft);
+    border-radius: var(--vf-r-pill);
+}
+
+/* ==================================================== annotation workspace */
+
+.annotation-container { background: var(--vf-canvas); }
+
+/* ----------------------------------------------------------- image list */
+.images-list { width: 232px !important; background: var(--vf-surface) !important; }
+.images-header { padding: 12px 14px !important; }
+.images-header h2 { font-size: 13px !important; font-weight: 600; color: var(--vf-ink-2); }
+
+/* ---------------------------------------------------------- the canvas */
+.image-container { background: var(--vf-canvas) !important; }
+#labeling-canvas { background: var(--vf-canvas); }
+
+/* The image name and the AI summary used to be two unstyled bars pinned to
+   the top of the canvas. One strip, one weight, out of the way. */
+.image-info {
+    display: flex !important;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px !important;
+    background: var(--vf-surface) !important;
+    border-bottom: 1px solid var(--vf-line);
+}
+.image-info-text {
+    font-size: 13px !important;
+    font-weight: 500;
+    color: var(--vf-ink-2) !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.annotation-summary {
+    margin-left: auto;
+    padding: 3px 10px !important;
+    font-size: 12px !important;
+    font-weight: 500;
+    color: var(--vf-ink-3) !important;
+    background: var(--vf-surface-3) !important;
+    border: none !important;
+    border-radius: var(--vf-r-pill) !important;
+    white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- toolbar */
+/* Was a loose column of unlabelled icons at mixed sizes. Now one floating
+   toolbar with grouping and tooltips. */
+.canvas-controls {
+    display: flex !important;
+    flex-direction: column;
+    gap: 2px !important;
+    padding: 6px !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line) !important;
+    border-radius: var(--vf-r-lg) !important;
+    box-shadow: var(--vf-shadow-md) !important;
+}
+
+.control-btn {
+    position: relative;
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px;
+    display: grid !important;
+    place-items: center;
+    padding: 0 !important;
+    color: var(--vf-ink-2) !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: var(--vf-r-sm) !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    transition: background var(--vf-fast), color var(--vf-fast);
+}
+.control-btn img { width: 17px; height: 17px; opacity: .78; transition: opacity var(--vf-fast); }
+.control-btn:hover { background: var(--vf-surface-3) !important; }
+.control-btn:hover img { opacity: 1; }
+.control-btn.active,
+.control-btn.selected {
+    background: var(--vf-accent) !important;
+    box-shadow: none !important;
+}
+.control-btn.active img,
+.control-btn.selected img { filter: brightness(0) invert(1); opacity: 1; }
+
+/* A hairline between tool groups: draw, edit, view, save, navigate. */
+.canvas-controls > .control-btn + .control-btn.vf-group-start { margin-top: 7px; }
+.canvas-controls > .control-btn.vf-group-start::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: 5px;
+    right: 5px;
+    height: 1px;
+    background: var(--vf-line);
+}
+
+/* --------------------------------------------------------- the view switch */
+.view-switch {
+    border-color: var(--vf-line-strong) !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-sm);
+    overflow: hidden;
+}
+.view-switch-btn {
+    padding: 6px 12px !important;
+    font-family: inherit;
+    font-weight: 500;
+    color: var(--vf-ink-2) !important;
+    transition: background var(--vf-fast), color var(--vf-fast);
+}
+.view-switch-btn:hover:not(.active):not(:disabled) { background: var(--vf-surface-3) !important; }
+.view-switch-btn.active { background: var(--vf-accent) !important; }
+
+/* ---------------------------------------------------------- class chips */
+#class-tags-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px !important;
+    align-items: center;
+}
+
+.class-tag {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 7px !important;
+    padding: 4px 9px 4px 8px !important;
+    margin: 0 !important;
+    max-height: none !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    color: var(--vf-ink-2) !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line-strong) !important;
+    border-radius: var(--vf-r-pill) !important;
+    cursor: pointer !important;
+    transition: background var(--vf-fast), border-color var(--vf-fast),
+                color var(--vf-fast), box-shadow var(--vf-fast);
+}
+.class-tag:hover { border-color: var(--vf-ink-4) !important; background: var(--vf-surface-2) !important; }
+
+.class-tag-swatch {
+    width: 10px;
+    height: 10px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--class-colour, var(--vf-ink-4));
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .2);
+}
+
+.class-tag.selected {
+    color: var(--vf-accent-hover) !important;
+    background: var(--vf-accent-soft) !important;
+    border-color: var(--vf-accent) !important;
+    box-shadow: var(--vf-ring);
+}
+.class-tag.highlighted { border-color: var(--vf-accent) !important; }
+.class-tag.hidden-class-tag { opacity: .45; }
+.class-tag.hidden-class-tag .class-tag-swatch { background: var(--vf-line-strong); }
+
+.class-visibility-btn {
+    display: grid !important;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0 !important;
+    font-size: 10px;
+    color: var(--vf-ink-4) !important;
+    background: none !important;
+    border: none !important;
+    border-radius: var(--vf-r-sm);
+    cursor: pointer;
+}
+.class-visibility-btn:hover { color: var(--vf-ink-2) !important; background: var(--vf-surface-3) !important; }
+
+/* ------------------------------------------------------ AI options strip */
+.ai-options {
+    display: flex !important;
+    align-items: center;
+    gap: 14px !important;
+    padding: 8px 12px !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line) !important;
+    border-radius: var(--vf-r-lg) !important;
+    box-shadow: var(--vf-shadow-sm);
+}
+#hide-prediction-btn {
+    padding: 6px 12px !important;
+    font-family: inherit;
+    font-size: 12.5px !important;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--vf-ink-2) !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line-strong) !important;
+    border-radius: var(--vf-r) !important;
+    cursor: pointer;
+}
+#hide-prediction-btn:hover { background: var(--vf-surface-3) !important; }
+.confidence-slider { display: flex !important; align-items: center; gap: 8px; }
+.confidence-slider label { font-size: 12px !important; color: var(--vf-ink-3) !important; white-space: nowrap; }
+#confidence-value { font-weight: 600; color: var(--vf-ink); font-variant-numeric: tabular-nums; }
+
+/* -------------------------------------------------------------- shortcuts */
+.shortcuts-toggle {
+    padding: 6px 12px !important;
+    font-family: inherit;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    color: var(--vf-ink-2) !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line-strong) !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-sm);
+    cursor: pointer;
+}
+.shortcuts-toggle:hover { background: var(--vf-surface-3) !important; }
+.shortcuts-content {
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line) !important;
+    border-radius: var(--vf-r-lg) !important;
+    box-shadow: var(--vf-shadow-lg) !important;
+    font-size: 12.5px;
+}
+
+/* --------------------------------------------------------- bottom actions */
+#approve-btn, .approve-btn {
+    padding: 8px 18px !important;
+    font-family: inherit;
+    font-size: 13.5px !important;
+    font-weight: 500 !important;
+    color: #fff !important;
+    background: var(--vf-success) !important;
+    border: none !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-sm);
+    cursor: pointer;
+}
+#approve-btn:hover, .approve-btn:hover { background: #15803d !important; }
+
+/* The close control belongs in the top-right corner of the sheet, not the
+   top-left, which is where the default button flow put it. */
+.modal-content > .close-btn {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 2;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    padding: 0 !important;
+    font-size: 20px !important;
+    line-height: 1;
+    color: var(--vf-ink-3) !important;
+    background: none !important;
+    border: none !important;
+    border-radius: var(--vf-r-sm);
+    cursor: pointer;
+    transition: background var(--vf-fast), color var(--vf-fast);
+}
+.modal-content > .close-btn:hover { background: var(--vf-surface-3) !important; color: var(--vf-ink) !important; }
+.modal-content { position: relative; }
+
+/* The step button sits at the end of its tab, right-aligned, looking like
+   the primary action it is. It lives inside the scrolling pane, so it is
+   separated by a rule rather than pinned. */
+.modal-content .next-btn {
+    display: block;
+    margin: 20px 0 4px auto !important;
+    padding: 9px 20px !important;
+    font-family: inherit;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: #fff !important;
+    background: var(--vf-accent) !important;
+    border: 1px solid var(--vf-accent) !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-sm);
+    cursor: pointer;
+    transition: background var(--vf-fast);
+}
+.modal-content .next-btn:hover { background: var(--vf-accent-hover) !important; }
+
+.modal-content .create-btn-container {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--vf-line);
+}
+.modal-content .create-btn-container .create-btn {
+    padding: 9px 22px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: #fff !important;
+    background: var(--vf-accent) !important;
+    border: 1px solid var(--vf-accent) !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-sm);
+}
+.modal-content .create-btn-container .create-btn:hover:not(:disabled) { background: var(--vf-accent-hover) !important; }
+.modal-content .create-btn-container .create-btn:disabled { opacity: .5; }
+
+/* --------------------------------------------------------- the image list */
+.images-list table { width: 100%; border-collapse: collapse; }
+
+.thumbnail-row {
+    cursor: pointer;
+    background: transparent !important;
+    border-bottom: 1px solid var(--vf-line);
+    transition: background var(--vf-fast);
+}
+.thumbnail-row:hover { background: var(--vf-surface-2) !important; }
+.thumbnail-row.selected { background: var(--vf-accent-soft) !important; }
+.thumbnail-row.selected .thumbnail-id { color: var(--vf-accent-hover); font-weight: 600; }
+
+.thumbnail-id {
+    position: relative;
+    width: 44px !important;
+    padding: 8px 8px 8px 20px !important;
+    font-size: 12px !important;
+    font-variant-numeric: tabular-nums;
+    color: var(--vf-ink-3) !important;
+    background: none !important;
+    vertical-align: middle;
+}
+/* The dot carries the status the row background used to shout. */
+.thumbnail-id::before {
+    content: '';
+    position: absolute;
+    left: 8px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 50%;
+    background: var(--row-status, var(--vf-line-strong));
+}
+
+.thumbnail-image { padding: 6px 10px 6px 0 !important; }
+.thumbnail-image img {
+    display: block;
+    width: 100% !important;
+    height: 54px !important;
+    object-fit: cover;
+    border-radius: var(--vf-r-sm) !important;
+    background: var(--vf-surface-3);
+    border: 1px solid var(--vf-line) !important;
+    opacity: 1 !important;
+    transition: border-color var(--vf-fast);
+}
+.thumbnail-row:hover .thumbnail-image img { border-color: var(--vf-line-strong) !important; }
+.thumbnail-row.selected .thumbnail-image img { border-color: var(--vf-accent) !important; }
+
+/* ----------------------------------------------- confidence, right column */
+/* Was a slider running the full height of the window. */
+.ai-options {
+    position: absolute;
+    top: 52px;
+    /* Clear of the tool rail, which is pinned to the right edge. */
+    right: 72px;
+    z-index: 6;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    width: 148px;
+    gap: 10px !important;
+}
+.confidence-slider { flex-direction: column !important; align-items: stretch !important; gap: 6px !important; }
+.confidence-slider label { display: flex; justify-content: space-between; }
+#confidence-slider {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    writing-mode: horizontal-tb !important;
+    width: 100% !important;
+    height: 4px !important;
+    padding: 0 !important;
+    background: var(--vf-line-strong);
+    border-radius: var(--vf-r-pill);
+    cursor: pointer;
+}
+#confidence-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--vf-accent);
+    border: 2px solid #fff;
+    box-shadow: var(--vf-shadow);
+}
+#confidence-slider::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--vf-accent); border: 2px solid #fff; box-shadow: var(--vf-shadow);
+}
+
+/* ------------------------------------------------------ canvas overlays */
+.shortcuts-sidebar { position: absolute; top: 52px; left: 14px; z-index: 6; }
+.image-info { position: relative; z-index: 7; }
+
+/* ----------------------------------------------------- the class search box */
+#class-search-input, .classes-bottom input[type="search"], .classes-bottom input[type="text"] {
+    padding: 7px 11px !important;
+    font-family: inherit;
+    font-size: 13px !important;
+    color: var(--vf-ink) !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line-strong) !important;
+    border-radius: var(--vf-r) !important;
+}
+#class-search-input:focus { outline: none; border-color: var(--vf-accent) !important; box-shadow: var(--vf-ring); }
+
+/* The class bar is a strip, not a scatter of loose controls. */
+.classes-bottom,
+#class-tags-container {
+    padding: 10px 14px;
+    background: var(--vf-surface);
+    border-top: 1px solid var(--vf-line);
+}
+
+/* The class bar: search, chips, and the approve action on one line. */
+.control-panel {
+    display: flex !important;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 16px !important;
+    background: var(--vf-surface) !important;
+    border-top: 1px solid var(--vf-line);
+}
+.control-panel .class-selector { flex: 1 1 auto; min-width: 0; }
+.control-panel #class-tags-container {
+    padding: 0;
+    background: none;
+    border: none;
+    max-height: 64px;
+    overflow-y: auto;
+}
+.control-panel .approve-btn { flex: 0 0 auto; margin-left: auto; }
+
+/* ---------------------------------------------------- project action bar */
+.image-actions, .actions-bar, .toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    background: var(--vf-surface);
+    border-bottom: 1px solid var(--vf-line);
+}
+
+.grid-card {
+    border: 1px solid var(--vf-line) !important;
+    border-radius: var(--vf-r-lg) !important;
+    box-shadow: var(--vf-shadow-sm) !important;
+    overflow: hidden;
+    transition: border-color var(--vf-fast), box-shadow var(--vf-fast), transform var(--vf-fast);
+}
+.grid-card:hover {
+    border-color: var(--vf-line-strong) !important;
+    box-shadow: var(--vf-shadow-md) !important;
+    transform: translateY(-2px);
+}
+.grid-card img { aspect-ratio: 4 / 3; object-fit: cover; }
+
+.image-status {
+    display: inline-block;
+    padding: 2px 9px !important;
+    font-size: 11.5px !important;
+    font-weight: 500;
+    border-radius: var(--vf-r-pill) !important;
+}
+.image-status[data-annotated="true"] { color: var(--vf-success) !important; background: var(--vf-success-soft) !important; }
+.image-status[data-annotated="false"] { color: var(--vf-warning) !important; background: var(--vf-warning-soft) !important; }
+
+/* ---------------------------------------------------------- empty states */
+.projects-grid:empty::after {
+    content: 'No projects yet. Use “Create New Project” to make your first one.';
+    grid-column: 1 / -1;
+    padding: 80px 24px;
+    font-size: 14px;
+    color: var(--vf-ink-3);
+    text-align: center;
+}

@@ -133,10 +133,16 @@ function generateClassTags() {
             const tag = document.createElement('span');
             tag.className = 'class-tag';
             tag.dataset.class = cls;
-            tag.style.backgroundColor = color;
+            // The class colour goes on a swatch rather than flooding the chip:
+            // a row of saturated fills is unreadable, and the colour still has
+            // to be recognisable on the annotation it marks.
+            tag.style.setProperty('--class-colour', color);
             if (isAnnotationLabelHidden(cls)) {
                 tag.classList.add('hidden-class-tag');
             }
+
+            const swatch = document.createElement('span');
+            swatch.className = 'class-tag-swatch';
 
             const label = document.createElement('span');
             label.className = 'class-tag-label';
@@ -173,8 +179,7 @@ function generateClassTags() {
                 drawImage();
             });
 
-            tag.appendChild(label);
-            tag.appendChild(visibilityBtn);
+            tag.append(swatch, label, visibilityBtn);
             container.appendChild(tag);
         });
 
@@ -853,29 +858,6 @@ document.addEventListener('DOMContentLoaded', function() {
         } finally {
             hideLoadingOverlay();
         }
-    });
-
-    const lazyImages = document.querySelectorAll<HTMLElement>('.lazy-load');
-    const observer = new IntersectionObserver((entries, observer) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                const img = entry.target as HTMLImageElement;
-                if (!img.src && img.dataset.src) {
-                    img.src = img.dataset.src;
-                    img.onload = () => img.classList.add('loaded');
-                    img.onerror = () => console.error('Failed to load image:', img.dataset.src);
-                }
-                observer.unobserve(img);
-            }
-        });
-    }, {
-        root: null,
-        rootMargin: '100px',
-        threshold: 0.1
-    });
-
-    lazyImages.forEach(img => {
-        observer.observe(img);
     });
 
     document.querySelectorAll<HTMLElement>('#grid-thumbnails .grid-card img.lazy-load').forEach(img => {

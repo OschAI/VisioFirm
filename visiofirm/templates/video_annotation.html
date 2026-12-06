@@ -910,14 +910,14 @@ body {
                     <span id="frame-count"></span>
                 </div>
                 <div class="timeline-controls">
-                    <button id="export-btn">Export</button>
+                    <button id="export-btn" data-vf-tip="Export">Export</button>
                     <button id="vf-tracker-btn">VFTracker</button>
-                    <button id="first-frame">&lt;&lt;</button>
-                    <button id="prev-frame">|&lt;</button>
-                    <button id="play-pause">&#9654;</button>
-                    <button id="next-frame">&gt;|</button>
-                    <button id="last-frame">&gt;&gt;</button>
-                    <button id="loop-btn" title="Toggle Loop">&#128257;</button>
+                    <button id="first-frame" data-vf-tip="First frame">&lt;&lt;</button>
+                    <button id="prev-frame" data-vf-tip="Previous frame">|&lt;</button>
+                    <button id="play-pause" data-vf-tip="Play / pause">&#9654;</button>
+                    <button id="next-frame" data-vf-tip="Next frame">&gt;|</button>
+                    <button id="last-frame" data-vf-tip="Last frame">&gt;&gt;</button>
+                    <button id="loop-btn" data-vf-tip="Loop" title="Toggle Loop">&#128257;</button>
                     <button id="remove-segment-annotations" title="Remove Segment Annotations">🗑️ Annotations</button>
                     <button id="remove-segment-preannotations" title="Remove Segment Preannotations">🗑️ Preannotations</button>
                 </div>
@@ -932,21 +932,21 @@ body {
 
     <div class="right-controls">
         {% if setup_type != 'Video Segmentation' %}
-            <button class="control-btn" id="rect-mode" title="Draw Rectangle"><img src="/static/img/logos/rect-mode.svg"></button>
+            <button class="control-btn" id="rect-mode" data-vf-tip="Rectangle" title="Draw Rectangle"><img src="/static/img/logos/rect-mode.svg"></button>
         {% endif %}
         {% if setup_type != 'Video Detection' %}
-            <button class="control-btn" id="polygon-mode" title="Draw Polygon"><img src="/static/img/logos/polygon-mode.svg"></button>
+            <button class="control-btn" id="polygon-mode" data-vf-tip="Polygon" title="Draw Polygon"><img src="/static/img/logos/polygon-mode.svg"></button>
         {% endif %}
-        <!-- <button class="control-btn" id="magic-mode" title="One Click Annotation"><img src="/static/img/logos/magic-mode.svg"></button> -->
-        <button class="control-btn" id="select-mode" title="Select Labels"><img src="/static/img/logos/select-mode.svg"></button>
-        <button class="control-btn" id="undo-btn" title="Undo"><img src="/static/img/logos/undo-btn.svg"></button>
-        <button class="control-btn" id="delete-btn" title="Delete"><img src="/static/img/logos/delete-btn.svg"></button>
-        <button class="control-btn" id="duplicate-btn" title="Duplicate"><img src="/static/img/logos/duplicate-btn.svg"></button>
-        <button class="control-btn" id="grid-btn" title="Toggle Grid"><img src="/static/img/logos/grid-btn.svg"></button>
-        <button class="control-btn" id="reset-view" title="Reset View"><img src="/static/img/logos/reset-view.svg"></button>
-        <button class="control-btn" id="zoom-in-btn" title="Zoom In"><img src="/static/img/logos/zoom-in-btn.svg"></button>
-        <button class="control-btn" id="zoom-out-btn" title="Zoom Out"><img src="/static/img/logos/zoom-out-btn.svg"></button>
-        <button class="control-btn" id="save-btn" style="background: rgba(5, 168, 46, 0.8);" title="Save"><img src="/static/img/logos/save-btn.svg"></button>
+        <!-- <button class="control-btn" id="magic-mode" data-vf-tip="One-click (SAM)" title="One Click Annotation"><img src="/static/img/logos/magic-mode.svg"></button> -->
+        <button class="control-btn" id="select-mode" data-vf-tip="Select" title="Select Labels"><img src="/static/img/logos/select-mode.svg"></button>
+        <button class="control-btn vf-group-start" id="undo-btn" data-vf-tip="Undo" title="Undo"><img src="/static/img/logos/undo-btn.svg"></button>
+        <button class="control-btn" id="delete-btn" data-vf-tip="Delete selected" title="Delete"><img src="/static/img/logos/delete-btn.svg"></button>
+        <button class="control-btn" id="duplicate-btn" data-vf-tip="Duplicate" title="Duplicate"><img src="/static/img/logos/duplicate-btn.svg"></button>
+        <button class="control-btn" id="grid-btn" data-vf-tip="Toggle grid" title="Toggle Grid"><img src="/static/img/logos/grid-btn.svg"></button>
+        <button class="control-btn vf-group-start" id="reset-view" data-vf-tip="Reset view" title="Reset View"><img src="/static/img/logos/reset-view.svg"></button>
+        <button class="control-btn" id="zoom-in-btn" data-vf-tip="Zoom in" title="Zoom In"><img src="/static/img/logos/zoom-in-btn.svg"></button>
+        <button class="control-btn" id="zoom-out-btn" data-vf-tip="Zoom out" title="Zoom Out"><img src="/static/img/logos/zoom-out-btn.svg"></button>
+        <button class="control-btn vf-group-start" id="save-btn" data-vf-tip="Save" style="background: rgba(5, 168, 46, 0.8);" title="Save"><img src="/static/img/logos/save-btn.svg"></button>
         <button class="control-btn" id="prev-video-btn" title="Prev Video"><img src="/static/img/logos/prev-image-btn.svg"></button>
         <button class="control-btn" id="next-video-btn" title="Next Video"><img src="/static/img/logos/next-image-btn.svg"></button>
     </div>

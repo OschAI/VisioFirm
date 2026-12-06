@@ -43,7 +43,7 @@ def _depth_out(name: str, repo, record) -> DepthOut:
         max_depth=record.max_depth,
         width=record.width,
         height=record.height,
-        url=media_url(name, "depth", Path(record.path).name),
+        url=media_url(repo.folder, "depth", Path(record.path).name),
     )
 
 

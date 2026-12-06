@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, File, Query, UploadFile, status
 from fastapi.responses import FileResponse
@@ -27,8 +28,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/projects/{name}", tags=["media"])
 
 
-def media_url(project: str, kind: str, filename: str) -> str:
-    return f"/projects/{project}/{kind}/{filename}"
+def media_url(folder: str, kind: str, filename: str) -> str:
+    """A URL for one of a project's files.
+
+    ``folder`` is the directory name, not the display name: a project called
+    "Highway Traffic" lives in ``Highway_Traffic``, and a URL built from the
+    display name 404s on every thumbnail.
+    """
+    return f"/projects/{quote(folder)}/{kind}/{quote(filename)}"
 
 
 @router.get("/images", response_model=list[ImageOut], summary="List images")
@@ -47,7 +54,7 @@ async def list_images(
         ImageOut(
             id=s.image_id,
             filename=Path(s.path).name,
-            url=media_url(name, "images", Path(s.path).name),
+            url=media_url(repo.folder, "images", Path(s.path).name),
             width=sizes[s.image_id].width,
             height=sizes[s.image_id].height,
             annotated=s.annotated,
@@ -164,7 +171,7 @@ def archive_images(
 async def list_videos(name: str, user: CurrentUser, repo: Projects) -> list[VideoOut]:
     return [
         VideoOut(
-            id=v.video_id, name=v.name, url=media_url(name, "videos", Path(v.path).name),
+            id=v.video_id, name=v.name, url=media_url(repo.folder, "videos", Path(v.path).name),
             duration=v.duration, fps=v.fps, frame_count=v.frame_count,
             width=v.width, height=v.height,
         )

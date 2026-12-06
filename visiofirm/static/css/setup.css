@@ -746,16 +746,16 @@
     background-color: #eee;
 }
 
+/* The browser decodes these itself now; the fade used to be driven by a
+   `.loaded` class that an IntersectionObserver added, and without that class
+   the rule left every thumbnail invisible. */
 .lazy-load {
-    opacity: 0;
-    transition: opacity 0.3s ease;
-    width: 100%; /* Ensure consistent sizing */
+    width: 100%;
     height: auto;
-}
-
-.lazy-load.loaded {
     opacity: 1;
+    transition: opacity 200ms ease;
 }
+.lazy-load:not([src]) { opacity: 0; }
 
 @keyframes popIn {
     from {

@@ -16,12 +16,6 @@ export function switchToAnnotationView(imgElement = null) {
     annotationView.classList.remove('hide');
     annotationView.classList.add('show');
 
-    document.querySelectorAll<HTMLElement>('#annotation-view .lazy-load').forEach(img => {
-        if (!(img as HTMLImageElement).src) {
-            (img as HTMLImageElement).src = img.dataset.src;
-        }
-    });
-
     setTimeout(() => {
         annotationView.classList.add('show');
     }, 10);

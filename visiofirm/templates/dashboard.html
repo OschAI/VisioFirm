@@ -8,7 +8,6 @@
     </div>
     <div class="projects-grid">
         {% for project in projects %}
-            <!-- <div class="project-card" data-project="{{ project.name }}" onclick="window.location.href='/annotation/{{ project.name }}'"> -->
             <div class="project-card" data-project="{{ project.name }}">
                 <div class="project-images">
                     {% if project.setup_type and 'Video' in project.setup_type %}
@@ -21,9 +20,9 @@
                         {% endfor %}
                     {% endif %}                </div>
                 <div class="project-info">
-                    <span class="project-name">{{ project.name }}</span>
+                    <span class="project-name" title="{{ project.title or project.name }}">{{ project.title or project.name }}</span>
                     {% if project.org %}<span class="project-org" title="Shared workspace">{{ project.org }}</span>{% endif %}
-                    <button class="menu-btn">⋮</button>
+                    <button class="menu-btn" aria-label="Project actions">⋮</button>
                     <div class="menu-dropdown" style="display: none;">
                         <button class="overview-btn" data-project="{{ project.name }}">Overview</button>
                         {% if project.can_write %}
@@ -33,6 +32,14 @@
                         {% if project.can_delete %}
                         <button class="delete-btn" data-project="{{ project.name }}">Delete</button>
                         {% endif %}
+                    </div>
+                    <div class="project-meta">
+                        <span class="project-type">{{ project.setup_type }}</span>
+                        <span class="project-count">{{ project.annotated }}/{{ project.total }} annotated</span>
+                    </div>
+                    <div class="project-progress" role="progressbar"
+                         aria-valuenow="{{ project.percent }}" aria-valuemin="0" aria-valuemax="100">
+                        <span style="width: {{ project.percent }}%"></span>
                     </div>
                 </div>
             </div>
@@ -53,22 +60,33 @@
             </div>
             <div class="tab-content active" id="settings">
                 <div class="form-group">
-                    <label>Project Name *</label>
+                    <label for="project-name">Project name <span class="req">*</span></label>
                     <input type="text" id="project-name" name="project_name" value="#VisioFirm" required>
                 </div>
                 <div class="form-group" id="project-org-group" style="display: none;">
-                    <label>Workspace</label>
+                    <label for="project-org">Workspace</label>
+                    <span class="vf-hint">Which workspace owns this project. Only you can see
+                        your own; a shared workspace is visible to its members.</span>
                     <select id="project-org" name="project_org"></select>
                 </div>
                 <div class="form-group">
-                    <label>Description</label>
-                    <textarea id="description" name="description"></textarea>
+                    <label for="description">Description</label>
+                    <span class="vf-hint">Optional. Shown on the project card.</span>
+                    <textarea id="description" name="description"
+                              placeholder="What is in this dataset, and what are you labelling it for?"></textarea>
                 </div>
                 <div class="form-group">
-                    <label>Class Names (separate with commas, dots, or semicolons)</label>
-                    <input type="text" id="class-names" name="class_names" placeholder="e.g., e.g., car, truck, person">
+                    <label for="class-names">Classes <span class="req">*</span></label>
+                    <span class="vf-hint">What you will be labelling. Separate them with commas,
+                        dots or semicolons &mdash; the order decides their numbering in a YOLO export.</span>
+                    <input type="text" id="class-names" name="class_names"
+                           placeholder="car, truck, person">
                     <div class="class-suggestions">
-                        <input type="text" id="class-search" placeholder="Search COCO classes...">
+                        <div class="class-suggestions__head">
+                            <span class="class-suggestions__title">Or pick from the 80 COCO classes</span>
+                            <input type="search" id="class-search" class="class-search"
+                                   placeholder="Filter&hellip;" aria-label="Filter COCO classes">
+                        </div>
                         <div id="class-tags" class="class-tags"></div>
                     </div>
                 </div>
@@ -76,37 +94,51 @@
             </div>
             <div class="tab-content" id="setup">
                 <div class="form-group">
-                    <label>Setup *</label>
+                    <label>Annotation type <span class="req">*</span></label>
+                    <span class="vf-hint">This fixes what the editor lets you draw and
+                        which formats you can export to. It cannot be changed later.</span>
                     <div class="setup-choice">
                         <button type="button" class="setup-btn" data-type="Bounding Box">
-                            <video src="/static/img/bb_logo.mp4" class="setup-gif" aria-label="Bounding Box"
+                            <video src="/static/img/bb_logo.mp4" class="setup-gif" aria-hidden="true"
                                  autoplay loop muted playsinline></video>
-                            <span>Bounding Box</span>
+                            <span class="setup-btn__title">Bounding box</span>
+                            <span class="setup-btn__blurb">Axis-aligned rectangles.</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Oriented Bounding Box">
-                            <video src="/static/img/obb_logo.mp4" class="setup-gif" aria-label="Oriented Bounding Box"
+                            <video src="/static/img/obb_logo.mp4" class="setup-gif" aria-hidden="true"
                                  autoplay loop muted playsinline></video>
-                            <span>Oriented Bounding Box</span>
+                            <span class="setup-btn__title">Oriented box</span>
+                            <span class="setup-btn__blurb">Rectangles with a rotation.</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Segmentation">
-                            <video src="/static/img/seg_logo.mp4" class="setup-gif" aria-label="Segmentation"
+                            <video src="/static/img/seg_logo.mp4" class="setup-gif" aria-hidden="true"
                                  autoplay loop muted playsinline></video>
-                            <span>Segmentation</span>
+                            <span class="setup-btn__title">Segmentation</span>
+                            <span class="setup-btn__blurb">Polygon outlines.</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Classification">
-                           <video src="/static/img/classif_logo.mp4" class="setup-gif" aria-label="Classification"
+                           <video src="/static/img/classif_logo.mp4" class="setup-gif" aria-hidden="true"
                                  autoplay loop muted playsinline></video>
-                            <span>Classification</span>
+                            <span class="setup-btn__title">Classification</span>
+                            <span class="setup-btn__blurb">One label per image.</span>
+                        </button>
+                        <button type="button" class="setup-btn" data-type="3D Bounding Box">
+                            <video src="/static/img/box3d_logo.mp4" class="setup-gif" aria-hidden="true"
+                                 autoplay loop muted playsinline></video>
+                            <span class="setup-btn__title">3D bounding box</span>
+                            <span class="setup-btn__blurb">Metric boxes from estimated depth.</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Video Detection">
-                           <video src="/static/img/video_det_logo.mp4" class="setup-gif" aria-label="Video Detection"
+                           <video src="/static/img/video_det_logo.mp4" class="setup-gif" aria-hidden="true"
                                  autoplay loop muted playsinline></video>
-                            <span>Video Detection</span>
+                            <span class="setup-btn__title">Video detection</span>
+                            <span class="setup-btn__blurb">Boxes across frames, with tracking.</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Video Segmentation">
-                           <video src="/static/img/video_seg_logo.mp4" class="setup-gif" aria-label="Video Segmentation"
+                           <video src="/static/img/video_seg_logo.mp4" class="setup-gif" aria-hidden="true"
                                  autoplay loop muted playsinline></video>
-                            <span>Video Segmentation</span>
+                            <span class="setup-btn__title">Video segmentation</span>
+                            <span class="setup-btn__blurb">Polygons across frames.</span>
                         </button>
                     </div>
                     <input type="hidden" id="setup-type" name="setup_type" required>
@@ -214,10 +246,17 @@
         <h2 class="modal-title">Add Classes to <span id="add-classes-project-name" class="project-name-highlight"></span></h2>
         <form id="add-classes-form">
             <div class="form-group">
-                <label class="add-classes-label">New Class Names (separate with commas, dots, or semicolons)</label>
-                <input type="text" id="new-class-names" name="class_names" placeholder="e.g., drone, bicycle, helmet">
+                <label class="add-classes-label" for="new-class-names">New classes</label>
+                <span class="vf-hint">Separate them with commas, dots or semicolons.
+                    Existing classes keep their numbering; these are appended.</span>
+                <input type="text" id="new-class-names" name="class_names"
+                       placeholder="drone, bicycle, helmet">
                 <div class="class-suggestions">
-                    <input type="text" id="new-class-search" placeholder="Search COCO classes...">
+                    <div class="class-suggestions__head">
+                        <span class="class-suggestions__title">Or pick from the 80 COCO classes</span>
+                        <input type="search" id="new-class-search" class="class-search"
+                               placeholder="Filter&hellip;" aria-label="Filter COCO classes">
+                    </div>
                     <div id="new-class-tags" class="class-tags"></div>
                 </div>
                 <p class="existing-classes" id="existing-classes-list" style="margin-top: 10px; font-style: italic; color: #666;"></p>
@@ -344,44 +383,7 @@
 .class-card .status {
     font-weight: bold;
 }
-.class-suggestions {
-    background-color: #3498db4b;
-    margin-top: 10px;
-}
-#class-search {
-    width: 50%;
-    background-color: #6cb0dd3b;
-    height: auto;
-    padding: 8px;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-    margin-bottom: 10px;
-}
-.class-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    max-height: 200px;
-    overflow-y: auto;
-}
-.class-tag {
-    background: #f0f0f0;
-    padding: 6px 12px;
-    border-radius: 12px;
-    cursor: pointer;
-    font-size: 14px;
-    transition: background 0.2s;
-}
-.class-tag:hover {
-    background: #e0e0e0;
-}
-.class-tag.selected {
-    background: #3498db;
-    color: #fff;
-}
-.class-tag.selected:hover {
-    background: #2980b9;
-}
+/* The class picker is styled in theme.css. */
 #overview-modal .modal-content {
     width: 80%;
     max-width: 1000px;
@@ -834,8 +836,8 @@
                     setup_type: setupInput.value,
                     classes: classNames.replace(/[;.]/g, ',').split(',').map(c => c.trim()).filter(Boolean),
                     upload_id: uploadId,
+                    org: document.getElementById('project-org')?.value || null,
                     target_fps: Number(document.getElementById('target_fps')?.value) || 5,
-                    org: document.getElementById('project-org').value || null,
                 });
 
                 progressContainer.innerHTML = '<p>Project created!</p>';
@@ -1080,16 +1082,15 @@
                     return;
                 }
                 const projectName = card.dataset.project;
-                showLoadingOverlay(`Loading ${projectName}...`);
-                try {
-                    await new Promise(resolve => setTimeout(resolve, 100));
-                    window.open(`/annotation/${projectName}`, '_blank');
-                    // Hide the overlay after 2 seconds
-                    setTimeout(hideLoadingOverlay, 2000);
-                } catch (error) {
-                    hideLoadingOverlay();
-                    console.error('Navigation error:', error);
+                const url = `/annotation/${encodeURIComponent(projectName)}`;
+                // Ctrl/Cmd-click opens a new tab, as it does on any link;
+                // a plain click navigates, so the back button still works.
+                if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) {
+                    window.open(url, '_blank');
+                    return;
                 }
+                showLoadingOverlay(`Opening ${projectName}\u2026`);
+                window.location.href = url;
             });
         });
 

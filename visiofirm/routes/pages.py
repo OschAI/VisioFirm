@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from visiofirm.api.deps import open_project
+from visiofirm.api.v1.media import media_url
 from visiofirm.config import PROJECTS_FOLDER, VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS
 from visiofirm.db.accounts import get_account_store
 from visiofirm.errors import AuthenticationFailed, VisioFirmError
@@ -51,7 +52,7 @@ def _recent_media(project: str, is_video: bool) -> list[str]:
     extensions = VALID_VIDEO_EXTENSIONS if is_video else VALID_IMAGE_EXTENSIONS
     files = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in extensions]
     files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-    return [f"/projects/{project}/{folder.name}/{f.name}" for f in files[:RECENT_THUMBNAILS]]
+    return [media_url(project, folder.name, f.name) for f in files[:RECENT_THUMBNAILS]]
 
 
 @router.get("/dashboard/", response_class=HTMLResponse, name="dashboard")
@@ -79,6 +80,17 @@ async def dashboard(request: Request, user: User | None = Depends(current_user_o
         entry["org"] = None if org.personal else org.name
         entry["can_write"] = role.can_write
         entry["can_delete"] = role.can_administer
+
+        # The card says what the project is and how far it has got; before,
+        # it was a title and a strip of thumbnails with no other information.
+        try:
+            stats = open_project(entry["name"], user, write=False).statistics()
+            entry["total"] = stats.total_images
+            entry["annotated"] = stats.annotated_images
+            entry["percent"] = round(100 * stats.annotated_images / stats.total_images) \
+                if stats.total_images else 0
+        except VisioFirmError:
+            entry["total"] = entry["annotated"] = entry["percent"] = 0
         projects.append(entry)
     return templates.TemplateResponse(request, "dashboard.html", {"projects": projects, "user": user})
 
@@ -93,13 +105,16 @@ async def annotation(
     try:
         repo = open_project(project_name, user, write=False)
         info = repo.info()
+        # Media is addressed by folder, not by display name: "Highway Traffic"
+        # lives in Highway_Traffic, and the two must not be confused.
+        folder = repo.folder
 
         if info.setup_type.is_video:
             videos = [
                 {
                     "id": video.video_id,
                     "filename": os.path.basename(video.path),
-                    "url": f"/projects/{project_name}/videos/{os.path.basename(video.path)}",
+                    "url": media_url(folder, "videos", os.path.basename(video.path)),
                     "date": "",
                     "annotated": False,
                     "preannotated": False,
@@ -122,7 +137,7 @@ async def annotation(
             if s.image_id not in sizes:
                 continue
             filename = os.path.basename(s.path)
-            url = f"/projects/{project_name}/images/{filename}"
+            url = media_url(folder, "images", filename)
             images.append({
                 "id": s.image_id,
                 "filename": filename,
