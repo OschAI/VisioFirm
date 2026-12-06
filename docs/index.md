@@ -9,6 +9,7 @@ server behind nginx and PostgreSQL.
 
 | You want to | Read |
 |---|---|
+| Watch rather than read | [Video tutorials](videos.md) |
 | Annotate something today | [Getting started](getting-started.md) |
 | Understand projects, workspaces and roles | [Concepts](concepts.md) |
 | Let a model do the first pass | [AI pre-annotation](guides/pre-annotation.md) |

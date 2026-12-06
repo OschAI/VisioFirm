@@ -42,6 +42,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Concepts: concepts.md
+  - Video tutorials: videos.md
   - Guides:
       - Annotating: guides/annotating.md
       - AI pre-annotation: guides/pre-annotation.md

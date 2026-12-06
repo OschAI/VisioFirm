@@ -858,6 +858,13 @@
                     <div class="image-info">
                         <span class="image-info-text"></span>
                         <span id="annotation-summary" class="annotation-summary">AI: no preannotations</span>
+                        {% if setup_type == '3D Bounding Box' %}
+                        <div class="view-switch" id="view-switch" role="group" aria-label="View mode">
+                            <button type="button" class="view-switch-btn active" data-view="image">Image</button>
+                            <button type="button" class="view-switch-btn" data-view="depth">Depth</button>
+                            <button type="button" class="view-switch-btn" data-view="3d">3D</button>
+                        </div>
+                        {% endif %}
                     </div>
                     <canvas id="labeling-canvas"></canvas>
                     {% if setup_type == '3D Bounding Box' %}
@@ -903,13 +910,6 @@
                         <button class="control-btn" id="delete-btn" data-vf-tip="Delete selected" title="Delete Selected Annotation"><img src="/static/img/logos/delete-btn.svg" alt="Delete Selected Annotation"></button>
                         <button class="control-btn" id="duplicate-btn" data-vf-tip="Duplicate" title="Duplicate Selected Annotation"><img src="/static/img/logos/duplicate-btn.svg" alt="Duplicate Selected Annotation"></button>
                         <button class="control-btn" id="grid-btn" data-vf-tip="Toggle grid" title="Toggle Grid"><img src="/static/img/logos/grid-btn.svg" alt="Toggle Grid"></button>
-                        {% endif %}
-                        {% if setup_type == '3D Bounding Box' %}
-                        <div class="view-switch" id="view-switch" role="group" aria-label="View mode">
-                            <button type="button" class="view-switch-btn active" data-view="image" title="Show the image">Image</button>
-                            <button type="button" class="view-switch-btn" data-view="depth" title="Show the estimated depth map">Depth</button>
-                            <button type="button" class="view-switch-btn" data-view="3d" title="Orbit the scene as a point cloud">3D</button>
-                        </div>
                         {% endif %}
                         <button class="control-btn vf-group-start" id="reset-view" data-vf-tip="Reset view" title="Reset View"><img src="/static/img/logos/reset-view.svg" alt="Reset View"></button>
                         <button class="control-btn" id="zoom-in-btn" data-vf-tip="Zoom in" title="Zoom In"><img src="/static/img/logos/zoom-in-btn.svg" alt="Zoom In"></button>

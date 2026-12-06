@@ -1162,3 +1162,11 @@ label .req { color: var(--vf-danger); font-weight: 600; }
     color: var(--vf-ink-3);
     text-align: center;
 }
+
+/* The view switch rides on the image strip, left of the AI summary. */
+.image-info .view-switch { margin-left: 8px; flex: 0 0 auto; }
+.image-info .annotation-summary { margin-left: auto; }
+
+/* In the 3D view the canvas overlays are about the 2D image, so they go. */
+body:has(#view3d-stage:not(.hide)) .ai-options,
+body:has(#view3d-stage:not(.hide)) .shortcuts-sidebar { display: none !important; }
