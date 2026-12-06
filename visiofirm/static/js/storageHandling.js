@@ -1,10 +1,8 @@
 import { annotationCache } from './globals.js';
 import { setAnnotationCache } from './globals.js';
-
 export function saveCacheToStorage() {
     localStorage.setItem('annotationCache', JSON.stringify(annotationCache));
 }
-
 export function loadCacheFromStorage() {
     const cached = localStorage.getItem('annotationCache');
     if (cached) {
@@ -17,6 +15,7 @@ export function loadCacheFromStorage() {
                 return anno;
             });
         });
-        setAnnotationCache(newCache); 
+        setAnnotationCache(newCache);
     }
 }
+//# sourceMappingURL=storageHandling.js.map

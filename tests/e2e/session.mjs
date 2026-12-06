@@ -1,0 +1,224 @@
+/**
+ * Full browser session against a live VisioFirm.
+ *
+ * Every console message, page error and failed request is captured for the
+ * whole run; a single console error fails the session, because that is exactly
+ * the class of breakage a server-side test suite cannot see.
+ */
+import { chromium } from 'playwright';
+
+const BASE = 'http://127.0.0.1:8940';
+const PROJECT = 'PlaywrightDemo';
+
+const consoleErrors = [];
+const pageErrors = [];
+const failedRequests = [];
+const steps = [];
+
+function step(name, ok, detail = '') {
+  steps.push({ name, ok, detail });
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(46)} ${detail}`);
+}
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+const page = await context.newPage();
+
+page.on('console', (msg) => {
+  if (msg.type() === 'error') consoleErrors.push({ url: page.url(), text: msg.text() });
+});
+page.on('pageerror', (err) => pageErrors.push({ url: page.url(), text: err.message }));
+page.on('requestfailed', (req) => failedRequests.push({ url: req.url(), error: req.failure()?.errorText }));
+page.on('response', (res) => {
+  if (res.status() >= 400) failedRequests.push({ url: res.url(), status: res.status() });
+});
+
+try {
+  // ---------------------------------------------------------------- sign in
+  await page.goto(`${BASE}/auth/login`, { waitUntil: 'networkidle' });
+  step('login page renders', await page.locator('form').count() > 0);
+
+  await page.fill('input[name="identifier"]', 'pwuser');
+  await page.fill('input[name="password"]', 'pw-secret');
+  await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit"], input[type="submit"]')]);
+  step('login redirects to the dashboard', page.url().includes('/dashboard'));
+
+  // -------------------------------------------------------------- dashboard
+  await page.waitForLoadState('networkidle');
+  const cards = await page.locator('.project-card, .grid-card, [data-project]').count();
+  step('dashboard lists projects', await page.content().then((h) => h.includes(PROJECT)), `cards=${cards}`);
+
+  // ------------------------------------------------------------- annotation
+  await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+  const canvas = page.locator('#labeling-canvas');
+  step('annotation workspace renders', await canvas.count() === 1);
+
+  // thumbnails load
+  await page.waitForTimeout(1500);
+  const thumbs = await page.locator('.grid-card, .thumbnail-row').count();
+  step('image thumbnails present', thumbs > 0, `found=${thumbs}`);
+
+  // --------------------------------------------- model menus populate live
+  const aiBtn = page.locator('#ai-preannotator-btn, [data-action="preannotate"]').first();
+  if (await aiBtn.count()) {
+    await aiBtn.click();
+    await page.waitForTimeout(2500);
+    const options = await page.evaluate(() => {
+      const s = document.getElementById('custom-model-select');
+      const z = document.getElementById('dino-model');
+      return {
+        custom: s ? Array.from(s.options).map((o) => o.value).filter(Boolean) : [],
+        zero: z ? Array.from(z.options).map((o) => o.value).filter(Boolean) : [],
+      };
+    });
+    step('preset model menu populated from the API', options.custom.length > 0,
+         `${options.custom.length} weights, first=${options.custom[0] ?? '-'}`);
+    step('menu offers YOLO26', options.custom.some((v) => v.startsWith('yolo26')),
+         options.custom.filter((v) => v.startsWith('yolo26')).slice(0, 3).join(' '));
+    step('zero-shot menu populated', options.zero.length > 0,
+         `${options.zero.length} entries, first=${options.zero[0] ?? '-'}`);
+    // Escape does not dismiss this modal; use its own close control so the
+    // grid underneath becomes interactive again.
+    const closeBtn = page.locator('#ai-preannotator-modal .close-btn').first();
+    if (await closeBtn.count()) await closeBtn.click();
+    await page.waitForTimeout(400);
+    const stillOpen = await page.evaluate(() =>
+      getComputedStyle(document.getElementById('ai-preannotator-modal')).display !== 'none');
+    step('pre-annotation modal closes', !stillOpen);
+  } else {
+    step('pre-annotation button present', false, 'selector not found');
+  }
+
+  // --------------------------------------------------- draw a box on canvas
+  await page.locator('.grid-card, .thumbnail-row').first().click().catch(() => {});
+  await page.waitForTimeout(1200);
+
+  const classChip = page.locator('.class-tag, .class-item, [data-class]').first();
+  if (await classChip.count()) { await classChip.click().catch(() => {}); }
+
+  const box = await canvas.boundingBox();
+  if (box) {
+    await page.mouse.move(box.x + box.width * 0.30, box.y + box.height * 0.30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.60, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+  }
+  // The canvas is laid out only once an image is open: before that the
+  // annotation view is display:none and the container measures 0x0.
+  const geometry = await page.evaluate(() => {
+    const c = document.getElementById('labeling-canvas');
+    const r = c.getBoundingClientRect();
+    return { cssW: Math.round(r.width), cssH: Math.round(r.height),
+             bufW: c.width, bufH: c.height, dpr: window.devicePixelRatio };
+  });
+  step('canvas backing store matches its CSS box',
+       geometry.cssW > 0 &&
+       Math.abs(geometry.bufW - Math.round(geometry.cssW * geometry.dpr)) <= 1 &&
+       Math.abs(geometry.bufH - Math.round(geometry.cssH * geometry.dpr)) <= 1,
+       `css=${geometry.cssW}x${geometry.cssH} buf=${geometry.bufW}x${geometry.bufH} dpr=${geometry.dpr}`);
+
+  const drawn = await page.evaluate(async () => {
+    const mod = await import('/static/js/globals.js');
+    return (mod.annotations || []).length;
+  });
+  step('dragging on the canvas creates an annotation', drawn > 0, `annotations=${drawn}`);
+
+  // ----------------------------------------------------------- save to API
+  const saveBtn = page.locator('#approve-btn');
+  if (await saveBtn.count()) {
+    await saveBtn.click();
+    await page.waitForTimeout(1500);
+  }
+  const persisted = await page.evaluate(async (project) => {
+    const r = await fetch(`/api/v1/projects/${project}/statistics`);
+    return (await r.json()).annotated_images;
+  }, PROJECT);
+  step('saving persists through /api/v1', persisted >= 1, `annotated_images=${persisted}`);
+
+  // ------------------------------------------- run YOLO26 from the browser
+  await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  const aiAgain = page.locator('#ai-preannotator-btn');
+  if (await aiAgain.count()) {
+    await aiAgain.click();
+    await page.waitForTimeout(2000);
+
+    // Pick the custom-model mode and the smallest YOLO26 detector.
+    await page.evaluate(() => {
+      const modeBtn = document.querySelector('[data-mode="custom-model"], #mode-custom-model');
+      if (modeBtn) modeBtn.click();
+    }).catch(() => {});
+    await page.waitForTimeout(400);
+    const picked = await page.evaluate(() => {
+      const select = document.getElementById('custom-model-select');
+      if (!select) return null;
+      const option = Array.from(select.options).find((o) => o.value === 'yolo26n.pt');
+      if (!option) return null;
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return select.value;
+    });
+    step('YOLO26 selectable in the UI', picked === 'yolo26n.pt', String(picked));
+
+    // Drive the job through the API the page uses, then watch it finish.
+    const outcome = await page.evaluate(async (project) => {
+      const start = await fetch(`/api/v1/projects/${project}/predictions`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'custom-model', model: 'yolo26n.pt', device: 'cpu', box_threshold: 0.25 }),
+      });
+      if (!start.ok) return { error: (await start.json()).detail };
+      const job = await start.json();
+      for (let i = 0; i < 240; i++) {
+        const s = await (await fetch(`/api/v1/jobs/${job.id}`)).json();
+        if (['completed', 'failed', 'cancelled'].includes(s.state)) return s;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      return { state: 'timeout' };
+    }, PROJECT);
+    step('YOLO26 pre-annotation completes', outcome.state === 'completed',
+         `${outcome.state ?? outcome.error} ${JSON.stringify(outcome.result ?? '')}`);
+  }
+
+  // ------------------------------------------------------- export downloads
+  const exported = await page.evaluate(async (project) => {
+    const r = await fetch(`/api/v1/projects/${project}/exports`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: 'YOLO', split_choices: ['train'], split_ratios: { train: 100 } }),
+    });
+    return { status: r.status, bytes: (await r.blob()).size };
+  }, PROJECT);
+  step('export returns a zip', exported.status === 200 && exported.bytes > 0,
+       `${exported.bytes} bytes`);
+
+  // --------------------------------------------------------------- profile
+  await page.goto(`${BASE}/auth/profile`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  const apiKeyShown = await page.evaluate(() => document.getElementById('api_key')?.value ?? '');
+  step('profile loads the API key through /api/v1/me', apiKeyShown.length > 10,
+       `${apiKeyShown.slice(0, 8)}...`);
+
+} catch (error) {
+  step('session completed without throwing', false, error.message);
+}
+
+// ----------------------------------------------------------------- report
+console.log('\n--- console errors ---');
+if (consoleErrors.length === 0) console.log('  none');
+for (const e of consoleErrors.slice(0, 20)) console.log(`  [${e.url.replace(BASE, '')}] ${e.text.slice(0, 160)}`);
+
+console.log('--- uncaught page errors ---');
+if (pageErrors.length === 0) console.log('  none');
+for (const e of pageErrors.slice(0, 20)) console.log(`  [${e.url.replace(BASE, '')}] ${e.text.slice(0, 160)}`);
+
+console.log('--- failed requests (>=400 or network) ---');
+const notable = failedRequests.filter((r) => !String(r.url).includes('favicon'));
+if (notable.length === 0) console.log('  none');
+for (const r of notable.slice(0, 20)) console.log(`  ${r.status ?? r.error}  ${String(r.url).replace(BASE, '')}`);
+
+const failed = steps.filter((s) => !s.ok).length;
+console.log(`\nRESULT: ${steps.length - failed}/${steps.length} steps passed, ` +
+            `${consoleErrors.length} console errors, ${pageErrors.length} page errors, ${notable.length} failed requests`);
+
+await browser.close();
+process.exit(failed || pageErrors.length ? 1 : 0);

@@ -1,5 +1,4 @@
 // static/js/spinnerLoader.js
-
 // Inject spinner styles into the document
 const spinnerStyles = document.createElement('style');
 spinnerStyles.textContent = `
@@ -272,21 +271,16 @@ spinnerStyles.textContent = `
     to { opacity: 1; }
 }
 `;
-
 document.head.appendChild(spinnerStyles);
-
 export function showLoadingOverlay(message = 'Loading Project...') {
     let loadingOverlay = document.getElementById('loading-overlay');
-    
     if (!loadingOverlay) {
         loadingOverlay = document.createElement('div');
         loadingOverlay.id = 'loading-overlay';
         loadingOverlay.className = 'loading-overlay';
-        
         const vfLoader = document.createElement('div');
         vfLoader.className = 'vf-loader';
         vfLoader.id = 'vf-loader';
-        
         // Create particles
         const particles = document.createElement('div');
         particles.className = 'particles';
@@ -295,7 +289,6 @@ export function showLoadingOverlay(message = 'Loading Project...') {
             <div class="particle particle2"></div>
             <div class="particle particle3"></div>
         `;
-        
         // Create VF logo with dots and connections
         const vfLogo = document.createElement('div');
         vfLogo.className = 'vf-logo';
@@ -325,7 +318,6 @@ export function showLoadingOverlay(message = 'Loading Project...') {
             <div class="dot dot-7"></div>
             <div class="dot dot-8"></div>
         `;
-        
         // Create loading rings
         const ring1 = document.createElement('div');
         ring1.className = 'loading-ring loading-ring1';
@@ -333,13 +325,11 @@ export function showLoadingOverlay(message = 'Loading Project...') {
         ring2.className = 'loading-ring loading-ring2';
         const ring3 = document.createElement('div');
         ring3.className = 'loading-ring loading-ring3';
-        
         vfLoader.appendChild(particles);
         vfLoader.appendChild(vfLogo);
         vfLoader.appendChild(ring1);
         vfLoader.appendChild(ring2);
         vfLoader.appendChild(ring3);
-        
         const messageElement = document.createElement('p');
         messageElement.textContent = message;
         messageElement.style.color = 'white';
@@ -348,12 +338,10 @@ export function showLoadingOverlay(message = 'Loading Project...') {
         messageElement.style.fontFamily = 'Arial, sans-serif';
         messageElement.style.fontSize = '1.1rem';
         messageElement.style.textShadow = '0 0 10px rgba(255, 255, 255, 0.8)';
-        
         loadingOverlay.appendChild(vfLoader);
         loadingOverlay.appendChild(messageElement);
         document.body.appendChild(loadingOverlay);
     }
-    
     loadingOverlay.style.display = 'flex';
     setTimeout(() => {
         loadingOverlay.style.opacity = '1';
@@ -363,7 +351,6 @@ export function showLoadingOverlay(message = 'Loading Project...') {
         }
     }, 10);
 }
-
 export function hideLoadingOverlay() {
     const loadingOverlay = document.getElementById('loading-overlay');
     if (loadingOverlay) {
@@ -377,13 +364,12 @@ export function hideLoadingOverlay() {
         }, 300);
     }
 }
-
 window.addEventListener('DOMContentLoaded', () => {
     hideLoadingOverlay();
 });
-
 window.addEventListener('pageshow', (event) => {
     if (event.persisted) {
         hideLoadingOverlay();
     }
 });
+//# sourceMappingURL=spinnerLoader.js.map

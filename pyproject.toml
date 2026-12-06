@@ -1,3 +1,33 @@
 [build-system]
 requires = ["setuptools>=42"]
 build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: boots a real server and writes files; deselect with -m 'not slow'",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+exclude = ["visiofirm/db/migrations/versions"]
+
+[tool.ruff.lint]
+# F (pyflakes) and E9 (syntax) are the rules that find real defects; the rest
+# is style this project settles by reading, not by tooling.
+select = ["F", "E9", "B", "UP", "I"]
+ignore = [
+    "B008",  # FastAPI's Depends() default is the framework's own idiom.
+    # Every zip() here walks arrays of the same length by construction, and
+    # strict= would turn a model returning one fewer score into a crash
+    # rather than a dropped detection.
+    "B905",
+    # An intentionally empty hook on an ABC; the docstring says why.
+    "B027",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# PEP 562 lazy exports: the TYPE_CHECKING block exists so type checkers see
+# names that __getattr__ resolves at run time.
+"visiofirm/__init__.py" = ["F401"]

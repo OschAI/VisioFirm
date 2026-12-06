@@ -1,0 +1,151 @@
+"""Typed error hierarchy and the response handlers that render it.
+
+Failures the application raises on purpose carry an HTTP status and a message
+that is safe to show a client.  Anything else is a bug: it is logged with a
+full traceback under a short incident id and the client is told only that id.
+That keeps ``detail=str(e)`` -- which used to leak SQL, filesystem paths and
+stack internals straight into HTTP responses -- out of the API surface while
+leaving every traceback greppable in the logs.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import TYPE_CHECKING, ClassVar
+
+if TYPE_CHECKING:  # pragma: no cover - import-time typing only
+    from fastapi import FastAPI
+
+logger = logging.getLogger(__name__)
+
+
+class VisioFirmError(Exception):
+    """Base class for every deliberate failure.
+
+    ``detail`` is client-facing. ``context`` is structured data for logs and
+    for clients that want to react programmatically; keep secrets out of it.
+    """
+
+    status_code: ClassVar[int] = 500
+    code: ClassVar[str] = "internal_error"
+
+    def __init__(self, detail: str, **context: object) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.context = context
+
+    def as_payload(self) -> dict[str, object]:
+        payload: dict[str, object] = {"error": self.code, "detail": self.detail}
+        if self.context:
+            payload["context"] = self.context
+        return payload
+
+
+class ValidationFailed(VisioFirmError):
+    """Client sent something the domain rejects."""
+
+    status_code = 400
+    code = "invalid_request"
+
+
+class AuthenticationFailed(VisioFirmError):
+    """No credentials, or credentials that do not verify."""
+
+    status_code = 401
+    code = "unauthenticated"
+
+
+class AuthorizationFailed(VisioFirmError):
+    """Authenticated, but not allowed to touch this resource."""
+
+    status_code = 403
+    code = "forbidden"
+
+
+class NotFound(VisioFirmError):
+    """Named resource does not exist."""
+
+    status_code = 404
+    code = "not_found"
+
+
+class Conflict(VisioFirmError):
+    """Request collides with current state (duplicate name, job already running)."""
+
+    status_code = 409
+    code = "conflict"
+
+
+class PayloadTooLarge(VisioFirmError):
+    status_code = 413
+    code = "payload_too_large"
+
+
+class StorageFull(VisioFirmError):
+    status_code = 507
+    code = "insufficient_storage"
+
+
+class InferenceFailed(VisioFirmError):
+    """A model failed to load or to run."""
+
+    status_code = 500
+    code = "inference_failed"
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    """Register the JSON renderers for :class:`VisioFirmError` and for bugs."""
+    from fastapi import Request
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import JSONResponse
+
+    @app.exception_handler(RequestValidationError)
+    async def _handle_invalid_request(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        """Render FastAPI's own validation failures in the envelope above.
+
+        Left alone, these come back as ``{"detail": [ ... ]}`` -- no ``error``
+        code, and ``detail`` a list rather than a sentence. Both clients read
+        ``detail`` as a message, so a rejected field reached the user as a
+        stringified Python list.
+        """
+        problems = [
+            {
+                "field": ".".join(str(part) for part in error.get("loc", ()) if part != "body"),
+                "message": error.get("msg", "invalid value"),
+            }
+            for error in exc.errors()
+        ]
+        summary = problems[0]["message"] if len(problems) == 1 else f"{len(problems)} fields are invalid"
+        if len(problems) == 1 and problems[0]["field"]:
+            summary = f"{problems[0]['field']}: {summary}"
+        logger.warning("invalid_request on %s %s: %s", request.method, request.url.path, problems)
+        return JSONResponse(
+            status_code=422,
+            content={"error": "invalid_request", "detail": summary, "context": {"problems": problems}},
+        )
+
+    @app.exception_handler(VisioFirmError)
+    async def _handle_known(request: Request, exc: VisioFirmError) -> JSONResponse:
+        logger.warning(
+            "%s on %s %s: %s", exc.code, request.method, request.url.path, exc.detail,
+            extra={"context": exc.context},
+        )
+        return JSONResponse(status_code=exc.status_code, content=exc.as_payload())
+
+    @app.exception_handler(Exception)
+    async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
+        incident = uuid.uuid4().hex[:12]
+        logger.exception(
+            "unhandled error [%s] on %s %s", incident, request.method, request.url.path
+        )
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "internal_error",
+                "detail": "An unexpected error occurred. Quote the incident id when reporting it.",
+                "incident": incident,
+            },
+        )

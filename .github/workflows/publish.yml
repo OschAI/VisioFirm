@@ -1,30 +1,58 @@
 name: Publish VisioFirm to PyPI
 
+# Releases are cut by pushing a version tag (v1.3.3), not by branching per
+# version.  The tag is the single source of truth and must match __version__.
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      id-token: write 
-    environment: publish 
+      id-token: write
+    environment: publish
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.10'  
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install build twine
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG=$(python -c "import re, pathlib; print(re.search(r'__version__\s*=\s*[\"\x27]([^\"\x27]+)', pathlib.Path('visiofirm/__init__.py').read_text()).group(1))")
+          echo "tag=$TAG  package=$PKG"
+          if [ "$TAG" != "$PKG" ]; then
+            echo "::error::Tag v$TAG does not match __version__ $PKG in visiofirm/__init__.py"
+            exit 1
+          fi
 
-    - name: Build package
-      run: python -m build
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
-    - name: Publish to PyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Rebuild the front-end and fail if the committed output is stale
+        run: |
+          npm ci
+          npm run build
+          # static/js is generated from static/ts and committed so that a plain
+          # `pip install visiofirm` ships a working UI with no Node toolchain.
+          # A diff here means someone edited the output instead of the source.
+          git diff --exit-code -- visiofirm/static/js \
+            || { echo "::error::visiofirm/static/js is out of date; run 'npm run build' and commit"; exit 1; }
+
+      - name: Build and check distribution
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

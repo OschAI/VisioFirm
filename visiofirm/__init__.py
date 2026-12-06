@@ -1,36 +1,72 @@
-__version__ = '1.3.2'
+"""VisioFirm — fast, mostly-automated annotation for computer vision datasets."""
 
-from .create_app import create_app
-from .projects import (
-    VFProjects,
-    Project, 
-    generate_unique_project_name, 
-    ensure_unique_project_name, 
-    extract_archive, 
-    process_local_data_path,
-    extract_archive
-)
-from .auth_client import (
-    login
-)
+from __future__ import annotations
 
-from .preannotator import VFPreAnnotator
-from .blindtrust import VFBlindTrust
+from typing import TYPE_CHECKING, Any
 
-from .exporter import VFExporter
-from .imagedownloader import VFImageDownloader
-from .imageremover import VFImageRemover
-from .imageplot import VFImagePlot
+__version__ = "1.3.2"
 
-from .config import (
-    get_cache_folder,
-    get_db_path,
-    PROJECTS_FOLDER,
-    WEIGHTS_FOLDER,
-    TMP_FOLDER,
-    VALID_IMAGE_EXTENSIONS,
-    VALID_IMAGE_FORMATS,
-    VALID_VIDEO_EXTENSIONS,
-    VALID_VIDEO_FORMATS,
-    VALID_SETUP_TYPES
-)
+# Importing the API surface eagerly would pull torch, ultralytics and CLIP into
+# every `import visiofirm`, costing seconds and ~1GB of RSS before any work is
+# requested.  PEP 562 lets the heavy names resolve on first touch instead.
+_LAZY_EXPORTS = {
+    "create_app": "visiofirm.create_app",
+    "VFProjects": "visiofirm.projects",
+    "generate_unique_project_name": "visiofirm.projects",
+    "ensure_unique_project_name": "visiofirm.projects",
+    "extract_archive": "visiofirm.projects",
+    "process_local_data_path": "visiofirm.projects",
+    "login": "visiofirm.auth_client",
+    "VFPreAnnotator": "visiofirm.preannotator",
+    "VFBlindTrust": "visiofirm.blindtrust",
+    "VFExporter": "visiofirm.exporter",
+    "VFImageDownloader": "visiofirm.imagedownloader",
+    "VFImageRemover": "visiofirm.imageremover",
+    "VFImagePlot": "visiofirm.imageplot",
+    "Client": "visiofirm.client",
+    "Project": "visiofirm.client",
+    "Job": "visiofirm.client",
+    "Settings": "visiofirm.config",
+    "get_settings": "visiofirm.config",
+}
+
+if TYPE_CHECKING:  # pragma: no cover - import-time typing only
+    from visiofirm.auth_client import login
+    from visiofirm.blindtrust import VFBlindTrust
+    from visiofirm.client import Client, Job, Project
+    from visiofirm.config import Settings, get_settings
+    from visiofirm.create_app import create_app
+    from visiofirm.exporter import VFExporter
+    from visiofirm.imagedownloader import VFImageDownloader
+    from visiofirm.imageplot import VFImagePlot
+    from visiofirm.imageremover import VFImageRemover
+    from visiofirm.preannotator import VFPreAnnotator
+    from visiofirm.projects import (
+        VFProjects,  # noqa: F401
+        ensure_unique_project_name,
+        extract_archive,
+        generate_unique_project_name,
+        process_local_data_path,
+    )
+
+__all__ = ["__version__", *sorted(_LAZY_EXPORTS)]
+
+
+def __getattr__(name: str) -> Any:
+    module_path = _LAZY_EXPORTS.get(name)
+    if module_path is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    value = getattr(import_module(module_path), name)
+    # Importing `visiofirm.create_app` binds the *submodule* to this package as
+    # a side effect, shadowing the function of the same name -- so the first
+    # access returned the function and every later one returned the module.
+    # Caching the resolved object here both fixes that and skips __getattr__
+    # on subsequent lookups.
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return list(__all__)

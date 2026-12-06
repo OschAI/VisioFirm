@@ -1,0 +1,17 @@
+# PostgreSQL overlay. Starts the server *and* points the app at it:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up
+#
+# The profile alone would start Postgres and leave the app on SQLite, which
+# looks like it worked and is not.
+services:
+  visiofirm:
+    environment:
+      - VISIOFIRM_DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-visiofirm}:${POSTGRES_PASSWORD:-visiofirm}@postgres:5432/${POSTGRES_DB:-visiofirm}
+
+  worker:
+    environment:
+      - VISIOFIRM_DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-visiofirm}:${POSTGRES_PASSWORD:-visiofirm}@postgres:5432/${POSTGRES_DB:-visiofirm}
+
+  postgres:
+    profiles: !reset []

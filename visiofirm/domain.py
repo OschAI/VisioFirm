@@ -1,0 +1,399 @@
+"""Internal value objects.
+
+Plain frozen dataclasses, deliberately not pydantic: these never cross the
+process boundary, so they want cheap construction and structural equality
+rather than coercion.  Pydantic models live in ``visiofirm.schemas`` and
+describe what clients send and receive.
+
+:class:`Annotation` in particular replaces four near-identical row-to-dict
+blocks in the old ``models/project.py``; :meth:`Annotation.to_payload` is the
+single definition of the JSON shape the annotation UI consumes.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from enum import StrEnum
+from typing import Any, Self
+
+from visiofirm.errors import ValidationFailed
+
+
+class AnnotationKind(StrEnum):
+    """Geometry carried by a single annotation."""
+
+    RECT = "rect"
+    OBBOX = "obbox"
+    POLYGON = "polygon"
+    CLASSIFICATION = "classification"
+    BOX3D = "box3d"
+
+
+class SetupType(StrEnum):
+    """What a project asks its annotators to produce."""
+
+    BOUNDING_BOX = "Bounding Box"
+    ORIENTED_BOUNDING_BOX = "Oriented Bounding Box"
+    SEGMENTATION = "Segmentation"
+    CLASSIFICATION = "Classification"
+    VIDEO_DETECTION = "Video Detection"
+    VIDEO_SEGMENTATION = "Video Segmentation"
+    BOUNDING_BOX_3D = "3D Bounding Box"
+
+    @property
+    def is_video(self) -> bool:
+        return self in (SetupType.VIDEO_DETECTION, SetupType.VIDEO_SEGMENTATION)
+
+    @property
+    def kind(self) -> AnnotationKind:
+        """The geometry this project stores.
+
+        Replaces the ``if setup_type in ("Bounding Box", "Oriented Bounding
+        Box")`` chains that were repeated throughout the persistence layer.
+        """
+        return _SETUP_KIND[self]
+
+    @property
+    def is_rotated(self) -> bool:
+        return self is SetupType.ORIENTED_BOUNDING_BOX
+
+    @property
+    def is_3d(self) -> bool:
+        return self is SetupType.BOUNDING_BOX_3D
+
+
+_SETUP_KIND: dict[SetupType, AnnotationKind] = {
+    SetupType.BOUNDING_BOX: AnnotationKind.RECT,
+    SetupType.ORIENTED_BOUNDING_BOX: AnnotationKind.OBBOX,
+    SetupType.SEGMENTATION: AnnotationKind.POLYGON,
+    SetupType.CLASSIFICATION: AnnotationKind.CLASSIFICATION,
+    SetupType.VIDEO_DETECTION: AnnotationKind.RECT,
+    SetupType.VIDEO_SEGMENTATION: AnnotationKind.POLYGON,
+    SetupType.BOUNDING_BOX_3D: AnnotationKind.BOX3D,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class BBox:
+    """Axis-aligned box in absolute pixels, ``xywh`` with a positive extent."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+    def __post_init__(self) -> None:
+        if not (self.width > 0 and self.height > 0):
+            raise ValidationFailed(
+                "Bounding box must have a positive extent",
+                width=self.width,
+                height=self.height,
+            )
+
+    @classmethod
+    def from_xyxy(cls, x1: float, y1: float, x2: float, y2: float) -> Self:
+        return cls(float(x1), float(y1), float(x2 - x1), float(y2 - y1))
+
+    @classmethod
+    def from_sequence(cls, values: Sequence[float]) -> Self:
+        if len(values) != 4:
+            raise ValidationFailed("Bounding box needs exactly 4 values", given=len(values))
+        return cls(*(float(v) for v in values))
+
+    @property
+    def xyxy(self) -> tuple[float, float, float, float]:
+        return (self.x, self.y, self.x + self.width, self.y + self.height)
+
+    @property
+    def xywh(self) -> tuple[float, float, float, float]:
+        return (self.x, self.y, self.width, self.height)
+
+    @property
+    def area(self) -> float:
+        return self.width * self.height
+
+    def padded(self, pixels: float, *, bounds: tuple[int, int] | None = None) -> BBox:
+        """Grow on every side, optionally clipped to an ``(width, height)`` image."""
+        x1, y1, x2, y2 = self.x - pixels, self.y - pixels, self.x + self.width + pixels, self.y + self.height + pixels
+        if bounds is not None:
+            max_x, max_y = bounds
+            x1, y1 = max(0.0, x1), max(0.0, y1)
+            x2, y2 = min(float(max_x), x2), min(float(max_y), y2)
+        return BBox.from_xyxy(x1, y1, max(x1 + 1.0, x2), max(y1 + 1.0, y2))
+
+    def clamped(self, width: int, height: int) -> BBox:
+        """Move and shrink until the box sits inside a ``width`` x ``height`` frame.
+
+        A tracker drifts boxes off the edge of the frame over time, and every
+        write-back path had its own four-line copy of this.
+        """
+        x = max(0.0, min(self.x, float(width) - 1.0))
+        y = max(0.0, min(self.y, float(height) - 1.0))
+        return BBox(x, y,
+                    max(1.0, min(self.width, float(width) - x)),
+                    max(1.0, min(self.height, float(height) - y)))
+
+    def iou(self, other: BBox) -> float:
+        ax1, ay1, ax2, ay2 = self.xyxy
+        bx1, by1, bx2, by2 = other.xyxy
+        overlap = max(0.0, min(ax2, bx2) - max(ax1, bx1)) * max(0.0, min(ay2, by2) - max(ay1, by1))
+        union = self.area + other.area - overlap
+        return overlap / union if union > 0 else 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class Polygon:
+    """Closed polygon as a flat ``(x0, y0, x1, y1, ...)`` tuple of pixels."""
+
+    points: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.points) < 6 or len(self.points) % 2:
+            raise ValidationFailed(
+                "Polygon needs an even number of coordinates forming at least 3 points",
+                given=len(self.points),
+            )
+
+    @classmethod
+    def from_flat(cls, values: Sequence[float]) -> Self:
+        return cls(tuple(float(v) for v in values))
+
+    @classmethod
+    def from_pairs(cls, pairs: Sequence[Sequence[float]]) -> Self:
+        return cls(tuple(float(c) for pair in pairs for c in pair[:2]))
+
+    def as_pairs(self) -> list[dict[str, float]]:
+        it = iter(self.points)
+        return [{"x": x, "y": y} for x, y in zip(it, it)]
+
+    @property
+    def bbox(self) -> BBox:
+        xs, ys = self.points[0::2], self.points[1::2]
+        return BBox.from_xyxy(min(xs), min(ys), max(xs), max(ys))
+
+
+@dataclass(frozen=True, slots=True)
+class Box3D:
+    """An oriented 3D box, in metres, in the camera frame.
+
+    The frame is OpenCV's -- +x right, +y down, +z forward -- which is also
+    KITTI's camera frame, so an export is a relabelling rather than a rotation.
+    The centre is the true centre of the box, unlike KITTI's on-disk form,
+    where ``y`` is the bottom face.
+
+    Only yaw is stored. A single view does not constrain roll or pitch, and
+    both KITTI and nuScenes are effectively yaw-only for the same reason; a
+    future lidar mode would add fields rather than reinterpret these.
+    """
+
+    cx: float
+    cy: float
+    cz: float
+    length: float  # along +z, the camera's view direction
+    width: float   # along +x
+    height: float  # along +y
+    yaw: float = 0.0  # radians about the camera's +y (down) axis
+
+    def __post_init__(self) -> None:
+        for name in ("length", "width", "height"):
+            if getattr(self, name) <= 0:
+                raise ValidationFailed("3D box needs a positive extent", field=name)
+        if self.cz <= 0:
+            raise ValidationFailed("3D box must be in front of the camera", cz=self.cz)
+
+    @classmethod
+    def from_values(cls, values: Mapping[str, float]) -> Box3D:
+        return cls(
+            cx=float(values["cx"]), cy=float(values["cy"]), cz=float(values["cz"]),
+            length=float(values["length"]), width=float(values["width"]),
+            height=float(values["height"]), yaw=float(values.get("yaw", 0.0)),
+        )
+
+    def as_values(self) -> dict[str, float]:
+        return {
+            "cx": self.cx, "cy": self.cy, "cz": self.cz,
+            "length": self.length, "width": self.width, "height": self.height,
+            "yaw": self.yaw,
+        }
+
+    @property
+    def volume(self) -> float:
+        return self.length * self.width * self.height
+
+    def corners(self) -> tuple[tuple[float, float, float], ...]:
+        """The eight corners, yaw applied, in the camera frame.
+
+        Order is the four bottom corners then the four top ones, each
+        anticlockwise seen from above, which is what a wireframe wants.
+        """
+        cos, sin = math.cos(self.yaw), math.sin(self.yaw)
+        half_w, half_h, half_l = self.width / 2, self.height / 2, self.length / 2
+        points = []
+        for dy in (half_h, -half_h):          # +y is down, so bottom first
+            for dx, dz in ((-half_w, -half_l), (half_w, -half_l),
+                           (half_w, half_l), (-half_w, half_l)):
+                points.append((
+                    self.cx + dx * cos + dz * sin,
+                    self.cy + dy,
+                    self.cz - dx * sin + dz * cos,
+                ))
+        return tuple(points)
+
+
+@dataclass(frozen=True, slots=True)
+class Annotation:
+    """One label on one image.
+
+    A ``confidence`` of ``None`` means a human drew it; a value means a model
+    proposed it.  That single flag is what used to be two parallel tables'
+    worth of duplicated mapping code.
+    """
+
+    label: str
+    kind: AnnotationKind
+    box: BBox | None = None
+    polygon: Polygon | None = None
+    box3d: Box3D | None = None
+    rotation: float = 0.0
+    confidence: float | None = None
+    annotation_id: int | None = None
+    image_id: int | None = None
+    user_id: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind is AnnotationKind.POLYGON and self.polygon is None:
+            raise ValidationFailed("Polygon annotation requires points", label=self.label)
+        if self.kind in (AnnotationKind.RECT, AnnotationKind.OBBOX) and self.box is None:
+            raise ValidationFailed("Box annotation requires a bbox", label=self.label, kind=self.kind)
+        if self.kind is AnnotationKind.BOX3D and self.box3d is None:
+            raise ValidationFailed("3D annotation requires a 3D box", label=self.label)
+
+    @property
+    def is_prediction(self) -> bool:
+        return self.confidence is not None
+
+    @property
+    def bounds(self) -> BBox | None:
+        """Best available box, deriving one from the polygon when needed."""
+        if self.box is not None:
+            return self.box
+        return self.polygon.bbox if self.polygon is not None else None
+
+    def as_accepted(self, user_id: int | None) -> Annotation:
+        """Promote a model proposal to a human annotation."""
+        return replace(self, confidence=None, user_id=user_id, annotation_id=None)
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, object]) -> Self:
+        """Build from an ``annotations`` row.
+
+        The ``kind`` column is CHECK-constrained by the schema, so unlike the
+        old reader this needs no setup-type argument to guess the geometry.
+        """
+        polygon = None
+        if row["segmentation"]:
+            try:
+                flat = json.loads(row["segmentation"])
+            except (TypeError, json.JSONDecodeError):
+                flat = None
+            if isinstance(flat, list) and len(flat) >= 6:
+                polygon = Polygon.from_flat(flat)
+
+        box3d = None
+        if row.get("box3d"):
+            try:
+                box3d = Box3D.from_values(json.loads(row["box3d"]))
+            except (TypeError, KeyError, json.JSONDecodeError):
+                box3d = None
+
+        box = None
+        if row["width"] is not None and row["height"] is not None:
+            box = BBox(row["x"] or 0.0, row["y"] or 0.0, row["width"], row["height"])
+
+        confidence = row["confidence"]
+        return cls(
+            label=row["label"],
+            kind=AnnotationKind(row["kind"]),
+            box=box,
+            polygon=polygon,
+            box3d=box3d,
+            rotation=float(row["rotation"] or 0.0),
+            confidence=float(confidence) if confidence is not None else None,
+            annotation_id=row["id"],
+            image_id=row["image_id"],
+            user_id=row["user_id"],
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        """JSON shape consumed by the annotation UI.
+
+        This is the single definition of that contract; it reproduces the keys
+        the previous four mapping blocks emitted.
+        """
+        id_key = "preannotation_id" if self.is_prediction else "annotation_id"
+        payload: dict[str, Any] = {
+            id_key: self.annotation_id,
+            "image_id": self.image_id,
+            "type": str(self.kind),
+            "label": self.label,
+            "rotation": self.rotation,
+        }
+        if self.is_prediction:
+            payload["confidence"] = self.confidence
+        if self.box is not None:
+            payload |= {
+                "x": self.box.x,
+                "y": self.box.y,
+                "width": self.box.width,
+                "height": self.box.height,
+                "bbox": list(self.box.xywh),
+            }
+        if self.polygon is not None:
+            payload |= {
+                "segmentation": [list(self.polygon.points)],
+                "points": self.polygon.as_pairs(),
+                "closed": True,
+            }
+        if self.box3d is not None:
+            payload["box3d"] = self.box3d.as_values()
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
+class ImageRecord:
+    image_id: int
+    path: str
+    width: int
+    height: int
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return (self.width, self.height)
+
+
+@dataclass(frozen=True, slots=True)
+class VideoRecord:
+    video_id: int
+    path: str
+    name: str
+    duration: float
+    fps: float
+    frame_count: int
+    width: int
+    height: int
+
+    def timestamp_of(self, frame_number: int) -> float:
+        return frame_number / self.fps if self.fps > 0 else 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class FrameRecord:
+    frame_id: int
+    video_id: int
+    image_id: int
+    frame_number: int
+    subsampled: bool
+    timestamp: float

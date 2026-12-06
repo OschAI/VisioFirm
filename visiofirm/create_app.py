@@ -1,97 +1,172 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Depends, status, Request
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
-from visiofirm.config import PROJECTS_FOLDER
-from visiofirm.models.user import init_db
-from visiofirm.routes.auth import router as auth_router
-from visiofirm.routes.dashboard import router as dashboard_router
-from visiofirm.routes.annotation import router as annotation_router
-from visiofirm.routes.importer import router as import_router
-from visiofirm.security import SECRET_KEY
-from visiofirm.models.user import User
-from visiofirm.routes.dashboard import get_current_user_optional
-import os
+"""The ASGI application: routers, static files, and the project media route."""
+
+from __future__ import annotations
+
+import logging
 import mimetypes
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import quote
 
-# Force MIME type override at module level (fallback, but we'll override in custom class anyway)
-mimetypes.add_type("application/javascript", ".js", strict=True)
-mimetypes.add_type("application/javascript", ".min.js", strict=True)
-mimetypes.add_type("application/javascript", ".mjs", strict=True)
+from fastapi import Depends, FastAPI, Request, status
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
-# Custom StaticFiles to force JS MIME type
-from starlette.staticfiles import StaticFiles as StarletteStaticFiles
-from starlette.responses import FileResponse as StarletteFileResponse
-from starlette.types import Scope, Receive, Send
-import typing
+from visiofirm import __version__
+from visiofirm.api.v1 import router as v1_router
+from visiofirm.config import PROJECTS_FOLDER, get_settings
+from visiofirm.db.accounts import get_account_store
+from visiofirm.errors import NotFound, VisioFirmError, install_error_handlers
+from visiofirm.errortracker import VFSessionTracker
+from visiofirm.migrate import migrate_all
+from visiofirm.models.user import User
+from visiofirm.routes.auth import router as auth_router
+from visiofirm.routes.pages import current_user_optional as get_current_user_optional
+from visiofirm.routes.pages import router as pages_router
+from visiofirm.security import SECRET_KEY, get_current_user_from_cookie
+from visiofirm.services.jobs import create_job_backend
 
-class CustomStaticFiles(StarletteStaticFiles):
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["path"].endswith((".js", ".min.js", ".mjs")):
-            # Temporarily patch guess_type for this request
-            original_guess = mimetypes.guess_type
-            try:
-                mimetypes.guess_type = lambda path, strict=None: ("application/javascript", None)
-                await super().__call__(scope, receive, send)
-            finally:
-                mimetypes.guess_type = original_guess
-        else:
-            await super().__call__(scope, receive, send)
+logger = logging.getLogger(__name__)
+
+# Resolve the system MIME database first, then override: on Windows the
+# registry can map .js to text/plain, and a later implicit mimetypes.init()
+# would otherwise undo these entries.  The previous approach swapped
+# mimetypes.guess_type globally for the duration of each request, which races
+# whenever two static files are served concurrently.
+mimetypes.init()
+for _extension in (".js", ".min.js", ".mjs"):
+    mimetypes.add_type("application/javascript", _extension, strict=True)
 
 app_instance = None
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
-    init_db()
-    yield
+    """Migrate storage, start the job registry, and tear it down cleanly."""
+    settings = get_settings()
+    settings.ensure_layout()
+    # Schema upgrade, layout move and the one-shot import of a pre-1.4 install.
+    # All three no-op once an install is current.
+    migrate_all(settings)
 
-def create_app():
+    app.state.settings = settings
+    # In-process by default; VISIOFIRM_JOB_BACKEND=redis hands work to
+    # separate `visiofirm worker` processes instead.
+    app.state.jobs = create_job_backend(settings)
+
+    # Routes reach for ``request.app.state.tracker``.  Only run.py used to set
+    # it, so serving through any other ASGI entrypoint -- uvicorn directly,
+    # gunicorn, a container -- turned every tracked route into an error.
+    app.state.owns_tracker = False
+    if getattr(app.state, "tracker", None) is None:
+        tracker = VFSessionTracker()
+        tracker.start_session()
+        app.state.tracker = tracker
+        app.state.owns_tracker = True
+
+    try:
+        yield
+    finally:
+        app.state.jobs.shutdown()
+        if app.state.owns_tracker:
+            app.state.tracker.end_session(print_path=False)
+        from visiofirm.db.engine import dispose
+
+        dispose()
+
+
+def create_app() -> FastAPI:
     global app_instance
-    if app_instance is None:
-        app_instance = FastAPI(
-            title="VisioFirm",
-            description="Fast AI-powered image annotation tool",
-            lifespan=lifespan
-        )
-       
-        # Compute paths relative to this module's directory
-        module_dir = os.path.dirname(__file__)
-        templates_dir = os.path.join(module_dir, "templates")
-        static_dir = os.path.join(module_dir, "static")
+    if app_instance is not None:
+        return app_instance
 
-        templates = Jinja2Templates(directory=templates_dir)
-        app_instance.state.templates = templates
-        
-        # Mount with custom class to force JS MIME types
-        app_instance.mount("/static", CustomStaticFiles(directory=static_dir), name="static")
-       
-        # Config
-        app_instance.state.max_content_length = 20 * 1024 * 1024 # 20MB limit
-        app_instance.state.secret_key = SECRET_KEY
-       
-        # Ensure folders
-        os.makedirs(PROJECTS_FOLDER, exist_ok=True)
-       
-        # Include routers (auth first; dashboard next; annotation last)
-        app_instance.include_router(auth_router)
-        app_instance.include_router(dashboard_router)
-        app_instance.include_router(import_router)
-        app_instance.include_router(annotation_router)
-       
-        @app_instance.get("/")
-        async def root(request: Request, current_user: User | None = Depends(get_current_user_optional)):
-            if current_user:
-                return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
-            return RedirectResponse(url="/auth/login", status_code=status.HTTP_303_SEE_OTHER)
-       
-        # Serve project files
-        @app_instance.get("/projects/{filename:path}")
-        async def serve_project_file(filename: str):
-            file_path = os.path.join(PROJECTS_FOLDER, filename)
-            if not os.path.exists(file_path):
-                raise HTTPException(status_code=404, detail="File not found")
-            return FileResponse(file_path)
-   
+    app_instance = FastAPI(
+        title="VisioFirm",
+        description="Fast AI-powered image annotation tool",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/api/v1/docs",
+        redoc_url="/api/v1/redoc",
+        openapi_url="/api/v1/openapi.json",
+    )
+    install_error_handlers(app_instance)
+
+    module_dir = Path(__file__).parent
+    templates = Jinja2Templates(directory=str(module_dir / "templates"))
+    app_instance.state.templates = templates
+    app_instance.mount("/static", StaticFiles(directory=str(module_dir / "static")), name="static")
+
+    app_instance.state.max_content_length = get_settings().max_upload_bytes
+    app_instance.state.secret_key = SECRET_KEY
+
+    os.makedirs(PROJECTS_FOLDER, exist_ok=True)
+
+    app_instance.include_router(v1_router)
+    app_instance.include_router(auth_router)
+    app_instance.include_router(pages_router)
+
+    @app_instance.get("/")
+    async def root(
+        request: Request, current_user: User | None = Depends(get_current_user_optional)
+    ):
+        destination = "/dashboard" if current_user else "/auth/login"
+        return RedirectResponse(url=destination, status_code=status.HTTP_303_SEE_OTHER)
+
+    projects_root = Path(PROJECTS_FOLDER).resolve()
+
+    @app_instance.get("/projects/{filename:path}")
+    async def serve_project_file(
+        request: Request,
+        filename: str,
+        current_user: User = Depends(get_current_user_from_cookie),
+    ):
+        """Serve an image or video out of a project folder.
+
+        Authorisation and path containment happen here regardless of who
+        performs the transfer: with ``media_accel_prefix`` set, nginx does the
+        I/O via X-Accel-Redirect, so the files stay unreachable without a
+        session but never occupy the event loop.
+
+        The path is resolved before containment is checked, so "..", symlinks
+        and percent-encoded separators cannot escape the projects root --
+        unauthenticated GET /projects/../../etc/passwd used to return the file.
+        """
+        try:
+            file_path = (projects_root / filename).resolve()
+            relative = file_path.relative_to(projects_root)
+        except (ValueError, OSError):
+            raise NotFound("File not found", path=filename[:120]) from None
+        if not file_path.is_file():
+            raise NotFound("File not found", path=filename[:120])
+
+        # The first path segment is the project folder; a session alone is not
+        # enough to read another organisation's pixels.
+        try:
+            get_account_store().authorise(relative.parts[0], current_user.id)
+        except VisioFirmError:
+            raise NotFound("File not found", path=filename[:120]) from None
+
+        settings = get_settings()
+        stat = file_path.stat()
+        etag = f'"{int(stat.st_mtime)}-{stat.st_size}"'
+        cache_control = f"private, max-age={settings.media_max_age}"
+
+        # Project media is immutable for the life of a filename, so a
+        # revalidation should cost a 304 rather than the whole file. The
+        # previous handler sent an ETag but never honoured If-None-Match, so
+        # every thumbnail was re-downloaded on every navigation.
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": cache_control})
+
+        headers = {"ETag": etag, "Cache-Control": cache_control}
+        if settings.media_accel_prefix:
+            # Percent-encoded: headers are latin-1, so a raw "café.jpg" would
+            # reach nginx as mojibake and a CJK name would raise outright.
+            target = quote(str(relative))
+            headers["X-Accel-Redirect"] = f"{settings.media_accel_prefix.rstrip('/')}/{target}"
+            return Response(status_code=200, headers=headers)
+        return FileResponse(file_path, headers=headers)
+
     return app_instance

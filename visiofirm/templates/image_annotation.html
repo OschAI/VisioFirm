@@ -647,6 +647,32 @@
         width: min(25%, 760px);
         max-width: min(30%, 760px);
     }
+
+/* ----------------------------------------------------------- 3D view --- */
+.view-switch { display: inline-flex; border: 1px solid #d0d5dd; border-radius: 6px; overflow: hidden; margin-right: 6px; }
+.view-switch-btn { border: none; background: #fff; color: #344054; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.view-switch-btn + .view-switch-btn { border-left: 1px solid #d0d5dd; }
+.view-switch-btn.active { background: #2563eb; color: #fff; }
+.view-switch-btn:disabled { opacity: .5; cursor: progress; }
+
+.view3d-stage { position: absolute; inset: 0; background: #11131a; z-index: 5; }
+.view3d-stage canvas { display: block; width: 100%; height: 100%; }
+.view3d-stage.hide, .view3d-panel.hide { display: none; }
+
+.view3d-panel {
+    position: absolute; top: 48px; right: 12px; z-index: 6; width: 212px;
+    background: rgba(255, 255, 255, .96); border: 1px solid #d0d5dd;
+    border-radius: 8px; padding: 10px; font-size: 12px;
+    box-shadow: 0 6px 20px rgba(16, 24, 40, .18);
+}
+.view3d-panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.view3d-chip { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: #eef2ff; color: #3730a3; }
+.view3d-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.view3d-fields label { display: flex; flex-direction: column; gap: 2px; color: #475467; }
+.view3d-fields input { width: 100%; padding: 3px 5px; border: 1px solid #d0d5dd; border-radius: 4px; font-size: 12px; }
+.view3d-actions { margin-top: 8px; }
+.view3d-actions button { width: 100%; padding: 5px; border: 1px solid #fda29b; background: #fff; color: #b42318; border-radius: 4px; cursor: pointer; }
+.view3d-hint { margin: 8px 0 0; color: #667085; line-height: 1.4; }
 </style>
     <!-- Grid View -->
     <div id="grid-view" class="view-container grid-view">
@@ -841,6 +867,30 @@
                         <span id="annotation-summary" class="annotation-summary">AI: no preannotations</span>
                     </div>
                     <canvas id="labeling-canvas"></canvas>
+                    {% if setup_type == '3D Bounding Box' %}
+                    <!-- The 3D workspace sits over the canvas rather than
+                         beside it: the two show the same image, one lifted. -->
+                    <div id="view3d-stage" class="view3d-stage hide"></div>
+                    <div id="view3d-panel" class="view3d-panel hide">
+                        <div class="view3d-panel-head">
+                            <strong>3D box</strong>
+                            <span id="view3d-label" class="view3d-chip">none selected</span>
+                        </div>
+                        <div class="view3d-fields">
+                            <label>Length <input type="number" id="box3d-length" step="0.05" min="0.05"></label>
+                            <label>Width <input type="number" id="box3d-width" step="0.05" min="0.05"></label>
+                            <label>Height <input type="number" id="box3d-height" step="0.05" min="0.05"></label>
+                            <label>Yaw <input type="number" id="box3d-yaw" step="0.05"></label>
+                            <label>Centre X <input type="number" id="box3d-cx" step="0.05"></label>
+                            <label>Centre Y <input type="number" id="box3d-cy" step="0.05"></label>
+                            <label>Depth Z <input type="number" id="box3d-cz" step="0.05" min="0.05"></label>
+                        </div>
+                        <div class="view3d-actions">
+                            <button type="button" id="box3d-delete">Delete box</button>
+                        </div>
+                        <p class="view3d-hint">Shift-click the cloud to place a box, shift-click a box to select it. Drag to orbit, scroll to zoom.</p>
+                    </div>
+                    {% endif %}
                     <div class="shortcuts-sidebar">
                         <button class="shortcuts-toggle" title="Toggle Shortcuts">
                             <i class="fas fa-keyboard"></i> Shortcuts
@@ -860,6 +910,13 @@
                         <button class="control-btn" id="delete-btn" title="Delete Selected Annotation"><img src="/static/img/logos/delete-btn.svg" alt="Delete Selected Annotation"></button>
                         <button class="control-btn" id="duplicate-btn" title="Duplicate Selected Annotation"><img src="/static/img/logos/duplicate-btn.svg" alt="Duplicate Selected Annotation"></button>
                         <button class="control-btn" id="grid-btn" title="Toggle Grid"><img src="/static/img/logos/grid-btn.svg" alt="Toggle Grid"></button>
+                        {% endif %}
+                        {% if setup_type == '3D Bounding Box' %}
+                        <div class="view-switch" id="view-switch" role="group" aria-label="View mode">
+                            <button type="button" class="view-switch-btn active" data-view="image" title="Show the image">Image</button>
+                            <button type="button" class="view-switch-btn" data-view="depth" title="Show the estimated depth map">Depth</button>
+                            <button type="button" class="view-switch-btn" data-view="3d" title="Orbit the scene as a point cloud">3D</button>
+                        </div>
                         {% endif %}
                         <button class="control-btn" id="reset-view" title="Reset View"><img src="/static/img/logos/reset-view.svg" alt="Reset View"></button>
                         <button class="control-btn" id="zoom-in-btn" title="Zoom In"><img src="/static/img/logos/zoom-in-btn.svg" alt="Zoom In"></button>
@@ -999,7 +1056,8 @@
                         {% endif %}
                         {% if setup_type == "Segmentation" %}
                         <div class="format-card" data-format="MASK">
-                            <img src="/static/img/mask_logo.gif" alt="Pascal VOC Format">
+                            <video src="/static/img/mask_logo.mp4" class="" aria-label="Pascal VOC Format"
+                                 autoplay loop muted playsinline></video>
                             <h4>MASK PNG</h4>
                             <p>PNG mask files with images, for semantic segmentation.</p>
                         </div>
@@ -1144,22 +1202,7 @@
                 <div id="zero-shot-options" class="form-group">
                     <label>Select Open Vocabulary Model</label>
                     <select id="dino-model">
-                        <optgroup label="Grounding Dino">
-                            <option value="tiny">Tiny</option>
-                            <option value="base">Base</option>
-                        </optgroup>
-                        <optgroup label="YOLO-World">
-                            <option value="yolov8s-world.pt">YOLOv8 Small World</option>
-                            <option value="yolov8m-world.pt">YOLOv8 Medium World</option>
-                            <option value="yolov8l-world.pt">YOLOv8 Large World</option>
-                            <option value="yolov8x-world.pt">YOLOv8 Extra Large World</option>
-                        </optgroup>
-                        <optgroup label="YOLO-World v2">
-                            <option value="yolov8s-worldv2.pt">YOLOv8 Small World v2</option>
-                            <option value="yolov8m-worldv2.pt">YOLOv8 Medium World v2</option>
-                            <option value="yolov8l-worldv2.pt">YOLOv8 Large World v2</option>
-                            <option value="yolov8x-worldv2.pt">YOLOv8 Extra Large World v2</option>
-                        </optgroup>
+                        <option value="">Loading models...</option>
                     </select>
                 </div>
                 {% endif %}
@@ -1173,77 +1216,11 @@
                     <div id="custom-model-input-container">
                         <input type="text" id="model-path-input" name="model_path" placeholder="Enter absolute path to .pt model">
                         <div id="custom-model-dropdown">
+                            <!-- Populated from /api/v1/models: the catalogue comes from
+                                 ultralytics' own asset registry, so new families (YOLO26
+                                 and whatever follows) appear without editing this file. -->
                             <select id="custom-model-select">
-                                <option value="">Select Preset Model</option>
-                                <optgroup label="YOLOv5">
-                                    <option value="yolov5nu.pt">YOLOv5 Nano</option>
-                                    <option value="yolov5su.pt">YOLOv5 Small</option>
-                                    <option value="yolov5mu.pt">YOLOv5 Medium</option>
-                                    <option value="yolov5lu.pt">YOLOv5 Large</option>
-                                    <option value="yolov5xu.pt">YOLOv5 Extra Large</option>
-                                    <option value="yolov5n6u.pt">YOLOv5 Nano v6</option>
-                                    <option value="yolov5s6u.pt">YOLOv5 Small v6</option>
-                                    <option value="yolov5m6u.pt">YOLOv5 Medium v6</option>
-                                    <option value="yolov5l6u.pt">YOLOv5 Large v6</option>
-                                    <option value="yolov5x6u.pt">YOLOv5 Extra Large v6</option>
-                                </optgroup>
-                                <optgroup label="YOLOv8">
-                                    <option value="yolov8n.pt">YOLOv8 Nano</option>
-                                    <option value="yolov8s.pt">YOLOv8 Small</option>
-                                    <option value="yolov8m.pt">YOLOv8 Medium</option>
-                                    <option value="yolov8l.pt">YOLOv8 Large</option>
-                                    <option value="yolov8x.pt">YOLOv8 Extra Large</option>
-                                </optgroup>
-                                <optgroup label="YOLOv9">
-                                    <option value="yolov9t.pt">YOLOv9 Tiny</option>
-                                    <option value="yolov9s.pt">YOLOv9 Small</option>
-                                    <option value="yolov9m.pt">YOLOv9 Medium</option>
-                                    <option value="yolov9c.pt">YOLOv9 Compact</option>
-                                    <option value="yolov9e.pt">YOLOv9 Extended</option>
-                                </optgroup>
-                                <optgroup label="YOLOv10">
-                                    <option value="yolov10n.pt">YOLOv10 Nano</option>
-                                    <option value="yolov10s.pt">YOLOv10 Small</option>
-                                    <option value="yolov10m.pt">YOLOv10 Medium</option>
-                                    <option value="yolov10b.pt">YOLOv10 Base</option>
-                                    <option value="yolov10l.pt">YOLOv10 Large</option>
-                                    <option value="yolov10x.pt">YOLOv10 Extra Large</option>
-                                </optgroup>
-                                <optgroup label="YOLOv11">
-                                    <option value="yolo11n.pt">YOLOv11 Nano</option>
-                                    <option value="yolo11s.pt">YOLOv11 Small</option>
-                                    <option value="yolo11m.pt">YOLOv11 Medium</option>
-                                    <option value="yolo11l.pt">YOLOv11 Large</option>
-                                    <option value="yolo11x.pt">YOLOv11 Extra Large</option>
-                                </optgroup>
-                                <optgroup label="YOLOv12">
-                                    <option value="yolo12n.pt">YOLOv12 Nano</option>
-                                    <option value="yolo12s.pt">YOLOv12 Small</option>
-                                    <option value="yolo12m.pt">YOLOv12 Medium</option>
-                                    <option value="yolo12l.pt">YOLOv12 Large</option>
-                                    <option value="yolo12x.pt">YOLOv12 Extra Large</option>
-                                </optgroup>
-                                <optgroup label="RT-DETR">
-                                    <option value="rtdetr-l.pt">RT-DETR Large</option>
-                                    <option value="rtdetr-x.pt">RT-DETR Extra Large</option>
-                                </optgroup>
-                                <optgroup label="YOLO Segmentation">
-                                    <option value="yolo8n-seg.pt">YOLOv8 Nano Seg</option>
-                                    <option value="yolo8s-seg.pt">YOLOv8 Small Seg</option>
-                                    <option value="yolo8m-seg.pt">YOLOv8 Medium Seg</option>
-                                    <option value="yolo8l-seg.pt">YOLOv8 Large Seg</option>
-                                    <option value="yolo8x-seg.pt">YOLOv8 Extra Large Seg</option>
-                                    <option value="yolo11n-seg.pt">YOLOv11 Nano Seg</option>
-                                    <option value="yolo11s-seg.pt">YOLOv11 Small Seg</option>
-                                    <option value="yolo11m-seg.pt">YOLOv11 Medium Seg</option>
-                                    <option value="yolo11l-seg.pt">YOLOv11 Large Seg</option>
-                                    <option value="yolo11x-seg.pt">YOLOv11 Extra Large Seg</option>
-                                    <option value="yolo12n-seg.pt">YOLOv12 Nano Seg</option>
-                                    <option value="yolo12s-seg.pt">YOLOv12 Small Seg</option>
-                                    <option value="yolo12m-seg.pt">YOLOv12 Medium Seg</option>
-                                    <option value="yolo12l-seg.pt">YOLOv12 Large Seg</option>
-                                    <option value="yolo12x-seg.pt">YOLOv12 Extra Large Seg</option>
-                                </optgroup>
+                                <option value="">Loading models...</option>
                             </select>
                         </div>
                     </div>

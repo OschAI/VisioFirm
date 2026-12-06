@@ -145,6 +145,22 @@
         margin-bottom: 20px;
         text-align: center;
     }
+    .workspaces { margin-top: 32px; }
+    .workspaces-hint { color: #6c757d; font-size: 0.9em; margin-bottom: 14px; }
+    .ws-card { border: 1px solid #e3e6ea; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    .ws-head { display: flex; align-items: center; gap: 10px; }
+    .ws-name { margin: 0; font-size: 1.05em; }
+    .ws-badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: #eef0f6; color: #555; }
+    .ws-members { list-style: none; margin: 10px 0 0; padding: 0; }
+    .ws-member { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+    .ws-member-name { font-weight: 600; min-width: 120px; }
+    .ws-member-email { color: #6c757d; flex: 1; }
+    .ws-invite, .ws-create { display: flex; gap: 8px; margin-top: 12px; }
+    .ws-invite input, .ws-create input { flex: 1; padding: 6px 8px; border: 1px solid #ddd; border-radius: 4px; }
+    .ws-role { padding: 5px; border: 1px solid #ddd; border-radius: 4px; }
+    .ws-add, .ws-remove { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; }
+    .ws-add { background: #007bff; color: #fff; }
+    .ws-remove { background: #f1f3f5; color: #c0392b; }
 </style>
 
 <div class="profile-container">
@@ -189,37 +205,34 @@
         </div>
         <button type="submit" class="save-btn">Save Changes</button>
     </form>
-</div>
-<script>
-fetch('/auth/profile_data')
-  .then(response => response.json())
-  .then(data => {
-    if (data.success) {
-      const apiInput = document.getElementById('api_key');
-      apiInput.value = data.api_key || 'No API key generated';
-      apiInput.readOnly = true;
-    }
-  })
-  .catch(error => {
-    console.error('Error loading profile data:', error);
-  });
 
-document.getElementById('regen-btn').addEventListener('click', () => {
-  if (confirm('Regenerate API key? This will invalidate the current one.')) {
-    fetch('/auth/generate_api_key', { method: 'POST' })
-      .then(response => response.json())
-      .then(data => {
-        if (data.success) {
-          document.getElementById('api_key').value = data.api_key;
-          alert('New API key generated!');
-        } else {
-          alert('Failed to generate API key.');
-        }
-      })
-      .catch(error => {
-        console.error('Error:', error);
-        alert('Error regenerating API key.');
-      });
+    <section class="workspaces">
+        <h2>Workspaces</h2>
+        <p class="workspaces-hint">Projects belong to a workspace. Yours is private;
+            create a shared one to annotate with other people on this server.</p>
+        <div id="workspaces"></div>
+    </section>
+</div>
+<script type="module">
+import { api } from '/static/js/api.js';
+import { mountWorkspaces } from '/static/js/workspaces.js';
+
+const apiInput = document.getElementById('api_key');
+
+mountWorkspaces(document.getElementById('workspaces'));
+
+api.me()
+  .then(account => { apiInput.value = account.api_key || 'No API key generated'; apiInput.readOnly = true; })
+  .catch(error => console.error('Could not load profile:', error.message));
+
+document.getElementById('regen-btn').addEventListener('click', async () => {
+  if (!confirm('Regenerate API key? This will invalidate the current one.')) return;
+  try {
+    const { api_key: key } = await api.rotateApiKey();
+    apiInput.value = key;
+    alert('New API key generated.');
+  } catch (error) {
+    alert(`Could not regenerate the API key: ${error.message}`);
   }
 });
 </script>

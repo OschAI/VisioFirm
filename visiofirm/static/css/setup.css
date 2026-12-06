@@ -521,7 +521,7 @@
 .setup-gif {
     width: 100%;
     height: 300px; /* Fixed height for consistency */
-    object-fit: cover; /* Crops the GIF to fit without stretching */
+    object-fit: cover; /* Crops to fit rather than stretching */
     border-radius: 4px; /* Slight rounding for aesthetics */
     display: block;
 }

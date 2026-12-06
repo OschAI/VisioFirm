@@ -1,36 +1,17 @@
-import { 
-    ctx, 
-    setupType, 
-    currentImage,
-    viewport, 
-    annotations, 
-    confidenceThreshold,
-    selectedAnnotation,
-    selectedPointIndex,
-    classColors,
-    gridEnabled,
-    gridSize,
-    canvas,
-    currentAnnotation,
-    isDrawing,
-    isAnnotationLabelHidden
-} from './globals.js';
+import { ctx, setupType, currentImage, viewport, annotations, confidenceThreshold, selectedAnnotation, selectedPointIndex, gridEnabled, gridSize, currentAnnotation, isDrawing, isAnnotationLabelHidden } from './globals.js';
 import { toCanvasCoords } from './annotationCore.js';
 import { getResolvedAnnotationStyle } from './annotationStyles.js';
-
 let hoveredAnnotation = null;
 let dashOffset = 0;
 let neonOffset = 0;
 let lastTimestamp = 0;
-let animationFrameId = null;
 let neonPhase = 0;
-
 export function setHoveredAnnotation(annotation) {
     hoveredAnnotation = annotation;
 }
-
 function animateCanvasEffects(timestamp) {
-    if (!lastTimestamp) lastTimestamp = timestamp;
+    if (!lastTimestamp)
+        lastTimestamp = timestamp;
     const delta = timestamp - lastTimestamp;
     dashOffset = (dashOffset + delta * 0.05) % 40;
     neonOffset += delta * 0.18;
@@ -39,40 +20,37 @@ function animateCanvasEffects(timestamp) {
     if (!isDrawing) {
         drawImage();
     }
-    animationFrameId = requestAnimationFrame(animateCanvasEffects);
+    requestAnimationFrame(animateCanvasEffects);
 }
-
 requestAnimationFrame(animateCanvasEffects);
-
-if (typeof window !== 'undefined') {
-    window.addEventListener('unload', () => {
-        if (animationFrameId) {
-            cancelAnimationFrame(animationFrameId);
-        }
-    });
-}
-
+// No teardown handler: the browser cancels pending animation frames when the
+// document goes away, and `unload` is blocked by Permissions Policy in current
+// Chrome, which logged a violation on every page load.
 export function drawImage() {
-    if (!currentImage) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!currentImage)
+        return;
+    ctx.clearRect(0, 0, viewport.width, viewport.height);
     const drawWidth = currentImage.width * viewport.zoom;
     const drawHeight = currentImage.height * viewport.zoom;
-    if (drawWidth < canvas.width) {
-        viewport.x = (canvas.width - drawWidth) / 2;
-    } else {
-        viewport.x = Math.max(canvas.width - drawWidth, Math.min(0, viewport.x));
+    if (drawWidth < viewport.width) {
+        viewport.x = (viewport.width - drawWidth) / 2;
     }
-    if (drawHeight < canvas.height) {
-        viewport.y = (canvas.height - drawHeight) / 2;
-    } else {
-        viewport.y = Math.max(canvas.height - drawHeight, Math.min(0, viewport.y));
+    else {
+        viewport.x = Math.max(viewport.width - drawWidth, Math.min(0, viewport.x));
+    }
+    if (drawHeight < viewport.height) {
+        viewport.y = (viewport.height - drawHeight) / 2;
+    }
+    else {
+        viewport.y = Math.max(viewport.height - drawHeight, Math.min(0, viewport.y));
     }
     ctx.drawImage(currentImage, viewport.x, viewport.y, drawWidth, drawHeight);
     drawAnnotations();
     if (currentAnnotation) {
         if (currentAnnotation.type === 'rect' || currentAnnotation.type === 'obbox') {
             drawRectAnnotation(currentAnnotation);
-        } else if (currentAnnotation.type === 'polygon') {
+        }
+        else if (currentAnnotation.type === 'polygon') {
             drawPolygonAnnotation(currentAnnotation);
         }
     }
@@ -100,23 +78,20 @@ export function drawImage() {
         drawTooltip(hoveredAnnotation);
     }
 }
-
 function drawAnnotations() {
     annotations
-        .filter(anno => (
-            anno.type !== 'classification' &&
-            (!anno.isPreannotation || (anno.confidence >= confidenceThreshold)) &&
-            !isAnnotationLabelHidden(anno.label)
-        ))
+        .filter(anno => (anno.type !== 'classification' &&
+        (!anno.isPreannotation || (anno.confidence >= confidenceThreshold)) &&
+        !isAnnotationLabelHidden(anno.label)))
         .forEach(anno => {
-            if (anno.type === 'rect' || anno.type === 'obbox') {
-                drawRectAnnotation(anno);
-            } else if (anno.type === 'polygon') {
-                drawPolygonAnnotation(anno);
-            }
-        });
+        if (anno.type === 'rect' || anno.type === 'obbox') {
+            drawRectAnnotation(anno);
+        }
+        else if (anno.type === 'polygon') {
+            drawPolygonAnnotation(anno);
+        }
+    });
 }
-
 function hexToRgb(hex) {
     const safeHex = `${hex}`.trim().slice(0, 7);
     const normalized = safeHex.startsWith('#') ? safeHex.slice(1) : safeHex;
@@ -129,22 +104,18 @@ function hexToRgb(hex) {
         b: parseInt(normalized.slice(4, 6), 16),
     };
 }
-
 function mixWithWhite(hex, ratio = 0.5) {
     const { r, g, b } = hexToRgb(hex);
     const blend = value => Math.round(value + (255 - value) * ratio);
     return `rgb(${blend(r)}, ${blend(g)}, ${blend(b)})`;
 }
-
 function alphaColor(hex, alpha = 1) {
     const { r, g, b } = hexToRgb(hex);
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
-
 function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
-
 function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
     const baseWidth = style.strokeWidth;
     ctx.lineJoin = 'round';
@@ -153,14 +124,12 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
     ctx.strokeStyle = style.strokeColor;
     ctx.shadowBlur = 0;
     ctx.stroke();
-
-    if (!selected) return;
-
+    if (!selected)
+        return;
     const glowStrength = 0.55 + 0.45 * Math.sin(neonPhase);
     const haloColor = alphaColor(style.strokeColor, 0.3 + glowStrength * 0.2);
     const neonColor = mixWithWhite(style.strokeColor, 0.58 + glowStrength * 0.12);
     const neonCore = mixWithWhite(style.strokeColor, 0.82);
-
     ctx.save();
     ctx.shadowColor = haloColor;
     ctx.shadowBlur = 10 + glowStrength * 18;
@@ -168,14 +137,12 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
     ctx.strokeStyle = alphaColor(style.strokeColor, 0.75);
     ctx.stroke();
     ctx.restore();
-
-    if (perimeter <= 0) return;
-
+    if (perimeter <= 0)
+        return;
     const segmentLength = clamp(perimeter * 0.18, 26, 150);
     const gapLength = Math.max(1, perimeter - segmentLength);
     const travelOffset = -(neonOffset % perimeter);
     const oppositeOffset = travelOffset - perimeter / 2;
-
     [travelOffset, oppositeOffset].forEach(offset => {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -187,7 +154,6 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
         ctx.strokeStyle = alphaColor(neonColor, 0.98);
         ctx.stroke();
         ctx.restore();
-
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.setLineDash([segmentLength * 0.72, Math.max(1, perimeter - segmentLength * 0.72)]);
@@ -198,7 +164,6 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
         ctx.strokeStyle = alphaColor(neonCore, 1);
         ctx.stroke();
         ctx.restore();
-
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.setLineDash([segmentLength * 0.34, Math.max(1, perimeter - segmentLength * 0.34)]);
@@ -211,7 +176,6 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
         ctx.restore();
     });
 }
-
 function drawRectAnnotation(anno) {
     ctx.save();
     const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
@@ -219,7 +183,8 @@ function drawRectAnnotation(anno) {
     const centerY = anno.y + anno.height / 2;
     const canvasCenter = toCanvasCoords(centerX, centerY);
     ctx.translate(canvasCenter.x, canvasCenter.y);
-    if (anno.rotation) ctx.rotate(anno.rotation * Math.PI / 180);
+    if (anno.rotation)
+        ctx.rotate(anno.rotation * Math.PI / 180);
     const topLeft = { x: -anno.width * viewport.zoom / 2, y: -anno.height * viewport.zoom / 2 };
     const size = { width: anno.width * viewport.zoom, height: anno.height * viewport.zoom };
     const perimeter = 2 * (size.width + size.height);
@@ -239,9 +204,9 @@ function drawRectAnnotation(anno) {
     }
     ctx.restore();
 }
-
 function drawPolygonAnnotation(anno) {
-    if (!anno.points || anno.points.length < 1) return;
+    if (!anno.points || anno.points.length < 1)
+        return;
     ctx.save();
     const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
     ctx.beginPath();
@@ -271,7 +236,6 @@ function drawPolygonAnnotation(anno) {
     if (style.renderMode === 'outline' || style.renderMode === 'outline_fill' || !anno.closed) {
         strokeCurrentPath(style, { selected: anno === selectedAnnotation, perimeter });
     }
-    
     // Draw points for in-progress polygon
     if (!anno.closed) {
         anno.points.forEach(point => {
@@ -284,7 +248,6 @@ function drawPolygonAnnotation(anno) {
     }
     ctx.restore();
 }
-
 function drawTooltip(anno) {
     ctx.save();
     let x, y;
@@ -294,7 +257,8 @@ function drawTooltip(anno) {
         const canvasCenter = toCanvasCoords(centerX, centerY);
         x = canvasCenter.x - (anno.width * viewport.zoom) / 2;
         y = canvasCenter.y - (anno.height * viewport.zoom) / 2 - 20;
-    } else if (anno.type === 'polygon') {
+    }
+    else if (anno.type === 'polygon') {
         const firstPoint = toCanvasCoords(anno.points[0].x, anno.points[0].y);
         x = firstPoint.x;
         y = firstPoint.y - 20;
@@ -308,7 +272,6 @@ function drawTooltip(anno) {
     ctx.fillText(anno.label, x, y);
     ctx.restore();
 }
-
 function drawSelectionHandles(anno) {
     const shakerRadius = 2;
     const selectedHandleRadius = 14;
@@ -318,7 +281,8 @@ function drawSelectionHandles(anno) {
         const centerY = anno.y + anno.height / 2;
         const canvasCenter = toCanvasCoords(centerX, centerY);
         ctx.translate(canvasCenter.x, canvasCenter.y);
-        if (anno.rotation) ctx.rotate(anno.rotation * Math.PI / 180);
+        if (anno.rotation)
+            ctx.rotate(anno.rotation * Math.PI / 180);
         const halfWidth = anno.width * viewport.zoom / 2;
         const halfHeight = anno.height * viewport.zoom / 2;
         const handles = [
@@ -368,7 +332,8 @@ function drawSelectionHandles(anno) {
             ctx.fill();
         }
         ctx.restore();
-    } else if (anno.type === 'polygon') {
+    }
+    else if (anno.type === 'polygon') {
         ctx.fillStyle = 'red';
         anno.points.forEach((point, index) => {
             const p = toCanvasCoords(point.x, point.y);
@@ -385,10 +350,10 @@ function drawSelectionHandles(anno) {
         });
     }
 }
-
 export function resetView() {
     viewport.zoom = viewport.fitZoom || viewport.minZoom;
-    viewport.x = (canvas.width - currentImage.width * viewport.zoom) / 2;
-    viewport.y = (canvas.height - currentImage.height * viewport.zoom) / 2;
+    viewport.x = (viewport.width - currentImage.width * viewport.zoom) / 2;
+    viewport.y = (viewport.height - currentImage.height * viewport.zoom) / 2;
     drawImage();
 }
+//# sourceMappingURL=annotationDrawing.js.map

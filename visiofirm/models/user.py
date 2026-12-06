@@ -1,129 +1,107 @@
-import sqlite3
-from passlib.context import CryptContext
-from visiofirm.config import get_cache_folder
-import os
-import secrets
+"""Accounts, as the rest of the application sees them.
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+Storage lives in :mod:`visiofirm.db.accounts`; this module is the small
+in-memory shape the routes, the templates and the CLI pass around.
 
-def get_db_path():
-    return os.path.join(get_cache_folder(), 'users.db')
+Both types here are frozen dataclasses on purpose. The account used to be an
+eight-element tuple whose order was documented in a comment, and six call
+sites unpacked it positionally -- including the two that authenticate a
+request, where `row[2]` (the password hash) was skipped by index. Reordering
+one column would have silently signed people in as each other.
+"""
 
-def init_db():
-    db_path = get_db_path()
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                first_name TEXT NOT NULL,
-                last_name TEXT NOT NULL,
-                email TEXT UNIQUE NOT NULL,
-                company TEXT,
-                api_key TEXT UNIQUE
-            )
-        ''')
-        conn.commit()
+from __future__ import annotations
 
-def create_user(first_name, last_name, username, email, password, company):
-    db_path = get_db_path()
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        password_hash = pwd_context.hash(password)
-        try:
-            cursor.execute('''
-                INSERT INTO users (first_name, last_name, username, email, password_hash, company, api_key)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (first_name, last_name, username, email, password_hash, company, None))
-            conn.commit()
-            return True
-        except sqlite3.IntegrityError:
-            return False
-        
-def update_user(user_id, updates):
-    db_path = get_db_path()
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        try:
-            if 'password' in updates:
-                updates['password_hash'] = pwd_context.hash(updates.pop('password'))
-            set_clause = ', '.join(f"{key} = ?" for key in updates)
-            values = list(updates.values()) + [user_id]
-            cursor.execute(f'''
-                UPDATE users
-                SET {set_clause}
-                WHERE id = ?
-            ''', values)
-            conn.commit()
-            return cursor.rowcount > 0
-        except sqlite3.IntegrityError:
-            return False
-        
-def generate_api_key(user_id):
-    db_path = get_db_path()
-    api_key = secrets.token_urlsafe(32)
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        try:
-            cursor.execute('''
-                UPDATE users SET api_key = ? WHERE id = ?
-            ''', (api_key, user_id))
-            conn.commit()
-            return api_key
-        except sqlite3.IntegrityError:
-            return None
-        
-def get_user_by_username(username):
-    db_path = get_db_path()
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute('''
-            SELECT id, username, password_hash, first_name, last_name, email, company, api_key
-            FROM users WHERE username = ?
-        ''', (username,))
-        return cursor.fetchone()
+from dataclasses import dataclass
 
-def get_user_by_email(email):
-    db_path = get_db_path()
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute('''
-            SELECT id, username, password_hash, first_name, last_name, email, company, api_key
-            FROM users WHERE email = ?
-        ''', (email,))
-        return cursor.fetchone()
+from visiofirm.db.accounts import Account, UserUpdate, get_account_store
 
-def get_user_by_id(user_id):
-    db_path = get_db_path()
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute('''
-            SELECT id, username, password_hash, first_name, last_name, email, company, api_key
-            FROM users WHERE id = ?
-        ''', (user_id,))
-        return cursor.fetchone()
 
-def get_user_by_api_key(api_key):
-    db_path = get_db_path()
-    with sqlite3.connect(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute('''
-            SELECT id, username, password_hash, first_name, last_name, email, company, api_key
-            FROM users WHERE api_key = ?
-        ''', (api_key,))
-        return cursor.fetchone()
-    
+@dataclass(frozen=True, slots=True)
 class User:
-    def __init__(self, user_id, username, first_name, last_name, email, company, api_key=None):
-        self.id = user_id
-        self.username = username
-        self.first_name = first_name
-        self.last_name = last_name
-        self.email = email
-        self.company = company
-        self.api_key = api_key
+    """The signed-in account, as routes and templates see it.
+
+    Deliberately narrower than :class:`~visiofirm.db.accounts.Account`: it
+    carries no password hash, so a template cannot render one by accident.
+    """
+
+    id: int
+    username: str
+    first_name: str
+    last_name: str
+    email: str
+    company: str
+    api_key: str | None = None
+
+    @classmethod
+    def of(cls, account: Account) -> User:
+        return cls(
+            id=account.id,
+            username=account.username,
+            first_name=account.first_name,
+            last_name=account.last_name,
+            email=account.email,
+            company=account.company,
+            api_key=account.api_key,
+        )
+
     @property
-    def avatar(self):
+    def avatar(self) -> str:
         return f"{self.first_name[0]}.{self.last_name[0]}" if self.first_name and self.last_name else ""
+
+
+def init_db() -> None:
+    """Bring the database up to date. Safe to call repeatedly."""
+    from visiofirm.db.schema import migrate
+
+    migrate()
+
+
+def create_user(first_name: str, last_name: str, username: str, email: str,
+                password: str, company: str = "") -> bool:
+    """Register an account, returning whether the name and email were free."""
+    return get_account_store().create_user(
+        first_name=first_name, last_name=last_name, username=username,
+        email=email, password=password, company=company,
+    ) is not None
+
+
+def update_user(user_id: int, changes: UserUpdate) -> bool:
+    return get_account_store().update_user(user_id, changes)
+
+
+def generate_api_key(user_id: int) -> str:
+    return get_account_store().rotate_api_key(user_id)
+
+
+def get_user_by_username(username: str) -> Account | None:
+    return get_account_store().by_username(username)
+
+
+def get_user_by_email(email: str) -> Account | None:
+    return get_account_store().by_email(email)
+
+
+def get_user_by_id(user_id: int) -> Account | None:
+    return get_account_store().by_id(user_id)
+
+
+def get_user_by_api_key(api_key: str) -> Account | None:
+    return get_account_store().by_api_key(api_key) if api_key else None
+
+
+def user_initials(user_id: int | None) -> str | None:
+    """Display initials for an annotator, or ``None`` when unknown."""
+    if user_id is None:
+        return None
+    account = get_user_by_id(user_id)
+    if account is None or not account.first_name or not account.last_name:
+        return None
+    return f"{account.first_name[0]}.{account.last_name[0]}"
+
+
+__all__ = [
+    "Account", "User", "UserUpdate", "create_user", "generate_api_key",
+    "get_user_by_api_key", "get_user_by_email", "get_user_by_id",
+    "get_user_by_username", "init_db", "update_user", "user_initials",
+]

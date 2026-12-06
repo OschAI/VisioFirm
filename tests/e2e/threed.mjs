@@ -1,0 +1,160 @@
+/**
+ * The 3D annotation workspace in a real browser.
+ *
+ * Exercises what nothing else can: that three.js loads from the vendored copy,
+ * that a point cloud decodes and renders, that shift-clicking the cloud places
+ * a metric box, and that the box survives a save and a reload.
+ *
+ * Expects `tests/e2e/serve.py` running with a `Yard3D` project.
+ */
+
+import { chromium } from 'playwright';
+
+const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
+const PROJECT = process.env.VF_3D_PROJECT ?? 'Yard3D';
+
+let passed = 0;
+let failed = 0;
+const consoleErrors = [];
+const pageErrors = [];
+
+function step(name, ok, detail = '') {
+    console.log(`${ok ? '  PASS ' : '  FAIL '} ${name.padEnd(52)} ${detail}`);
+    ok ? passed++ : failed++;
+}
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await (await browser.newContext()).newPage();
+page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+page.on('pageerror', (e) => pageErrors.push(
+    `${e.message}\n      ${(e.stack ?? '').split('\n').slice(1, 4).join('\n      ')}`));
+
+await page.goto(`${BASE}/auth/login`);
+await page.fill('input[name="identifier"]', 'pwuser');
+await page.fill('input[name="password"]', 'pw-secret');
+await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit"]')]);
+
+await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+step('3D project opens', await page.locator('#labeling-canvas').count() === 1);
+step('the view switch is present', await page.locator('.view-switch-btn').count() === 3);
+
+await page.locator('#grid-thumbnails .grid-card, .thumbnail-image img').first().click();
+await page.waitForTimeout(1200);
+
+// ----------------------------------------------------------------- depth
+await page.click('.view-switch-btn[data-view="depth"]');
+await page.waitForFunction(
+    () => !document.querySelector('.view-switch-btn[data-view="depth"]').disabled,
+    null, { timeout: 180000 },
+);
+step('depth view becomes active',
+    await page.locator('.view-switch-btn[data-view="depth"]').evaluate(b => b.classList.contains('active')));
+
+const depth = await page.evaluate(async (project) => {
+    const { api } = await import('/static/js/api.js');
+    const images = await api.images.list(project);
+    const name = images[0].filename;
+    const info = await api.depth.get(project, name);
+    return { name, model: info.model, min: info.min_depth, max: info.max_depth, url: info.url };
+}, PROJECT);
+step('a depth map was estimated and cached', depth.max > depth.min,
+    `${depth.model} ${depth.min.toFixed(2)}..${depth.max.toFixed(2)} m`);
+
+const depthResponse = await page.request.get(`${BASE}${depth.url}`);
+step('the depth PNG is served', depthResponse.status() === 200,
+    `${depthResponse.headers()['content-type']}, ${(await depthResponse.body()).length} bytes`);
+
+// ------------------------------------------------------------------- 3D
+await page.click('.view-switch-btn[data-view="3d"]');
+await page.waitForFunction(
+    () => !document.querySelector('.view-switch-btn[data-view="3d"]').disabled,
+    null, { timeout: 180000 },
+);
+await page.waitForTimeout(1500);
+
+step('the 3D stage is visible',
+    await page.locator('#view3d-stage').isVisible()
+    && await page.locator('#view3d-stage canvas').count() === 1);
+
+const cloud = await page.evaluate(async ([project, name]) => {
+    const { api } = await import('/static/js/api.js');
+    const { decodeCloud } = await import('/static/js/view3d.js');
+    const buffer = await api.depth.cloud(project, name, { stride: 2 });
+    const data = decodeCloud(buffer);
+    let zmin = Infinity, zmax = -Infinity;
+    for (let i = 2; i < data.points.length; i += 3) {
+        zmin = Math.min(zmin, data.points[i]); zmax = Math.max(zmax, data.points[i]);
+    }
+    return { count: data.count, fx: data.camera.fx, zmin, zmax, colours: data.colours.length };
+}, [PROJECT, depth.name]);
+step('the point cloud decodes', cloud.count > 1000 && cloud.colours === cloud.count * 3,
+    `${cloud.count} points, fx=${cloud.fx.toFixed(1)}`);
+step('cloud depth is metric and in front of the camera', cloud.zmin > 0 && cloud.zmax > cloud.zmin,
+    `z ${cloud.zmin.toFixed(2)}..${cloud.zmax.toFixed(2)} m`);
+
+const rendered = await page.evaluate(() => {
+    const canvas = document.querySelector('#view3d-stage canvas');
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+    return { width: canvas.width, height: canvas.height, hasContext: gl !== null };
+});
+step('WebGL is rendering the stage', rendered.hasContext && rendered.width > 0,
+    `${rendered.width}x${rendered.height}`);
+
+// --------------------------------------------------------- placing a box
+await page.locator('.class-tag, .classes-bottom td').first().click().catch(() => {});
+const stage = await page.locator('#view3d-stage canvas').boundingBox();
+await page.keyboard.down('Shift');
+await page.mouse.click(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
+await page.keyboard.up('Shift');
+await page.waitForTimeout(400);
+
+const placed = await page.evaluate(() => {
+    const value = (id) => Number(document.getElementById(id)?.value);
+    return {
+        label: document.getElementById('view3d-label')?.textContent,
+        length: value('box3d-length'), width: value('box3d-width'),
+        height: value('box3d-height'), cz: value('box3d-cz'),
+    };
+});
+step('shift-click places a box and fills the panel',
+    Number.isFinite(placed.cz) && placed.cz > 0 && placed.length > 0,
+    `${placed.length}x${placed.width}x${placed.height} m at z=${placed.cz}`);
+
+// Edit it through the panel, which is how a 3D box is adjusted.
+await page.fill('#box3d-length', '4.6');
+await page.dispatchEvent('#box3d-length', 'change');
+await page.fill('#box3d-yaw', '0.4');
+await page.dispatchEvent('#box3d-yaw', 'change');
+await page.waitForTimeout(300);
+
+await page.click('#save-btn');
+await page.waitForTimeout(1500);
+
+const stored = await page.evaluate(async ([project, name]) => {
+    const { api } = await import('/static/js/api.js');
+    const page_ = await api.images.annotations(project, name);
+    return page_.annotations.map(a => ({ type: a.type, label: a.label, box3d: a.box3d }));
+}, [PROJECT, depth.name]);
+step('the 3D box is persisted', stored.length === 1 && stored[0].type === 'box3d',
+    JSON.stringify(stored[0] ?? null));
+step('panel edits reached the server',
+    Math.abs((stored[0]?.box3d?.length ?? 0) - 4.6) < 1e-6
+    && Math.abs((stored[0]?.box3d?.yaw ?? 0) - 0.4) < 1e-6);
+
+await page.reload({ waitUntil: 'networkidle' });
+await page.locator('#grid-thumbnails .grid-card, .thumbnail-image img').first().click();
+await page.waitForTimeout(1000);
+await page.click('.view-switch-btn[data-view="3d"]');
+await page.waitForFunction(
+    () => !document.querySelector('.view-switch-btn[data-view="3d"]').disabled,
+    null, { timeout: 180000 },
+);
+await page.waitForTimeout(800);
+const reloaded = await page.evaluate(() => document.querySelectorAll('#view3d-stage canvas').length);
+step('the 3D view reopens after a reload', reloaded === 1);
+
+console.log(`\n--- console errors ---\n  ${consoleErrors.length ? consoleErrors.join('\n  ') : 'none'}`);
+console.log(`--- uncaught page errors ---\n  ${pageErrors.length ? pageErrors.join('\n  ') : 'none'}`);
+console.log(`\nRESULT: ${passed}/${passed + failed} steps passed, ${consoleErrors.length} console errors, ${pageErrors.length} page errors`);
+await browser.close();
+process.exit(failed || pageErrors.length ? 1 : 0);

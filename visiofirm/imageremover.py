@@ -1,4 +1,3 @@
-# New file: visiofirm/imageremover.py
 """
 VisioFirm Image Remover API Module
 
@@ -17,84 +16,86 @@ Usage:
     success = remover.remove()  # Deletes file/DB entries; returns True if found/deleted
 """
 
-import os
-import sqlite3
 import logging
-from typing import Optional
+from collections.abc import Sequence
 from pathlib import Path
 
-from visiofirm.projects import Project
-# from visiofirm.config import VALID_IMAGE_EXTENSIONS
+from visiofirm.db.repository import ProjectRepository
+from visiofirm.domain import ImageRecord
+from visiofirm.errors import ValidationFailed
 
 logger = logging.getLogger(__name__)
+
+
+def match_image_by_name(images: Sequence[ImageRecord], image_name: str) -> ImageRecord | None:
+    """Find the image a filename refers to, with or without its extension.
+
+    Callers name images the way they see them in the grid, so a stem is
+    enough; an exact filename still wins over a partial one when both match.
+    """
+    wanted = Path(image_name).name.lower()
+    stem = Path(image_name).stem.lower()
+    candidates = [image for image in images if stem in Path(image.path).stem.lower()]
+    exact = next((image for image in candidates if Path(image.path).name.lower() == wanted), None)
+    chosen = exact or (candidates[0] if candidates else None)
+    if chosen is not None and exact is None and len(candidates) > 1:
+        logger.warning("Multiple images match %r; using %s", image_name, chosen.path)
+    return chosen
+
 
 class VFImageRemover:
     """
     API for removing a specific image.
     
     Args:
-        project: Project instance.
+        project: ProjectRepository instance.
         image_id: Optional DB image_id (int; exact match).
         image_name: Optional filename (str; e.g., 'img.jpg' or 'img'; fuzzy by basename).
     """
-    def __init__(self, project: Project, image_id: Optional[int] = None, image_name: Optional[str] = None):
+    def __init__(self, project: ProjectRepository, image_id: int | None = None, image_name: str | None = None):
         if not (image_id or image_name):
-            raise ValueError("Provide either image_id or image_name")
+            raise ValidationFailed("Provide either image_id or image_name")
         if image_id and image_name:
-            raise ValueError("Provide only one: image_id or image_name")
+            raise ValidationFailed("Provide only one: image_id or image_name",
+                                   image_id=image_id, image_name=image_name)
         self.project = project
         self.image_id = image_id
         self.image_name = image_name
-        self.images_path = os.path.join(os.path.dirname(project.db_path), 'images')
+        self.images_path = str(ProjectRepository.of(project).images_dir)
 
-    def _find_image(self) -> tuple[Optional[int], Optional[str]]:
-        """Find image_id and abs_path by id or name."""
-        with sqlite3.connect(self.project.db_path) as conn:
-            cursor = conn.cursor()
-            if self.image_id:
-                cursor.execute('SELECT image_id, absolute_path FROM Images WHERE image_id = ?', (self.image_id,))
-                result = cursor.fetchone()
-                return result[0], result[1] if result else None
-            elif self.image_name:
-                base = Path(self.image_name).stem
-                cursor.execute('SELECT image_id, absolute_path FROM Images WHERE absolute_path LIKE ?', (f'%{base}%',))
-                results = cursor.fetchall()
-                if len(results) == 1:
-                    return results[0][0], results[0][1]
-                elif len(results) > 1:
-                    # Try exact basename match
-                    for img_id, abs_path in results:
-                        if Path(abs_path).name.lower() == self.image_name.lower() or Path(abs_path).stem.lower() == base.lower():
-                            return img_id, abs_path
-                    logger.warning(f"Multiple matches for {self.image_name}; using first")
-                    return results[0][0], results[0][1]
-                return None, None
-        return None, None
+    @property
+    def _repo(self) -> ProjectRepository:
+        return ProjectRepository.of(self.project)
+
+    def _find_image(self) -> tuple[int | None, str | None]:
+        """Locate the image by id or by filename."""
+        repo = self._repo
+        if self.image_id:
+            match = next((i for i in repo.images() if i.image_id == self.image_id), None)
+            return (match.image_id, match.path) if match else (None, None)
+
+        chosen = match_image_by_name(repo.images(), self.image_name)
+        return (chosen.image_id, chosen.path) if chosen else (None, None)
 
     def remove(self) -> bool:
-        """Remove image file and DB entries (annotations, etc.). Returns True if deleted."""
-        img_id, abs_path = self._find_image()
-        if not img_id or not abs_path:
-            logger.warning(f"Image not found: id={self.image_id}, name={self.image_name}")
+        """Delete the image file and its database rows. True when removed.
+
+        Annotations and frames cascade from the foreign keys, which the old
+        implementation had to delete by hand because they were never enforced.
+        """
+        image_id, path = self._find_image()
+        if not image_id or not path:
+            logger.warning("Image not found: id=%s name=%s", self.image_id, self.image_name)
             return False
 
-        try:
-            # Delete file
-            if os.path.exists(abs_path):
-                os.remove(abs_path)
-                logger.info(f"Deleted image file: {abs_path}")
-
-            # Delete DB entries
-            with sqlite3.connect(self.project.db_path) as conn:
-                cursor = conn.cursor()
-                cursor.execute('DELETE FROM Annotations WHERE image_id = ?', (img_id,))
-                cursor.execute('DELETE FROM Preannotations WHERE image_id = ?', (img_id,))
-                cursor.execute('DELETE FROM ReviewedImages WHERE image_id = ?', (img_id,))
-                cursor.execute('DELETE FROM Images WHERE image_id = ?', (img_id,))
-                conn.commit()
-
-            logger.info(f"Deleted image {img_id} ({self.image_name or self.image_id}) from project {self.project.name}")
-            return True
-        except Exception as e:
-            logger.error(f"Error removing image {img_id}: {e}")
-            return False
+        removed = self._repo.delete_image(image_id)
+        if removed:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError as exc:
+                # The row is gone whatever the filesystem says, so the removal
+                # succeeded; a file left behind is a storage problem to chase
+                # in the logs rather than a failure to report to the caller.
+                logger.error("Deleted image %s but could not unlink %s: %s", image_id, path, exc)
+            logger.info("Deleted image %s from project %s", image_id, self.project.name)
+        return removed

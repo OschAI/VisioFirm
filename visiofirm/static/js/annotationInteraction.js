@@ -1,44 +1,12 @@
-import { 
-    canvas,
-    viewport,
-    currentImage,
-    mode,
-    annotations,
-    currentAnnotation,
-    isDrawing,
-    isDragging,
-    startX,
-    startY,
-    selectedAnnotation,
-    selectedPointIndex,
-    isRightClickEditing,
-    setupType,
-    setIsDrawing,
-    setCurrentAnnotation,
-    setIsDragging,
-    setStartX,
-    setStartY,
-    setSelectedAnnotation,
-    setSelectedPointIndex,
-    setIsRightClickEditing,
-    setInitialRotation,
-    isRotating,
-    setIsRotating,
-    selectedClass,
-    updateTagHighlights,
-    confidenceThreshold,
-    isAnnotationLabelHidden
-} from './globals.js';
+import { canvas, viewport, currentImage, mode, annotations, currentAnnotation, isDrawing, isDragging, startX, startY, selectedAnnotation, selectedPointIndex, isRightClickEditing, setupType, setIsDrawing, setCurrentAnnotation, setIsDragging, setStartX, setStartY, setSelectedAnnotation, setSelectedPointIndex, setIsRightClickEditing, setInitialRotation, setInitialCorners, isRotating, setIsRotating, selectedClass, updateTagHighlights, confidenceThreshold, isAnnotationLabelHidden } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation } from './annotationDrawing.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds } from './annotationCore.js';
 import { segmentArea } from './sam.js';
-
 export function getMousePos(canvas, e) {
     const rect = canvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
-
 export function isPointInAnnotation(point, annotation) {
     const imgPoint = toImageCoords(point.x, point.y);
     if (annotation.type === 'rect' || annotation.type === 'obbox') {
@@ -54,31 +22,30 @@ export function isPointInAnnotation(point, annotation) {
         const halfW = annotation.width / 2;
         const halfH = annotation.height / 2;
         return localX >= -halfW && localX <= halfW && localY >= -halfH && localY <= halfH;
-    } else if (annotation.type === 'polygon') {
+    }
+    else if (annotation.type === 'polygon') {
         let inside = false;
         for (let i = 0, j = annotation.points.length - 1; i < annotation.points.length; j = i++) {
             const xi = annotation.points[i].x, yi = annotation.points[i].y;
             const xj = annotation.points[j].x, yj = annotation.points[j].y;
             const intersect = ((yi > imgPoint.y) !== (yj > imgPoint.y)) &&
                 (imgPoint.x < (xj - xi) * (imgPoint.y - yi) / (yj - yi) + xi);
-            if (intersect) inside = !inside;
+            if (intersect)
+                inside = !inside;
         }
         return inside;
     }
     return false;
 }
-
 function isAnnotationVisible(anno) {
-    return (
-        (!anno.isPreannotation || anno.confidence >= confidenceThreshold) &&
-        !isAnnotationLabelHidden(anno.label)
-    );
+    return ((!anno.isPreannotation || anno.confidence >= confidenceThreshold) &&
+        !isAnnotationLabelHidden(anno.label));
 }
-
 export function findSelectedAnnotation(point) {
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
-        if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
+        if (!isAnnotationVisible(annotation))
+            continue; // Skip invisible annotations
         if (annotation.type === 'rect' || annotation.type === 'obbox') {
             const centerX = annotation.x + annotation.width / 2;
             const centerY = annotation.y + annotation.height / 2;
@@ -111,7 +78,7 @@ export function findSelectedAnnotation(point) {
                 return { x, y };
             });
             if (setupType === "Oriented Bounding Box") {
-                const rotationHandle = { x: 0, y: -halfHeight - 20/viewport.zoom };
+                const rotationHandle = { x: 0, y: -halfHeight - 20 / viewport.zoom };
                 const cos = Math.cos(rad);
                 const sin = Math.sin(rad);
                 const rotX = canvasCenter.x + (rotationHandle.x * cos - rotationHandle.y * sin);
@@ -143,7 +110,8 @@ export function findSelectedAnnotation(point) {
                     return annotation;
                 }
             }
-        } else if (annotation.type === 'polygon') {
+        }
+        else if (annotation.type === 'polygon') {
             for (let j = 0; j < annotation.points.length; j++) {
                 const p = toCanvasCoords(annotation.points[j].x, annotation.points[j].y);
                 const distance = Math.sqrt(Math.pow(point.x - p.x, 2) + Math.pow(point.y - p.y, 2));
@@ -158,7 +126,8 @@ export function findSelectedAnnotation(point) {
     }
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
-        if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
+        if (!isAnnotationVisible(annotation))
+            continue; // Skip invisible annotations
         if (isPointInAnnotation(point, annotation)) {
             setSelectedAnnotation(annotation);
             updateTagHighlights();
@@ -168,18 +137,17 @@ export function findSelectedAnnotation(point) {
     }
     return null;
 }
-
 function findHoveredAnnotation(point) {
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
-        if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
+        if (!isAnnotationVisible(annotation))
+            continue; // Skip invisible annotations
         if (isPointInAnnotation(point, annotation)) {
             return annotation;
         }
     }
     return null;
 }
-
 function findClosestPolygonSegment(polygon, point) {
     let minDist = Infinity;
     let closestSegment = -1;
@@ -201,29 +169,26 @@ function findClosestPolygonSegment(polygon, point) {
     }
     return closestSegment;
 }
-
 function pointLineDistance(point, lineStart, lineEnd) {
     const dx = lineEnd.x - lineStart.x;
     const dy = lineEnd.y - lineStart.y;
     const lenSquared = dx * dx + dy * dy;
-    if (lenSquared === 0) return Math.sqrt(Math.pow(point.x - lineStart.x, 2) + Math.pow(point.y - lineStart.y, 2));
+    if (lenSquared === 0)
+        return Math.sqrt(Math.pow(point.x - lineStart.x, 2) + Math.pow(point.y - lineStart.y, 2));
     let t = ((point.x - lineStart.x) * dx + (point.y - lineStart.y) * dy) / lenSquared;
     t = Math.max(0, Math.min(1, t));
     const nearestX = lineStart.x + t * dx;
     const nearestY = lineStart.y + t * dy;
     return Math.sqrt(Math.pow(point.x - nearestX, 2) + Math.pow(point.y - nearestY, 2));
 }
-
 function handleMouseDown(e) {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
-
     if (mode === 'magic' && e.button === 0) {
         const clampedPos = clampToImageBounds(imgPos);
         segmentArea(clampedPos);
         return;
     }
-
     if (e.button === 2 && !e.shiftKey) {
         const clickedAnnotation = findSelectedAnnotation(pos);
         if (clickedAnnotation) {
@@ -236,12 +201,14 @@ function handleMouseDown(e) {
             pushToUndoStack();
             drawImage();
             return;
-        } else if (selectedAnnotation && e.ctrlKey && selectedAnnotation.type === 'polygon') {
+        }
+        else if (selectedAnnotation && e.ctrlKey && selectedAnnotation.type === 'polygon') {
             const segmentIndex = findClosestPolygonSegment(selectedAnnotation, imgPos);
             if (segmentIndex >= 0) {
                 pushToUndoStack();
                 selectedAnnotation.points.splice(segmentIndex + 1, 0, clampToImageBounds(imgPos));
-            } else {
+            }
+            else {
                 pushToUndoStack();
                 selectedAnnotation.points.push(clampToImageBounds(imgPos));
             }
@@ -249,7 +216,6 @@ function handleMouseDown(e) {
             return;
         }
     }
-
     if (e.shiftKey) {
         setIsDragging(true);
         setSelectedAnnotation(null);
@@ -258,7 +224,6 @@ function handleMouseDown(e) {
         setStartY(pos.y - viewport.y);
         return;
     }
-
     if (mode === 'rect' && e.button === 0) {
         setIsDrawing(true);
         const clampedPos = clampToImageBounds(imgPos);
@@ -269,7 +234,8 @@ function handleMouseDown(e) {
                 setStartY(pos.y);
                 return;
             }
-        } else if (e.ctrlKey && e.shiftKey) {
+        }
+        else if (e.ctrlKey && e.shiftKey) {
             const defaultSize = 50;
             const newAnnotation = {
                 type: setupType === "Oriented Bounding Box" ? 'obbox' : 'rect',
@@ -278,7 +244,8 @@ function handleMouseDown(e) {
                 width: defaultSize,
                 height: defaultSize,
                 rotation: 0,
-                label: selectedClass
+                label: selectedClass,
+                isPreannotation: false,
             };
             pushToUndoStack();
             annotations.push(newAnnotation);
@@ -286,7 +253,8 @@ function handleMouseDown(e) {
             setCurrentAnnotation(null);
             setIsDrawing(false);
             drawImage();
-        } else {
+        }
+        else {
             setCurrentAnnotation({
                 type: setupType === "Oriented Bounding Box" ? 'obbox' : 'rect',
                 origX: clampedPos.x,
@@ -296,20 +264,23 @@ function handleMouseDown(e) {
                 width: 0,
                 height: 0,
                 rotation: 0,
-                label: selectedClass
+                label: selectedClass,
+                isPreannotation: false,
             });
         }
     }
-
     else if (mode === 'polygon' && e.button === 0) {
         if (!currentAnnotation) {
             setCurrentAnnotation({
                 type: 'polygon',
                 points: [clampToImageBounds(imgPos)],
                 closed: false,
-                label: selectedClass
+                label: selectedClass,
+                rotation: 0,
+                isPreannotation: false,
             });
-        } else {
+        }
+        else {
             const firstPoint = currentAnnotation.points[0];
             const firstCanvasPoint = toCanvasCoords(firstPoint.x, firstPoint.y);
             if (Math.abs(pos.x - firstCanvasPoint.x) < 10 && Math.abs(pos.y - firstCanvasPoint.y) < 10) {
@@ -320,13 +291,13 @@ function handleMouseDown(e) {
                     updateTagHighlights();
                 }
                 setCurrentAnnotation(null);
-            } else {
+            }
+            else {
                 currentAnnotation.points.push(clampToImageBounds(imgPos));
             }
         }
         drawImage();
     }
-
     else if (mode === 'select' && e.button === 0) {
         const clickedAnnotation = findSelectedAnnotation(pos);
         if (clickedAnnotation) {
@@ -356,7 +327,8 @@ function handleMouseDown(e) {
                 setInitialCorners(imageCorners);
                 setInitialRotation(clickedAnnotation.rotation || 0);
             }
-        } else {
+        }
+        else {
             setSelectedAnnotation(null);
             updateTagHighlights();
             setSelectedPointIndex(-1);
@@ -364,16 +336,13 @@ function handleMouseDown(e) {
         drawImage();
     }
 }
-
 function handleMouseMove(e) {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
-
     // Update hovered annotation for tooltip
     const hovered = findHoveredAnnotation(pos);
     setHoveredAnnotation(hovered);
     drawImage();
-
     if (isRotating && selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
         const center = {
             x: selectedAnnotation.x + selectedAnnotation.width / 2,
@@ -404,24 +373,20 @@ function handleMouseMove(e) {
     else if (isDragging && selectedAnnotation) {
         const dx = (pos.x - startX) / viewport.zoom;
         const dy = (pos.y - startY) / viewport.zoom;
-
         if (isRightClickEditing || mode === 'select') {
             if (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox') {
                 if (selectedPointIndex >= 0) {
                     const clampedPos = clampToImageBounds(imgPos);
-
                     if (setupType === "Oriented Bounding Box") {
                         const centerX = selectedAnnotation.x + selectedAnnotation.width / 2;
                         const centerY = selectedAnnotation.y + selectedAnnotation.height / 2;
                         const rad = (selectedAnnotation.rotation || 0) * Math.PI / 180;
                         const cos = Math.cos(rad);
                         const sin = Math.sin(rad);
-                    
                         const dxMouse = clampedPos.x - centerX;
                         const dyMouse = clampedPos.y - centerY;
                         const localX = dxMouse * cos + dyMouse * sin;
                         const localY = -dxMouse * sin + dyMouse * cos;
-                    
                         const halfW = selectedAnnotation.width / 2;
                         const halfH = selectedAnnotation.height / 2;
                         const corners = [
@@ -430,24 +395,22 @@ function handleMouseMove(e) {
                             { x: halfW, y: halfH },
                             { x: -halfW, y: halfH }
                         ];
-                    
                         let newWidth = selectedAnnotation.width;
                         let newHeight = selectedAnnotation.height;
                         let oppositePoint;
-                    
                         if (selectedPointIndex < 4) {
                             let effectiveIndex;
                             if (selectedPointIndex === 2) {
                                 effectiveIndex = 3;
-                            } else if (selectedPointIndex === 3) {
+                            }
+                            else if (selectedPointIndex === 3) {
                                 effectiveIndex = 2;
-                            } else {
+                            }
+                            else {
                                 effectiveIndex = selectedPointIndex;
                             }
-                    
                             const oppositeIndex = (effectiveIndex + 2) % 4;
                             oppositePoint = corners[oppositeIndex];
-                    
                             switch (effectiveIndex) {
                                 case 0:
                                     newWidth = oppositePoint.x - localX;
@@ -466,12 +429,10 @@ function handleMouseMove(e) {
                                     newHeight = localY - oppositePoint.y;
                                     break;
                             }
-                            
                             newWidth = Math.max(1, newWidth);
                             newHeight = Math.max(1, newHeight);
                             selectedAnnotation.width = newWidth;
                             selectedAnnotation.height = newHeight;
-                            
                             const newHalfW = newWidth / 2;
                             const newHalfH = newHeight / 2;
                             const newCorners = [
@@ -485,10 +446,10 @@ function handleMouseMove(e) {
                             const oppositeGlobalY = oppositePoint.x * sin + oppositePoint.y * cos + centerY;
                             const newCenterX = oppositeGlobalX - (newOppositeCornerLocal.x * cos - newOppositeCornerLocal.y * sin);
                             const newCenterY = oppositeGlobalY - (newOppositeCornerLocal.x * sin + newOppositeCornerLocal.y * cos);
-                    
                             selectedAnnotation.x = newCenterX - newWidth / 2;
                             selectedAnnotation.y = newCenterY - newHeight / 2;
-                        } else {
+                        }
+                        else {
                             switch (selectedPointIndex) {
                                 case 4:
                                     oppositePoint = { x: 0, y: halfH };
@@ -507,15 +468,14 @@ function handleMouseMove(e) {
                                     newWidth = localX - oppositePoint.x;
                                     break;
                             }
-                    
                             if (selectedPointIndex === 4 || selectedPointIndex === 5) {
                                 newHeight = Math.max(1, newHeight);
                                 selectedAnnotation.height = newHeight;
-                            } else {
+                            }
+                            else {
                                 newWidth = Math.max(1, newWidth);
                                 selectedAnnotation.width = newWidth;
                             }
-                    
                             const newHalfW = selectedAnnotation.width / 2;
                             const newHalfH = selectedAnnotation.height / 2;
                             const newEdges = [
@@ -524,26 +484,22 @@ function handleMouseMove(e) {
                                 { x: -newHalfW, y: 0 },
                                 { x: newHalfW, y: 0 }
                             ];
-                            
                             const oppositeEdgeIndex = selectedPointIndex - 4;
                             const newOppositeEdgeLocal = newEdges[oppositeEdgeIndex ^ 1];
-                            
                             const oppositeGlobalX = oppositePoint.x * cos - oppositePoint.y * sin + centerX;
                             const oppositeGlobalY = oppositePoint.x * sin + oppositePoint.y * cos + centerY;
                             const newCenterX = oppositeGlobalX - (newOppositeEdgeLocal.x * cos - newOppositeEdgeLocal.y * sin);
                             const newCenterY = oppositeGlobalY - (newOppositeEdgeLocal.x * sin + newOppositeEdgeLocal.y * cos);
-                    
                             selectedAnnotation.x = newCenterX - newWidth / 2;
                             selectedAnnotation.y = newCenterY - newHeight / 2;
                         }
-                    
                         clampAnnotationToBounds(selectedAnnotation);
-                    } else {
+                    }
+                    else {
                         const initialWidth = selectedAnnotation.width;
                         const initialHeight = selectedAnnotation.height;
                         const initialX = selectedAnnotation.x;
                         const initialY = selectedAnnotation.y;
-
                         switch (selectedPointIndex) {
                             case 0:
                                 selectedAnnotation.x = clampedPos.x;
@@ -580,7 +536,6 @@ function handleMouseMove(e) {
                                 selectedAnnotation.width = Math.max(0, clampedPos.x - initialX);
                                 break;
                         }
-
                         if (selectedAnnotation.width < 0) {
                             selectedAnnotation.x += selectedAnnotation.width;
                             selectedAnnotation.width = Math.abs(selectedAnnotation.width);
@@ -590,15 +545,18 @@ function handleMouseMove(e) {
                             selectedAnnotation.height = Math.abs(selectedAnnotation.height);
                         }
                     }
-                } else {
+                }
+                else {
                     selectedAnnotation.x += dx;
                     selectedAnnotation.y += dy;
                     clampAnnotationToBounds(selectedAnnotation);
                 }
-            } else if (selectedAnnotation.type === 'polygon') {
+            }
+            else if (selectedAnnotation.type === 'polygon') {
                 if (selectedPointIndex >= 0) {
                     selectedAnnotation.points[selectedPointIndex] = clampToImageBounds(imgPos);
-                } else {
+                }
+                else {
                     const xs = selectedAnnotation.points.map(p => p.x);
                     const ys = selectedAnnotation.points.map(p => p.y);
                     const minX = Math.min(...xs);
@@ -607,14 +565,12 @@ function handleMouseMove(e) {
                     const maxY = Math.max(...ys);
                     const bboxWidth = maxX - minX;
                     const bboxHeight = maxY - minY;
-            
                     const newMinX = minX + dx;
                     const newMinY = minY + dy;
                     const clampedMinX = Math.max(0, Math.min(newMinX, currentImage.width - bboxWidth));
                     const clampedMinY = Math.max(0, Math.min(newMinY, currentImage.height - bboxHeight));
                     const adjustedDx = clampedMinX - minX;
                     const adjustedDy = clampedMinY - minY;
-            
                     selectedAnnotation.points = selectedAnnotation.points.map(p => ({
                         x: p.x + adjustedDx,
                         y: p.y + adjustedDy
@@ -624,7 +580,8 @@ function handleMouseMove(e) {
             setStartX(pos.x);
             setStartY(pos.y);
             drawImage();
-        } else if (mode === 'rect' && setupType === "Oriented Bounding Box") {
+        }
+        else if (mode === 'rect' && setupType === "Oriented Bounding Box") {
             const centerX = toCanvasCoords(selectedAnnotation.x + selectedAnnotation.width / 2, selectedAnnotation.y + selectedAnnotation.height / 2).x;
             const centerY = toCanvasCoords(selectedAnnotation.x + selectedAnnotation.width / 2, selectedAnnotation.y + selectedAnnotation.height / 2).y;
             const dx = pos.x - centerX;
@@ -632,7 +589,8 @@ function handleMouseMove(e) {
             selectedAnnotation.rotation = Math.atan2(dy, dx) * 180 / Math.PI + 90;
             drawImage();
         }
-    } else {
+    }
+    else {
         canvas.style.cursor = 'default';
         if (selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
             const centerX = selectedAnnotation.x + selectedAnnotation.width / 2;
@@ -677,14 +635,15 @@ function handleMouseMove(e) {
                 if (distance < 12) {
                     if (j === 0 || j === 1) {
                         canvas.style.cursor = 'ns-resize';
-                    } else {
+                    }
+                    else {
                         canvas.style.cursor = 'ew-resize';
                     }
                     break;
                 }
             }
             if (setupType === "Oriented Bounding Box") {
-                const rotationHandle = { x: 0, y: -halfHeight - 20/viewport.zoom };
+                const rotationHandle = { x: 0, y: -halfHeight - 20 / viewport.zoom };
                 const cos = Math.cos(rad);
                 const sin = Math.sin(rad);
                 const rotX = canvasCenter.x + (rotationHandle.x * cos - rotationHandle.y * sin);
@@ -697,7 +656,6 @@ function handleMouseMove(e) {
         }
     }
 }
-
 function handleMouseUp(e) {
     if (mode === 'rect' && isDrawing && currentAnnotation) {
         if (Math.abs(currentAnnotation.width) > 5 && Math.abs(currentAnnotation.height) > 5) {
@@ -713,7 +671,6 @@ function handleMouseUp(e) {
     setIsRightClickEditing(false);
     setIsRotating(false);
 }
-
 function handleWheel(e) {
     e.preventDefault();
     const pos = getMousePos(canvas, e);
@@ -725,7 +682,6 @@ function handleWheel(e) {
     viewport.zoom = newZoom;
     drawImage();
 }
-
 export function initAnnotationInteraction() {
     if (!canvas) {
         console.error('Canvas not initialized. Call initGlobals() first.');
@@ -737,3 +693,4 @@ export function initAnnotationInteraction() {
     canvas.addEventListener('wheel', handleWheel);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+//# sourceMappingURL=annotationInteraction.js.map

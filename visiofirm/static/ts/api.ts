@@ -1,0 +1,292 @@
+import type {
+    Account, Annotation, AnnotationFileSummary, AnnotationPage, DeviceInfo, FrameSummary,
+    Camera, DepthInfo, ImageSummary, ImportResult, JobStatus, Member, ModelCatalog,
+    Organisation, ProjectDetail,
+    ProjectStatistics, ProjectSummary, Role, UploadStatus, VideoSummary, WireAnnotation,
+} from './types.js';
+
+/**
+ * The only module that talks to the server.
+ *
+ * Everything goes through `/api/v1`, so the wire format is described once
+ * rather than re-derived at every call site. It is also where the two
+ * annotation shapes meet: the server speaks bboxes and flat polygon rings, the
+ * canvas works in discrete coordinates because that is what hit-testing and
+ * dragging need.
+ */
+
+const BASE = '/api/v1';
+
+interface RequestOptions {
+    json?: unknown;
+    form?: FormData;
+    query?: Record<string, string | number | boolean | undefined | null>;
+}
+
+/** Raise the server's message rather than a bare status code. */
+async function send(method: string, path: string, options: RequestOptions = {}): Promise<Response> {
+    const url = new URL(BASE + path, window.location.origin);
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+        if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+    }
+
+    const init: RequestInit = { method, headers: {} };
+    if (options.json !== undefined) {
+        init.headers = { 'Content-Type': 'application/json' };
+        init.body = JSON.stringify(options.json);
+    } else if (options.form !== undefined) {
+        init.body = options.form;
+    }
+
+    const response = await fetch(url, init);
+    if (response.ok) return response;
+
+    let detail = response.statusText;
+    try {
+        const body = await response.json();
+        detail = body.detail || detail;
+        if (body.incident) detail += ` (incident ${body.incident})`;
+    } catch {
+        // A non-JSON error body still leaves the status text worth reporting.
+    }
+    throw new Error(detail);
+}
+
+async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+    const response = await send(method, path, options);
+    return response.status === 204 ? (null as T) : (response.json() as Promise<T>);
+}
+
+// ---------------------------------------------------------------- annotations
+
+export function fromServer(annotation: WireAnnotation, isPrediction = false): Annotation {
+    const out: Annotation = {
+        id: annotation.id,
+        image_id: annotation.image_id,
+        type: annotation.type,
+        label: annotation.label,
+        rotation: annotation.rotation || 0,
+        isPreannotation: isPrediction,
+    };
+    if (isPrediction && annotation.confidence !== null) out.confidence = annotation.confidence;
+
+    if (annotation.bbox) {
+        const [x, y, width, height] = annotation.bbox;
+        Object.assign(out, { x, y, width, height, bbox: annotation.bbox });
+    }
+    if (annotation.box3d) out.box3d = annotation.box3d;
+    if (annotation.segmentation?.length) {
+        const flat = annotation.segmentation[0];
+        out.segmentation = annotation.segmentation;
+        out.points = [];
+        for (let i = 0; i + 1 < flat.length; i += 2) out.points.push({ x: flat[i], y: flat[i + 1] });
+        out.closed = true;
+    }
+    return out;
+}
+
+export function toServer(annotation: Annotation): Record<string, unknown> {
+    const out: Record<string, unknown> = {
+        label: annotation.label,
+        type: annotation.type,
+        rotation: annotation.rotation || 0,
+    };
+    // A 3D box is the whole geometry, and the server's 3D path rejects an
+    // annotation without one -- so it is written before anything else.
+    if (annotation.box3d) out.box3d = annotation.box3d;
+    if (annotation.points?.length) out.points = annotation.points;
+    else if (annotation.segmentation) out.segmentation = annotation.segmentation;
+    else if (annotation.bbox) out.bbox = annotation.bbox;
+    else if (Number.isFinite(annotation.width)) {
+        out.bbox = [annotation.x, annotation.y, annotation.width, annotation.height];
+    }
+    if (annotation.isPreannotation) out.confidence = annotation.confidence ?? 1;
+    return out;
+}
+
+const project = (name: string): string => `/projects/${encodeURIComponent(name)}`;
+const org = (slug: string): string => `/orgs/${encodeURIComponent(slug)}`;
+
+// --------------------------------------------------------------------- server
+
+export const api = {
+    devices: () => request<DeviceInfo>('GET', '/devices'),
+    models: () => request<ModelCatalog>('GET', '/models'),
+    me: () => request<Account>('GET', '/me'),
+    rotateApiKey: () => request<{ api_key: string }>('POST', '/me/api-key'),
+
+    orgs: {
+        list: () => request<Organisation[]>('GET', '/orgs'),
+        create: (name: string) => request<Organisation>('POST', '/orgs', { json: { name } }),
+        members: (slug: string) => request<Member[]>('GET', `${org(slug)}/members`),
+        setMember: (slug: string, username: string, role: Role) =>
+            request<Member>('PUT', `${org(slug)}/members`, { json: { username, role } }),
+        removeMember: (slug: string, username: string) =>
+            request<null>('DELETE', `${org(slug)}/members/${encodeURIComponent(username)}`),
+    },
+
+    uploads: {
+        create: () => request<{ upload_id: string }>('POST', '/uploads'),
+        putChunk(uploadId: string, part: { fileId: string; chunkIndex: number; blob: Blob; filename: string }) {
+            const form = new FormData();
+            form.append('file_id', part.fileId);
+            form.append('chunk_index', String(part.chunkIndex));
+            form.append('chunk', part.blob, part.filename);
+            return request<unknown>('PUT', `/uploads/${uploadId}/chunks`, { form });
+        },
+        assemble(uploadId: string, file: { fileId: string; filename: string; totalChunks: number; checksum?: string }) {
+            const form = new FormData();
+            form.append('file_id', file.fileId);
+            form.append('filename', file.filename);
+            form.append('total_chunks', String(file.totalChunks));
+            if (file.checksum) form.append('checksum', file.checksum);
+            return request<{ filename: string; size: number }>('POST', `/uploads/${uploadId}/files`, { form });
+        },
+        status: (uploadId: string) => request<UploadStatus>('GET', `/uploads/${uploadId}`),
+        inspectAnnotations: (uploadId: string, classes: string) =>
+            request<AnnotationFileSummary>('GET', `/uploads/${uploadId}/annotations`, { query: { classes } }),
+        discard: (uploadId: string) => request<null>('DELETE', `/uploads/${uploadId}`),
+    },
+
+    projects: {
+        list: () => request<ProjectSummary[]>('GET', '/projects'),
+        suggestName: () => request<{ name: string }>('GET', '/projects/suggest-name'),
+        create: (body: Record<string, unknown>) => request<ProjectDetail>('POST', '/projects', { json: body }),
+        remove: (name: string) => request<null>('DELETE', project(name)),
+        statistics: (name: string) => request<ProjectStatistics>('GET', `${project(name)}/statistics`),
+        classes: (name: string) => request<string[]>('GET', `${project(name)}/classes`),
+        addClasses: (name: string, classes: string[]) =>
+            request<{ added: number; classes: string[] }>('POST', `${project(name)}/classes`, { json: { classes } }),
+        setStyle: (name: string, style: Record<string, unknown>) =>
+            request<{ saved: boolean }>('PUT', `${project(name)}/style`, { json: { style } }),
+        importUpload: (name: string, body: { upload_id: string; target_fps?: number }) =>
+            request<ImportResult>('POST', `${project(name)}/imports`, { json: body }),
+        exportDataset: (name: string, body: Record<string, unknown>) =>
+            send('POST', `${project(name)}/exports`, { json: body }),
+    },
+
+    images: {
+        list: (name: string, query?: RequestOptions['query']) =>
+            request<ImageSummary[]>('GET', `${project(name)}/images`, { query }),
+        remove: (name: string, images: string[]) =>
+            request<{ deleted: number }>('DELETE', `${project(name)}/images`, { json: { images } }),
+        archive: (name: string, images: string[]) =>
+            send('POST', `${project(name)}/images/archive`, { json: { images } }),
+        async annotations(name: string, filename: string): Promise<AnnotationPage> {
+            const body = await request<{
+                annotations: WireAnnotation[]; predictions: WireAnnotation[]; reviewed: boolean;
+            }>('GET', `${project(name)}/images/${encodeURIComponent(filename)}/annotations`);
+            return {
+                annotations: body.annotations.map((a) => fromServer(a, false)),
+                preannotations: body.predictions.map((a) => fromServer(a, true)),
+                reviewed: body.reviewed,
+            };
+        },
+        saveAnnotations: (name: string, filename: string, annotations: Annotation[]) =>
+            request<{ saved: number }>(
+                'PUT', `${project(name)}/images/${encodeURIComponent(filename)}/annotations`,
+                { json: { annotations: annotations.map(toServer) } },
+            ),
+    },
+
+    videos: {
+        list: (name: string) => request<VideoSummary[]>('GET', `${project(name)}/videos`),
+        frames: (name: string, videoId: number) =>
+            request<FrameSummary[]>('GET', `${project(name)}/videos/${videoId}/frames`),
+        async annotations(name: string, videoId: number) {
+            const body = await request<Record<string, {
+                annotations: WireAnnotation[]; predictions: WireAnnotation[];
+            }>>('GET', `${project(name)}/videos/${videoId}/annotations`);
+            const byFrame: Record<string, { annotations: Annotation[]; preannotations: Annotation[] }> = {};
+            for (const [frame, group] of Object.entries(body)) {
+                byFrame[frame] = {
+                    annotations: group.annotations.map((a) => fromServer(a, false)),
+                    preannotations: group.predictions.map((a) => fromServer(a, true)),
+                };
+            }
+            return byFrame;
+        },
+        saveFrameAnnotations: (name: string, videoId: number, frameNumber: number, annotations: Annotation[]) =>
+            request<{ saved: number }>(
+                'PUT', `${project(name)}/videos/${videoId}/frames/${frameNumber}/annotations`,
+                { json: { annotations: annotations.map(toServer) } },
+            ),
+        track: (name: string, videoId: number, body: Record<string, unknown>) =>
+            request<JobStatus>('POST', `${project(name)}/videos/${videoId}/tracking`, { json: body }),
+    },
+
+    depth: {
+        models: (name: string) => request<string[]>('GET', `${project(name)}/depth/models`),
+        estimate: (name: string, filename: string, body: Record<string, unknown> = {}) =>
+            request<DepthInfo>('POST', `${project(name)}/images/${encodeURIComponent(filename)}/depth`,
+                               { json: body }),
+        get: (name: string, filename: string) =>
+            request<DepthInfo>('GET', `${project(name)}/images/${encodeURIComponent(filename)}/depth`),
+        camera: (name: string, filename: string, hfov: number) =>
+            request<Camera>('GET', `${project(name)}/images/${encodeURIComponent(filename)}/camera`,
+                            { query: { hfov } }),
+        /** The packed point cloud. Binary, so it bypasses `request`'s JSON path. */
+        cloud: async (
+            name: string, filename: string,
+            query: Record<string, string | number | boolean>,
+        ) => {
+            const response = await send(
+                'GET', `${project(name)}/images/${encodeURIComponent(filename)}/pointcloud`, { query },
+            );
+            if (!response.ok) throw new Error(`Point cloud failed: ${response.status}`);
+            return response.arrayBuffer();
+        },
+        estimateAll: (name: string, body: Record<string, unknown> = {}) =>
+            request<JobStatus>('POST', `${project(name)}/depth`, { json: body }),
+    },
+
+    annotations: {
+        /** Delete by any combination of scope: image, video, frame range, predictions-only. */
+        deleteRange: (name: string, query: RequestOptions['query']) =>
+            request<{ deleted: number }>('DELETE', `${project(name)}/annotations`, { query }),
+    },
+
+    predictions: {
+        start: (name: string, body: Record<string, unknown>) =>
+            request<JobStatus>('POST', `${project(name)}/predictions`, { json: body }),
+        accept: (name: string, body: { min_confidence: number; video_id?: number | null }) =>
+            request<{ accepted: number }>('POST', `${project(name)}/predictions/accept`, { json: body }),
+        discard: (name: string) => request<{ deleted: number }>('DELETE', `${project(name)}/predictions`),
+    },
+
+    jobs: {
+        list: () => request<JobStatus[]>('GET', '/jobs'),
+        get: (jobId: string) => request<JobStatus>('GET', `/jobs/${jobId}`),
+        cancel: (jobId: string) => request<JobStatus>('DELETE', `/jobs/${jobId}`),
+    },
+};
+
+const TERMINAL_STATES = new Set(['completed', 'failed', 'cancelled']);
+
+/** Poll a job until it finishes, reporting progress as it goes. */
+export async function waitForJob(
+    jobId: string,
+    onProgress?: (status: JobStatus) => void,
+    intervalMs = 1000,
+): Promise<JobStatus> {
+    for (;;) {
+        const status = await api.jobs.get(jobId);
+        onProgress?.(status);
+        if (TERMINAL_STATES.has(status.state)) return status;
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+}
+
+/** Trigger a browser download from a streamed Response. */
+export async function downloadResponse(response: Response, fallbackName: string): Promise<void> {
+    const blob = await response.blob();
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const match = disposition.match(/filename="?([^";]+)"?/);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = match ? match[1] : fallbackName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(link.href);
+}

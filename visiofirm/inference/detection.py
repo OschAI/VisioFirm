@@ -1,0 +1,145 @@
+"""Open-vocabulary detection with Grounding DINO.
+
+Replaces the ``groundingdino-py`` package: an unmaintained fork that compiles a
+C++/CUDA extension at install time (hence the ``--no-build-isolation`` step in
+the Dockerfile), publishes no wheels, and needs two vendored config files plus
+a hand-rolled ``.pth`` download to run at all.  ``transformers`` carries the
+official implementation and pulls weights and config together from the Hub, so
+``utils/GroundingDinoConfigs/`` and the ``.pth`` entries in the model
+downloader both become unnecessary.
+
+Behaviour worth knowing: the model wants lower-case noun phrases separated by
+" . ".  Long captions degrade it, so classes are sent in batches, exactly as
+the previous implementation did.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from PIL import Image
+
+from visiofirm.domain import BBox
+from visiofirm.errors import InferenceFailed, ValidationFailed
+from visiofirm.inference.device import DevicePolicy
+
+logger = logging.getLogger(__name__)
+
+MODEL_IDS = {
+    "tiny": "IDEA-Research/grounding-dino-tiny",
+    "base": "IDEA-Research/grounding-dino-base",
+}
+
+# More phrases than this in one caption measurably hurts recall.
+CLASSES_PER_CAPTION = 10
+
+
+@dataclass(frozen=True, slots=True)
+class Detection:
+    label: str
+    box: BBox
+    score: float
+
+
+def _caption(labels: Sequence[str]) -> str:
+    return " . ".join(label.strip().lower() for label in labels) + " ."
+
+
+def _match(phrase: str, requested: Sequence[str]) -> str | None:
+    """Map a predicted phrase back onto the class the caller asked for.
+
+    The model echoes the matched span, which may be a substring of the prompt
+    ("traffic" for "traffic light") or carry a stray article.
+    """
+    cleaned = phrase.strip().lower().removeprefix("a ").removeprefix("an ").strip()
+    if not cleaned:
+        return None
+    for original in requested:
+        if cleaned == original.strip().lower():
+            return original
+    for original in requested:
+        target = original.strip().lower()
+        if cleaned in target or target in cleaned:
+            return original
+    return None
+
+
+class GroundingDinoDetector:
+    """Detects arbitrary classes named in plain text."""
+
+    def __init__(self, *, variant: str = "tiny", device: str = "auto") -> None:
+        from transformers import AutoProcessor, GroundingDinoForObjectDetection
+
+        model_id = MODEL_IDS.get(variant, variant)
+        self.policy = DevicePolicy.resolve(device)
+        self.model_id = model_id
+        try:
+            self._processor = AutoProcessor.from_pretrained(model_id)
+            self._model = (
+                GroundingDinoForObjectDetection.from_pretrained(model_id)
+                .to(self.policy.torch_device)
+                .eval()
+            )
+        except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
+            raise InferenceFailed(
+                "Could not load Grounding DINO", model=model_id, cause=str(exc)
+            ) from exc
+        logger.info("Grounding DINO %s ready on %s", model_id, self.policy.describe())
+
+    def detect(
+        self,
+        image: Image.Image,
+        labels: Sequence[str],
+        *,
+        box_threshold: float = 0.25,
+        text_threshold: float = 0.25,
+    ) -> list[Detection]:
+        """Detect every named class in the image."""
+        requested = [label for label in labels if label and label.strip()]
+        if not requested:
+            raise ValidationFailed("No classes to detect")
+
+        width, height = image.size
+        detections: list[Detection] = []
+
+        for start in range(0, len(requested), CLASSES_PER_CAPTION):
+            batch = requested[start : start + CLASSES_PER_CAPTION]
+            inputs = self._processor(
+                images=image, text=_caption(batch), return_tensors="pt"
+            ).to(self.policy.torch_device)
+
+            try:
+                with self.policy.inference():
+                    outputs = self._model(**inputs)
+                results = self._processor.post_process_grounded_object_detection(
+                    outputs,
+                    inputs["input_ids"],
+                    threshold=box_threshold,
+                    text_threshold=text_threshold,
+                    target_sizes=[(height, width)],
+                )[0]
+            except Exception as exc:  # noqa: BLE001
+                raise InferenceFailed(
+                    "Grounding DINO inference failed", classes=len(batch), cause=str(exc)
+                ) from exc
+
+            phrases = results.get("text_labels") or results.get("labels") or []
+            for box, score, phrase in zip(results["boxes"], results["scores"], phrases):
+                matched = _match(str(phrase), batch)
+                if matched is None:
+                    continue
+                x1, y1, x2, y2 = (float(v) for v in box.tolist())
+                try:
+                    detections.append(
+                        Detection(label=matched, box=BBox.from_xyxy(x1, y1, x2, y2), score=float(score))
+                    )
+                except ValidationFailed:
+                    logger.debug("Dropping degenerate box for %r", matched)
+        return detections
+
+    def close(self) -> None:
+        self._model = None
+        self._processor = None
+        self.policy.release()

@@ -1,0 +1,19 @@
+# Redis queue overlay. Starts Redis and a worker *and* switches the platform
+# to enqueueing, which the profile alone does not do:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.queue.yml up
+#
+# Scale the workers independently; they carry the model stack, the platform
+# does not:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.queue.yml up --scale worker=3
+services:
+  visiofirm:
+    environment:
+      - VISIOFIRM_JOB_BACKEND=redis
+
+  redis:
+    profiles: !reset []
+
+  worker:
+    profiles: !reset []

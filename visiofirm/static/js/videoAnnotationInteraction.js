@@ -1,29 +1,16 @@
 import { globals } from './video_globals.js';
-import {
-    toImageCoords,
-    clampToImageBounds,
-    findAnnotationByPoint,
-    findHandleIndex,
-    findClosestPolygonSegment,
-    resizeAnnotation,
-    clampAnnotationToBounds,
-    clampPosition,
-    toCanvasCoords
-} from './video_utils.js';
+import { toImageCoords, clampToImageBounds, findAnnotationByPoint, resizeAnnotation, clampAnnotationToBounds, clampPosition, toCanvasCoords } from './video_utils.js';
 import { drawTimeline } from './timeline_helpers.js';
-
 export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelectedAnnotation, clampView) {
     const canvas = globals.canvas;
     if (!canvas) {
         console.warn('Canvas not found for annotation interactions');
         return;
     }
-
     // Ensure previewPoint is initialized
     if (globals.previewPoint === undefined) {
         globals.previewPoint = null;
     }
-
     function syncCurrentFrameAnnotations() {
         if (globals.currentFrameIndex !== undefined) {
             globals.annotationMap[globals.currentFrameIndex] = JSON.parse(JSON.stringify(globals.annotations));
@@ -35,11 +22,11 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
         });
         drawTimeline();
     }
-
     function closeCurrentPolygon() {
-        if (!globals.currentAnnotation || globals.currentAnnotation.type !== 'polygon') return false;
-        if (globals.currentAnnotation.points.length < 3) return false;
-
+        if (!globals.currentAnnotation || globals.currentAnnotation.type !== 'polygon')
+            return false;
+        if (globals.currentAnnotation.points.length < 3)
+            return false;
         globals.currentAnnotation.closed = true;
         globals.annotations.push(globals.currentAnnotation);
         globals.currentAnnotation = null;
@@ -47,22 +34,20 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
         syncCurrentFrameAnnotations();
         return true;
     }
-
     function isClickNearPolygonStart(canvasX, canvasY) {
-        if (!globals.currentAnnotation || globals.currentAnnotation.type !== 'polygon') return false;
-        if (globals.currentAnnotation.points.length < 3) return false;
-
+        if (!globals.currentAnnotation || globals.currentAnnotation.type !== 'polygon')
+            return false;
+        if (globals.currentAnnotation.points.length < 3)
+            return false;
         const firstPoint = globals.currentAnnotation.points[0];
         const firstCanvasPoint = toCanvasCoords(firstPoint.x, firstPoint.y, globals.viewport);
         return Math.hypot(canvasX - firstCanvasPoint.x, canvasY - firstCanvasPoint.y) < 12;
     }
-
     function findClosestHandle(canvasX, canvasY, annotations, viewport) {
         let closestDist = Infinity;
         let closestAnn = null;
         let closestIndex = -1;
         const threshold = 20; // Increased pixels in canvas space for larger uncertainty area
-
         // Check finished annotations
         annotations.forEach(ann => {
             let handles = [];
@@ -73,10 +58,10 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                     { x: ann.x, y: ann.y + ann.height },
                     { x: ann.x + ann.width, y: ann.y + ann.height }
                 ];
-            } else if (ann.type === 'polygon') {
+            }
+            else if (ann.type === 'polygon') {
                 handles = ann.points.map(p => ({ x: p.x, y: p.y }));
             }
-
             handles.forEach((point, idx) => {
                 const canvasPoint = toCanvasCoords(point.x, point.y, viewport);
                 const dist = Math.hypot(canvasPoint.x - canvasX, canvasPoint.y - canvasY);
@@ -87,7 +72,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 }
             });
         });
-
         // Also check current unfinished polygon if applicable
         if (globals.currentAnnotation && globals.currentAnnotation.type === 'polygon' && !globals.currentAnnotation.closed) {
             const handles = globals.currentAnnotation.points.map(p => ({ x: p.x, y: p.y }));
@@ -101,31 +85,27 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 }
             });
         }
-
         if (closestDist < threshold) {
             return { ann: closestAnn, index: closestIndex };
         }
         return null;
     }
-
     canvas.addEventListener('mousedown', e => {
         console.log('=== Mousedown fired ===', {
             button: e.button,
-            target: e.target.id || e.target.tagName,  // Confirm it's the canvas
+            target: e.target.id || e.target.tagName, // Confirm it's the canvas
             clientX: e.clientX,
             clientY: e.clientY,
             mode: globals.mode,
             selectedClass: globals.selectedClass,
             currentAnnotationExists: !!globals.currentAnnotation
         });
-
         const rect = canvas.getBoundingClientRect();
         const canvasX = e.clientX - rect.left;
         const canvasY = e.clientY - rect.top;
         let imgPoint = toImageCoords(canvasX, canvasY, globals.viewport);
         imgPoint = clampToImageBounds(imgPoint, globals.currentVideo);
         console.log('Computed image point:', { x: imgPoint.x.toFixed(1), y: imgPoint.y.toFixed(1) });
-
         // Handle right-click for translation in any mode
         if (e.button === 2) {
             console.log('Right-click detected - skipping draw');
@@ -139,9 +119,8 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
             }
             e.preventDefault();
             drawImage();
-            return;  // Prevent drawing on right-click
+            return; // Prevent drawing on right-click
         }
-
         // Handle left-click logic: prioritize existing annotation modification in any mode
         if (e.button === 0) {
             if (globals.mode === 'polygon' && isClickNearPolygonStart(canvasX, canvasY)) {
@@ -150,7 +129,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 drawImage();
                 return;
             }
-
             const closestHandle = findClosestHandle(canvasX, canvasY, globals.annotations, globals.viewport);
             if (closestHandle) {
                 const { ann, index } = closestHandle;
@@ -164,7 +142,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 drawImage();
                 return;
             }
-
             const ann = findAnnotationByPoint(imgPoint, globals.annotations);
             if (ann) {
                 console.log('Hit existing annotation (no handle), enabling translation');
@@ -174,22 +151,25 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 globals.lastX = canvasX;
                 globals.lastY = canvasY;
                 drawImage();
-                return;  // Skip mode-specific logic
+                return; // Skip mode-specific logic
             }
-
             // No hit: handle mode-specific actions or deselection
             if (globals.mode === 'select') {
                 console.log('In select mode - no hit, deselecting');
                 globals.selectedAnnotation = null;
-            } else if (globals.mode === 'rect') {
+            }
+            else if (globals.mode === 'rect') {
                 console.log('In rect mode - starting rect');
                 if (!globals.selectedClass) {
                     console.warn('Cannot start rect: No class selected');
                     return;
                 }
                 pushToUndoStack();
-                globals.selectedAnnotation = null;  // Deselect any previous
-                globals.currentAnnotation = { type: 'rect', x: imgPoint.x, y: imgPoint.y, width: 0, height: 0, label: globals.selectedClass };
+                globals.selectedAnnotation = null; // Deselect any previous
+                globals.currentAnnotation = {
+                    type: 'rect', x: imgPoint.x, y: imgPoint.y, width: 0, height: 0,
+                    label: globals.selectedClass, rotation: 0, isPreannotation: false,
+                };
                 globals.annotations.push(globals.currentAnnotation);
                 globals.isDrawing = true;
                 // Record starting image coords for total extent calculation
@@ -197,7 +177,8 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 globals.startImgY = imgPoint.y;
                 globals.lastX = canvasX;
                 globals.lastY = canvasY;
-            } else if (globals.mode === 'polygon') {
+            }
+            else if (globals.mode === 'polygon') {
                 console.log('In polygon mode - adding point');
                 if (!globals.selectedClass) {
                     console.warn('Cannot add polygon point: No class selected');
@@ -206,30 +187,32 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 const isNewAnnotation = !globals.currentAnnotation;
                 if (isNewAnnotation) {
                     console.log('Creating new polygon annotation');
-                    pushToUndoStack();  // Only on first point
-                    globals.selectedAnnotation = null;  // Deselect any previous
-                    globals.currentAnnotation = { type: 'polygon', points: [], closed: false, label: globals.selectedClass };
+                    pushToUndoStack(); // Only on first point
+                    globals.selectedAnnotation = null; // Deselect any previous
+                    globals.currentAnnotation = {
+                        type: 'polygon', points: [], closed: false,
+                        label: globals.selectedClass, rotation: 0, isPreannotation: false,
+                    };
                 }
                 globals.currentAnnotation.points.push(imgPoint);
                 console.log('Added point to polygon (total points now:', globals.currentAnnotation.points.length, '):', { x: imgPoint.x.toFixed(1), y: imgPoint.y.toFixed(1) });
                 globals.lastX = canvasX;
                 globals.lastY = canvasY;
                 globals.previewPoint = null;
-            } else {
+            }
+            else {
                 console.log('Unhandled mode in mousedown:', globals.mode);
             }
         }
         drawImage();
         console.log('=== Mousedown end ===');
     });
-
     canvas.addEventListener('mousemove', e => {
         const rect = canvas.getBoundingClientRect();
         const canvasX = e.clientX - rect.left;
         const canvasY = e.clientY - rect.top;
         let imgPoint = toImageCoords(canvasX, canvasY, globals.viewport);
         imgPoint = clampToImageBounds(imgPoint, globals.currentVideo);
-
         if (globals.isDrawing && globals.currentAnnotation) {
             if (globals.currentAnnotation.type === 'rect') {
                 const dx = imgPoint.x - globals.startImgX;
@@ -241,24 +224,28 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 clampAnnotationToBounds(globals.currentAnnotation, globals.currentVideo);
             }
             drawImage();
-        } else if (globals.mode === 'polygon' && globals.currentAnnotation && !globals.currentAnnotation.closed) {
+        }
+        else if (globals.mode === 'polygon' && globals.currentAnnotation && !globals.currentAnnotation.closed) {
             // Set preview point for line preview to mouse
             globals.previewPoint = imgPoint;
             drawImage();
-        } else if (globals.isDragging && globals.selectedAnnotation) {
+        }
+        else if (globals.isDragging && globals.selectedAnnotation) {
             const dx = (canvasX - globals.lastX) / globals.viewport.zoom;
             const dy = (canvasY - globals.lastY) / globals.viewport.zoom;
             const handleIndex = globals.selectedPointIndex;
             resizeAnnotation(globals.selectedAnnotation, handleIndex, dx, dy);
             if (globals.selectedAnnotation.type === 'polygon' && handleIndex >= 0) {
                 globals.selectedAnnotation.points[handleIndex] = clampToImageBounds(globals.selectedAnnotation.points[handleIndex], globals.currentVideo);
-            } else {
+            }
+            else {
                 clampPosition(globals.selectedAnnotation, globals.currentVideo);
             }
             globals.lastX = canvasX;
             globals.lastY = canvasY;
             drawImage();
-        } else if (globals.isTranslating && globals.selectedAnnotation) {
+        }
+        else if (globals.isTranslating && globals.selectedAnnotation) {
             const dx = (canvasX - globals.lastX) / globals.viewport.zoom;
             const dy = (canvasY - globals.lastY) / globals.viewport.zoom;
             if (globals.selectedAnnotation.type === 'rect') {
@@ -281,7 +268,8 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 if (globals.selectedAnnotation.y + h > vh) {
                     globals.selectedAnnotation.y = vh - h;
                 }
-            } else if (globals.selectedAnnotation.type === 'polygon') {
+            }
+            else if (globals.selectedAnnotation.type === 'polygon') {
                 // Translate all points
                 globals.selectedAnnotation.points.forEach(p => {
                     p.x += dx;
@@ -318,15 +306,16 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
         globals.lastX = canvasX;
         globals.lastY = canvasY;
     });
-
     window.addEventListener('mouseup', () => {
         if (globals.isDrawing) {
             if (globals.currentAnnotation && globals.currentAnnotation.type === 'rect') {
                 clampAnnotationToBounds(globals.currentAnnotation, globals.currentVideo);
                 if (globals.currentAnnotation.width < 1 || globals.currentAnnotation.height < 1) {
                     const index = globals.annotations.indexOf(globals.currentAnnotation);
-                    if (index > -1) globals.annotations.splice(index, 1);
-                } else {
+                    if (index > -1)
+                        globals.annotations.splice(index, 1);
+                }
+                else {
                     // Only push to undo after successful draw (post-resize)
                     pushToUndoStack();
                 }
@@ -356,7 +345,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
             globals.isTranslating = false;
         }
     });
-
     // Zoom with wheel
     canvas.addEventListener('wheel', e => {
         e.preventDefault();
@@ -372,6 +360,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
         clampView();
         drawImage();
     });
-
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 }
+//# sourceMappingURL=videoAnnotationInteraction.js.map

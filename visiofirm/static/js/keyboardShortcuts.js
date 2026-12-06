@@ -1,31 +1,9 @@
+import { isTypingTarget } from './dom.js';
 // Updated keyboardShortcuts.js with additional check for annotation-view visibility
-
-import {
-    selectedAnnotation,
-    setupType,
-    annotations,
-    undoStack,
-    currentAnnotation,
-    mode,
-    currentImageIndex,
-    thumbnailImages,
-    currentImage,
-    viewport,
-    currentImageKey,
-    setSelectedAnnotation,
-    setSelectedPointIndex,
-    setAnnotations,
-    setCurrentAnnotation,
-    setMode,
-    clipboardImageResolution,
-    setClipboardImageResolution,
-    setIsRotating,
-    isRotating
-} from './globals.js';
+import { selectedAnnotation, setupType, annotations, undoStack, currentAnnotation, currentImageIndex, thumbnailImages, currentImage, viewport, currentImageKey, setSelectedAnnotation, setSelectedPointIndex, setAnnotations, setCurrentAnnotation, setMode, clipboardImageResolution, setClipboardImageResolution, setIsRotating, isRotating } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { selectImage } from './imageHandling.js';
 import { pushToUndoStack, clampToImageBounds } from './annotationCore.js';
-
 export function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
         // Check if we are in annotation-view; if not, skip all shortcuts
@@ -33,13 +11,11 @@ export function initKeyboardShortcuts() {
         if (!annotationView || !annotationView.classList.contains('show')) {
             return;
         }
-
         // Skip all custom shortcuts if focus is on an input, textarea, or contenteditable element.
         // This allows default browser behavior (e.g., typing, arrow navigation in text) without interference.
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) {
+        if (isTypingTarget(e.target)) {
             return; // Do nothing; let the default key behavior happen.
         }
-
         if (e.ctrlKey && e.key === 'a') {
             e.preventDefault();
             setSelectedAnnotation(null);
@@ -65,18 +41,15 @@ export function initKeyboardShortcuts() {
                     const pastedAnnotation = JSON.parse(text);
                     if (pastedAnnotation && pastedAnnotation.type) {
                         pushToUndoStack();
-                        const scaledAnnotation = scaleAnnotation(
-                            pastedAnnotation,
-                            clipboardImageResolution.width, clipboardImageResolution.height,
-                            currentImage.width, currentImage.height
-                        );
+                        const scaledAnnotation = scaleAnnotation(pastedAnnotation, clipboardImageResolution.width, clipboardImageResolution.height, currentImage.width, currentImage.height);
                         scaledAnnotation.x += 10;
                         scaledAnnotation.y += 10;
                         setAnnotations([...annotations, scaledAnnotation]);
                         setSelectedAnnotation(scaledAnnotation);
                         drawImage();
                     }
-                } catch (err) {
+                }
+                catch (err) {
                     console.error('Failed to paste annotation: ', err);
                 }
             }).catch(err => {
@@ -87,17 +60,14 @@ export function initKeyboardShortcuts() {
             e.preventDefault();
             if (selectedAnnotation) {
                 pushToUndoStack();
-                const duplicate = scaleAnnotation(
-                    selectedAnnotation,
-                    currentImage.width, currentImage.height,
-                    currentImage.width, currentImage.height
-                );
+                const duplicate = scaleAnnotation(selectedAnnotation, currentImage.width, currentImage.height, currentImage.width, currentImage.height);
                 duplicate.x += 0.3 * duplicate.x;
                 duplicate.y += 0.3 * duplicate.y;
                 if (duplicate.type === 'rect' || duplicate.type === 'obbox') {
                     duplicate.x = Math.max(0, Math.min(duplicate.x, currentImage.width - duplicate.width));
                     duplicate.y = Math.max(0, Math.min(duplicate.y, currentImage.height - duplicate.height));
-                } else if (duplicate.type === 'polygon') {
+                }
+                else if (duplicate.type === 'polygon') {
                     duplicate.points = duplicate.points.map(p => clampToImageBounds(p));
                 }
                 setAnnotations([...annotations, duplicate]);
@@ -163,16 +133,25 @@ export function initKeyboardShortcuts() {
             const nudge = 1 / viewport.zoom;
             const updatedAnnotation = { ...selectedAnnotation };
             if (updatedAnnotation.type === 'rect' || updatedAnnotation.type === 'obbox') {
-                if (e.key === 'ArrowUp') updatedAnnotation.y -= nudge;
-                else if (e.key === 'ArrowDown') updatedAnnotation.y += nudge;
-                else if (e.key === 'ArrowLeft') updatedAnnotation.x -= nudge;
-                else if (e.key === 'ArrowRight') updatedAnnotation.x += nudge;
-            } else if (updatedAnnotation.type === 'polygon') {
+                if (e.key === 'ArrowUp')
+                    updatedAnnotation.y -= nudge;
+                else if (e.key === 'ArrowDown')
+                    updatedAnnotation.y += nudge;
+                else if (e.key === 'ArrowLeft')
+                    updatedAnnotation.x -= nudge;
+                else if (e.key === 'ArrowRight')
+                    updatedAnnotation.x += nudge;
+            }
+            else if (updatedAnnotation.type === 'polygon') {
                 updatedAnnotation.points = updatedAnnotation.points.map(p => {
-                    if (e.key === 'ArrowUp') return { x: p.x, y: p.y - nudge };
-                    else if (e.key === 'ArrowDown') return { x: p.x, y: p.y + nudge };
-                    else if (e.key === 'ArrowLeft') return { x: p.x - nudge, y: p.y };
-                    else if (e.key === 'ArrowRight') return { x: p.x + nudge, y: p.y };
+                    if (e.key === 'ArrowUp')
+                        return { x: p.x, y: p.y - nudge };
+                    else if (e.key === 'ArrowDown')
+                        return { x: p.x, y: p.y + nudge };
+                    else if (e.key === 'ArrowLeft')
+                        return { x: p.x - nudge, y: p.y };
+                    else if (e.key === 'ArrowRight')
+                        return { x: p.x + nudge, y: p.y };
                     return p;
                 });
             }
@@ -206,26 +185,22 @@ export function initKeyboardShortcuts() {
             });
         }
     });
-
     document.addEventListener('keyup', (e) => {
         // Check if we are in annotation-view; if not, skip
         const annotationView = document.getElementById('annotation-view');
         if (!annotationView || !annotationView.classList.contains('show')) {
             return;
         }
-
         // Apply the same input focus check for keyup events as well.
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) {
+        if (isTypingTarget(e.target)) {
             return;
         }
-
         if (e.key === 'r' && setupType === "Oriented Bounding Box") {
             setIsRotating(false);
             drawImage();
         }
     });
 }
-
 function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, targetHeight) {
     const scaleX = targetWidth / sourceWidth;
     const scaleY = targetHeight / sourceHeight;
@@ -235,7 +210,8 @@ function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, tar
         scaled.y *= scaleY;
         scaled.width *= scaleX;
         scaled.height *= scaleY;
-    } else if (scaled.type === 'polygon') {
+    }
+    else if (scaled.type === 'polygon') {
         scaled.points = scaled.points.map(p => ({
             x: p.x * scaleX,
             y: p.y * scaleY
@@ -243,3 +219,4 @@ function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, tar
     }
     return scaled;
 }
+//# sourceMappingURL=keyboardShortcuts.js.map

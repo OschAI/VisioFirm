@@ -1,0 +1,67 @@
+# Documentation site. The sources in docs/ are readable as plain Markdown on
+# GitHub, so this is optional sugar rather than the only way to read them:
+#
+#   pip install mkdocs-material
+#   mkdocs serve        # http://localhost:8001
+#   mkdocs build        # static site into site/
+#
+# docs/api/reference.md is generated — run docs/generate_api_reference.py
+# after changing a route, and commit the result.
+site_name: VisioFirm
+site_description: Fast, mostly-automated annotation for computer vision datasets.
+site_url: https://oschai.github.io/VisioFirm/
+repo_url: https://github.com/OschAI/VisioFirm
+repo_name: OschAI/VisioFirm
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: { icon: material/weather-sunny, name: Light mode }
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.highlight: { anchor_linenums: true }
+  - pymdownx.superfences
+  - pymdownx.keys
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Concepts: concepts.md
+  - Guides:
+      - Annotating: guides/annotating.md
+      - AI pre-annotation: guides/pre-annotation.md
+      - Video: guides/video.md
+      - 3D bounding boxes: guides/three-d.md
+      - Exporting: guides/exporting.md
+  - Reference:
+      - Command line: cli.md
+      - Configuration: configuration.md
+      - Python SDK: python-sdk.md
+      - REST API: api/index.md
+      - REST endpoints: api/reference.md
+  - Deployment:
+      - Overview: deployment/index.md
+      - Docker: deployment/docker.md
+      - PostgreSQL: deployment/postgres.md
+      - nginx: deployment/nginx.md
+      - Scaling: deployment/scaling.md
+      - Upgrading: deployment/upgrading.md
+  - Project:
+      - Architecture: architecture.md
+      - Security: security.md
+      - Contributing: contributing.md

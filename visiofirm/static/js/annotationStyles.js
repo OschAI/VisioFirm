@@ -1,5 +1,4 @@
 import { classColors } from './globals.js';
-
 const DEFAULT_STYLE_CONFIG = {
     version: 1,
     defaults: {
@@ -18,39 +17,38 @@ const DEFAULT_STYLE_CONFIG = {
     },
     classes: {},
 };
-
 let currentStyleConfig = structuredCloneSafe(DEFAULT_STYLE_CONFIG);
-
 function structuredCloneSafe(value) {
     return typeof structuredClone === 'function'
         ? structuredClone(value)
         : JSON.parse(JSON.stringify(value));
 }
-
 function clampNumber(value, fallback, min, max) {
     const num = Number(value);
-    if (!Number.isFinite(num)) return fallback;
+    if (!Number.isFinite(num))
+        return fallback;
     return Math.min(max, Math.max(min, num));
 }
-
 function normalizeDash(value) {
-    if (!Array.isArray(value)) return [];
+    if (!Array.isArray(value))
+        return [];
     return value
         .map(part => Number(part))
         .filter(part => Number.isFinite(part) && part >= 0);
 }
-
 function normalizeHex(color, fallback = '#22c55e') {
-    if (typeof color !== 'string') return fallback;
+    if (typeof color !== 'string')
+        return fallback;
     const trimmed = color.trim();
-    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
-    if (/^#[0-9a-fA-F]{8}$/.test(trimmed)) return trimmed.slice(0, 7);
+    if (/^#[0-9a-fA-F]{6}$/.test(trimmed))
+        return trimmed;
+    if (/^#[0-9a-fA-F]{8}$/.test(trimmed))
+        return trimmed.slice(0, 7);
     if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
         return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
     }
     return fallback;
 }
-
 function normalizeClassStyle(style, fallbackColor) {
     const safeStyle = style && typeof style === 'object' ? style : {};
     return {
@@ -64,7 +62,6 @@ function normalizeClassStyle(style, fallbackColor) {
         dash: normalizeDash(safeStyle.dash),
     };
 }
-
 function hexToRgba(hex, opacity) {
     const safeHex = normalizeHex(hex);
     const r = parseInt(safeHex.slice(1, 3), 16);
@@ -72,18 +69,15 @@ function hexToRgba(hex, opacity) {
     const b = parseInt(safeHex.slice(5, 7), 16);
     return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 }
-
 export function getDefaultStyleConfig() {
     return structuredCloneSafe(DEFAULT_STYLE_CONFIG);
 }
-
 export function normalizeStyleConfig(rawConfig, classes = []) {
     const config = rawConfig && typeof rawConfig === 'object' ? rawConfig : {};
     const defaults = config.defaults && typeof config.defaults === 'object' ? config.defaults : {};
     const selected = config.selected && typeof config.selected === 'object' ? config.selected : {};
     const preannotation = config.preannotation && typeof config.preannotation === 'object' ? config.preannotation : {};
     const classOverrides = config.classes && typeof config.classes === 'object' ? config.classes : {};
-
     const normalized = {
         version: 1,
         defaults: {
@@ -106,23 +100,18 @@ export function normalizeStyleConfig(rawConfig, classes = []) {
         },
         classes: {},
     };
-
     classes.forEach(cls => {
         const fallbackColor = normalizeHex(classColors[cls], '#22c55e');
         normalized.classes[cls] = normalizeClassStyle(classOverrides[cls], fallbackColor);
     });
-
     return normalized;
 }
-
 export function setCurrentStyleConfig(styleConfig, classes = []) {
     currentStyleConfig = normalizeStyleConfig(styleConfig, classes);
 }
-
 export function getCurrentStyleConfig() {
     return structuredCloneSafe(currentStyleConfig);
 }
-
 export function getResolvedClassStyle(className) {
     const fallbackColor = normalizeHex(classColors[className], '#22c55e');
     const defaults = currentStyleConfig.defaults;
@@ -136,7 +125,6 @@ export function getResolvedClassStyle(className) {
         fillColor: normalizeHex(override.fill_color || fallbackColor, fallbackColor),
     };
 }
-
 export function getResolvedAnnotationStyle(annotation, { selected = false } = {}) {
     const base = getResolvedClassStyle(annotation.label || '');
     const isPreannotation = Boolean(annotation.isPreannotation);
@@ -150,7 +138,6 @@ export function getResolvedAnnotationStyle(annotation, { selected = false } = {}
     const dash = isPreannotation
         ? currentStyleConfig.preannotation.dash
         : base.dash;
-
     return {
         renderMode: base.renderMode,
         strokeColor,
@@ -159,3 +146,4 @@ export function getResolvedAnnotationStyle(annotation, { selected = false } = {}
         fillColor: hexToRgba(base.fillColor, fillOpacity),
     };
 }
+//# sourceMappingURL=annotationStyles.js.map

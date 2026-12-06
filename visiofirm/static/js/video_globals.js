@@ -16,6 +16,8 @@ export const globals = {
     loop: false,
     isDrawing: false,
     isDragging: false,
+    // set while an annotation is being dragged across the canvas
+    isTranslating: false,
     lastX: 0,
     lastY: 0,
     selectedClass: null,
@@ -56,6 +58,33 @@ export const globals = {
     classCells: null,
     frameAnnosCache: new Map(),
     fps: 30.0,
+    // Set during interaction or once the DOM is ready.
+    currentVideoId: null,
+    isPanning: false,
+    panStart: null,
+    mousedownX: 0,
+    startImgX: 0,
+    startImgY: 0,
+    previewPoint: null,
+    copyBuffer: null,
+    classColors: {},
+    timelineVerticalOffset: 0,
+    animationInterval: null,
+    prevVideoBtn: null,
+    nextVideoBtn: null,
+    selectBtn: null,
+    gridBtn: null,
+    undoBtn: null,
+    saveBtn: null,
+    deleteBtn: null,
+    duplicateBtn: null,
+    exportBtn: null,
+    trackerBtn: null,
+    zoomInBtn: null,
+    zoomOutBtn: null,
+    resetViewBtn: null,
+    removeSegmentAnnotationsBtn: null,
+    removeSegmentPreannotationsBtn: null,
 };
-
 // currentVideo will be set to hiddenVideo in main.js
+//# sourceMappingURL=video_globals.js.map

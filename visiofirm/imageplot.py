@@ -1,151 +1,134 @@
-# New file: visiofirm/imageplot.py
-"""
-VisioFirm Image Plot API Module
+"""Render an image with its annotations, for debugging a project by eye.
 
-This module provides a Pythonic interface for plotting/debugging images with annotations (API-only).
-
-Dependencies: matplotlib, Pillow.
-
-Usage:
     from visiofirm.imageplot import VFImagePlot
     from visiofirm.projects import VFProjects
 
-    proj = VFProjects.get_project('MyProject')
-    plotter = VFImagePlot(
-        project=proj,
-        image_id=1,  # Or image_name='img.jpg'
-        image_name=None,
-        output_path='/path/to/save/plot.png',  # Optional; saves PNG
-        show=True  # Display if no path (blocks)
-    )
-    plotter.plot()  # Plots image + annotations (bbox/seg); returns fig
+    VFImagePlot(project=VFProjects.get_project('MyProject'), image_name='img.jpg').plot()
+
+Reads through :class:`~visiofirm.db.repository.ProjectRepository`, so geometry
+arrives as :class:`~visiofirm.domain.Annotation` and the drawing code branches
+on the annotation's own kind instead of re-querying the project's setup type
+for every shape.
 """
 
-import matplotlib.pyplot as plt
-import matplotlib.patches as patches
-from PIL import Image as PILImage
-import os
-import json
-import logging
-from typing import Optional
-from pathlib import Path
+from __future__ import annotations
 
-from visiofirm.projects import Project
+import logging
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from visiofirm.db.repository import ProjectRepository
+from visiofirm.domain import Annotation, AnnotationKind, ImageRecord
+from visiofirm.errors import NotFound, ValidationFailed
+from visiofirm.imageremover import match_image_by_name
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
 
 logger = logging.getLogger(__name__)
 
+# Matplotlib colours as ``tab10`` hands them out: red, green, blue in 0..1.
+Colour = tuple[float, float, float]
+
+
 class VFImagePlot:
-    """
-    API for plotting an image with annotations for debugging.
-    
+    """Plot one image and its annotations.
+
     Args:
-        project: Project instance.
-        image_id: Optional DB image_id (int).
-        image_name: Optional filename (str; fuzzy match).
-        output_path: Optional path to save PNG.
-        show: If True and no output_path, plt.show() (blocks).
+        project: project or repository holding the image.
+        image_id: database id of the image.
+        image_name: filename instead of an id; matched on stem.
+        output_path: save a PNG here rather than displaying.
+        show: display the figure when no ``output_path`` is given.
     """
+
     def __init__(
         self,
-        project: Project,
-        image_id: Optional[int] = None,
-        image_name: Optional[str] = None,
-        output_path: Optional[str] = None,
-        show: bool = False
-    ):
-        if not (image_id or image_name):
-            raise ValueError("Provide image_id or image_name")
-        self.project = project
-        self.image_id = image_id
-        self.image_name = image_name
+        project: ProjectRepository | str | Path,
+        image_id: int | None = None,
+        image_name: str | None = None,
+        output_path: str | None = None,
+        show: bool = False,
+    ) -> None:
+        if image_id is None and not image_name:
+            raise ValidationFailed("Provide image_id or image_name")
+
+        self.repo = ProjectRepository.of(project)
+        self.project_name = self.repo.info().name
         self.output_path = output_path
         self.show = show and not output_path
-        self.fig = None
-        self._load_image_and_annotations()
+        self.fig: Figure | None = None
 
-    def _load_image_and_annotations(self):
-        """Load image and annotations."""
-        import sqlite3
-        with sqlite3.connect(self.project.db_path) as conn:
-            cursor = conn.cursor()
-            if self.image_id:
-                cursor.execute('SELECT absolute_path, width, height FROM Images WHERE image_id = ?', (self.image_id,))
-                result = cursor.fetchone()
-            else:
-                base = os.path.splitext(self.image_name)[0] if self.image_name else ''
-                cursor.execute('SELECT image_id, absolute_path, width, height FROM Images WHERE absolute_path LIKE ?', (f'%{base}%',))
-                result = cursor.fetchone()
-                if result:
-                    self.image_id = result[0]
-                else:
-                    raise ValueError(f"Image not found: id={self.image_id}, name={self.image_name}")
-            if not result:
-                raise ValueError(f"Image not found")
-            self.abs_path, self.img_w, self.img_h = result[1], result[2], result[3]
+        self.record = self._find(image_id, image_name)
+        if not os.path.exists(self.record.path):
+            raise NotFound("Image file missing from disk", path=self.record.path)
 
-        if not os.path.exists(self.abs_path):
-            raise ValueError(f"Image file missing: {self.abs_path}")
+        self.annotations = self.repo.annotations(self.record.image_id, predictions=False)
+        self.preannotations = self.repo.annotations(self.record.image_id, predictions=True)
+        logger.info("Loaded %d annotations and %d predictions for %s",
+                    len(self.annotations), len(self.preannotations), self.record.path)
 
-        result = self.project.get_annotations(self.abs_path)
-        if not isinstance(result, dict):
-            raise ValueError("Unexpected annotation payload returned by project.get_annotations()")
+    def _find(self, image_id: int | None, image_name: str | None) -> ImageRecord:
+        images = self.repo.images()
+        if image_id is not None:
+            match = next((image for image in images if image.image_id == image_id), None)
+            if match is None:
+                raise NotFound("Image not found", image_id=image_id)
+            return match
 
-        self.annotations = result.get("annotations", [])
-        self.preannotations = result.get("preannotations", [])
-        if self.project.get_setup_type() == "Segmentation":
-            # Load seg as polygons
-            for anno in self.annotations:
-                if anno.get('segmentation'):
-                    seg = json.loads(anno['segmentation']) if isinstance(anno['segmentation'], str) else anno['segmentation']
-                    anno['polygon'] = seg
+        chosen = match_image_by_name(images, image_name or "")
+        if chosen is None:
+            raise NotFound("Image not found", image_name=image_name)
+        return chosen
 
-        logger.info(
-            "Loaded %s annotations and %s preannotations for %s",
-            len(self.annotations),
-            len(self.preannotations),
-            self.abs_path
-        )
+    def _draw(self, axis: Axes, annotation: Annotation, colour: Colour) -> None:
+        """Draw one annotation, dispatching on its own geometry."""
+        import matplotlib.patches as patches
 
-    def plot(self):
-        """Plot image with annotations (bbox/polygons). Returns matplotlib Figure."""
-        img = PILImage.open(self.abs_path)
-        fig, ax = plt.subplots(1, figsize=(self.img_w/100, self.img_h/100))
-        ax.imshow(img)
-        ax.set_title(f"{self.project.name} - {os.path.basename(self.abs_path)}")
+        if annotation.kind is AnnotationKind.POLYGON and annotation.polygon is not None:
+            points = annotation.polygon.points
+            axis.add_patch(patches.Polygon(
+                list(zip(points[0::2], points[1::2])),
+                linewidth=2, edgecolor=colour, facecolor="none"))
+            axis.text(points[0], points[1] - 5, annotation.label,
+                      color=colour, fontsize=8, weight="bold")
+            return
 
-        colors = plt.cm.tab10.colors  # Cycle colors
-        for i, anno in enumerate(self.annotations):
-            color = colors[i % len(colors)]
-            label = anno['label']
-            if self.project.get_setup_type() in ("Bounding Box", "Oriented Bounding Box"):
-                if 'bbox' in anno:
-                    x, y, w, h = anno['bbox']
-                    if self.project.get_setup_type() == "Oriented Bounding Box" and 'rotation' in anno:
-                        # Simple rotated rect (approx)
-                        rect = patches.Rectangle((x, y), w, h, angle=anno['rotation'], linewidth=2, edgecolor=color, facecolor='none')
-                    else:
-                        rect = patches.Rectangle((x, y), w, h, linewidth=2, edgecolor=color, facecolor='none')
-                    ax.add_patch(rect)
-                    ax.text(x, y-5, label, color=color, fontsize=8, weight='bold')
-            elif self.project.get_setup_type() == "Segmentation" and 'polygon' in anno:
-                poly = anno['polygon']
-                if len(poly) >= 6:  # Min triangle
-                    poly_x = poly[::2]
-                    poly_y = poly[1::2]
-                    poly_patch = patches.Polygon(list(zip(poly_x, poly_y)), linewidth=2, edgecolor=color, facecolor='none')
-                    ax.add_patch(poly_patch)
-                    ax.text(poly_x[0], poly_y[0]-5, label, color=color, fontsize=8, weight='bold')
+        if annotation.box is None:
+            return
+        box = annotation.box
+        axis.add_patch(patches.Rectangle(
+            (box.x, box.y), box.width, box.height,
+            angle=annotation.rotation if annotation.kind is AnnotationKind.OBBOX else 0.0,
+            linewidth=2, edgecolor=colour, facecolor="none"))
+        axis.text(box.x, box.y - 5, annotation.label, color=colour, fontsize=8, weight="bold")
 
-        ax.axis('off')
-        self.fig = fig
+    def plot(self) -> Figure:
+        """Render the figure. Returns the matplotlib Figure."""
+        import matplotlib.pyplot as plt
+        from PIL import Image as PILImage
+
+        figure, axis = plt.subplots(1, figsize=(self.record.width / 100, self.record.height / 100))
+        with PILImage.open(self.record.path) as image:
+            axis.imshow(image)
+        axis.set_title(f"{self.project_name} - {os.path.basename(self.record.path)}")
+
+        palette = plt.cm.tab10.colors
+        for index, annotation in enumerate(self.annotations):
+            self._draw(axis, annotation, palette[index % len(palette)])
+
+        axis.axis("off")
+        self.fig = figure
 
         if self.output_path:
-            self.path = Path(self.output_path)
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fig.savefig(self.output_path, bbox_inches='tight', dpi=150)
-            logger.info(f"Plotted {self.abs_path} to {self.output_path}")
-            plt.close(fig)
+            destination = Path(self.output_path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            figure.savefig(destination, bbox_inches="tight", dpi=150)
+            logger.info("Wrote plot of %s to %s", self.record.path, destination)
+            plt.close(figure)
         elif self.show:
             plt.show()
 
-        return fig
+        return figure

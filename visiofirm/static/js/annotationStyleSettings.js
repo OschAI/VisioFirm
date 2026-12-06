@@ -1,18 +1,12 @@
+import { byId, requireId } from './dom.js';
+import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
-import {
-    getCurrentStyleConfig,
-    getDefaultStyleConfig,
-    getResolvedClassStyle,
-    normalizeStyleConfig,
-    setCurrentStyleConfig,
-} from './annotationStyles.js';
-
+import { getCurrentStyleConfig, getDefaultStyleConfig, getResolvedClassStyle, normalizeStyleConfig, setCurrentStyleConfig, } from './annotationStyles.js';
 function clone(value) {
     return typeof structuredClone === 'function'
         ? structuredClone(value)
         : JSON.parse(JSON.stringify(value));
 }
-
 function hexToRgba(hex, opacity) {
     const safeHex = `${hex}`.slice(0, 7);
     const r = parseInt(safeHex.slice(1, 3), 16);
@@ -20,49 +14,53 @@ function hexToRgba(hex, opacity) {
     const b = parseInt(safeHex.slice(5, 7), 16);
     return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 }
-
 export function initAnnotationStyleSettings(config) {
     const openBtn = document.getElementById('annotation-style-settings-btn');
     const modal = document.getElementById('annotation-style-modal');
-    if (!openBtn || !modal) return;
-
+    if (!openBtn || !modal)
+        return;
     const classes = Array.isArray(config.classes) ? config.classes : [];
     let draftConfig = normalizeStyleConfig(config.annotationStyleConfig, classes);
     setCurrentStyleConfig(draftConfig, classes);
-
     const closeBtn = document.getElementById('annotation-style-close-btn');
     const saveBtn = document.getElementById('annotation-style-save-btn');
     const resetBtn = document.getElementById('annotation-style-reset-btn');
     const errorBox = document.getElementById('annotation-style-error');
-    const jsonEditor = document.getElementById('annotation-style-json-editor');
+    const jsonEditor = byId('annotation-style-json-editor');
     const classRows = document.getElementById('annotation-style-class-rows');
-    const defaultRenderMode = document.getElementById('style-default-render-mode');
-    const defaultStrokeWidth = document.getElementById('style-default-stroke-width');
-    const defaultFillOpacity = document.getElementById('style-default-fill-opacity');
-    const selectedStrokeWidth = document.getElementById('style-selected-stroke-width');
-    const selectedStrokeColor = document.getElementById('style-selected-stroke-color');
-    const preannotationFillOpacity = document.getElementById('style-preannotation-fill-opacity');
+    const defaultRenderMode = requireId('style-default-render-mode');
+    const defaultStrokeWidth = requireId('style-default-stroke-width');
+    const defaultFillOpacity = requireId('style-default-fill-opacity');
+    const selectedStrokeWidth = requireId('style-selected-stroke-width');
+    const selectedStrokeColor = requireId('style-selected-stroke-color');
+    const preannotationFillOpacity = requireId('style-preannotation-fill-opacity');
     const tabButtons = Array.from(document.querySelectorAll('.style-tab-btn'));
     const tabPanels = Array.from(document.querySelectorAll('.style-tab-panel'));
-
     function setError(message = '') {
         errorBox.textContent = message;
         errorBox.style.display = message ? 'block' : 'none';
     }
-
     function updateJsonEditor() {
         jsonEditor.value = JSON.stringify(draftConfig, null, 2);
     }
-
+    /** One input of a class's style row. Absent means the markup is wrong. */
+    function requireField(row, selector) {
+        const field = row.querySelector(selector);
+        if (!field)
+            throw new Error(`Style row is missing ${selector}`);
+        return field;
+    }
     function updateColorFieldPreview(input) {
         const field = input.closest('.style-color-field');
-        if (!field) return;
+        if (!field)
+            return;
         field.style.setProperty('--style-color-preview', input.value);
     }
-
     function updatePreview(row, cls) {
         const style = getResolvedClassStyle(cls);
         const preview = row.querySelector('.style-preview-outline');
+        if (!preview)
+            return;
         preview.style.border = `${style.strokeWidth}px solid ${style.strokeColor}`;
         preview.style.background = style.renderMode === 'outline'
             ? 'transparent'
@@ -71,12 +69,10 @@ export function initAnnotationStyleSettings(config) {
             preview.style.borderColor = 'transparent';
         }
     }
-
     function refreshResolvedStyles() {
         setCurrentStyleConfig(draftConfig, classes);
         classRows.querySelectorAll('tr').forEach(row => updatePreview(row, row.dataset.className));
     }
-
     function syncGlobalInputs() {
         defaultRenderMode.value = draftConfig.defaults.render_mode;
         defaultStrokeWidth.value = draftConfig.defaults.stroke_width;
@@ -85,42 +81,40 @@ export function initAnnotationStyleSettings(config) {
         selectedStrokeColor.value = draftConfig.selected.stroke_color;
         preannotationFillOpacity.value = draftConfig.preannotation.fill_opacity;
     }
-
     function attachRowHandlers(row, cls) {
-        row.querySelector('[data-field="stroke_color"]').addEventListener('input', e => {
+        requireField(row, '[data-field="stroke_color"]').addEventListener('input', e => {
             draftConfig.classes[cls] = draftConfig.classes[cls] || {};
             draftConfig.classes[cls].stroke_color = e.target.value;
             updateColorFieldPreview(e.target);
             refreshResolvedStyles();
             updateJsonEditor();
         });
-        row.querySelector('[data-field="fill_color"]').addEventListener('input', e => {
+        requireField(row, '[data-field="fill_color"]').addEventListener('input', e => {
             draftConfig.classes[cls] = draftConfig.classes[cls] || {};
             draftConfig.classes[cls].fill_color = e.target.value;
             updateColorFieldPreview(e.target);
             refreshResolvedStyles();
             updateJsonEditor();
         });
-        row.querySelector('[data-field="stroke_width"]').addEventListener('input', e => {
+        requireField(row, '[data-field="stroke_width"]').addEventListener('input', e => {
             draftConfig.classes[cls] = draftConfig.classes[cls] || {};
             draftConfig.classes[cls].stroke_width = Number(e.target.value);
             refreshResolvedStyles();
             updateJsonEditor();
         });
-        row.querySelector('[data-field="fill_opacity"]').addEventListener('input', e => {
+        requireField(row, '[data-field="fill_opacity"]').addEventListener('input', e => {
             draftConfig.classes[cls] = draftConfig.classes[cls] || {};
             draftConfig.classes[cls].fill_opacity = Number(e.target.value);
             refreshResolvedStyles();
             updateJsonEditor();
         });
-        row.querySelector('[data-field="render_mode"]').addEventListener('change', e => {
+        requireField(row, '[data-field="render_mode"]').addEventListener('change', e => {
             draftConfig.classes[cls] = draftConfig.classes[cls] || {};
             draftConfig.classes[cls].render_mode = e.target.value;
             refreshResolvedStyles();
             updateJsonEditor();
         });
     }
-
     function renderClassRows() {
         classRows.innerHTML = '';
         classes.forEach(cls => {
@@ -161,7 +155,6 @@ export function initAnnotationStyleSettings(config) {
             updatePreview(row, cls);
         });
     }
-
     function renderVisualEditor() {
         refreshResolvedStyles();
         syncGlobalInputs();
@@ -169,26 +162,26 @@ export function initAnnotationStyleSettings(config) {
         renderClassRows();
         updateJsonEditor();
     }
-
     function parseJsonEditor() {
         try {
             draftConfig = normalizeStyleConfig(JSON.parse(jsonEditor.value), classes);
             setError('');
             renderVisualEditor();
             return true;
-        } catch (error) {
+        }
+        catch (error) {
             setError(`Invalid JSON: ${error.message}`);
             return false;
         }
     }
-
     function switchTab(tabName) {
-        if (tabName === 'visual' && !parseJsonEditor()) return;
-        if (tabName === 'json') updateJsonEditor();
+        if (tabName === 'visual' && !parseJsonEditor())
+            return;
+        if (tabName === 'json')
+            updateJsonEditor();
         tabButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.styleTab === tabName));
         tabPanels.forEach(panel => panel.classList.toggle('active', panel.dataset.stylePanel === tabName));
     }
-
     defaultRenderMode.addEventListener('change', e => {
         draftConfig.defaults.render_mode = e.target.value;
         renderVisualEditor();
@@ -214,14 +207,11 @@ export function initAnnotationStyleSettings(config) {
         draftConfig.preannotation.fill_opacity = Number(e.target.value);
         updateJsonEditor();
     });
-
     tabButtons.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.styleTab)));
-
     resetBtn.addEventListener('click', () => {
         draftConfig = normalizeStyleConfig(getDefaultStyleConfig(), classes);
         renderVisualEditor();
     });
-
     openBtn.addEventListener('click', () => {
         draftConfig = normalizeStyleConfig(config.annotationStyleConfig || getCurrentStyleConfig(), classes);
         renderVisualEditor();
@@ -230,41 +220,34 @@ export function initAnnotationStyleSettings(config) {
         updateColorFieldPreview(selectedStrokeColor);
         modal.style.display = 'flex';
     });
-
     function closeModal() {
         modal.style.display = 'none';
         setError('');
     }
-
     closeBtn.addEventListener('click', closeModal);
     modal.addEventListener('click', e => {
-        if (e.target === modal) closeModal();
+        if (e.target === modal)
+            closeModal();
     });
-
     saveBtn.addEventListener('click', async () => {
         const jsonPanelVisible = document.querySelector('.style-tab-panel.active')?.dataset.stylePanel === 'json';
-        if (jsonPanelVisible && !parseJsonEditor()) return;
-
+        if (jsonPanelVisible && !parseJsonEditor())
+            return;
         saveBtn.disabled = true;
         setError('');
         try {
-            const response = await fetch(`/annotation/style_config/${encodeURIComponent(config.projectName)}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ styleConfig: draftConfig }),
-            });
-            const payload = await response.json();
-            if (!response.ok || !payload.success) {
-                throw new Error(payload.detail || payload.error || 'Failed to save style settings');
-            }
+            await api.projects.setStyle(config.projectName, draftConfig);
             config.annotationStyleConfig = clone(draftConfig);
             setCurrentStyleConfig(draftConfig, classes);
             drawImage();
             closeModal();
-        } catch (error) {
+        }
+        catch (error) {
             setError(error.message);
-        } finally {
+        }
+        finally {
             saveBtn.disabled = false;
         }
     });
 }
+//# sourceMappingURL=annotationStyleSettings.js.map

@@ -1,0 +1,27 @@
+.git
+.github
+.venv
+venv
+__pycache__
+**/__pycache__
+*.pyc
+*.egg-info
+build
+dist
+examples
+.pytest_cache
+.ruff_cache
+*.db
+*.log
+node_modules
+tests
+deploy
+docker-compose*.yml
+Dockerfile
+*.md
+# setup.py reads the long description from it.
+!README.md
+.gitignore
+.dockerignore
+tsconfig.json
+package*.json

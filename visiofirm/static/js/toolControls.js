@@ -1,29 +1,28 @@
-import { mode, gridEnabled, selectedAnnotation, annotations, undoStack, viewport, currentImageIndex, thumbnailImages, currentImage, setupType, currentAnnotation, currentImageKey, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation, setAnnotations } from './globals.js';
+import { mode, gridEnabled, selectedAnnotation, annotations, undoStack, viewport, currentImageIndex, thumbnailImages, currentImage, setupType, currentImageKey, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation, setAnnotations } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { selectImage } from './imageHandling.js';
 import { pushToUndoStack } from './annotationCore.js';
-
 export function initToolControls() {
     const rectBtn = document.getElementById('rect-mode');
     if (rectBtn) {
         rectBtn.addEventListener('click', () => {
-            if (setupType === "Segmentation") return;
+            if (setupType === "Segmentation")
+                return;
             setMode('rect'); // Use setter
             updateButtonStates();
         });
     }
-
     const polygonBtn = document.getElementById('polygon-mode');
     if (polygonBtn) {
         polygonBtn.addEventListener('click', () => {
-            if (setupType !== "Segmentation") return;
+            if (setupType !== "Segmentation")
+                return;
             setMode('polygon'); // Use setter
             setSelectedAnnotation(null); // Use setter
             setCurrentAnnotation(null); // Use setter
             updateButtonStates();
         });
     }
-
     const selectBtn = document.getElementById('select-mode');
     if (selectBtn) {
         selectBtn.addEventListener('click', () => {
@@ -31,12 +30,10 @@ export function initToolControls() {
             updateButtonStates();
         });
     }
-
     const resetBtn = document.getElementById('reset-view');
     if (resetBtn) {
         resetBtn.addEventListener('click', resetView);
     }
-
     const undoBtn = document.getElementById('undo-btn');
     if (undoBtn) {
         undoBtn.addEventListener('click', () => {
@@ -47,7 +44,6 @@ export function initToolControls() {
             }
         });
     }
-
     const deleteBtn = document.getElementById('delete-btn');
     if (deleteBtn) {
         deleteBtn.addEventListener('click', () => {
@@ -59,7 +55,6 @@ export function initToolControls() {
             }
         });
     }
-
     const zoomInBtn = document.getElementById('zoom-in-btn');
     if (zoomInBtn) {
         zoomInBtn.addEventListener('click', () => {
@@ -67,7 +62,6 @@ export function initToolControls() {
             drawImage();
         });
     }
-
     const zoomOutBtn = document.getElementById('zoom-out-btn');
     if (zoomOutBtn) {
         zoomOutBtn.addEventListener('click', () => {
@@ -75,7 +69,6 @@ export function initToolControls() {
             drawImage();
         });
     }
-
     const duplicateBtn = document.getElementById('duplicate-btn');
     if (duplicateBtn) {
         duplicateBtn.addEventListener('click', () => {
@@ -90,14 +83,12 @@ export function initToolControls() {
             }
         });
     }
-
     const saveBtn = document.getElementById('save-btn');
     if (saveBtn) {
         saveBtn.addEventListener('click', () => {
             document.getElementById('approve-btn').click();
         });
     }
-
     const gridBtn = document.getElementById('grid-btn');
     if (gridBtn) {
         gridBtn.addEventListener('click', () => {
@@ -106,7 +97,6 @@ export function initToolControls() {
             drawImage();
         });
     }
-
     const prevBtn = document.getElementById('prev-image-btn');
     if (prevBtn) {
         prevBtn.addEventListener('click', () => {
@@ -115,7 +105,6 @@ export function initToolControls() {
             }
         });
     }
-
     const nextBtn = document.getElementById('next-image-btn');
     if (nextBtn) {
         nextBtn.addEventListener('click', () => {
@@ -124,7 +113,6 @@ export function initToolControls() {
             }
         });
     }
-
     // Optional buttons
     const magicModeBtn = document.getElementById('magic-mode');
     if (magicModeBtn) {
@@ -133,29 +121,29 @@ export function initToolControls() {
             updateButtonStates();
         });
     }
-
     // Hide buttons based on setupType
     const polygonModeBtn = document.getElementById('polygon-mode');
     const rectModeBtn = document.getElementById('rect-mode');
     if (setupType === "Bounding Box" || setupType === "Oriented Bounding Box") {
-        if (polygonModeBtn) polygonModeBtn.style.display = 'none';
-    } else if (setupType === "Segmentation") {
-        if (rectModeBtn) rectModeBtn.style.display = 'none';
+        if (polygonModeBtn)
+            polygonModeBtn.style.display = 'none';
     }
-
+    else if (setupType === "Segmentation") {
+        if (rectModeBtn)
+            rectModeBtn.style.display = 'none';
+    }
     updateButtonStates();
 }
-
 function updateButtonStates() {
     document.querySelectorAll('.control-btn').forEach(btn => {
         if (btn.id === `${mode}-mode`) {
             btn.classList.add('active');
-        } else if (btn.id !== 'grid-btn') {
+        }
+        else if (btn.id !== 'grid-btn') {
             btn.classList.remove('active');
         }
     });
 }
-
 function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, targetHeight) {
     const scaleX = targetWidth / sourceWidth;
     const scaleY = targetHeight / sourceHeight;
@@ -165,7 +153,8 @@ function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, tar
         scaled.y *= scaleY;
         scaled.width *= scaleX;
         scaled.height *= scaleY;
-    } else if (scaled.type === 'polygon') {
+    }
+    else if (scaled.type === 'polygon') {
         scaled.points = scaled.points.map(p => ({
             x: p.x * scaleX,
             y: p.y * scaleY
@@ -173,3 +162,4 @@ function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, tar
     }
     return scaled;
 }
+//# sourceMappingURL=toolControls.js.map

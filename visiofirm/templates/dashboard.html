@@ -22,12 +22,17 @@
                     {% endif %}                </div>
                 <div class="project-info">
                     <span class="project-name">{{ project.name }}</span>
+                    {% if project.org %}<span class="project-org" title="Shared workspace">{{ project.org }}</span>{% endif %}
                     <button class="menu-btn">⋮</button>
                     <div class="menu-dropdown" style="display: none;">
                         <button class="overview-btn" data-project="{{ project.name }}">Overview</button>
+                        {% if project.can_write %}
                         <button class="import-btn" data-project="{{ project.name }}">Add Images</button>
                         <button class="add-classes-btn" data-project="{{ project.name }}">Add Classes</button>
+                        {% endif %}
+                        {% if project.can_delete %}
                         <button class="delete-btn" data-project="{{ project.name }}">Delete</button>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -51,6 +56,10 @@
                     <label>Project Name *</label>
                     <input type="text" id="project-name" name="project_name" value="#VisioFirm" required>
                 </div>
+                <div class="form-group" id="project-org-group" style="display: none;">
+                    <label>Workspace</label>
+                    <select id="project-org" name="project_org"></select>
+                </div>
                 <div class="form-group">
                     <label>Description</label>
                     <textarea id="description" name="description"></textarea>
@@ -70,27 +79,33 @@
                     <label>Setup *</label>
                     <div class="setup-choice">
                         <button type="button" class="setup-btn" data-type="Bounding Box">
-                            <img src="/static/img/bb_logo.gif" alt="Bounding Box" class="setup-gif">
+                            <video src="/static/img/bb_logo.mp4" class="setup-gif" aria-label="Bounding Box"
+                                 autoplay loop muted playsinline></video>
                             <span>Bounding Box</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Oriented Bounding Box">
-                            <img src="/static/img/obb_logo.gif" alt="Oriented Bounding Box" class="setup-gif">
+                            <video src="/static/img/obb_logo.mp4" class="setup-gif" aria-label="Oriented Bounding Box"
+                                 autoplay loop muted playsinline></video>
                             <span>Oriented Bounding Box</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Segmentation">
-                            <img src="/static/img/seg_logo.gif" alt="Segmentation" class="setup-gif">
+                            <video src="/static/img/seg_logo.mp4" class="setup-gif" aria-label="Segmentation"
+                                 autoplay loop muted playsinline></video>
                             <span>Segmentation</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Classification">
-                           <img src="/static/img/classif_logo.gif" alt="Classification" class="setup-gif">
+                           <video src="/static/img/classif_logo.mp4" class="setup-gif" aria-label="Classification"
+                                 autoplay loop muted playsinline></video>
                             <span>Classification</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Video Detection">
-                           <img src="/static/img/video_det_logo.gif" alt="Video Detection" class="setup-gif">
+                           <video src="/static/img/video_det_logo.mp4" class="setup-gif" aria-label="Video Detection"
+                                 autoplay loop muted playsinline></video>
                             <span>Video Detection</span>
                         </button>
                         <button type="button" class="setup-btn" data-type="Video Segmentation">
-                           <img src="/static/img/video_seg_logo.gif" alt="Video Segmentation" class="setup-gif">
+                           <video src="/static/img/video_seg_logo.mp4" class="setup-gif" aria-label="Video Segmentation"
+                                 autoplay loop muted playsinline></video>
                             <span>Video Segmentation</span>
                         </button>
                     </div>
@@ -253,6 +268,18 @@
     justify-content: center;
     margin-top: 10px;
 }
+.project-org {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    font-size: 11px;
+    line-height: 16px;
+    vertical-align: middle;
+    background: var(--accent-soft, rgba(99, 102, 241, 0.14));
+    color: var(--accent, #6366f1);
+}
+
 .project-card {
     cursor: pointer;
 }
@@ -371,12 +398,30 @@
 
 <script type="module">
     import { initDropZone, initImportModal, getStoredUploadId, clearStoredData } from '/static/js/importHandler.js';
+    import { api } from '/static/js/api.js';
     import { showLoadingOverlay, hideLoadingOverlay } from '/static/js/spinnerLoader.js';
 
     document.addEventListener('DOMContentLoaded', function() {
         const modal = document.querySelector('.modal');
         const createBtn = document.querySelector('.header .create-btn');
         const closeBtn = document.querySelector('.close-btn');
+        const orgSelect = document.getElementById('project-org');
+        const orgGroup = document.getElementById('project-org-group');
+
+        /** Offer a workspace only when the account belongs to more than its own. */
+        async function loadWorkspaces() {
+            if (orgSelect.options.length) return;
+            try {
+                const orgs = await api.orgs.list();
+                orgSelect.innerHTML = orgs
+                    .map(o => `<option value="${o.slug}">${o.personal ? 'My workspace' : o.name}</option>`)
+                    .join('');
+                orgGroup.style.display = orgs.length > 1 ? '' : 'none';
+            } catch (error) {
+                console.error('Could not load workspaces:', error.message);
+            }
+        }
+
         const projectForm = document.getElementById('project-form');
         const dropZone = document.getElementById('drop-zone');
         const fileInput = document.getElementById('file-input');
@@ -547,18 +592,12 @@
             isDataImported = false;
             document.getElementById('summary-tab').classList.add('disabled');
             try {
-                const response = await fetch('/get_unique_project_name');
-                const result = await response.json();
-                if (result.success) {
-                    projectNameInput.value = result.project_name;
-                } else {
-                    console.error('Failed to fetch unique project name:', result.error);
-                    projectNameInput.value = '#VisioFirm';
-                }
+                projectNameInput.value = (await api.projects.suggestName()).name;
             } catch (error) {
-                console.error('Error fetching unique project name:', error);
-                projectNameInput.value = '#VisioFirm';
+                console.error('Could not suggest a project name:', error.message);
+                projectNameInput.value = 'VisioFirm';
             }
+            await loadWorkspaces();
         });
 
         const deleteModal = document.getElementById('delete-confirm-modal');
@@ -585,7 +624,8 @@
             isDataImported = false;
             document.getElementById('summary-tab').classList.add('disabled');
             clearStoredData();
-            await fetch('/cleanup_chunks', { method: 'POST' });
+            const staleUpload = getStoredUploadId();
+            if (staleUpload) await api.uploads.discard(staleUpload).catch(() => {});
         });
 
         tabBtns.forEach(btn => {
@@ -712,31 +752,18 @@
                     } else {
                         try {
                             document.getElementById('loading-waiter').style.display = 'flex';
-                            const response = await fetch('/parse_annotations', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                                body: new URLSearchParams({
-                                    upload_id: uploadId,
-                                    class_names: classNames
-                                })
-                            });
-                            const result = await response.json();
+                            const summary = await api.uploads.inspectAnnotations(uploadId, classNames);
                             document.getElementById('loading-waiter').style.display = 'none';
-                            if (result.success) {
-                                isDataImported = true;
-                                document.getElementById('summary-tab').classList.remove('disabled');
-                                displaySummary(result.summary);
-                                tabBtns.forEach(b => b.classList.remove('active'));
-                                tabContents.forEach(c => c.classList.remove('active'));
-                                document.querySelector('.tab-btn[data-tab="summary"]').classList.add('active');
-                                document.getElementById('summary').classList.add('active');
-                            } else {
-                                alert(result.error);
-                            }
+                            isDataImported = true;
+                            document.getElementById('summary-tab').classList.remove('disabled');
+                            displaySummary(summary);
+                            tabBtns.forEach(b => b.classList.remove('active'));
+                            tabContents.forEach(c => c.classList.remove('active'));
+                            document.querySelector('.tab-btn[data-tab="summary"]').classList.add('active');
+                            document.getElementById('summary').classList.add('active');
                         } catch (error) {
-                            console.error('Error parsing annotations:', error);
                             document.getElementById('loading-waiter').style.display = 'none';
-                            alert('Failed to parse annotations');
+                            alert(`Failed to read the annotation files: ${error.message}`);
                         }
                     }
                     return;
@@ -800,40 +827,23 @@
                 createProjectBtn.style.display = 'none';
                 showLoadingOverlay('Creating project...');
                 
-                const formData = new FormData();
-                formData.append('project_name', document.getElementById('project-name').value);
-                formData.append('description', document.getElementById('description').value);
-                formData.append('setup_type', setupInput.value);
-                formData.append('class_names', document.getElementById('class-names').value);
-                formData.append('upload_id', uploadId);
-        
-                const response = await fetch('/create_project', {
-                    method: 'POST',
-                    body: formData
+                const classNames = document.getElementById('class-names').value;
+                await api.projects.create({
+                    name: document.getElementById('project-name').value || null,
+                    description: document.getElementById('description').value,
+                    setup_type: setupInput.value,
+                    classes: classNames.replace(/[;.]/g, ',').split(',').map(c => c.trim()).filter(Boolean),
+                    upload_id: uploadId,
+                    target_fps: Number(document.getElementById('target_fps')?.value) || 5,
+                    org: document.getElementById('project-org').value || null,
                 });
-        
-                const responseText = await response.text();
-                try {
-                    const result = JSON.parse(responseText);
-                    if (result.success) {
-                        progressContainer.innerHTML = '<p>Project created!</p>';
-                        setTimeout(() => {
-                            modal.style.display = 'none';
-                            location.reload();
-                        }, 1000);
-                    } else {
-                        alert(result.error || 'Failed to create project');
-                        progressContainer.innerHTML = '';
-                        document.getElementById('file-list').style.display = 'none';
-                        document.getElementById('file-list').innerHTML = '';
-                        createProjectBtn.disabled = true;
-                    }
-                } catch (jsonError) {
-                    console.error('JSON Parse Error:', jsonError);
-                    alert('Server returned invalid JSON response');
-                }
+
+                progressContainer.innerHTML = '<p>Project created!</p>';
+                setTimeout(() => {
+                    modal.style.display = 'none';
+                    location.reload();
+                }, 1000);
             } catch (error) {
-                console.error('Fetch Error:', error);
                 alert(`Project creation failed: ${error.message}`);
                 progressContainer.innerHTML = '';
                 document.getElementById('file-list').style.display = 'none';
@@ -871,33 +881,14 @@
 
             try {
                 document.getElementById('import-loading-waiter').style.display = 'flex';
-                const formData = new FormData();
-                formData.append('project_name', currentImportProject);
-                formData.append('upload_id', uploadId);
-
-                const response = await fetch('/import_images', {
-                    method: 'POST',
-                    body: formData
-                });
-                const result = await response.json();
+                await api.projects.importUpload(currentImportProject, { upload_id: uploadId });
                 document.getElementById('import-loading-waiter').style.display = 'none';
-                if (result.success) {
-                    importProgressContainer.innerHTML = '<p>Upload complete!</p>';
-                    setTimeout(() => {
-                        importModalElement.style.display = 'none';
-                        location.reload();
-                    }, 1000);
-                } else {
-                    alert(result.error || 'Failed to import images');
-                    importProgressContainer.innerHTML = '';
-                    document.getElementById('import-file-list').innerHTML = '';
-                    document.getElementById('import-file-list').style.display = 'none';
-                    document.getElementById('import-drop-zone').querySelector('.drop-icon').classList.remove('loaded');
-                    document.getElementById('import-compress-message').style.display = 'none';
-                    importSubmitBtn.disabled = true;
-                }
+                importProgressContainer.innerHTML = '<p>Upload complete!</p>';
+                setTimeout(() => {
+                    importModalElement.style.display = 'none';
+                    location.reload();
+                }, 1000);
             } catch (error) {
-                console.error('Import error:', error);
                 document.getElementById('import-loading-waiter').style.display = 'none';
                 alert('Failed to import images: ' + error.message);
                 importProgressContainer.innerHTML = '';
@@ -919,19 +910,13 @@
 
                 // Fetch existing classes
                 try {
-                    const response = await fetch(`/dashboard/get_project_classes/${currentAddClassesProject}`);
-                    const result = await response.json();
-                    if (result.success) {
-                        existingClasses = result.classes.map(cls => cls.toLowerCase());
-                        document.getElementById('existing-classes-list').textContent = 
-                            existingClasses.length > 0 ? 
-                            `Existing classes: ${result.classes.join(', ')} (new ones will be added below)` : 
-                            'No existing classes.';
-                    } else {
-                        throw new Error(result.error || 'Failed to fetch classes');
-                    }
+                    const classes = await api.projects.classes(currentAddClassesProject);
+                    existingClasses = classes.map((name) => name.toLowerCase());
+                    document.getElementById('existing-classes-list').textContent = classes.length
+                        ? `Existing classes: ${classes.join(', ')} (new ones will be added below)`
+                        : 'No existing classes.';
                 } catch (error) {
-                    console.error('Error fetching existing classes:', error);
+                    console.error('Could not load existing classes:', error.message);
                     document.getElementById('existing-classes-list').textContent = 'Could not load existing classes.';
                     existingClasses = [];
                 }
@@ -984,23 +969,13 @@
 
             try {
                 addClassesSubmitBtn.disabled = true;
-                const response = await fetch(`/dashboard/add_classes/${currentAddClassesProject}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ classes: classesToAdd })
-                });
-                const result = await response.json();
-                if (result.success) {
-                    setTimeout(() => {
-                        addClassesModal.style.display = 'none';
-                        location.reload();  // Reload to show updated classes in annotation view
-                    }, 1000);
-                } else {
-                    alert(result.error || 'Failed to add classes');
-                }
+                await api.projects.addClasses(currentAddClassesProject, classesToAdd);
+                setTimeout(() => {
+                    addClassesModal.style.display = 'none';
+                    location.reload();  // show the new classes in the annotation view
+                }, 1000);
             } catch (error) {
-                console.error('Add classes error:', error);
-                alert('Failed to add classes: ' + error.message);
+                alert(`Failed to add classes: ${error.message}`);
             } finally {
                 addClassesSubmitBtn.disabled = false;
             }
@@ -1046,12 +1021,7 @@
                 overviewModal.style.display = 'flex';
 
                 try {
-                    const response = await fetch(`/dashboard/get_project_overview/${projectName}`);
-                    const data = await response.json();
-                    if (data.error) {
-                        alert(data.error);
-                        return;
-                    }
+                    const data = await api.projects.statistics(projectName);
 
                     document.getElementById('total-images-count').textContent = data.total_images;
 
@@ -1140,12 +1110,11 @@
 
         confirmDeleteBtn.addEventListener('click', async () => {
             if (!deleteProjectName) return;
-            const response = await fetch(`/dashboard/delete_project/${deleteProjectName}`, { method: 'POST' });
-            const result = await response.json();
-            if (result.success) {
+            try {
+                await api.projects.remove(deleteProjectName);
                 location.reload();
-            } else {
-                alert(result.error);
+            } catch (error) {
+                alert(`Could not delete the project: ${error.message}`);
             }
         });
 

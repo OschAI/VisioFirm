@@ -1,7 +1,8 @@
 import { globals } from './video_globals.js';
 import { formatTime } from './video_utils.js';
 export function clampTimelineOffset() {
-    if (globals.frames.length === 0) return;
+    if (globals.frames.length === 0)
+        return;
     const baseThumbWidth = globals.tlCanvas.width / (globals.frames.length - 1 || 1);
     const contentWidth = baseThumbWidth * (globals.frames.length - 1) * globals.timelineZoom;
     const minOffset = Math.min(0, globals.tlCanvas.width - contentWidth);
@@ -10,7 +11,8 @@ export function clampTimelineOffset() {
 }
 export function resizeTimelineCanvas() {
     const tlFrames = document.querySelector('.timeline-frames');
-    if (!tlFrames || !globals.tlCanvas) return;
+    if (!tlFrames || !globals.tlCanvas)
+        return;
     globals.tlCanvas.width = tlFrames.clientWidth;
     globals.tlCanvas.height = tlFrames.clientHeight;
     globals.timelineVerticalOffset = 0;
@@ -18,11 +20,12 @@ export function resizeTimelineCanvas() {
     drawTimeline();
 }
 export function drawTimeline() {
-    if (!globals.tlCtx) return;
+    if (!globals.tlCtx)
+        return;
     globals.tlCtx.clearRect(0, 0, globals.tlCanvas.width, globals.tlCanvas.height);
-    if (globals.frames.length === 0 || !globals.currentVideo) return;
+    if (globals.frames.length === 0 || !globals.currentVideo)
+        return;
     const baseThumbWidth = globals.tlCanvas.width / (globals.frames.length - 1 || 1);
-    const duration = globals.currentVideo.duration;
     const fps = globals.fps || 30.0; // Fallback to global fps
     // Calculate pixels per second based on frame numbers
     const totalSeconds = globals.frames.length / fps;
@@ -32,13 +35,17 @@ export function drawTimeline() {
     let labelStepSeconds;
     if (pixelsPerSecond < 3) {
         labelStepSeconds = 60; // Very zoomed out → label every 60s
-    } else if (pixelsPerSecond < 10) {
+    }
+    else if (pixelsPerSecond < 10) {
         labelStepSeconds = 30;
-    } else if (pixelsPerSecond < 30) {
+    }
+    else if (pixelsPerSecond < 30) {
         labelStepSeconds = 15;
-    } else if (pixelsPerSecond < 60) {
+    }
+    else if (pixelsPerSecond < 60) {
         labelStepSeconds = 5;
-    } else {
+    }
+    else {
         labelStepSeconds = 1; // Only show per second
     }
     // Hierarchical tick levels: interval in seconds, color, width
@@ -50,7 +57,6 @@ export function drawTimeline() {
         { interval: 1, color: '#ddd', width: 1 }
     ];
     const minPixSpacing = 50;
-
     const rowHeight = 12;
     const baseClassY = 10;
     const totalClassHeight = globals.nextRow * rowHeight;
@@ -60,16 +66,17 @@ export function drawTimeline() {
     if (totalClassHeight > availableClassHeight) {
         const minVOffset = availableClassHeight - totalClassHeight;
         verticalOffset = Math.max(minVOffset, Math.min(0, verticalOffset));
-    } else {
+    }
+    else {
         verticalOffset = 0;
     }
-
     globals.tlCtx.save();
     globals.tlCtx.translate(globals.timelineOffset, 0);
     // Draw hierarchical interval ticks
     for (const level of tickLevels) {
         const pixelSpacing = level.interval * pixelsPerSecond;
-        if (pixelSpacing < minPixSpacing) continue;
+        if (pixelSpacing < minPixSpacing)
+            continue;
         let tickLength = globals.tlCanvas.height;
         if (level.interval < 30) {
             tickLength = globals.tlCanvas.height * 0.7;
@@ -109,13 +116,11 @@ export function drawTimeline() {
             globals.tlCtx.fill();
         }
     });
-
     globals.tlCtx.translate(0, verticalOffset);
-
     if (framePixSpacing < 2) {
         for (const [cls, row] of Object.entries(globals.classToRow)) {
             const color = globals.classColors[cls] || '#cccccc';
-            globals.tlCtx.fillStyle = color + '90'; 
+            globals.tlCtx.fillStyle = color + '90';
             let currentStart = -1;
             for (let i = 0; i < globals.frames.length; i++) {
                 const frameAnnos = globals.annotationMap[i] || [];
@@ -124,7 +129,8 @@ export function drawTimeline() {
                     if (currentStart === -1) {
                         currentStart = i;
                     }
-                } else {
+                }
+                else {
                     if (currentStart !== -1) {
                         const xStart = currentStart * baseThumbWidth * globals.timelineZoom;
                         const width = (i - currentStart) * baseThumbWidth * globals.timelineZoom;
@@ -149,7 +155,6 @@ export function drawTimeline() {
             }
         }
     }
-
     if (framePixSpacing >= 2) {
         globals.frames.forEach((f, i) => {
             const x = i * baseThumbWidth * globals.timelineZoom;
@@ -174,9 +179,7 @@ export function drawTimeline() {
             });
         });
     }
-
     globals.tlCtx.translate(0, -verticalOffset);
-
     // Draw time labels
     globals.tlCtx.fillStyle = "#000";
     globals.tlCtx.font = "12px Arial";
@@ -205,7 +208,8 @@ export function drawTimeline() {
         const width = Math.abs(globals.selectStartX - globals.selectEndX);
         globals.tlCtx.fillStyle = 'rgba(0, 128, 255, 0.2)';
         globals.tlCtx.fillRect(minX, 0, width, globals.tlCanvas.height);
-    } else if (globals.selectedRange) {
+    }
+    else if (globals.selectedRange) {
         const baseThumbWidth = globals.tlCanvas.width / (globals.frames.length - 1 || 1);
         const screenStart = globals.selectedRange.start * baseThumbWidth * globals.timelineZoom + globals.timelineOffset;
         const screenEnd = globals.selectedRange.end * baseThumbWidth * globals.timelineZoom + globals.timelineOffset;
@@ -222,14 +226,19 @@ export async function updateFrameFromMouse(mouseX, playFrame) {
     for (let i = 1; i < globals.frames.length; i++) {
         const x = i * baseThumbWidth;
         const dist = Math.abs(x - relativeX);
-        if (dist < minDist) { minDist = dist; closestIndex = i; }
+        if (dist < minDist) {
+            minDist = dist;
+            closestIndex = i;
+        }
     }
     // Use frame_number for playFrame
     const frameNum = globals.frames[closestIndex] && (globals.frames[closestIndex].frame_number || closestIndex);
-    if (Number.isFinite(frameNum)) await playFrame(frameNum);
+    if (Number.isFinite(frameNum))
+        await playFrame(frameNum);
 }
 export function updatePlayhead() {
-    if (!globals.currentVideo || !globals.playhead) return;
+    if (!globals.currentVideo || !globals.playhead)
+        return;
     const fps = globals.fps || 30.0;
     if (globals.frames.length < 2) {
         const contentWidth = globals.tlCanvas.width * globals.timelineZoom;
@@ -245,7 +254,8 @@ export function updatePlayhead() {
     globals.playhead.style.left = pos + 'px';
 }
 export function updateTimeDisplay() {
-    if (!globals.currentVideo || !globals.currentTimeInput) return;
+    if (!globals.currentVideo || !globals.currentTimeInput)
+        return;
     const current = formatTime(globals.currentVideo.currentTime);
     const total = formatTime(globals.currentVideo.duration);
     globals.currentTimeInput.value = `${current} / ${total}`;
@@ -267,7 +277,10 @@ export async function goToPrevFrame(playFrame, drawTimeline) {
     let prevFrame = 0;
     for (let i = globals.frames.length - 1; i >= 0; i--) {
         const fNum = globals.frames[i].frame_number || i;
-        if (fNum < currentFrame) { prevFrame = fNum; break; }
+        if (fNum < currentFrame) {
+            prevFrame = fNum;
+            break;
+        }
     }
     await playFrame(prevFrame);
     drawTimeline();
@@ -278,27 +291,30 @@ export async function goToNextFrame(playFrame, drawTimeline) {
     const currentFrame = Math.round(t * fps);
     for (let i = 0; i < globals.frames.length; i++) {
         const fNum = globals.frames[i].frame_number || i;
-        if (fNum > currentFrame) { await playFrame(fNum); drawTimeline(); return; }
+        if (fNum > currentFrame) {
+            await playFrame(fNum);
+            drawTimeline();
+            return;
+        }
     }
     const lastFrame = (globals.frames.length - 1) || Math.round(globals.currentVideo.duration * fps);
     await playFrame(lastFrame);
     drawTimeline();
 }
 export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimelineFn, playFrameFn) {
-    if (!globals.tlCanvas) return;
+    if (!globals.tlCanvas)
+        return;
     let lastDrawTime = 0;
     const drawThrottleMs = 16; // ~60 FPS
     let lastSeekTime = 0;
     const seekThrottleMs = 50;
-
     globals.tlCanvas.addEventListener('contextmenu', e => e.preventDefault());
-
-    globals.tlCanvas.addEventListener('mousedown', async e => {
-        if (!globals.frames.length || !globals.currentVideo) return;
+    globals.tlCanvas.addEventListener('mousedown', async (e) => {
+        if (!globals.frames.length || !globals.currentVideo)
+            return;
         const rect = globals.tlCanvas.getBoundingClientRect();
         const mouseX = e.clientX - rect.left;
         globals.mousedownX = mouseX; // Track for drag detection in click
-
         if (e.button === 2) {
             e.preventDefault();
             const now = Date.now();
@@ -307,7 +323,8 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
                 // Double right click: deselect
                 globals.selectedRange = null;
                 drawTimelineFn();
-            } else {
+            }
+            else {
                 // Single right click: start selecting
                 globals.isSelecting = true;
                 globals.selectStartX = mouseX;
@@ -316,16 +333,15 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
             globals.lastRightClickX = mouseX;
             return;
         }
-
         if (e.ctrlKey) {
             globals.isTimelineDragging = true;
             globals.lastTimelineX = e.clientX;
-        } else if (e.button === 0) {
+        }
+        else if (e.button === 0) {
             // Left click: prepare for drag seek, but don't seek yet (let click/mousemove handle)
             globals.seekOnDrag = true;
         }
     });
-
     window.addEventListener('mouseup', () => {
         if (globals.isSelecting) {
             globals.isSelecting = false;
@@ -340,7 +356,8 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
             frameEnd = Math.max(0, Math.min(globals.frames.length - 1, frameEnd));
             if (frameStart <= frameEnd) {
                 globals.selectedRange = { start: frameStart, end: frameEnd };
-            } else {
+            }
+            else {
                 globals.selectedRange = null;
             }
             drawTimelineFn();
@@ -348,19 +365,17 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
         globals.isTimelineDragging = false;
         globals.seekOnDrag = false;
     });
-
     window.addEventListener('mousemove', e => {
-        if (!globals.frames.length || !globals.currentVideo) return;
+        if (!globals.frames.length || !globals.currentVideo)
+            return;
         const rect = globals.tlCanvas.getBoundingClientRect();
         const mouseX = e.clientX - rect.left;
-
         if (globals.isTimelineDragging) {
             const dx = e.clientX - globals.lastTimelineX;
             globals.timelineOffset += dx;
             globals.lastTimelineX = e.clientX;
             clampTimelineOffset();
         }
-
         if (globals.seekOnDrag) {
             const now = Date.now();
             if (now - lastSeekTime > seekThrottleMs) {
@@ -368,11 +383,9 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
                 lastSeekTime = now;
             }
         }
-
         if (globals.isSelecting) {
             globals.selectEndX = mouseX;
         }
-
         // Throttle drawTimeline during interactions
         const now = Date.now();
         if (globals.isTimelineDragging || globals.seekOnDrag || globals.isSelecting) {
@@ -382,16 +395,17 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
             }
         }
     });
-
     // Click handler: seek only if not dragged
     globals.tlCanvas.addEventListener('click', e => {
-        if (e.ctrlKey || globals.frames.length === 0) return;
-        if (typeof globals.mousedownX === 'undefined') return;
+        if (e.ctrlKey || globals.frames.length === 0)
+            return;
+        if (typeof globals.mousedownX === 'undefined')
+            return;
         const rect = globals.tlCanvas.getBoundingClientRect();
         const clickX = e.clientX - rect.left;
         const dx = Math.abs(clickX - globals.mousedownX);
-        if (dx > 5) return; // Was a drag, ignore click
-
+        if (dx > 5)
+            return; // Was a drag, ignore click
         const x = clickX;
         const relativeX = (x - globals.timelineOffset) / globals.timelineZoom;
         const baseThumbWidth = globals.tlCanvas.width / (globals.frames.length - 1 || 1);
@@ -408,7 +422,6 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
         const frameNum = globals.frames[closestIndex].frame_number || closestIndex;
         playFrameFn(frameNum); // Fire-and-forget
     });
-
     // Wheel (unchanged)
     globals.tlCanvas.addEventListener('wheel', e => {
         e.preventDefault();
@@ -419,7 +432,8 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
         const availableClassHeight = perFrameTickLength - baseClassY;
         const sensitivity = 3;
         if (e.ctrlKey) {
-            if (globals.frames.length === 0) return;
+            if (globals.frames.length === 0)
+                return;
             const baseThumbWidth = globals.tlCanvas.width / (globals.frames.length - 1 || 1);
             const maxZoom = 50 / baseThumbWidth;
             const zoomFactor = e.deltaY < 0 ? 1.1 : (1 / 1.1);
@@ -432,24 +446,26 @@ export function setupTimelineEventListeners(updateFrameFromMouseFn, drawTimeline
             globals.timelineZoom = newZoom;
             clampTimelineOffset();
             drawTimelineFn();
-        } else {
+        }
+        else {
             globals.timelineVerticalOffset -= e.deltaY * sensitivity;
             let minOffset = availableClassHeight - totalClassHeight;
             const maxOffset = 0;
             if (totalClassHeight <= availableClassHeight) {
                 globals.timelineVerticalOffset = 0;
-            } else {
+            }
+            else {
                 globals.timelineVerticalOffset = Math.min(maxOffset, Math.max(minOffset, globals.timelineVerticalOffset));
             }
             drawTimelineFn();
         }
     });
-
     // Double click (unchanged)
-    globals.tlCanvas.addEventListener('dblclick', () => { 
-        globals.timelineZoom = 1; 
-        globals.timelineOffset = 0; 
-        globals.timelineVerticalOffset = 0; 
-        drawTimelineFn(); 
+    globals.tlCanvas.addEventListener('dblclick', () => {
+        globals.timelineZoom = 1;
+        globals.timelineOffset = 0;
+        globals.timelineVerticalOffset = 0;
+        drawTimelineFn();
     });
 }
+//# sourceMappingURL=timeline_helpers.js.map

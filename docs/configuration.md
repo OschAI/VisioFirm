@@ -1,0 +1,69 @@
+# Configuration reference
+
+Three sources, least important first:
+
+1. `visiofirm.env` in the cache directory, written by `visiofirm config set`
+   and `visiofirm setup`
+2. a project-local `.env`
+3. environment variables
+
+So a deployment can set one variable without losing the rest of its
+configuration, and the wizard can persist answers without touching the
+environment. `visiofirm config show` prints each value and which source it
+came from.
+
+Every setting is an environment variable named `VISIOFIRM_` plus the key in
+upper case.
+
+## Server
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VISIOFIRM_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` to accept connections from elsewhere. |
+| `VISIOFIRM_PORT` | `0` | `0` picks the first free port from 8000. |
+| `VISIOFIRM_SECRET_KEY` | generated | Signs session cookies. Generated once and persisted to `secret.key` with owner-only permissions. **Set it explicitly with more than one replica**, or sessions break as requests move between them. |
+| `VISIOFIRM_TOKEN_TTL_DAYS` | `15` | How long a session cookie stays valid. |
+| `VISIOFIRM_SECURE_COOKIES` | `false` | `true` behind TLS, so cookies carry the `Secure` flag. |
+| `VISIOFIRM_MAX_UPLOAD_BYTES` | `20971520` | Largest single upload chunk. |
+
+An empty value means *unset*, not *set to empty* — Docker Compose's map form
+always defines a variable, and an empty `VISIOFIRM_SECRET_KEY` arriving as a
+configured empty key used to break every sign-in.
+
+## Storage
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VISIOFIRM_CACHE_DIR` | per-platform | Root for the database, projects, weights and the signing key. |
+| `VISIOFIRM_DATABASE_URL` | one SQLite file | A SQLAlchemy URL. PostgreSQL: `postgresql+psycopg://user:password@host/visiofirm`. Needs the `postgres` extra. |
+
+## Media
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VISIOFIRM_MEDIA_MAX_AGE` | `3600` | `Cache-Control: private, max-age=…` on project media. Revalidation costs a 304. |
+| `VISIOFIRM_MEDIA_ACCEL_PREFIX` | unset | An internal nginx location, e.g. `/_media`. When set, VisioFirm still authorises and resolves every request but hands the transfer to nginx. See [nginx](deployment/nginx.md). |
+
+## Background jobs
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VISIOFIRM_JOB_BACKEND` | `inprocess` | `inprocess` runs jobs on threads in the web process; `redis` hands them to `visiofirm worker`. |
+| `VISIOFIRM_REDIS_URL` | `redis://localhost:6379/0` | Used when the backend is `redis`. |
+| `VISIOFIRM_JOB_WORKERS` | `2` | In-process job threads. |
+| `VISIOFIRM_JOB_HISTORY` | `100` | Finished jobs kept in memory. |
+| `VISIOFIRM_JOB_HISTORY_SECONDS` | `3600` | How long Redis keeps a finished job. |
+
+## Inference
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VISIOFIRM_DEVICE` | `auto` | `auto`, `cpu`, `cuda` or `mps`. `auto` falls back rather than failing when a device is absent. |
+| `VISIOFIRM_BATCH_SIZE` | `0` | `0` selects a per-device default. |
+| `VISIOFIRM_DETECTOR_IMAGE_SIZE` | `800` | Long-edge resize for open-vocabulary detection. |
+| `VISIOFIRM_TORCH_THREADS` | `0` | `0` keeps the PyTorch default. |
+
+Precision is chosen per device rather than configured: bfloat16 where it is
+native, float16 on GPUs that only emulate it, and no autocast on CPUs without
+AVX-512, where emulated bfloat16 is slower than float32. `visiofirm doctor`
+prints the decision and its reason.

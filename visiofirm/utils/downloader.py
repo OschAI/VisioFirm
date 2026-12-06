@@ -1,161 +1,120 @@
-# visiofirm/utils/downloader.py
-import os
-import requests
+"""Model weight resolution.
+
+Ultralytics already publishes the authoritative list of its release assets and
+knows how to fetch them, so VisioFirm asks it rather than carrying a parallel
+table of filenames and URLs. That table had grown to ninety hand-written
+entries and had already drifted -- it predated YOLO26 and the YOLO11 OBB and
+pose weights, and it pointed at the v8.3.0 release while ultralytics had moved
+to v8.4.0.
+
+Weights land in VisioFirm's own cache rather than the working directory, so a
+project folder never accumulates stray ``.pt`` files.
+"""
+
+from __future__ import annotations
+
 import logging
+import re
 from pathlib import Path
+
 from visiofirm.config import WEIGHTS_FOLDER
+from visiofirm.errors import ValidationFailed
 
 logger = logging.getLogger(__name__)
 
-KNOWN_MODELS = {
-    #### YOLO DETECTION
-    # YOLOv5
-    "yolov5nu.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5nu.pt",
-    "yolov5su.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5su.pt",
-    "yolov5mu.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5mu.pt",
-    "yolov5lu.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5lu.pt",
-    "yolov5xu.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5xu.pt",
-    "yolov5n6u.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5n6u.pt",
-    "yolov5s6u.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5s6u.pt",
-    "yolov5m6u.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5m6u.pt",
-    "yolov5l6u.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5l6u.pt",
-    "yolov5x6u.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov5x6u.pt",
-    # YOLOv8
-    "yolov8n.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt",
-    "yolov8s.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8s.pt",
-    "yolov8m.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m.pt",
-    "yolov8l.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8l.pt",
-    "yolov8x.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x.pt",
-    # YOLOv9
-    "yolov9t.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov9t.pt",
-    "yolov9s.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov9s.pt",
-    "yolov9m.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov9m.pt",
-    "yolov9c.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov9c.pt",
-    "yolov9e.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov9e.pt",
-    # YOLOv10
-    "yolov10n.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10n.pt",
-    "yolov10s.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10s.pt",
-    "yolov10m.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10m.pt",
-    "yolov10b.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10b.pt",
-    "yolov10l.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10l.pt",
-    "yolov10x.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10x.pt",
-    # YOLOv11
-    "yolo11n.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt",
-    "yolo11s.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s.pt",
-    "yolo11m.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m.pt",
-    "yolo11l.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11l.pt",
-    "yolo11x.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x.pt",
-    # YOLOv12
-    "yolo12n.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12n.pt",
-    "yolo12s.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12s.pt",
-    "yolo12m.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12m.pt",
-    "yolo12l.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12l.pt",
-    "yolo12x.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12x.pt",
 
-    #### YOLO SEGMENTATION
-    "yolo8n-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo8n-seg.pt",
-    "yolo8s-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo8s-seg.pt",
-    "yolo8m-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo8m-seg.pt",
-    "yolo8l-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo8l-seg.pt",
-    "yolo8x-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo8x-seg.pt",
+def known_models() -> set[str]:
+    """Every weight ultralytics publishes, as filenames."""
+    from ultralytics.utils.downloads import GITHUB_ASSETS_NAMES
 
-    "yolo11n-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt",
-    "yolo11s-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-seg.pt",
-    "yolo11m-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m-seg.pt",
-    "yolo11l-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11l-seg.pt",
-    "yolo11x-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x-seg.pt",
+    return set(GITHUB_ASSETS_NAMES)
 
-    "yolo12n-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12n-seg.pt",
-    "yolo12s-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12s-seg.pt",
-    "yolo12m-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12m-seg.pt",
-    "yolo12l-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12l-seg.pt",
-    "yolo12x-seg.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12x-seg.pt",
 
-    # SAM2
-    "sam2_t.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2_t.pt",
-    "sam2_s.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2_s.pt",
-    "sam2_b.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2_b.pt",
-    "sam2_l.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2_l.pt",
-    "sam2.1_t.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2.1_t.pt",
-    "sam2.1_s.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2.1_s.pt",
-    "sam2.1_b.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2.1_b.pt",
-    "sam2.1_l.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2.1_l.pt",
+def catalogue(task: str = "detect") -> list[str]:
+    """Published weights for one task, newest family first.
 
-    # RT-DETR
-    "rtdetr-l.pt": "https://github.com/ultralytics/assets/releases/download/v8.4.0/rtdetr-l.pt",
-    "rtdetr-x.pt": "https://github.com/ultralytics/assets/releases/download/v8.4.0/rtdetr-x.pt",
+    ``task`` is one of ``detect``, ``segment``, ``obb``, ``classify`` or
+    ``pose``; the suffix convention is ultralytics', not ours.
+    """
+    if task == "open_vocabulary":
+        # Detectors prompted with class names rather than a fixed label set:
+        # YOLO-World, the YOLO26 text heads, and YOLOE.
+        return sorted(
+            (n for n in known_models()
+             if n.endswith(".pt") and ("-world" in n or n.endswith("-text.pt") or n.startswith("yoloe"))),
+            key=_ordering,
+        )
 
-    #### ZEROSHOT
-    # Grounding DINO
-    "groundingdino_swint_ogc.pth": "https://github.com/IDEA-Research/GroundingDINO/releases/download/v0.1.0-alpha/groundingdino_swint_ogc.pth",
-    "groundingdino_swinb_cogcoor.pth": "https://github.com/IDEA-Research/GroundingDINO/releases/download/v0.1.0-alpha2/groundingdino_swinb_cogcoor.pth",
+    suffix = {
+        "detect": "",
+        "segment": "-seg",
+        "obb": "-obb",
+        "classify": "-cls",
+        "pose": "-pose",
+    }[task]
 
-    "yolov8s-world.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x-world.pt",
-    "yolov8m-world.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m-world.pt",
-    "yolov8l-world.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8l-world.pt",
-    "yolov8x-world.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x-world.pt",
+    names = []
+    for name in known_models():
+        if not name.endswith(".pt") or not name.startswith("yolo"):
+            continue
+        stem = name[: -len(".pt")]
+        if suffix:
+            if stem.endswith(suffix):
+                names.append(name)
+        elif not any(stem.endswith(s) for s in ("-seg", "-obb", "-cls", "-pose", "-depth",
+                                                "-sem", "-text", "-distill", "-reid")):
+            names.append(name)
 
-    "yolov8s-worldv2.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8s-worldv2.pt",
-    "yolov8m-worldv2.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m-worldv2.pt",
-    "yolov8l-worldv2.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8l-worldv2.pt",
-    "yolov8x-worldv2.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x-worldv2.pt",
-}
+    return sorted(names, key=_ordering)
+
+
+_SIZE_ORDER = {"n": 0, "s": 1, "m": 2, "l": 3, "x": 4}
+
+
+def _ordering(name: str) -> tuple[int, int, int, str]:
+    """Newest family first, then smallest-to-largest, plain weights before variants.
+
+    The version and size have to be read positionally -- ``yolov5n6u`` carries
+    two digits and only the first is the family.
+    """
+    match = re.match(r"yolo(?:v)?(\d+)([nsmlx])?", name)
+    version = int(match.group(1)) if match else 0
+    size = _SIZE_ORDER.get(match.group(2), 9) if match and match.group(2) else 9
+    plain = 0 if name.count("-") <= 1 else 1
+    return (-version, plain, size, name)
+
 
 def get_or_download_model(model_name: str) -> str:
+    """Resolve a weight to a local path, downloading a published one if needed.
+
+    Accepts a path to a local ``.pt`` or the filename of any ultralytics
+    release asset.
     """
-    Retrieve a local model path, downloading known preset models if necessary.
-    
-    Args:
-        model_name (str): A preset filename (e.g., 'yolov10x.pt') or a local file path.
-    
-    Returns:
-        str: The absolute path to the model file.
-    
-    Raises:
-        ValueError: If model_name is invalid, unknown, or points to a missing file.
-    """
-    if not model_name:
-        raise ValueError("Model name/path is empty.")
+    if not model_name or not str(model_name).strip():
+        raise ValidationFailed("Model name or path is empty")
 
-    model_name = str(model_name).strip().strip('"').strip("'")
-    model_candidate = Path(model_name).expanduser()
+    name = str(model_name).strip().strip('"').strip("'")
+    candidate = Path(name).expanduser()
 
-    # 1) If user passed a valid local path (absolute or relative), use it as-is.
-    if model_candidate.is_file():
-        resolved = str(model_candidate.resolve())
-        logger.info(f"Using local model path: {resolved}")
-        return resolved
+    if candidate.is_file():
+        return str(candidate.resolve())
+    if candidate.is_absolute():
+        raise ValidationFailed("Model file not found", path=str(candidate))
 
-    # 2) If it's an absolute path but file does not exist, fail clearly.
-    if model_candidate.is_absolute():
-        raise ValueError(f"Model file not found at absolute path: {model_candidate}")
+    weights_dir = Path(WEIGHTS_FOLDER)
+    weights_dir.mkdir(parents=True, exist_ok=True)
+    cached = weights_dir / candidate.name
+    if cached.is_file():
+        return str(cached.resolve())
 
-    # 3) Support direct filename present in weights cache even if not in KNOWN_MODELS.
-    cached_candidate = Path(WEIGHTS_FOLDER) / model_name
-    if cached_candidate.is_file():
-        resolved = str(cached_candidate.resolve())
-        logger.info(f"Using cached model file: {resolved}")
-        return resolved
-
-    # 4) Otherwise treat it as a preset model name and download if known.
-    if model_name not in KNOWN_MODELS:
-        raise ValueError(
-            f"Unknown model preset: {model_name}. "
-            "Use a valid local .pt path or add this preset to KNOWN_MODELS in downloader.py."
+    if candidate.name not in known_models():
+        raise ValidationFailed(
+            "Unknown model. Use a local .pt path or a published ultralytics weight.",
+            model=candidate.name,
+            examples=catalogue("detect")[:5],
         )
-    
-    path = Path(WEIGHTS_FOLDER) / model_name
-    if path.exists():
-        logger.info(f"Using existing model {model_name} at {path}")
-        return str(path)
-    
-    url = KNOWN_MODELS[model_name]
-    os.makedirs(WEIGHTS_FOLDER, exist_ok=True)
-    logger.info(f"Downloading {model_name} from {url}...")
-    response = requests.get(url, stream=True)
-    response.raise_for_status()
-    with open(path, 'wb') as f:
-        for chunk in response.iter_content(chunk_size=8192):
-            f.write(chunk)
-    logger.info(f"Downloaded {model_name} to {path}")
-    return str(path)
+
+    from ultralytics.utils.downloads import attempt_download_asset
+
+    logger.info("Downloading %s into %s", candidate.name, weights_dir)
+    return str(Path(attempt_download_asset(cached)).resolve())

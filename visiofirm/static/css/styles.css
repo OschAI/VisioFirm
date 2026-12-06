@@ -191,8 +191,9 @@
 }
 
 #labeling-canvas {
-    width: 100%;
-    height: 100%;
+    /* resizeCanvas() sets width/height in px to match the backing store.
+       Percentages here would let the browser rescale the backing store and
+       desynchronise pointer coordinates from what is drawn. */
     display: block;
 }
 

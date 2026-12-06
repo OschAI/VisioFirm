@@ -1,193 +1,125 @@
-#  visiofirm/preannotator.py
-"""
-VisioFirm PreAnnotator API Module
+"""VisioFirm pre-annotation API.
 
-This module provides a Pythonic interface for AI pre-annotation, mirroring the web functionality in routes/annotation.py.
-It wraps VFPreAnnotator.py and handles configuration, execution (synchronous or threaded), and status tracking.
-
-Usage:
     from visiofirm.preannotator import VFPreAnnotator
     from visiofirm.projects import VFProjects
 
     proj = VFProjects.get_project('MyProject')
-    preannotator = VFPreAnnotator(
-        project=proj,
-        mode='zero-shot',  # or 'custom-model'
-        device='cpu',
-        box_threshold=0.2,
-        dino_model='tiny',  # for zero-shot
-        model_path='yolov10x.pt'  # for custom-model
-    )
-    preannotator.run()  # Synchronous; returns status/progress
-    # Or: preannotator.run_threaded() for background
+    VFPreAnnotator(project=proj, mode='zero-shot', dino_model='tiny').run()
 
-    # Check status: preannotator.status, preannotator.progress
+Detection and persistence live in :mod:`visiofirm.services.preannotate`; this
+is the user-facing wrapper that adds status tracking and an optional
+background thread.  It previously drove a separate ``PreAnnotator`` class that
+owned its own sqlite connection and embedded the pre-1.4 table layout.
 """
 
-import threading
-import time 
+from __future__ import annotations
+
 import logging
-from visiofirm.utils.VFPreAnnotator import PreAnnotator as CorePreAnnotator
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from visiofirm.errors import ValidationFailed
+from visiofirm.schemas import PreannotateRequest
 
 logger = logging.getLogger(__name__)
 
-# Global for tracking last printed progress to avoid spam (per project)
-last_progress_pre = {}
+VALID_MODES = ("zero-shot", "custom-model", "clip")
+
 
 class VFPreAnnotator:
-    """
-    API wrapper for pre-annotation.
-    
+    """Run AI pre-annotation over a project's un-annotated images.
+
     Args:
-        project: Project instance from VFProjects.get_project().
-        mode: 'zero-shot' or 'custom-model'.
-        device: 'cpu' or 'cuda'.
-        box_threshold: Confidence threshold (default 0.2).
-        dino_model: For zero-shot (default 'tiny').
-        model_path: For custom-model (default 'yolov10x.pt').
+        project: a Project from ``VFProjects.get_project()``.
+        mode: ``'zero-shot'``, ``'custom-model'`` or ``'clip'``.
+        device: ``'auto'``, ``'cpu'``, ``'cuda'`` or ``'mps'``.
+        box_threshold: detection confidence floor.
+        dino_model: ``'tiny'``/``'base'`` for zero-shot, or a YOLO-World weight.
+        model_path: weight name or path for ``'custom-model'``.
     """
-    def __init__(self, project, mode, device='cpu', box_threshold=0.2, dino_model='tiny', model_path='yolov10x.pt'):
-        if project.setup_type == "Classification":
-            self.mode = 'clip'
-        elif mode not in ['zero-shot', 'custom-model']:
-            raise ValueError("Mode must be 'zero-shot' or 'custom-model'")
+
+    def __init__(
+        self,
+        project: Any,
+        mode: str,
+        device: str = "auto",
+        box_threshold: float = 0.2,
+        dino_model: str = "tiny",
+        model_path: str = "yolov10x.pt",
+    ) -> None:
+        if mode not in VALID_MODES:
+            raise ValidationFailed(f"mode must be one of {VALID_MODES}", mode=mode)
+
         self.project = project
         self.mode = mode
         self.device = device
         self.box_threshold = box_threshold
         self.dino_model = dino_model
         self.model_path = model_path
-        self.status = 'not_started'
-        self.progress = 0
-        self.thread = None
-        self.config_db_path = self.project.db_path 
+        self.status = "not_started"
+        self.progress = 0.0
+        self.result: dict[str, int] | None = None
+        self.thread: threading.Thread | None = None
+        self._stop = threading.Event()
 
-    def _run_core(self):
-        """Internal runner for PreAnnotator."""
-        proc = None
+    @property
+    def _request(self) -> PreannotateRequest:
+        model = self.model_path if self.mode == "custom-model" else self.dino_model
+        return PreannotateRequest(
+            mode=self.mode, model=model, device=self.device, box_threshold=self.box_threshold
+        )
+
+    def _run_core(self) -> None:
+        from visiofirm.db.repository import ProjectRepository
+        from visiofirm.services.jobs import Job, JobHandle, JobState
+        from visiofirm.services.preannotate import run_preannotation
+
+        job = Job(id="inline", kind="preannotate", key=self.project.name, state=JobState.RUNNING)
+        job._cancel = self._stop
+        handle = JobHandle(job)
+
+        self.status = "running"
+        self.progress = 0.0
         try:
-            self.status = 'running'
-            self.progress = 0
-            model_details = f"{self.dino_model}" if self.mode == 'zero-shot' else f"{self.model_path}"
-            print(f"VisioFirm is pre-annotating images for project '{self.project.name}' using {self.mode} mode ({model_details}), threshold {self.box_threshold}...")
+            repo = ProjectRepository.of(self.project)
+            self.result = run_preannotation(repo, self._request, handle)
+            self.progress = job.progress if self._stop.is_set() else 100.0
+            self.status = "stopped" if self._stop.is_set() else "completed"
+            logger.info("Pre-annotation %s for %s: %s", self.status, self.project.name, self.result)
+        except Exception:  # noqa: BLE001 - reported through status
+            logger.exception("Pre-annotation failed for %s", self.project.name)
+            self.status = "failed"
+            self.progress = 0.0
 
-            def progress_cb(progress):
-                self.progress = progress
-
-            if self.mode == 'zero-shot':
-                if self.dino_model in ['tiny', 'base']:
-                    model_type = f"grounding_dino_{self.dino_model}"
-                    proc = CorePreAnnotator(
-                        model_type=model_type,
-                        config_db_path=self.config_db_path,
-                        device=self.device,
-                        box_threshold=self.box_threshold,
-                        progress_callback=progress_cb
-                    )
-                else:
-                    # Open-vocabulary YOLO-World selection runs through Ultralytics.
-                    proc = CorePreAnnotator(
-                        model_type="yolo",
-                        yolo_model_path=self.dino_model,
-                        config_db_path=self.config_db_path,
-                        device=self.device,
-                        box_threshold=self.box_threshold,
-                        progress_callback=progress_cb
-                    )
-            elif self.mode == 'custom-model':
-                proc = CorePreAnnotator(
-                    model_type="yolo",
-                    yolo_model_path=self.model_path,
-                    config_db_path=self.config_db_path,
-                    device=self.device,
-                    box_threshold=self.box_threshold,
-                    progress_callback=progress_cb
-                )
-            elif self.mode == 'clip':
-                proc = CorePreAnnotator(
-                    model_type="clip",
-                    config_db_path=self.config_db_path,
-                    device=self.device,
-                    box_threshold=self.box_threshold,
-                    progress_callback=progress_cb
-                )
-            else:
-                raise ValueError(f"Invalid mode: {self.mode}. Choose 'zero-shot', 'custom-model', or 'clip'.")
-
-            proc.run_inferences()  # Core call; progress updated internally via tqdm + callback
-            self.status = 'completed'
-            logger.info(f"Pre-annotation completed for project {self.project.name}")
-        except Exception as e:
-            print(f"Pre-annotation failed for '{self.project.name}': {str(e)}")
-            logger.error(f"Pre-annotation failed for {self.project.name}: {e}")
-            self.status = 'failed'
-            self.progress = 0
-        finally:
-            # Explicitly close DB handle to avoid Windows file-lock issues on project deletion.
-            if proc is not None and hasattr(proc, "close"):
-                try:
-                    proc.close()
-                except Exception as close_err:
-                    logger.warning(f"Failed to close pre-annotator DB connection cleanly: {close_err}")
-
-
-    def run(self):
-        """Run pre-annotation synchronously. Blocks until done."""
-        if self.status == 'running':
+    def run(self) -> dict[str, Any]:
+        """Run synchronously, blocking until finished."""
+        if self.status == "running":
             raise RuntimeError("Pre-annotation already running")
         self._run_core()
-        return {'status': self.status, 'progress': self.progress}
+        return self.get_status()
 
-    def run_threaded(self, callback=None):
-        """Run pre-annotation in background thread. Optional callback for progress."""
-        if self.status == 'running':
+    def run_threaded(self, callback: Callable[[dict], None] | None = None) -> threading.Thread:
+        """Run in a background thread.
+
+        ``callback`` receives the final status; the previous implementation
+        spawned a second thread purely to poll progress once a second.
+        """
+        if self.status == "running":
             raise RuntimeError("Pre-annotation already running")
-        self.thread = threading.Thread(target=self._run_core)
+
+        def worker() -> None:
+            self._run_core()
+            if callback:
+                callback(self.get_status())
+
+        self.thread = threading.Thread(target=worker, name=f"preannotate-{self.project.name}")
         self.thread.start()
-        if callback:
-            key = self.project.name
-            def poll():
-                while self.thread.is_alive():
-                    callback({'status': self.status, 'progress': self.progress})
-                    #skip local print if callback provided (e.g., web use; tqdm in core handles viz)
-                    if callback is None:
-                        progress = self.progress
-                        if key not in last_progress_pre:
-                            last_progress_pre[key] = 0
-                        if abs(progress - last_progress_pre[key]) >= 5 or self.status != 'running':
-                            print(f"Pre-annotation progress for '{key}': {progress:.1f}% ({self.status})")
-                            last_progress_pre[key] = progress
-                    time.sleep(1)  # Poll every second
-                callback({'status': self.status, 'progress': self.progress})
-                # Clean up last_progress after completion
-                if key in last_progress_pre:
-                    del last_progress_pre[key]
-            threading.Thread(target=poll).start()
-        else:
-            # For direct use without callback, poll locally with prints
-            key = self.project.name
-            def poll_local():
-                while self.thread.is_alive():
-                    progress = self.progress
-                    if key not in last_progress_pre:
-                        last_progress_pre[key] = 0
-                    if abs(progress - last_progress_pre[key]) >= 5 or self.status != 'running':
-                        print(f"Pre-annotation progress for '{key}': {progress:.1f}% ({self.status})")
-                        last_progress_pre[key] = progress
-                    time.sleep(1)
-                print(f"Pre-annotation completed for '{key}': 100.0% (completed)")
-                if key in last_progress_pre:
-                    del last_progress_pre[key]
-            threading.Thread(target=poll_local).start()
         return self.thread
 
-    def get_status(self):
-        """Get current status and progress."""
-        return {'status': self.status, 'progress': self.progress}
+    def get_status(self) -> dict[str, Any]:
+        return {"status": self.status, "progress": round(self.progress, 1), "result": self.result}
 
-    def stop(self):
-        """Stop if possible (extend CorePreAnnotator if needed)."""
-        self.status = 'stopped'
-        if self.thread and self.thread.is_alive():
-            logger.warning("Stopping pre-annotation; implement interrupt in CorePreAnnotator if needed")
-            print("Pre-annotation stopped")
+    def stop(self) -> None:
+        """Ask a running pass to stop at the next image."""
+        self._stop.set()

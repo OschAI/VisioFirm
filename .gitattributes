@@ -1,0 +1,8 @@
+# Built from visiofirm/static/ts by `npm run build`; committed so a plain
+# `pip install visiofirm` ships a working UI without a Node toolchain.
+visiofirm/static/js/*.js linguist-generated=true
+visiofirm/static/js/*.js.map linguist-generated=true
+
+# three.js and Plotly are vendored verbatim so the UI works without a CDN or
+# a network connection; they are not VisioFirm's code.
+visiofirm/static/js/jslib/** linguist-vendored=true

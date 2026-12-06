@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Front-end types and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npm run check
+      - name: Build
+        run: npm run build
+      - name: Documentation site must build
+        run: |
+          pip install mkdocs mkdocs-material
+          mkdocs build --strict -d /tmp/site
+      - name: Committed output must match the sources
+        run: |
+          # visiofirm/static/js is generated from static/ts and committed so a
+          # plain `pip install visiofirm` ships a working UI without Node.
+          git diff --exit-code -- visiofirm/static/js \
+            || { echo "::error::static/js is stale; run 'npm run build' and commit"; exit 1; }
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install ruff
+      - run: ruff check visiofirm tests
+
+  backend:
+    name: Backend tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install with the inference extra
+        run: |
+          python -m pip install --upgrade pip
+          # CPU wheels: CI has no GPU and the CUDA build is ~2.5 GB.
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[all]"
+          # ultralytics pulls non-contrib opencv, which shadows the contrib
+          # build and removes the trackers. Order is load-bearing; see
+          # tests/test_opencv_build.py.
+          pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
+          pip uninstall -y opencv-python || true
+          pip install pytest httpx
+      - name: Fast tests
+        run: pytest tests/ -q -m "not slow"
+      - name: Full suite
+        run: pytest tests/ -q
+
+  postgres:
+    name: Backend tests on PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: visiofirm
+          POSTGRES_PASSWORD: visiofirm
+          POSTGRES_DB: visiofirm
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U visiofirm"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[all]"
+          pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
+          pip uninstall -y opencv-python || true
+          pip install pytest httpx
+      - name: The same suite, against a real PostgreSQL
+        env:
+          VISIOFIRM_DATABASE_URL: postgresql+psycopg://visiofirm:visiofirm@127.0.0.1:5432/visiofirm
+        run: pytest tests/ -q
+
+  docker:
+    name: Image builds and the default stack serves
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the platform image
+        run: docker build --target platform -t visiofirm:platform .
+      - name: The stack must come up and accept a sign-in
+        run: |
+          docker compose up -d
+          timeout 180 bash -c 'until curl -fsS localhost:8000/api/v1/health >/dev/null; do sleep 2; done'
+          # Registering then signing in is what caught an empty
+          # VISIOFIRM_SECRET_KEY reaching the app as a configured empty key.
+          curl -fsS -o /dev/null -X POST localhost:8000/auth/register \
+            -d 'first_name=C&last_name=I&username=ci&email=ci@x.local&password=Secret12345&company=acme'
+          curl -fsS -D - -o /dev/null -X POST localhost:8000/auth/login \
+            -d 'identifier=ci&password=Secret12345' | grep -qi '^set-cookie: access_token'
+      - name: Compose overlays must be valid
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.postgres.yml config >/dev/null
+          docker compose -f docker-compose.yml -f docker-compose.queue.yml config >/dev/null
+      - if: always()
+        run: docker compose logs --tail=50 && docker compose down -v
+
+  browser:
+    name: Browser session
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[all]"
+          pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
+          pip uninstall -y opencv-python || true
+      - run: npm ci && npx playwright install --with-deps chromium
+      - name: Serve a seeded instance
+        run: |
+          VISIOFIRM_CACHE_DIR="${RUNNER_TEMP}/visiofirm" python tests/e2e/serve.py &
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8940/api/v1/health >/dev/null && break || sleep 2
+          done
+      - name: Annotate in a real browser
+        run: npm run e2e
+      - name: Annotate a video in a real browser
+        run: npm run e2e:video
+      - name: Annotate in 3D in a real browser
+        # SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
+        run: npm run e2e:3d
+      - name: Share a project between two accounts
+        run: npm run e2e:sharing

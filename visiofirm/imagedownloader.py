@@ -1,4 +1,3 @@
-# New file: visiofirm/imagedownloader.py
 """
 © VisioFirm https://github.com/OschAI/VisioFirm
 
@@ -19,13 +18,14 @@ Usage:
     zip_path = downloader.download()  # Saves ZIP; returns path
 """
 
+import logging
 import os
 import zipfile
 from pathlib import Path
-from typing import Optional, List
-import logging
+
 from visiofirm.config import VALID_IMAGE_EXTENSIONS
-from visiofirm.projects import Project
+from visiofirm.db.repository import ProjectRepository
+from visiofirm.errors import NotFound, ValidationFailed
 
 logger = logging.getLogger(__name__)
 
@@ -34,25 +34,25 @@ class VFImageDownloader:
     API for zipping and saving images.
     
     Args:
-        project: Project instance.
+        project: ProjectRepository instance.
         path: Directory to save ZIP (creates if needed; not root/file).
         selected_images: Optional list of filenames (e.g., ['img1.jpg']); None for all.
     """
-    def __init__(self, project: Project, path: str, selected_images: Optional[List[str]] = None):
-        if not isinstance(project, Project):
-            raise ValueError("project must be a Project instance")
+    def __init__(self, project: ProjectRepository, path: str, selected_images: list[str] | None = None):
+        if not isinstance(project, ProjectRepository):
+            raise ValidationFailed("project must be a ProjectRepository")
         path_obj = Path(path)
         if path_obj.is_file() or path == '/':
-            raise ValueError("path must be a non-root directory, not a file")
+            raise ValidationFailed("path must be a non-root directory, not a file", path=path)
         self.project = project
         self.path = path_obj
         self.selected_images = selected_images or []
 
-    def _get_images(self) -> List[str]:
+    def _get_images(self) -> list[str]:
         """Get image paths (all or selected)."""
-        images_path = os.path.join(os.path.dirname(self.project.db_path), 'images')
+        images_path = str(ProjectRepository.of(self.project).images_dir)
         if not os.path.exists(images_path):
-            raise ValueError("No images directory found")
+            raise NotFound("No images directory found", project=self.project.name, path=images_path)
         
         all_images = [f for f in os.listdir(images_path) if os.path.splitext(f)[1].lower() in VALID_IMAGE_EXTENSIONS]
         if self.selected_images:
@@ -67,9 +67,10 @@ class VFImageDownloader:
         self.path.mkdir(parents=True, exist_ok=True)
         filenames = self._get_images()
         if not filenames:
-            raise ValueError("No images to download")
+            raise ValidationFailed("No images to download", project=self.project.name,
+                                   selected=len(self.selected_images))
 
-        images_path = os.path.join(os.path.dirname(self.project.db_path), 'images')
+        images_path = str(ProjectRepository.of(self.project).images_dir)
         zip_filename = f'{self.project.name}_images.zip'
         zip_path = self.path / zip_filename
 

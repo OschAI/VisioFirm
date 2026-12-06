@@ -1,0 +1,327 @@
+/**
+ * The 3D view: a point cloud lifted from a monocular depth map, with the
+ * image's 3D boxes drawn in it.
+ *
+ * Depth comes back in metres, so the scene is metric and a box's numbers mean
+ * something: a car really is about 4.5 m long. The camera sits at the origin
+ * looking down +z, which is the frame the server stores boxes in, so nothing
+ * here converts coordinates.
+ *
+ * three.js is vendored under static/js/jslib rather than loaded from a CDN —
+ * `pip install visiofirm` has to work offline.
+ */
+
+import {
+    AxesHelper,
+    BoxGeometry,
+    BufferAttribute,
+    BufferGeometry,
+    Color,
+    EdgesGeometry,
+    Euler,
+    GridHelper,
+    LineBasicMaterial,
+    LineSegments,
+    Object3D,
+    PerspectiveCamera,
+    Points,
+    PointsMaterial,
+    Raycaster,
+    Scene,
+    Vector3,
+    WebGLRenderer,
+} from './jslib/three/three.module.js';
+import { OrbitControls } from './jslib/three/OrbitControls.js';
+
+import type { Annotation, Box3D, Camera } from './types.js';
+
+/** What a freshly placed box measures, before the annotator adjusts it. */
+const DEFAULT_EXTENT = { length: 4.0, width: 1.8, height: 1.5 };
+
+const HUMAN_COLOUR = 0x22c55e;
+const PREDICTION_COLOUR = 0xf59e0b;
+const SELECTED_COLOUR = 0x3b82f6;
+
+export interface CloudData {
+    points: Float32Array;
+    colours: Uint8Array;
+    camera: Pick<Camera, 'fx' | 'fy' | 'cx' | 'cy'>;
+    count: number;
+}
+
+/**
+ * Decode the server's packed cloud: a 32-byte header, then `count` XYZ
+ * triples as float32, then `count` RGB triples as bytes.
+ */
+export function decodeCloud(buffer: ArrayBuffer): CloudData {
+    const header = new DataView(buffer, 0, 32);
+    const magic = String.fromCharCode(
+        header.getUint8(0), header.getUint8(1), header.getUint8(2), header.getUint8(3),
+    );
+    if (magic !== 'VFPC') throw new Error(`Not a point cloud payload: ${magic}`);
+    const version = header.getUint32(4, true);
+    if (version !== 1) throw new Error(`Unsupported point cloud version ${version}`);
+
+    const count = header.getUint32(8, true);
+    const positionBytes = count * 3 * 4;
+    return {
+        count,
+        points: new Float32Array(buffer, 32, count * 3),
+        colours: new Uint8Array(buffer, 32 + positionBytes, count * 3),
+        camera: {
+            fx: header.getFloat32(12, true),
+            fy: header.getFloat32(16, true),
+            cx: header.getFloat32(20, true),
+            cy: header.getFloat32(24, true),
+        },
+    };
+}
+
+/** Colours arrive as bytes; three.js wants 0..1 floats. */
+function toFloatColours(bytes: Uint8Array): Float32Array {
+    const floats = new Float32Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) floats[i] = bytes[i] / 255;
+    return floats;
+}
+
+function boxWireframe(box: Box3D, colour: number): LineSegments {
+    const geometry = new EdgesGeometry(
+        new BoxGeometry(box.width, box.height, box.length),
+    );
+    const mesh = new LineSegments(geometry, new LineBasicMaterial({ color: colour }));
+    mesh.position.set(box.cx, box.cy, box.cz);
+    mesh.quaternion.setFromEuler(new Euler(0, box.yaw, 0, 'XYZ'));
+    return mesh;
+}
+
+export interface View3DOptions {
+    /** Called whenever a box is added, moved, resized or removed. */
+    onChange: (boxes: Annotation[]) => void;
+    /** Called when the selection changes, so a panel can follow it. */
+    onSelect: (index: number, box: Box3D | null, label: string) => void;
+    /** The class a newly placed box is labelled with. */
+    currentLabel: () => string | null;
+}
+
+/**
+ * An interactive point cloud with editable 3D boxes.
+ *
+ * Boxes are placed by clicking the cloud and adjusted through numeric
+ * controls rather than a drag gizmo: depth from a single view is uncertain
+ * enough that typing 4.5 m is both faster and more honest than dragging a
+ * handle through a cloud that may be a metre out.
+ */
+export class View3D {
+    private readonly scene = new Scene();
+    private readonly camera: PerspectiveCamera;
+    private readonly renderer: WebGLRenderer;
+    private readonly controls: OrbitControls;
+    private readonly raycaster = new Raycaster();
+    private readonly boxLayer = new Object3D();
+
+    private cloud: Points | null = null;
+    private boxes: Annotation[] = [];
+    private selected = -1;
+    private running = false;
+    private readonly resize: () => void;
+
+    constructor(
+        private readonly container: HTMLElement,
+        private readonly options: View3DOptions,
+    ) {
+        const { clientWidth: width, clientHeight: height } = container;
+        this.camera = new PerspectiveCamera(60, Math.max(1, width) / Math.max(1, height), 0.05, 500);
+        this.camera.position.set(0, -1.5, -2.5);
+
+        this.renderer = new WebGLRenderer({ antialias: true });
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.setSize(Math.max(1, width), Math.max(1, height));
+        this.renderer.setClearColor(0x11131a, 1);
+        container.append(this.renderer.domElement);
+
+        this.scene.background = new Color(0x11131a);
+        // +y is down in the camera frame, so the grid is pushed below the
+        // scene rather than above it, and the controls orbit the cloud.
+        const grid = new GridHelper(40, 40, 0x2a2f3a, 0x1b1f28);
+        grid.position.set(0, 3, 10);
+        this.scene.add(grid, new AxesHelper(0.5), this.boxLayer);
+
+        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.controls.target.set(0, 0, 6);
+        this.controls.update();
+
+        this.raycaster.params.Points.threshold = 0.05;
+        this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+
+        this.resize = () => this.fit();
+        window.addEventListener('resize', this.resize);
+    }
+
+    /** Replace the rendered cloud and frame the camera on it. */
+    setCloud(data: CloudData): void {
+        this.disposeCloud();
+        const geometry = new BufferGeometry();
+        geometry.setAttribute('position', new BufferAttribute(data.points, 3));
+        geometry.setAttribute('color', new BufferAttribute(toFloatColours(data.colours), 3));
+        // Without this the cloud is culled the moment the camera turns.
+        geometry.computeBoundingSphere();
+
+        this.cloud = new Points(geometry, new PointsMaterial({
+            size: 0.012, vertexColors: true, sizeAttenuation: true,
+        }));
+        this.scene.add(this.cloud);
+
+        const centre = this.centroid(data);
+        this.controls.target.copy(centre);
+        this.camera.position.set(centre.x, centre.y - 1.2, centre.z - Math.max(2, centre.z));
+        this.controls.update();
+        this.fit();
+    }
+
+    private centroid(data: CloudData): Vector3 {
+        if (data.count === 0) return new Vector3(0, 0, 5);
+        // Every 64th point: a centroid does not need the whole cloud, and
+        // this runs on the main thread while the view is being opened.
+        let x = 0, y = 0, z = 0, taken = 0;
+        for (let i = 0; i < data.count; i += 64) {
+            x += data.points[i * 3];
+            y += data.points[i * 3 + 1];
+            z += data.points[i * 3 + 2];
+            taken++;
+        }
+        return new Vector3(x / taken, y / taken, z / taken);
+    }
+
+    setBoxes(annotations: Annotation[]): void {
+        this.boxes = annotations.filter(a => a.type === 'box3d' && a.box3d);
+        this.redrawBoxes();
+    }
+
+    /** Every 3D annotation currently in the view. */
+    getBoxes(): Annotation[] {
+        return this.boxes;
+    }
+
+    select(index: number): void {
+        this.selected = index >= 0 && index < this.boxes.length ? index : -1;
+        this.redrawBoxes();
+        const chosen = this.selected >= 0 ? this.boxes[this.selected] : null;
+        this.options.onSelect(this.selected, chosen?.box3d ?? null, chosen?.label ?? '');
+    }
+
+    /** Apply a change from the numeric panel to the selected box. */
+    update(values: Partial<Box3D>): void {
+        if (this.selected < 0) return;
+        const current = this.boxes[this.selected];
+        this.boxes[this.selected] = {
+            ...current,
+            box3d: { ...(current.box3d as Box3D), ...values },
+        };
+        this.redrawBoxes();
+        this.options.onChange(this.boxes);
+    }
+
+    removeSelected(): void {
+        if (this.selected < 0) return;
+        this.boxes.splice(this.selected, 1);
+        this.selected = -1;
+        this.redrawBoxes();
+        this.options.onSelect(-1, null, '');
+        this.options.onChange(this.boxes);
+    }
+
+    private readonly onPointerDown = (event: PointerEvent): void => {
+        // Shift is the modifier, so an ordinary drag still orbits: placing a
+        // box and turning the camera are the two things done most often.
+        if (event.button !== 0 || !event.shiftKey) return;
+        const bounds = this.renderer.domElement.getBoundingClientRect();
+        const coords = {
+            x: ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+            y: -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+        };
+        this.raycaster.setFromCamera(coords, this.camera);
+
+        const onBox = this.raycaster.intersectObjects(this.boxLayer.children, false);
+        if (onBox.length > 0) {
+            this.select(Number(onBox[0].object.userData.index));
+            return;
+        }
+        if (!this.cloud) return;
+        const hit = this.raycaster.intersectObject(this.cloud, false);
+        if (hit.length > 0) this.place(hit[0].point);
+    };
+
+    /** Put a new box where the annotator shift-clicked the cloud. */
+    private place(at: Vector3): void {
+        const label = this.options.currentLabel();
+        if (!label) return;
+        this.boxes = [...this.boxes, {
+            label,
+            type: 'box3d',
+            rotation: 0,
+            isPreannotation: false,
+            box3d: { cx: at.x, cy: at.y, cz: at.z, yaw: 0, ...DEFAULT_EXTENT },
+        }];
+        this.select(this.boxes.length - 1);
+        this.options.onChange(this.boxes);
+    }
+
+    private redrawBoxes(): void {
+        for (const child of [...this.boxLayer.children]) {
+            (child as LineSegments).geometry.dispose();
+            (child as LineSegments).material.dispose();
+        }
+        this.boxLayer.clear();
+        this.boxes.forEach((annotation, index) => {
+            const colour = index === this.selected
+                ? SELECTED_COLOUR
+                : (annotation.isPreannotation ? PREDICTION_COLOUR : HUMAN_COLOUR);
+            const mesh = boxWireframe(annotation.box3d as Box3D, colour);
+            mesh.userData.index = index;
+            this.boxLayer.add(mesh);
+        });
+    }
+
+    fit(): void {
+        const width = Math.max(1, this.container.clientWidth);
+        const height = Math.max(1, this.container.clientHeight);
+        this.camera.aspect = width / height;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(width, height);
+    }
+
+    start(): void {
+        if (this.running) return;
+        this.running = true;
+        const frame = () => {
+            if (!this.running) return;
+            this.controls.update();
+            this.renderer.render(this.scene, this.camera);
+            requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+    }
+
+    stop(): void {
+        this.running = false;
+    }
+
+    dispose(): void {
+        this.stop();
+        window.removeEventListener('resize', this.resize);
+        this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+        this.disposeCloud();
+        this.controls.dispose();
+        this.renderer.dispose();
+        this.renderer.domElement.remove();
+    }
+
+    private disposeCloud(): void {
+        if (!this.cloud) return;
+        this.scene.remove(this.cloud);
+        this.cloud.geometry.dispose();
+        this.cloud.material.dispose();
+        this.cloud = null;
+    }
+}

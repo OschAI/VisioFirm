@@ -1,0 +1,29 @@
+{
+  "//": "Sources live in static/ts and compile to static/js, which the templates load directly as ES modules. No bundler: the browser resolves the imports itself, so the build is one tsc invocation and the output stays readable.",
+  "compilerOptions": {
+    /* The build fails on any error, so these are the floor, not a wish list.
+       strictNullChecks is the one notch still off: it is ~500 errors of its
+       own across 8.7k lines of DOM code and wants its own pass. */
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "rootDir": "visiofirm/static/ts",
+    "outDir": "visiofirm/static/js",
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "alwaysStrict": true,
+    "noImplicitThis": true,
+    "noUnusedLocals": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noUnusedParameters": false,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": false,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "sourceMap": true
+  },
+  "include": ["visiofirm/static/ts/**/*.ts"]
+}

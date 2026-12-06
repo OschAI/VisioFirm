@@ -1,81 +1,78 @@
-#visiofirm/security.py
-from datetime import datetime, timedelta, timezone
-from typing import Optional
-from jose import JWTError, jwt
-from fastapi import Depends, HTTPException, status, Request
-from fastapi.security import HTTPBearer
-from visiofirm.models.user import get_user_by_id, User, pwd_context, get_user_by_username, get_user_by_email
-from visiofirm.config import get_cache_folder
-import os
-import secrets
+"""Session tokens and the dependencies that resolve them to an account.
 
-def get_or_create_secret_key():
-    cache_dir = get_cache_folder()
-    os.makedirs(cache_dir, exist_ok=True)
-    secret_file = os.path.join(cache_dir, 'secret.key')
-    
-    if os.path.exists(secret_file):
-        with open(secret_file, 'rb') as f:
-            return f.read().decode('utf-8').strip()
-    else:
-        # Generate a new 32-byte (256-bit) random key
-        secret_key = secrets.token_hex(32)  
-        with open(secret_file, 'w') as f:
-            f.write(secret_key)
-        os.chmod(secret_file, 0o600)  # Restrict permissions (user-read/write only)
-        return secret_key
-    
-SECRET_KEY = get_or_create_secret_key()
-SECRET_KEY = "VISIOFIRM_SECRET"
+One decode path, three ways in: an ``Authorization: Bearer`` header, the
+browser's session cookie, and the API-key form in :mod:`visiofirm.api.deps`.
+They used to be three copies of the same decode-lookup-construct block, two of
+which unpacked an account tuple by position.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import jwt
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt import PyJWTError
+
+from visiofirm.config import get_settings
+from visiofirm.errors import AuthenticationFailed
+from visiofirm.models.user import User, get_user_by_id
+
+_settings = get_settings()
+
+# The signing key is generated once and persisted with owner-only permissions
+# (see Settings.resolve_secret_key).  It used to be overwritten on the next
+# line by the literal "VISIOFIRM_SECRET", which let anyone mint a session
+# cookie for any account.  Set VISIOFIRM_SECRET_KEY to supply your own.
+SECRET_KEY = _settings.resolve_secret_key()
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_DAYS = 15 
+ACCESS_TOKEN_EXPIRE_DAYS = _settings.token_ttl_days
 
 security = HTTPBearer()
 
-def verify_password(plain_password, hashed_password):
-    return pwd_context.verify(plain_password, hashed_password)
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
-    to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
-        to_encode.update({"exp": expire})
-    to_encode.update({"type": "access_token"})
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-    return encoded_jwt
+def create_access_token(data: dict[str, str], expires_delta: timedelta | None = None) -> str:
+    """Mint an access token.
 
-async def get_current_user(token: str = Depends(security)) -> User:
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        payload = jwt.decode(token.credentials, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: str = payload.get("sub")
-        if user_id is None:
-            raise credentials_exception
-    except JWTError:
-        raise credentials_exception
-    user_data = get_user_by_id(int(user_id))
-    if user_data is None:
-        raise credentials_exception
-    return User(user_data[0], user_data[1], user_data[3], user_data[4], user_data[5], user_data[6], user_data[7]) 
+    Always carries an expiry -- callers used to pass ``expires_delta=None``
+    and silently get a token that never expired.
+    """
+    payload = dict(data)
+    expire = datetime.now(UTC) + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
+    payload.update({"exp": expire, "type": "access_token"})
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
-# Cookie-based for web forms (alternative to header for browser sessions)
-async def get_current_user_from_cookie(request: Request) -> User:
-    token = request.cookies.get("access_token")
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+
+def user_from_token(token: str) -> User:
+    """Resolve a signed token to its account, or refuse the request."""
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: str = payload.get("sub")
-        if user_id is None:
-            raise HTTPException(status_code=401, detail="Invalid token")
-    except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    user_data = get_user_by_id(int(user_id))
-    if user_data is None:
-        raise HTTPException(status_code=401, detail="User not found")
-    return User(user_data[0], user_data[1], user_data[3], user_data[4], user_data[5], user_data[6], user_data[7]) 
+    except PyJWTError as exc:
+        raise AuthenticationFailed("Invalid or expired credentials") from exc
+
+    try:
+        subject = int(payload.get("sub", ""))
+    except (TypeError, ValueError) as exc:
+        raise AuthenticationFailed("Invalid or expired credentials") from exc
+
+    account = get_user_by_id(subject)
+    if account is None:
+        raise AuthenticationFailed("Account no longer exists")
+    return User.of(account)
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> User:
+    """Authenticate a bearer token."""
+    return user_from_token(credentials.credentials)
+
+
+async def get_current_user_from_cookie(request: Request) -> User:
+    """Authenticate the browser's session cookie."""
+    token = request.cookies.get("access_token")
+    if not token:
+        raise AuthenticationFailed("Not signed in")
+    return user_from_token(token)

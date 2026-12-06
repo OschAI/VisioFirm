@@ -119,14 +119,11 @@ https://github.com/user-attachments/assets/c5caa227-a9bb-4ff3-a11a-688067fb58ae
 VisioFirm was tested with `Python 3.10+`.
 
 > [!NOTE]
-> VisioFirm v1 introduces a new database management logic.  
-> To avoid conflicts with older versions, you need to **rename/remove the old cache folder** before running the new release:  
-> 
-> - **Linux**: `~/.cache/visiofirm_cache`  
-> - **macOS**: `~/Library/Caches/visiofirm_cache`  
-> - **Windows**: `%LOCALAPPDATA%\visiofirm_cache`  
-> 
-> After deleting the folder, restart VisioFirm — it will automatically recreate the cache directory with the new structure.
+> VisioFirm 1.4 keeps everything in **one database** instead of a file per
+> project. The first start after upgrading imports your existing projects and
+> accounts automatically — annotations, reviews and API keys come across, and
+> the old files are kept alongside as `*.imported` rather than deleted. Nothing
+> to delete or rename by hand.
 
 ```bash
 pip install -U visiofirm
@@ -140,6 +137,22 @@ cd VisioFirm
 pip install -e .
 ```
  
+### Running on PostgreSQL
+
+A laptop install needs nothing: VisioFirm keeps one SQLite file in its cache
+directory. Point it at PostgreSQL once more than one instance shares the data,
+since SQLite's file locking does not survive that:
+
+```bash
+pip install -U 'visiofirm[postgres]'
+export VISIOFIRM_DATABASE_URL='postgresql+psycopg://visiofirm:secret@localhost/visiofirm'
+visiofirm serve
+```
+
+The schema is created and upgraded on startup; there is no migration command to
+run. `docker compose --profile postgres up` brings up a server configured this
+way.
+
 ## Quick Start
 
 Launch VisioFirm with a single command—it auto-starts a local web server and opens in your browser.
@@ -164,6 +177,11 @@ A small command-line tool for managing local users:
 visiofirm users                            # list all users
 visiofirm <username|email> set-pswd <pw>   # reset a user's password
 ```
+
+Projects belong to a **workspace**. Signing in creates your own private one, so
+a single annotator never meets the concept; to work with other people on the
+same server, create a shared workspace from your profile page and invite them
+as `owner`, `editor` or `viewer`. `SECURITY.md` has the full permission table.
 
 Passwords are stored as bcrypt hashes, so they cannot be recovered in plaintext — `set-pswd` is the way to restore access.
 

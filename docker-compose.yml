@@ -1,0 +1,133 @@
+# Default: one platform container on SQLite, jobs run in-process.
+# `docker compose up`.
+#
+# The extra services live behind overlay files rather than profiles alone,
+# because a profile starts a service without telling the app to use it:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.queue.yml up
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up
+#
+# Both can be combined. Each overlay both starts its service and points the
+# platform at it.
+#
+
+services:
+  visiofirm:
+    build:
+      context: .
+      target: platform
+    image: visiofirm:platform
+    ports:
+      - "${VISIOFIRM_PORT:-8000}:8000"
+    # List form, not the map form: compose omits a bare name when the host has
+    # not set it, where `KEY: ${KEY:-}` would define it as an empty string.
+    # VisioFirm treats empty as unset too, but the list keeps the two agreeing.
+    environment:
+      # Unset: a key is generated and persisted on the volume. Set it
+      # explicitly when running more than one replica so sessions survive.
+      - VISIOFIRM_SECRET_KEY
+      # Unset: one SQLite file on the data volume. The postgres profile sets
+      # this for you; see docker-compose.postgres.yml.
+      - VISIOFIRM_DATABASE_URL
+      # Set to /_media only when running behind the nginx profile.
+      - VISIOFIRM_MEDIA_ACCEL_PREFIX
+      # Turn on behind TLS so session cookies carry the Secure flag.
+      - VISIOFIRM_SECURE_COOKIES=${VISIOFIRM_SECURE_COOKIES:-false}
+      - VISIOFIRM_DEVICE=${VISIOFIRM_DEVICE:-auto}
+      - VISIOFIRM_JOB_BACKEND=${VISIOFIRM_JOB_BACKEND:-inprocess}
+      - VISIOFIRM_REDIS_URL=redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+      redis:
+        condition: service_healthy
+        required: false
+    volumes:
+      - visiofirm-data:/data
+    restart: unless-stopped
+
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-visiofirm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visiofirm}
+      POSTGRES_DB: ${POSTGRES_DB:-visiofirm}
+    volumes:
+      - visiofirm-postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-visiofirm}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    profiles: ["queue"]
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - visiofirm-queue:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Carries torch and the models; scale it independently of the platform:
+  #   docker compose -f docker-compose.yml -f docker-compose.queue.yml up --scale worker=3
+  worker:
+    profiles: ["queue"]
+    build:
+      context: .
+      target: inference
+      args:
+        # GPU: https://download.pytorch.org/whl/cu128
+        TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}
+    image: visiofirm:inference
+    command: ["visiofirm", "worker"]
+    environment:
+      - VISIOFIRM_JOB_BACKEND=redis
+      - VISIOFIRM_REDIS_URL=redis://redis:6379/0
+      - VISIOFIRM_DEVICE=${VISIOFIRM_DEVICE:-auto}
+      # Set to /_media only when running behind the nginx profile.
+      - VISIOFIRM_MEDIA_ACCEL_PREFIX
+      # Workers write annotations too, so they need the same database.
+      - VISIOFIRM_DATABASE_URL
+    volumes:
+      # The same project storage the platform writes to.
+      - visiofirm-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+    # GPU: uncomment, and build with the cu128 index above.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Optional reverse proxy: `docker compose --profile nginx up`.
+  # Media transfers move to nginx via X-Accel-Redirect while VisioFirm keeps
+  # authorising every request. Without this profile the app serves media itself.
+  nginx:
+    image: nginx:alpine
+    profiles: ["nginx"]
+    depends_on: [visiofirm]
+    ports:
+      - "${VISIOFIRM_HTTP_PORT:-80}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - visiofirm-data:/data:ro
+    restart: unless-stopped
+
+volumes:
+  visiofirm-data:
+  visiofirm-queue:
+  visiofirm-postgres:

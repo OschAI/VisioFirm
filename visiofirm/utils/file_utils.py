@@ -1,9 +1,10 @@
 import json
-import os
-import yaml
-from rapidfuzz.distance import Levenshtein
-from PIL import Image
 import logging
+import os
+
+import yaml
+from PIL import Image
+from rapidfuzz.distance import Levenshtein
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -21,7 +22,7 @@ def is_valid_image(file_path):
 
 class CocoAnnotationParser:
     def __init__(self, coco_json_path):
-        with open(coco_json_path, 'r') as f:
+        with open(coco_json_path) as f:
             self.coco_data = json.load(f)
         self.categories = {cat['id']: cat['name'] for cat in self.coco_data.get('categories', [])}
         self.images_dict = {img['id']: img['file_name'] for img in self.coco_data.get('images', [])}
@@ -54,7 +55,7 @@ class CocoAnnotationParser:
 
 class YoloAnnotationParser:
     def __init__(self, yaml_path, images_dir=None):
-        with open(yaml_path, 'r') as f:
+        with open(yaml_path) as f:
             self.yaml_data = yaml.safe_load(f)
         self.classes = self.yaml_data.get('names', [])
         self.images_dir = images_dir
@@ -72,7 +73,7 @@ class YoloAnnotationParser:
         
         if os.path.exists(txt_file):
             annotations = []
-            with open(txt_file, 'r') as f:
+            with open(txt_file) as f:
                 for line in f:
                     parts = line.strip().split()
                     if len(parts) < 5:

@@ -34,28 +34,55 @@ Usage:
     VFProjects.plot_project_overview('MyProject', output_dir='/path/to/plots')
 """
 
+import gc
+import logging
 import os
 import shutil
-import tempfile
-import zipfile
-import tarfile
-import rarfile 
-import time
-import gc
 import stat
+import tarfile
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import rarfile
 from werkzeug.utils import secure_filename
-import sqlite3
 
-from visiofirm.config import PROJECTS_FOLDER, VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS, VALID_SETUP_TYPES, get_cache_folder
-from visiofirm.models.user import init_db 
-from visiofirm.models import Project
+from visiofirm.config import (
+    PROJECTS_FOLDER,
+    VALID_IMAGE_EXTENSIONS,
+    VALID_SETUP_TYPES,
+    VALID_VIDEO_EXTENSIONS,
+    get_cache_folder,
+)
+from visiofirm.db.repository import ProjectRepository
+from visiofirm.domain import SetupType
+from visiofirm.errors import ValidationFailed
 from visiofirm.utils.file_utils import is_valid_image
-import logging
-
-# Global init for users DB if using API standalone
-init_db()
 
 logger = logging.getLogger(__name__)
+
+
+def _scripting_organisation() -> int:
+    """The organisation a locally scripted project belongs to.
+
+    Scripting has no signed-in session, so the project lands in the personal
+    workspace of the first account on the install -- the only account, on a
+    laptop. With no account at all there is nobody who could open the result,
+    which is worth saying plainly rather than creating an orphan.
+    """
+    from visiofirm.db.accounts import get_account_store
+    from visiofirm.db.schema import migrate
+
+    migrate()
+    store = get_account_store()
+    accounts = store.users()
+    if not accounts:
+        raise ValidationFailed(
+            "Create an account before creating projects: start VisioFirm and register at /auth/register"
+        )
+    owner = accounts[0]
+    return store.personal_organisation(owner.id, owner.username).org_id
 
 # Configure logging for Project
 logging.basicConfig(level=logging.INFO)
@@ -112,101 +139,79 @@ def extract_archive(file_path, extract_path):
         logger.error(f"Error extracting archive {file_path}: {e}")
         raise
 
-def process_local_data_path(project, source_path, class_list):
-    """Process a local data path (file or directory) and import images/annotations to the project.
-    - If source_path is a file (archive), extracts to temp and processes as directory.
-    - If directory, recursively finds images and annotations.
-    - Adds images to project.images_path and DB.
-    - Parses annotations using fallback logic (COCO, YOLO, TXT) to handle subdir structures.
-    - Uses NameMatcher for class matching (class_list is non-empty).
-    Adapted from dashboard.py create_project and project.py parse_and_add_annotations.
+def process_local_data_path(project, source_path, class_list=None):
+    """Import a local file, archive or directory into a project.
+
+    Images are copied into the project's ``images/`` folder, videos into
+    ``videos/``, and any COCO/YOLO/TXT annotation files alongside them are
+    parsed and attached.
     """
-    created_temp_dir = None
-    original_source = source_path
+    from visiofirm.services.importing import import_annotations, measure
+
+    repo = project if hasattr(project, "add_images") and hasattr(project, "images_dir") else None
+    if repo is None:
+        raise ValidationFailed("process_local_data_path expects a ProjectRepository")
+
+    source = Path(source_path)
+    if not source.exists():
+        raise ValidationFailed("Data path does not exist", path=str(source))
+
+    created_temp: Path | None = None
     try:
-        if os.path.isfile(source_path):
-            ext = os.path.splitext(source_path)[1].lower()
-            if ext in {'.zip', '.tar', '.tar.gz', '.tgz', '.rar'}:
-                # Extract archive to temp (in cache, but will clean)
-                created_temp_dir = tempfile.mkdtemp(dir=get_cache_folder())
-                extract_archive(source_path, created_temp_dir)
-                source_path = created_temp_dir  # Process as dir
+        if source.is_file():
+            if source.suffix.lower() in {'.zip', '.tar', '.tgz', '.rar'} or source.name.endswith('.tar.gz'):
+                created_temp = Path(tempfile.mkdtemp(dir=get_cache_folder()))
+                extract_archive(str(source), str(created_temp))
+                source = created_temp
+            elif source.suffix.lower() in VALID_IMAGE_EXTENSIONS:
+                repo.images_dir.mkdir(parents=True, exist_ok=True)
+                target = repo.images_dir / secure_filename(source.name)
+                if not target.exists():
+                    shutil.copy2(source, target)
+                repo.add_images(measure([target]))
+                return
             else:
-                # Single file handling
-                if os.path.splitext(source_path)[1].lower() in VALID_IMAGE_EXTENSIONS:
-                    images_path = os.path.join(os.path.dirname(project.db_path), 'images')
-                    os.makedirs(images_path, exist_ok=True)
-                    filename = os.path.basename(source_path)
-                    final_path = os.path.join(images_path, secure_filename(filename))
-                    if not os.path.exists(final_path):
-                        shutil.copy2(source_path, final_path)
-                    project.add_image(final_path)
-                    return  # No annotations
-                elif os.path.splitext(source_path)[1].lower() in {'.json', '.yaml', '.txt'}:
-                    logger.warning(f"Single annotation file {source_path} provided without images; skipping.")
-                    return
-                else:
-                    raise ValueError(f"Unsupported single file type: {source_path}")
+                raise ValidationFailed("Unsupported file type", path=str(source))
 
-        if os.path.isdir(source_path):
-            # Process directory
-            images_path = os.path.join(os.path.dirname(project.db_path), 'images')
-            os.makedirs(images_path, exist_ok=True)
+        files = [f for f in source.rglob('*') if f.is_file()]
 
-            # Find all files recursively
-            all_files = []
-            for root, _, filenames in os.walk(source_path):
-                for fname in filenames:
-                    all_files.append(os.path.join(root, fname))
+        repo.images_dir.mkdir(parents=True, exist_ok=True)
+        copied = []
+        for image in (f for f in files if f.suffix.lower() in VALID_IMAGE_EXTENSIONS):
+            target = repo.images_dir / secure_filename(image.name)
+            if not target.exists():
+                shutil.copy2(image, target)
+            copied.append(target)
+        added = repo.add_images(measure(copied))
+        logger.info("Added %d images from %s", added, source_path)
 
-            # Separate images and annotations
-            image_paths = [f for f in all_files if os.path.splitext(f)[1].lower() in VALID_IMAGE_EXTENSIONS]
-            annotation_files = [f for f in all_files if os.path.splitext(f)[1].lower() in {'.json', '.yaml', '.txt'}]
+        if repo.setup_type.is_video:
+            from visiofirm.domain import VideoRecord
+            from visiofirm.utils.videoutils import get_video_metadata
 
-            # Copy images to flat structure
-            added_images = []
-            for img_path in image_paths:
-                if is_valid_image(img_path):
-                    filename = os.path.basename(img_path)
-                    final_path = os.path.join(images_path, secure_filename(filename))
-                    if not os.path.exists(final_path):
-                        shutil.copy2(img_path, final_path)
-                    added_images.append(os.path.abspath(final_path))
-                    project.add_image(final_path)
-                else:
-                    logger.warning(f"Skipping corrupted image: {img_path}")
+            repo.videos_dir.mkdir(parents=True, exist_ok=True)
+            for video in (f for f in files if f.suffix.lower() in VALID_VIDEO_EXTENSIONS):
+                target = repo.videos_dir / secure_filename(video.name)
+                if not target.exists():
+                    shutil.copy2(video, target)
+                meta = get_video_metadata(str(target))
+                if not meta:
+                    logger.warning("Could not read video metadata for %s", target.name)
+                    continue
+                video_id = repo.add_video(VideoRecord(
+                    video_id=0, path=str(target.resolve()), name=target.name,
+                    duration=float(meta['duration']), fps=float(meta['fps']),
+                    frame_count=int(meta['frame_count']),
+                    width=int(meta['width']), height=int(meta['height']),
+                ))
+                repo.register_frames(video_id)
 
-            if added_images:
-                logger.info(f"Added {len(added_images)} images from {original_source}")
-            else:
-                logger.warning(f"No valid images found in {original_source}")
-
-            if "Video" in project.setup_type:
-                videos_path = os.path.join(os.path.dirname(project.db_path), 'videos')
-                os.makedirs(videos_path, exist_ok=True)
-                # Similar logic for moving videos and extracting
-                video_paths = [f for f in all_files if os.path.splitext(f)[1].lower() in VALID_VIDEO_EXTENSIONS]
-                for vid_path in video_paths:
-                    filename = os.path.basename(vid_path)
-                    final_path = os.path.join(videos_path, secure_filename(filename))
-                    if not os.path.exists(final_path):
-                        shutil.copy2(vid_path, final_path)
-                    video_id = project.add_video(final_path)
-                    if video_id:
-                        project.extract_and_add_frames(video_id, frame_sampling=1)
-
-            # Parse annotations using project's method (handles subdirs recursively)
-            # Get all added images (including extracted frames) from DB
-            added_images = [img[1] for img in project.get_images()]
-            if added_images:
-                project.parse_and_add_annotations(source_path, added_images)
-            else:
-                logger.info(f"No images to annotate from {original_source}")
+        import_annotations(repo, source)
     finally:
-        # Cleanup: Always remove created_temp_dir
-        if created_temp_dir and os.path.exists(created_temp_dir):
-            shutil.rmtree(created_temp_dir, ignore_errors=True)
-            logger.info(f"Cleaned temp dir: {created_temp_dir}")
+        if created_temp and created_temp.exists():
+            shutil.rmtree(created_temp, ignore_errors=True)
+            logger.info("Cleaned temp dir: %s", created_temp)
+
 
 class VFProjects:
     """Main API class for managing VisioFirm projects."""
@@ -226,40 +231,26 @@ class VFProjects:
 
     @classmethod
     def list(cls, projects_folder=PROJECTS_FOLDER):
-        """List all existing projects.
-        
+        """List every project under ``projects_folder``.
+
         Returns:
-            list: List of dicts with project info (name, path, creation_date if available).
+            list: dicts with name, path, creation_date and setup_type.
         """
+        from visiofirm.db.repository import ProjectRepository
+
+        root = Path(projects_folder)
         projects = []
-        if not os.path.exists(projects_folder):
-            return projects
+        for folder, info in ProjectRepository.catalogue():
+            entry = root / folder
+            projects.append({
+                'name': folder,
+                'title': info.name,
+                'path': str(entry),
+                'creation_date': info.created_at,
+                'setup_type': str(info.setup_type),
+            })
 
-        for project_name in os.listdir(projects_folder):
-            if project_name in ['temp_chunks', 'weights']:
-                continue
-            project_path = os.path.join(projects_folder, project_name)
-            if os.path.isdir(project_path):
-                db_path = os.path.join(project_path, 'config.db')
-                creation_date = None
-                if os.path.exists(db_path):
-                    try:
-                        with sqlite3.connect(db_path) as conn:
-                            cursor = conn.cursor()
-                            cursor.execute('SELECT creation_date FROM Project_Configuration WHERE project_name = ?', (project_name,))
-                            result = cursor.fetchone()
-                            creation_date = result[0] if result else None
-                    except Exception as e:
-                        logger.error(f"Error fetching creation date for {project_name}: {e}")
-
-                projects.append({
-                    'name': project_name,
-                    'path': project_path,
-                    'creation_date': creation_date
-                })
-
-        # Sort by creation_date descending
-        projects.sort(key=lambda p: p['creation_date'] or '', reverse=True)
+        projects.sort(key=lambda item: item['creation_date'] or '', reverse=True)
         return projects
 
     @classmethod
@@ -305,10 +296,10 @@ class VFProjects:
 
         # Create project path and instance
         project_path = os.path.join(projects_folder, secure_filename(name))
-        os.makedirs(project_path, exist_ok=True)
-        project = Project(name, description, setup_type, project_path)
-
-        # Add classes (non-empty)
+        project = ProjectRepository.create(
+            project_path, name=name, setup_type=SetupType(setup_type),
+            description=description, org_id=_scripting_organisation(),
+        )
         project.add_classes(classes)
         logger.info(f"Added {len(classes)} classes to project {name}")
 
@@ -326,12 +317,15 @@ class VFProjects:
         Returns:
             Project or None: If project exists.
         """
-        project_path = os.path.join(projects_folder, secure_filename(name))
-        if os.path.exists(project_path):
-            return Project(name, '', '', project_path)
-        if strict:
-            raise cls._missing_project_error(name, projects_folder=projects_folder)
-        return None
+        from visiofirm.errors import NotFound
+
+        project_path = Path(projects_folder) / secure_filename(name)
+        try:
+            return ProjectRepository.open(project_path)
+        except NotFound:
+            if strict:
+                raise cls._missing_project_error(name, projects_folder=projects_folder) from None
+            return None
 
     @classmethod
     def require_project(cls, name, projects_folder=PROJECTS_FOLDER):
@@ -340,37 +334,30 @@ class VFProjects:
 
     @classmethod
     def get_project_overview(cls, name, projects_folder=PROJECTS_FOLDER):
-        """Retrieve overview stats as dict, like frontend /get_project_overview."""
-        project = cls.get_project(name, projects_folder)
-        if not project:
+        """Overview stats for a project, matching /dashboard/get_project_overview."""
+        from visiofirm.db.repository import ProjectRepository
+        from visiofirm.errors import NotFound
+
+        root = Path(projects_folder) / secure_filename(name)
+        try:
+            repo = ProjectRepository.open(root)
+        except NotFound:
             return {'error': 'Project not found'}
 
-        total_images = project.get_image_count()
-        annotated_images = project.get_annotated_image_count()
-        non_annotated_images = total_images - annotated_images
-        class_distribution = project.get_class_distribution()
-        annotations_per_image = project.get_annotations_per_image()
-        setup_type = project.get_setup_type()
-        classes = project.get_classes()
-
-        # Description from DB
-        with sqlite3.connect(project.db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute('SELECT description FROM Project_Configuration WHERE project_name = ?', (name,))
-            description = cursor.fetchone()[0] or ''
-
+        info = repo.info()
+        stats = repo.statistics()
         return {
             'name': name,
-            'description': description,
-            'setup_type': setup_type,
-            'classes': classes,
-            'total_images': total_images,
-            'annotated_images': annotated_images,
-            'non_annotated_images': non_annotated_images,
-            'class_distribution': class_distribution,
-            'annotations_per_image': annotations_per_image
+            'description': info.description,
+            'setup_type': str(info.setup_type),
+            'classes': repo.classes(),
+            'total_images': stats.total_images,
+            'annotated_images': stats.annotated_images,
+            'non_annotated_images': stats.non_annotated_images,
+            'class_distribution': stats.class_distribution,
+            'annotations_per_image': stats.annotations_per_image,
         }
-        
+
     @classmethod
     def add_classes_to_project(cls, name, classes, projects_folder=PROJECTS_FOLDER):
         """Add classes to an existing project via the Python API.

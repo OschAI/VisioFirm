@@ -36,23 +36,37 @@ Usage:
     # JSON path: /path/to/logs/session_20250908_143022.json
 """
 
-import os
-import json
 import datetime
+import inspect
+import json
+import logging
+import multiprocessing
+import os
+import platform
 import threading
 import traceback
-import inspect
-import logging
-import platform
-import multiprocessing
-import torch
-import psutil
 from pathlib import Path
-from typing import Optional, Dict, Any, List
-from visiofirm.config import get_cache_folder
+from typing import Any
+
+import psutil
+
 import visiofirm
+from visiofirm.config import get_cache_folder
 
 logger = logging.getLogger(__name__)
+
+
+def _torch_info() -> dict[str, Any]:
+    """Best-effort GPU diagnostics.
+
+    Imported lazily and tolerantly: a platform-only install has no torch, and
+    a session log is not worth making the whole process depend on it.
+    """
+    try:
+        import torch
+    except ImportError:
+        return {'cuda_available': False, 'torch_version': None}
+    return {'cuda_available': torch.cuda.is_available(), 'torch_version': torch.__version__}
 
 class JSONLogHandler(logging.Handler):
     """Custom logging handler to append ERROR/WARNING to tracker's logs array."""
@@ -85,13 +99,13 @@ class VFSessionTracker:
     def __init__(self):
         self.version = visiofirm.__version__
         self.session_active = False
-        self.json_path: Optional[str] = None
-        self.data: Dict = {}
+        self.json_path: str | None = None
+        self.data: dict = {}
         self.bug_counter = 0
-        self.start_time: Optional[datetime.datetime] = None
-        self.end_time: Optional[datetime.datetime] = None
+        self.start_time: datetime.datetime | None = None
+        self.end_time: datetime.datetime | None = None
         self.lock = threading.Lock()
-        self.log_handler: Optional[JSONLogHandler] = None
+        self.log_handler: JSONLogHandler | None = None
         self.logs_dir = Path(get_cache_folder()) / 'logs'
         self.logs_dir.mkdir(exist_ok=True)
 
@@ -123,8 +137,7 @@ class VFSessionTracker:
             'version': self.version,
             'os': platform.system(),
             'python_version': platform.python_version(),
-            'cuda_available': torch.cuda.is_available(),
-            'torch_version': torch.__version__,
+            **_torch_info(),
             'start_time': self.start_time.isoformat(),
             'essential_info': {
                 'cpu_count': multiprocessing.cpu_count(),
@@ -160,7 +173,7 @@ class VFSessionTracker:
         method = frame_info.function
         return module, class_name, method
 
-    def log_step(self, step: str, details: Optional[Dict[str, Any]] = None, substeps: Optional[List[Dict]] = None):
+    def log_step(self, step: str, details: dict[str, Any] | None = None, substeps: list[dict] | None = None):
         """Log a major step (success assumed; use log_error for failures)."""
         if not self.session_active:
             return
@@ -181,7 +194,7 @@ class VFSessionTracker:
             self.data['operations'].append(operation)
             self._write_json(self.data)
 
-    def log_substep(self, substep: str, details: Optional[Dict[str, Any]] = None):
+    def log_substep(self, substep: str, details: dict[str, Any] | None = None):
         """Log a substep to the last operation."""
         if not self.session_active or 'operations' not in self.data or not self.data['operations']:
             return
@@ -250,7 +263,7 @@ class VFSessionTracker:
         }
         return suggestions.get(error_type, 'Please provide more details in the GitHub issue.')
 
-    def _write_json(self, data: Dict):
+    def _write_json(self, data: dict):
         """Write JSON atomically."""
         if not self.json_path:
             return
@@ -259,7 +272,7 @@ class VFSessionTracker:
             json.dump(data, f, indent=2)
         os.replace(tmp_path, self.json_path)
 
-    def _append_to_json(self, key: str, entry: Dict):
+    def _append_to_json(self, key: str, entry: dict):
         """Append to a list key in JSON (in-memory)."""
         with self.lock:
             if key not in self.data:

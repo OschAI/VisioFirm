@@ -1,0 +1,229 @@
+/**
+ * The only module that talks to the server.
+ *
+ * Everything goes through `/api/v1`, so the wire format is described once
+ * rather than re-derived at every call site. It is also where the two
+ * annotation shapes meet: the server speaks bboxes and flat polygon rings, the
+ * canvas works in discrete coordinates because that is what hit-testing and
+ * dragging need.
+ */
+const BASE = '/api/v1';
+/** Raise the server's message rather than a bare status code. */
+async function send(method, path, options = {}) {
+    const url = new URL(BASE + path, window.location.origin);
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+        if (value !== undefined && value !== null)
+            url.searchParams.set(key, String(value));
+    }
+    const init = { method, headers: {} };
+    if (options.json !== undefined) {
+        init.headers = { 'Content-Type': 'application/json' };
+        init.body = JSON.stringify(options.json);
+    }
+    else if (options.form !== undefined) {
+        init.body = options.form;
+    }
+    const response = await fetch(url, init);
+    if (response.ok)
+        return response;
+    let detail = response.statusText;
+    try {
+        const body = await response.json();
+        detail = body.detail || detail;
+        if (body.incident)
+            detail += ` (incident ${body.incident})`;
+    }
+    catch {
+        // A non-JSON error body still leaves the status text worth reporting.
+    }
+    throw new Error(detail);
+}
+async function request(method, path, options = {}) {
+    const response = await send(method, path, options);
+    return response.status === 204 ? null : response.json();
+}
+// ---------------------------------------------------------------- annotations
+export function fromServer(annotation, isPrediction = false) {
+    const out = {
+        id: annotation.id,
+        image_id: annotation.image_id,
+        type: annotation.type,
+        label: annotation.label,
+        rotation: annotation.rotation || 0,
+        isPreannotation: isPrediction,
+    };
+    if (isPrediction && annotation.confidence !== null)
+        out.confidence = annotation.confidence;
+    if (annotation.bbox) {
+        const [x, y, width, height] = annotation.bbox;
+        Object.assign(out, { x, y, width, height, bbox: annotation.bbox });
+    }
+    if (annotation.box3d)
+        out.box3d = annotation.box3d;
+    if (annotation.segmentation?.length) {
+        const flat = annotation.segmentation[0];
+        out.segmentation = annotation.segmentation;
+        out.points = [];
+        for (let i = 0; i + 1 < flat.length; i += 2)
+            out.points.push({ x: flat[i], y: flat[i + 1] });
+        out.closed = true;
+    }
+    return out;
+}
+export function toServer(annotation) {
+    const out = {
+        label: annotation.label,
+        type: annotation.type,
+        rotation: annotation.rotation || 0,
+    };
+    // A 3D box is the whole geometry, and the server's 3D path rejects an
+    // annotation without one -- so it is written before anything else.
+    if (annotation.box3d)
+        out.box3d = annotation.box3d;
+    if (annotation.points?.length)
+        out.points = annotation.points;
+    else if (annotation.segmentation)
+        out.segmentation = annotation.segmentation;
+    else if (annotation.bbox)
+        out.bbox = annotation.bbox;
+    else if (Number.isFinite(annotation.width)) {
+        out.bbox = [annotation.x, annotation.y, annotation.width, annotation.height];
+    }
+    if (annotation.isPreannotation)
+        out.confidence = annotation.confidence ?? 1;
+    return out;
+}
+const project = (name) => `/projects/${encodeURIComponent(name)}`;
+const org = (slug) => `/orgs/${encodeURIComponent(slug)}`;
+// --------------------------------------------------------------------- server
+export const api = {
+    devices: () => request('GET', '/devices'),
+    models: () => request('GET', '/models'),
+    me: () => request('GET', '/me'),
+    rotateApiKey: () => request('POST', '/me/api-key'),
+    orgs: {
+        list: () => request('GET', '/orgs'),
+        create: (name) => request('POST', '/orgs', { json: { name } }),
+        members: (slug) => request('GET', `${org(slug)}/members`),
+        setMember: (slug, username, role) => request('PUT', `${org(slug)}/members`, { json: { username, role } }),
+        removeMember: (slug, username) => request('DELETE', `${org(slug)}/members/${encodeURIComponent(username)}`),
+    },
+    uploads: {
+        create: () => request('POST', '/uploads'),
+        putChunk(uploadId, part) {
+            const form = new FormData();
+            form.append('file_id', part.fileId);
+            form.append('chunk_index', String(part.chunkIndex));
+            form.append('chunk', part.blob, part.filename);
+            return request('PUT', `/uploads/${uploadId}/chunks`, { form });
+        },
+        assemble(uploadId, file) {
+            const form = new FormData();
+            form.append('file_id', file.fileId);
+            form.append('filename', file.filename);
+            form.append('total_chunks', String(file.totalChunks));
+            if (file.checksum)
+                form.append('checksum', file.checksum);
+            return request('POST', `/uploads/${uploadId}/files`, { form });
+        },
+        status: (uploadId) => request('GET', `/uploads/${uploadId}`),
+        inspectAnnotations: (uploadId, classes) => request('GET', `/uploads/${uploadId}/annotations`, { query: { classes } }),
+        discard: (uploadId) => request('DELETE', `/uploads/${uploadId}`),
+    },
+    projects: {
+        list: () => request('GET', '/projects'),
+        suggestName: () => request('GET', '/projects/suggest-name'),
+        create: (body) => request('POST', '/projects', { json: body }),
+        remove: (name) => request('DELETE', project(name)),
+        statistics: (name) => request('GET', `${project(name)}/statistics`),
+        classes: (name) => request('GET', `${project(name)}/classes`),
+        addClasses: (name, classes) => request('POST', `${project(name)}/classes`, { json: { classes } }),
+        setStyle: (name, style) => request('PUT', `${project(name)}/style`, { json: { style } }),
+        importUpload: (name, body) => request('POST', `${project(name)}/imports`, { json: body }),
+        exportDataset: (name, body) => send('POST', `${project(name)}/exports`, { json: body }),
+    },
+    images: {
+        list: (name, query) => request('GET', `${project(name)}/images`, { query }),
+        remove: (name, images) => request('DELETE', `${project(name)}/images`, { json: { images } }),
+        archive: (name, images) => send('POST', `${project(name)}/images/archive`, { json: { images } }),
+        async annotations(name, filename) {
+            const body = await request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/annotations`);
+            return {
+                annotations: body.annotations.map((a) => fromServer(a, false)),
+                preannotations: body.predictions.map((a) => fromServer(a, true)),
+                reviewed: body.reviewed,
+            };
+        },
+        saveAnnotations: (name, filename, annotations) => request('PUT', `${project(name)}/images/${encodeURIComponent(filename)}/annotations`, { json: { annotations: annotations.map(toServer) } }),
+    },
+    videos: {
+        list: (name) => request('GET', `${project(name)}/videos`),
+        frames: (name, videoId) => request('GET', `${project(name)}/videos/${videoId}/frames`),
+        async annotations(name, videoId) {
+            const body = await request('GET', `${project(name)}/videos/${videoId}/annotations`);
+            const byFrame = {};
+            for (const [frame, group] of Object.entries(body)) {
+                byFrame[frame] = {
+                    annotations: group.annotations.map((a) => fromServer(a, false)),
+                    preannotations: group.predictions.map((a) => fromServer(a, true)),
+                };
+            }
+            return byFrame;
+        },
+        saveFrameAnnotations: (name, videoId, frameNumber, annotations) => request('PUT', `${project(name)}/videos/${videoId}/frames/${frameNumber}/annotations`, { json: { annotations: annotations.map(toServer) } }),
+        track: (name, videoId, body) => request('POST', `${project(name)}/videos/${videoId}/tracking`, { json: body }),
+    },
+    depth: {
+        models: (name) => request('GET', `${project(name)}/depth/models`),
+        estimate: (name, filename, body = {}) => request('POST', `${project(name)}/images/${encodeURIComponent(filename)}/depth`, { json: body }),
+        get: (name, filename) => request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/depth`),
+        camera: (name, filename, hfov) => request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/camera`, { query: { hfov } }),
+        /** The packed point cloud. Binary, so it bypasses `request`'s JSON path. */
+        cloud: async (name, filename, query) => {
+            const response = await send('GET', `${project(name)}/images/${encodeURIComponent(filename)}/pointcloud`, { query });
+            if (!response.ok)
+                throw new Error(`Point cloud failed: ${response.status}`);
+            return response.arrayBuffer();
+        },
+        estimateAll: (name, body = {}) => request('POST', `${project(name)}/depth`, { json: body }),
+    },
+    annotations: {
+        /** Delete by any combination of scope: image, video, frame range, predictions-only. */
+        deleteRange: (name, query) => request('DELETE', `${project(name)}/annotations`, { query }),
+    },
+    predictions: {
+        start: (name, body) => request('POST', `${project(name)}/predictions`, { json: body }),
+        accept: (name, body) => request('POST', `${project(name)}/predictions/accept`, { json: body }),
+        discard: (name) => request('DELETE', `${project(name)}/predictions`),
+    },
+    jobs: {
+        list: () => request('GET', '/jobs'),
+        get: (jobId) => request('GET', `/jobs/${jobId}`),
+        cancel: (jobId) => request('DELETE', `/jobs/${jobId}`),
+    },
+};
+const TERMINAL_STATES = new Set(['completed', 'failed', 'cancelled']);
+/** Poll a job until it finishes, reporting progress as it goes. */
+export async function waitForJob(jobId, onProgress, intervalMs = 1000) {
+    for (;;) {
+        const status = await api.jobs.get(jobId);
+        onProgress?.(status);
+        if (TERMINAL_STATES.has(status.state))
+            return status;
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+}
+/** Trigger a browser download from a streamed Response. */
+export async function downloadResponse(response, fallbackName) {
+    const blob = await response.blob();
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const match = disposition.match(/filename="?([^";]+)"?/);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = match ? match[1] : fallbackName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(link.href);
+}
+//# sourceMappingURL=api.js.map
