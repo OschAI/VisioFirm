@@ -1,4 +1,0 @@
-# Development install: everything.
-# Production platform-only is `pip install visiofirm`;
-# add models with `pip install 'visiofirm[inference]'`.
--e .[all]

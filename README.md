@@ -236,7 +236,19 @@ Built by [Safouane El Ghazouali](https://github.com/safouaneelg) for the researc
 }
 ```
 
-**SOON**:
+## Roadmap
 
-- Documentation website
+**Next**:
+
 - Discord community
+- Paper detailing the implementation and the AI pre-annotation pipeline
+- Object-storage backend for media, so replicas need no shared volume
+
+**Later**:
+
+- Support for more ML frameworks (mmdetection, detectron2)
+- 6-DoF 3D annotation from lidar or stereo, rather than yaw-only monocular
+
+Shipped since this list was written: documentation (see [docs/](docs/)),
+classification projects, video annotation and tracking, 3D bounding boxes,
+PostgreSQL, and shared workspaces.

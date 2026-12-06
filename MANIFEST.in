@@ -4,7 +4,6 @@ graft visiofirm/templates
 graft visiofirm/db/migrations
 include LICENSE
 include README.md
-include requirements.txt
 
 # TypeScript sources are build inputs, not runtime assets.
 prune visiofirm/static/ts

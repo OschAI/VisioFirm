@@ -6,6 +6,10 @@ on:
   push:
     tags:
       - 'v*'
+  # A GitHub release published from an existing tag works too; the version
+  # guard below runs either way.
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
