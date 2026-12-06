@@ -83,6 +83,50 @@ export async function dressStage(page, { title }) {
             }
             #vf-chapter .vf-title { font-size: 42px; font-weight: 650; letter-spacing: -.02em; }
             #vf-chapter .vf-sub { margin-top: 12px; font-size: 18px; color: #94a3b8; }
+
+            /* A ring drawn around a control while it is being explained. */
+            #vf-spot {
+                position: fixed; z-index: 2147482998;
+                border: 2px solid #60a5fa; border-radius: 10px;
+                box-shadow: 0 0 0 9999px rgba(2, 6, 23, .46), 0 0 22px rgba(96,165,250,.55);
+                opacity: 0; pointer-events: none;
+                transition: opacity 260ms ease, left 420ms cubic-bezier(.33,1,.68,1),
+                            top 420ms cubic-bezier(.33,1,.68,1),
+                            width 420ms ease, height 420ms ease;
+            }
+            #vf-spot.vf-on { opacity: 1; }
+
+            /* The shortcuts table that closes the tutorial. */
+            #vf-keys {
+                position: fixed; inset: 0; z-index: 2147483003;
+                display: grid; place-items: center;
+                background: linear-gradient(135deg, #0b1220 0%, #111a2e 100%);
+                color: #e2e8f0; opacity: 0; pointer-events: none;
+                transition: opacity 420ms ease;
+                font-family: 'Inter', system-ui, sans-serif;
+            }
+            #vf-keys.vf-on { opacity: 1; }
+            #vf-keys h3 {
+                margin: 0 0 22px; font-size: 13px; font-weight: 600;
+                letter-spacing: .14em; text-transform: uppercase; color: #60a5fa;
+                text-align: center;
+            }
+            #vf-keys .vf-grid {
+                display: grid; grid-template-columns: repeat(3, auto);
+                gap: 10px 46px;
+            }
+            #vf-keys .vf-row {
+                display: flex; align-items: center; gap: 12px;
+                font-size: 17px; justify-content: space-between;
+            }
+            #vf-keys .vf-combo { display: flex; gap: 5px; align-items: center; }
+            #vf-keys kbd {
+                font: 600 13px/1 ui-monospace, Menlo, monospace;
+                padding: 5px 8px; border-radius: 6px;
+                background: #1e293b; border: 1px solid #334155;
+                border-bottom-width: 2px; color: #e2e8f0; white-space: nowrap;
+            }
+            #vf-keys .vf-what { color: #94a3b8; font-size: 15px; }
         `,
     });
 
@@ -102,6 +146,8 @@ export async function dressStage(page, { title }) {
         cursor.style.left = '50%';
         cursor.style.top = '60%';
         make('vf-caption');
+        make('vf-spot');
+        make('vf-keys');
         make('vf-chapter', `<div><div class="vf-kicker">VisioFirm</div>
             <div class="vf-title">${heading}</div></div>`);
     }, title);
@@ -113,20 +159,28 @@ const wait = (page, ms) => page.waitForTimeout(ms);
 export async function chapter(page, kicker, title, subtitle = '', hold = 2000) {
     await page.evaluate(([k, t, s]) => {
         const el = document.getElementById('vf-chapter');
+        if (!el) return;
         el.innerHTML = `<div><div class="vf-kicker">${k}</div>
             <div class="vf-title">${t}</div>
             ${s ? `<div class="vf-sub">${s}</div>` : ''}</div>`;
         el.classList.add('vf-on');
     }, [kicker, title, subtitle]);
     await wait(page, hold);
-    await page.evaluate(() => document.getElementById('vf-chapter').classList.remove('vf-on'));
+    await page.evaluate(() => document.getElementById('vf-chapter')?.classList.remove('vf-on'));
     await wait(page, 450);
 }
 
-/** Show a caption. Pass null to clear it. */
+/**
+ * Show a caption. Pass null to clear it.
+ *
+ * Null-safe, like every other poke at the overlay below: a navigation throws
+ * the injected elements away, and a missed `dressStage` should cost the clip
+ * a caption rather than abort the whole recording.
+ */
 export async function say(page, text, hold = 0) {
     await page.evaluate((value) => {
         const el = document.getElementById('vf-caption');
+        if (!el) return;
         if (value === null) { el.classList.remove('vf-on'); return; }
         el.innerHTML = value;
         el.classList.add('vf-on');
@@ -139,6 +193,12 @@ export async function say(page, text, hold = 0) {
  *
  * The origin is the point of interest, so the control being used stays put
  * while everything around it grows.
+ *
+ * NEVER push in before clicking or dragging on the annotation canvas. The
+ * canvas maps a pointer event with `clientX - rect.left`, and `rect` is the
+ * *transformed* rect while the canvas's own pixel space is not scaled -- so
+ * under a 1.35x push-in every canvas click lands 1.35x away from where it
+ * looks like it landed. Buttons and form controls are fine; the canvas is not.
  */
 export async function zoomTo(page, x, y, scale = 1.55) {
     await page.evaluate(([px, py, s]) => {
@@ -154,6 +214,57 @@ export async function zoomOut(page) {
     await wait(page, 950);
 }
 
+/**
+ * Where a point in the *image* lands on screen.
+ *
+ * Everything the annotator draws is in image pixels -- that is what the COCO
+ * ground truth is in, and what gets saved -- but the mouse works in page
+ * pixels, and between them sit the canvas offset and whatever zoom the
+ * viewport is at. Asking the page's own `toCanvasCoords` is the only way to
+ * get this right at every zoom; guessing at fractions of the canvas is how
+ * earlier takes ended up drawing boxes around empty road.
+ */
+export async function imagePoint(page, x, y) {
+    return page.evaluate(async ([ix, iy]) => {
+        const { toCanvasCoords } = await import('/static/js/annotationCore.js');
+        const rect = document.getElementById('labeling-canvas').getBoundingClientRect();
+        const point = toCanvasCoords(ix, iy);
+        return { x: rect.left + point.x, y: rect.top + point.y };
+    }, [x, y]);
+}
+
+/** Drag out one box, given its place in the image. Inset a little, the way a
+ *  person drawing by hand would stop just inside the object. */
+export async function drawBox(page, target, { inset = 0.04 } = {}) {
+    const padX = target.width * inset;
+    const padY = target.height * inset;
+    const from = await imagePoint(page, target.x + padX, target.y + padY);
+    const to = await imagePoint(page, target.x + target.width - padX,
+                                target.y + target.height - padY);
+    await drag(page, from, to, { steps: 30 });
+}
+
+/** Ring a control while the caption talks about it. Pass null to clear. */
+export async function spotlight(page, target, { pad = 8 } = {}) {
+    if (target === null) {
+        await page.evaluate(() => document.getElementById('vf-spot')?.classList.remove('vf-on'));
+        return;
+    }
+    const locator = typeof target === 'string' ? page.locator(target) : target;
+    const box = await locator.boundingBox();
+    if (!box) return;
+    await page.evaluate(([b, p]) => {
+        const el = document.getElementById('vf-spot');
+        if (!el) return;
+        el.style.left = `${b.x - p}px`;
+        el.style.top = `${b.y - p}px`;
+        el.style.width = `${b.width + p * 2}px`;
+        el.style.height = `${b.height + p * 2}px`;
+        el.classList.add('vf-on');
+    }, [box, pad]);
+    await wait(page, 420);
+}
+
 /** Where the cursor should go for a locator, in page coordinates. */
 async function centreOf(locator) {
     const box = await locator.boundingBox();
@@ -165,6 +276,7 @@ async function centreOf(locator) {
 export async function moveTo(page, x, y) {
     await page.evaluate(([px, py]) => {
         const c = document.getElementById('vf-cursor');
+        if (!c) return;
         c.style.left = `${px}px`;
         c.style.top = `${py}px`;
     }, [x, y]);
@@ -180,6 +292,7 @@ export async function click(page, target, { settle = 700 } = {}) {
     await page.evaluate(([px, py]) => {
         const cursor = document.getElementById('vf-cursor');
         const ripple = document.getElementById('vf-ripple');
+        if (!cursor || !ripple) return;
         cursor.classList.add('vf-click');
         ripple.style.left = `${px}px`;
         ripple.style.top = `${py}px`;
@@ -223,6 +336,7 @@ export async function drag(page, from, to, { steps = 26 } = {}) {
         const y = from.y + (to.y - from.y) * (i / steps);
         await page.evaluate(([px, py]) => {
             const c = document.getElementById('vf-cursor');
+            if (!c) return;
             c.style.transition = 'none';
             c.style.left = `${px}px`;
             c.style.top = `${py}px`;
@@ -232,9 +346,50 @@ export async function drag(page, from, to, { steps = 26 } = {}) {
     }
     await page.mouse.up();
     await page.evaluate(() => {
-        document.getElementById('vf-cursor').style.transition = '';
+        const c = document.getElementById('vf-cursor');
+        if (c) c.style.transition = '';
     });
     await wait(page, 500);
+}
+
+/**
+ * The shortcuts table that closes the tutorial.
+ *
+ * Read off the page rather than retyped, so it cannot drift from what the
+ * product actually binds: the sidebar is built by `shortcutsHelp.ts`, and
+ * this reuses its markup rather than a second copy of the list.
+ */
+export async function shortcutsCard(page, hold = 5000) {
+    await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.shortcuts-list .shortcut-item')]
+            .map((item) => ({
+                keys: [...item.querySelectorAll('.shortcut-key')].map((k) => {
+                    const icon = k.querySelector('i');
+                    if (!icon) return k.textContent.trim();
+                    const name = [...icon.classList].find((c) => c.startsWith('fa-'));
+                    return ({
+                        'fa-cogs': 'Ctrl', 'fa-arrow-up': 'Shift', 'fa-exchange-alt': 'Alt',
+                        'fa-mouse-pointer': 'Click', 'fa-hand-pointer': 'Right-click',
+                        'fa-scroll': 'Wheel', 'fa-arrow-left': '\u2190',
+                        'fa-arrow-right': '\u2192', 'fa-arrow-down': '\u2193',
+                    })[name] ?? k.textContent.trim();
+                }),
+                what: item.querySelector('.shortcut-desc')?.textContent.trim() ?? '',
+            }))
+            .filter((row) => row.keys.length && row.what);
+
+        const el = document.getElementById('vf-keys');
+        if (!el) return;
+        el.innerHTML = `<div><h3>Keyboard &amp; mouse</h3><div class="vf-grid">${
+            rows.map((row) => `<div class="vf-row"><span class="vf-combo">${
+                row.keys.map((k) => `<kbd>${k}</kbd>`).join('<span>+</span>')
+            }</span><span class="vf-what">${row.what}</span></div>`).join('')
+        }</div></div>`;
+        el.classList.add('vf-on');
+    });
+    await wait(page, hold);
+    await page.evaluate(() => document.getElementById('vf-keys')?.classList.remove('vf-on'));
+    await wait(page, 400);
 }
 
 export { wait };

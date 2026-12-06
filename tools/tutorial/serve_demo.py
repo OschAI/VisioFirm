@@ -11,10 +11,13 @@ os.environ["VISIOFIRM_CACHE_DIR"] = CACHE
 
 import uvicorn
 import visiofirm
-from visiofirm.models.user import create_user, init_db
+from visiofirm.models.user import (
+    create_user, generate_api_key, get_user_by_username, init_db,
+)
 
 init_db()
 create_user("Demo", "User", "demo", "demo@visiofirm.local", "demo-pass", "VisioFirm")
+KEY = generate_api_key(get_user_by_username("demo").id)
 
 app = visiofirm.create_app()
 server = uvicorn.Server(uvicorn.Config(app=app, host="127.0.0.1", port=PORT, log_level="warning"))
@@ -26,6 +29,12 @@ for _ in range(120):
             break
     except Exception:
         time.sleep(0.5)
+# To a file, not to stdout: uvicorn logs on the same stream and interleaved
+# writes have truncated the key mid-line before now.
+import json, pathlib
+pathlib.Path(CACHE, "demo-session.json").write_text(
+    json.dumps({"port": PORT, "cache": CACHE, "key": KEY, "user": "demo",
+                "password": "demo-pass"}))
 print(f"READY port={PORT} cache={CACHE}", flush=True)
 while True:
     time.sleep(3600)

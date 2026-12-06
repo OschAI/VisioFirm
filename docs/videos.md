@@ -1,55 +1,78 @@
 # Video tutorials
 
-Four short screencasts of VisioFirm doing the things you will do first.
-They are webm, under a minute each, and have no soundtrack — the captions
-carry the narration, so they work with the sound off.
+Five short screencasts covering a dataset from nothing to labelled. They are
+webm, a minute or so each, and have no soundtrack — the captions carry the
+narration, so they work with the sound off. Watched in order they are a
+single tutorial; the last one ends on the keyboard and mouse reference.
 
 They are produced by a script rather than recorded by hand
 ([tools/tutorial/](https://github.com/OschAI/VisioFirm/tree/main/tools/tutorial)),
 so they can be regenerated whenever the interface changes instead of slowly
-going stale.
+going stale. The boxes drawn in them are not placed by eye either: the images
+come from a COCO sample, and the recorder drives the mouse from COCO's own
+ground-truth boxes, so every annotation lands on a real object.
 
-## A tour
+## 1. Creating a project
 
-What a project is, and how you get from the dashboard into the editor.
-
-<video src="videos/tour.webm" poster="videos/tour.jpg" controls
-       width="100%" playsinline preload="none"></video>
-
-## Drawing annotations
-
-Picking a class, drawing boxes, and approving an image.
-Covered in writing in [Annotating](guides/annotating.md).
-
-<video src="videos/annotate.webm" poster="videos/annotate.jpg" controls
-       width="100%" playsinline preload="none"></video>
-
-## Creating a project
-
-Name, classes, annotation type, and your images. The annotation type cannot
-be changed afterwards, which is the one decision worth slowing down for —
-see [Concepts](concepts.md#projects).
+Name, description, classes — typed or picked from the 80 COCO classes — then
+the annotation type and your images. The annotation type cannot be changed
+afterwards, which is the one decision worth slowing down for; see
+[Concepts](concepts.md#projects).
 
 <video src="videos/create.webm" poster="videos/create.jpg" controls
        width="100%" playsinline preload="none"></video>
 
-## Annotating in 3D
+## 2. Annotating by hand
 
-Depth estimated from a single photograph, lifted into a point cloud, with
-metric boxes placed in it. Covered in writing in
-[3D bounding boxes](guides/three-d.md).
+Opening a project, reading the editor, drawing boxes, fixing a wrong class,
+undoing, saving, and moving through the set. Covered in writing in
+[Annotating](guides/annotating.md).
 
-<video src="videos/threeD.webm" poster="videos/threeD.jpg" controls
+<video src="videos/annotate.webm" poster="videos/annotate.jpg" controls
+       width="100%" playsinline preload="none"></video>
+
+## 3. Annotating with AI
+
+The part that saves the time: run a detector across the whole project, use the
+confidence slider to decide how much of it you even look at, accept the rest
+in one go with Blind Trust, and correct what is left. Covered in writing in
+[Pre-annotation](guides/pre-annotation.md).
+
+<video src="videos/assist.webm" poster="videos/assist.jpg" controls
+       width="100%" playsinline preload="none"></video>
+
+## 4. One-click segmentation
+
+A polygon from a single click, with the segmenter running in your browser
+rather than on the server.
+
+<video src="videos/segment.webm" poster="videos/segment.jpg" controls
+       width="100%" playsinline preload="none"></video>
+
+## 5. Video and tracking
+
+Clips come in as frames with a timeline. Annotate one, then let a tracker
+carry the boxes through the rest. Ends with the shortcut reference.
+
+<video src="videos/video.webm" poster="videos/video.jpg" controls
        width="100%" playsinline preload="none"></video>
 
 ## Re-recording them
 
 ```bash
-python tools/tutorial/serve_demo.py /tmp/vf-demo 8950 &
-python tools/tutorial/seed.py http://127.0.0.1:8950 "$API_KEY" tools/tutorial/samples
-node tools/tutorial/record.mjs /tmp/vf-raw
+# A throwaway instance with its own cache directory; it never touches real projects.
+python tools/tutorial/serve_demo.py /tmp/vf-demo 8951 &
+# The key is written to /tmp/vf-demo/demo-session.json once the server is up.
+KEY=$(python -c "import json;print(json.load(open('/tmp/vf-demo/demo-session.json'))['key'])")
+
+python tools/tutorial/seed.py http://127.0.0.1:8951 "$KEY" cocosample /tmp/targets.json
+VF_BASE=http://127.0.0.1:8951 VF_TARGETS=/tmp/targets.json \
+    node tools/tutorial/record.mjs /tmp/vf-raw
 tools/tutorial/encode.sh /tmp/vf-raw docs/videos
 ```
 
-The recordings run against a throwaway instance with its own cache
-directory, so they never touch real projects.
+`cocosample/` is a COCO sample — images plus `annotations/instances_*.json`.
+The seeder reads the ground truth out of those annotation files, so the
+recorder knows where every object in every frame is; see the note above. The
+chapters share one instance and run in order, because the first one creates
+the project the rest annotate.
