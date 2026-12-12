@@ -94,7 +94,9 @@ class UltralyticsSAMSegmenter(Segmenter):
         try:
             with self.policy.inference():
                 results = self._model.predict(
-                    encoded, device=self.policy.device, verbose=self.verbose,
+                    encoded,
+                    device=self.policy.device,
+                    verbose=self.verbose,
                     # Nested once: every point belongs to the one object.
                     points=[[[float(x), float(y)] for x, y in points]] if points else None,
                     labels=[[int(label) for label in labels]] if points else None,
@@ -106,8 +108,7 @@ class UltralyticsSAMSegmenter(Segmenter):
         if not results or results[0].masks is None or len(results[0].masks.data) == 0:
             return np.zeros((0, height, width), dtype=bool), np.zeros(0, dtype=np.float32)
         masks = results[0].masks.data.cpu().numpy() > 0.5
-        scores = (results[0].boxes.conf.cpu().numpy() if results[0].boxes is not None
-                  else np.ones(len(masks)))
+        scores = results[0].boxes.conf.cpu().numpy() if results[0].boxes is not None else np.ones(len(masks))
         return masks, np.asarray(scores, dtype=np.float32).reshape(-1)
 
     def close(self) -> None:

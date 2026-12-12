@@ -37,11 +37,14 @@ def test_the_login_form_itself_is_reachable(anonymous) -> None:
     assert anonymous.get("/auth/register").status_code == 200
 
 
-@pytest.mark.parametrize("path", [
-    "/api/v1/projects",
-    "/api/v1/me",
-    "/api/v1/projects/Anything/images",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/projects",
+        "/api/v1/me",
+        "/api/v1/projects/Anything/images",
+    ],
+)
 def test_the_api_refuses_rather_than_redirecting(anonymous, path: str) -> None:
     """A redirect would turn an API call into an HTML login page."""
     response = anonymous.get(path)

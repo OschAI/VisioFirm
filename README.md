@@ -137,7 +137,7 @@ Passwords are stored as bcrypt hashes and cannot be recovered;
 ```python
 from visiofirm import Client
 
-vf = Client("http://localhost:8000", api_key="...")   # key from your profile page
+vf = Client("http://localhost:8000", api_key="...")  # key from your profile page
 ```
 
 The client covers projects, uploads, annotations and pre-annotation jobs, and

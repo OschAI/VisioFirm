@@ -28,14 +28,21 @@ class FakeModel(Segmenter):
         self.encoded += 1
         return image.size
 
-    def prompt(self, encoded: object, points: object = (), labels: object = (),
-               box: object = None, *, multimask: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    def prompt(
+        self,
+        encoded: object,
+        points: object = (),
+        labels: object = (),
+        box: object = None,
+        *,
+        multimask: bool = True,
+    ) -> tuple[np.ndarray, np.ndarray]:
         assert isinstance(encoded, tuple)
         width, height = encoded
         masks = np.zeros((3, height, width), dtype=bool)
-        masks[0, 40:50, 40:50] = True      # the jacket
-        masks[1, 30:60, 35:55] = True      # the torso
-        masks[2, 10:90, 30:60] = True      # the person
+        masks[0, 40:50, 40:50] = True  # the jacket
+        masks[1, 30:60, 35:55] = True  # the torso
+        masks[2, 10:90, 30:60] = True  # the person
         return masks, np.array([0.95, 0.90, 0.88], dtype=np.float32)
 
     def close(self) -> None:
@@ -100,7 +107,7 @@ def test_shutting_down_unloads_the_model(picture) -> None:
 def test_the_best_scored_mask_unless_the_whole_object_is_wanted() -> None:
     masks, scores = FakeModel().prompt((100, 100), [(45, 45)], [1])
 
-    assert masks[choose(masks, scores)].sum() == 100                      # the jacket
+    assert masks[choose(masks, scores)].sum() == 100  # the jacket
     assert masks[choose(masks, scores, whole_object=True)].sum() == 80 * 30  # the person
 
 
@@ -111,7 +118,7 @@ def test_a_mask_becomes_an_outline() -> None:
     polygon = mask_to_polygon(mask)
 
     assert polygon is not None
-    box = polygon.bbox      # through the edge pixels' centres
+    box = polygon.bbox  # through the edge pixels' centres
     assert (box.x, box.y, box.width, box.height) == (10.0, 20.0, 49.0, 19.0)
 
 
@@ -121,8 +128,7 @@ def test_auto_prefers_sam2_and_falls_back_to_efficientsam3(monkeypatch) -> None:
     assert registry.resolve("auto") == "sam2"
     assert registry.resolve("efficientsam3") == "efficientsam3"
 
-    monkeypatch.setattr(spec_type, "is_available",
-                        property(lambda spec: spec.name != "sam2"))
+    monkeypatch.setattr(spec_type, "is_available", property(lambda spec: spec.name != "sam2"))
     assert registry.resolve("auto") == "efficientsam3"
 
 
@@ -140,20 +146,35 @@ def client_and_project(cache_dir):
     init_db()
     create_user("Click", "Tester", "clicker", "clicker@click.local", "pw", "acme")
     key = generate_api_key(get_user_by_username("clicker").id)
-    with TestClient(visiofirm.create_app(),
-                    headers={"Authorization": f"Bearer {key}"}) as client:
+    with TestClient(visiofirm.create_app(), headers={"Authorization": f"Bearer {key}"}) as client:
         buffer = io.BytesIO()
         Image.new("RGB", (100, 100), (90, 90, 90)).save(buffer, format="PNG")
         data = buffer.getvalue()
         upload = client.post("/api/v1/uploads").json()["upload_id"]
-        client.put(f"/api/v1/uploads/{upload}/chunks", files={"chunk": ("scene.png", data)},
-                   data={"file_id": "f0", "chunk_index": 0})
-        client.post(f"/api/v1/uploads/{upload}/files",
-                    data={"file_id": "f0", "filename": "scene.png", "total_chunks": 1,
-                          "checksum": hashlib.md5(data).hexdigest()})
-        created = client.post("/api/v1/projects", json={
-            "name": "ClickYard", "description": "d", "setup_type": "3D Bounding Box",
-            "classes": ["person"], "upload_id": upload})
+        client.put(
+            f"/api/v1/uploads/{upload}/chunks",
+            files={"chunk": ("scene.png", data)},
+            data={"file_id": "f0", "chunk_index": 0},
+        )
+        client.post(
+            f"/api/v1/uploads/{upload}/files",
+            data={
+                "file_id": "f0",
+                "filename": "scene.png",
+                "total_chunks": 1,
+                "checksum": hashlib.md5(data).hexdigest(),
+            },
+        )
+        created = client.post(
+            "/api/v1/projects",
+            json={
+                "name": "ClickYard",
+                "description": "d",
+                "setup_type": "3D Bounding Box",
+                "classes": ["person"],
+                "upload_id": upload,
+            },
+        )
         assert created.status_code == 201, created.text
         filename = client.get("/api/v1/projects/ClickYard/images").json()[0]["filename"]
         yield client, "ClickYard", filename
@@ -174,9 +195,10 @@ def test_the_endpoint_returns_an_outline_and_a_3d_box(monkeypatch, client_and_pr
 
     monkeypatch.setattr(route, "lift_object", fake_lift)
 
-    response = client.post(f"/api/v1/projects/{project}/images/{filename}/segment",
-                           json={"client": "tab-aaaaaaaa", "points": [[45, 45]], "labels": [1],
-                                 "box3d": True})
+    response = client.post(
+        f"/api/v1/projects/{project}/images/{filename}/segment",
+        json={"client": "tab-aaaaaaaa", "points": [[45, 45]], "labels": [1], "box3d": True},
+    )
 
     assert response.status_code == 200, response.text
     body = response.json()

@@ -46,18 +46,22 @@ def match_image_by_name(images: Sequence[ImageRecord], image_name: str) -> Image
 class VFImageRemover:
     """
     API for removing a specific image.
-    
+
     Args:
         project: ProjectRepository instance.
         image_id: Optional DB image_id (int; exact match).
         image_name: Optional filename (str; e.g., 'img.jpg' or 'img'; fuzzy by basename).
     """
-    def __init__(self, project: ProjectRepository, image_id: int | None = None, image_name: str | None = None):
+
+    def __init__(
+        self, project: ProjectRepository, image_id: int | None = None, image_name: str | None = None
+    ):
         if not (image_id or image_name):
             raise ValidationFailed("Provide either image_id or image_name")
         if image_id and image_name:
-            raise ValidationFailed("Provide only one: image_id or image_name",
-                                   image_id=image_id, image_name=image_name)
+            raise ValidationFailed(
+                "Provide only one: image_id or image_name", image_id=image_id, image_name=image_name
+            )
         self.project = project
         self.image_id = image_id
         self.image_name = image_name

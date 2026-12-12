@@ -84,8 +84,10 @@ def _scripting_organisation() -> int:
     owner = accounts[0]
     return store.personal_organisation(owner.id, owner.username).org_id
 
+
 # Configure logging for Project
 logging.basicConfig(level=logging.INFO)
+
 
 def generate_unique_project_name(projects_folder=PROJECTS_FOLDER):
     """Generate a unique project name starting from 'VisioFirm'."""
@@ -96,6 +98,7 @@ def generate_unique_project_name(projects_folder=PROJECTS_FOLDER):
         name = f"{base_name}_{counter}"
         counter += 1
     return name
+
 
 def ensure_unique_project_name(proposed_name, projects_folder=PROJECTS_FOLDER):
     """Ensure the project name is unique by appending a counter if needed."""
@@ -112,19 +115,20 @@ def ensure_unique_project_name(proposed_name, projects_folder=PROJECTS_FOLDER):
             return new_name
         counter += 1
 
+
 def extract_archive(file_path, extract_path):
     """Extract archive files (zip, tar, rar) to the specified path and validate images.
     Adapted from dashboard.py.
     """
     ext = os.path.splitext(file_path)[1].lower()
     try:
-        if ext == '.zip':
-            with zipfile.ZipFile(file_path, 'r') as zip_ref:
+        if ext == ".zip":
+            with zipfile.ZipFile(file_path, "r") as zip_ref:
                 zip_ref.extractall(extract_path)
-        elif ext in {'.tar', '.tar.gz', '.tgz'}:
-            with tarfile.open(file_path, 'r:*') as tar_ref:
+        elif ext in {".tar", ".tar.gz", ".tgz"}:
+            with tarfile.open(file_path, "r:*") as tar_ref:
                 tar_ref.extractall(extract_path)
-        elif ext == '.rar':
+        elif ext == ".rar":
             with rarfile.RarFile(file_path) as rar_ref:
                 rar_ref.extractall(extract_path)
         # Validate and remove corrupted images
@@ -138,6 +142,7 @@ def extract_archive(file_path, extract_path):
     except Exception as e:
         logger.error(f"Error extracting archive {file_path}: {e}")
         raise
+
 
 def process_local_data_path(project, source_path, class_list=None):
     """Import a local file, archive or directory into a project.
@@ -159,7 +164,7 @@ def process_local_data_path(project, source_path, class_list=None):
     created_temp: Path | None = None
     try:
         if source.is_file():
-            if source.suffix.lower() in {'.zip', '.tar', '.tgz', '.rar'} or source.name.endswith('.tar.gz'):
+            if source.suffix.lower() in {".zip", ".tar", ".tgz", ".rar"} or source.name.endswith(".tar.gz"):
                 created_temp = Path(tempfile.mkdtemp(dir=get_cache_folder()))
                 extract_archive(str(source), str(created_temp))
                 source = created_temp
@@ -173,7 +178,7 @@ def process_local_data_path(project, source_path, class_list=None):
             else:
                 raise ValidationFailed("Unsupported file type", path=str(source))
 
-        files = [f for f in source.rglob('*') if f.is_file()]
+        files = [f for f in source.rglob("*") if f.is_file()]
 
         repo.images_dir.mkdir(parents=True, exist_ok=True)
         copied = []
@@ -198,12 +203,18 @@ def process_local_data_path(project, source_path, class_list=None):
                 if not meta:
                     logger.warning("Could not read video metadata for %s", target.name)
                     continue
-                video_id = repo.add_video(VideoRecord(
-                    video_id=0, path=str(target.resolve()), name=target.name,
-                    duration=float(meta['duration']), fps=float(meta['fps']),
-                    frame_count=int(meta['frame_count']),
-                    width=int(meta['width']), height=int(meta['height']),
-                ))
+                video_id = repo.add_video(
+                    VideoRecord(
+                        video_id=0,
+                        path=str(target.resolve()),
+                        name=target.name,
+                        duration=float(meta["duration"]),
+                        fps=float(meta["fps"]),
+                        frame_count=int(meta["frame_count"]),
+                        width=int(meta["width"]),
+                        height=int(meta["height"]),
+                    )
+                )
                 repo.register_frames(video_id)
 
         import_annotations(repo, source)
@@ -242,22 +253,26 @@ class VFProjects:
         projects = []
         for folder, info in ProjectRepository.catalogue():
             entry = root / folder
-            projects.append({
-                'name': folder,
-                'title': info.name,
-                'path': str(entry),
-                'creation_date': info.created_at,
-                'setup_type': str(info.setup_type),
-            })
+            projects.append(
+                {
+                    "name": folder,
+                    "title": info.name,
+                    "path": str(entry),
+                    "creation_date": info.created_at,
+                    "setup_type": str(info.setup_type),
+                }
+            )
 
-        projects.sort(key=lambda item: item['creation_date'] or '', reverse=True)
+        projects.sort(key=lambda item: item["creation_date"] or "", reverse=True)
         return projects
 
     @classmethod
-    def new_project(cls, classes, data, setup_type, name=None, description='', projects_folder=PROJECTS_FOLDER):
+    def new_project(
+        cls, classes, data, setup_type, name=None, description="", projects_folder=PROJECTS_FOLDER
+    ):
         """
         Create a new project, importing data from a local path.
-        
+
         Args:
             classes (list): Non-empty list of class names.
             data (str): Path to local data (file/archive or directory with images/annotations).
@@ -265,10 +280,10 @@ class VFProjects:
             name (str, optional): Project name. If None, generates unique 'VisioFirm', 'VisioFirm_1', etc.
             description (str, optional): Project description.
             projects_folder (str, optional): Custom projects root folder.
-        
+
         Returns:
             Project: The created Project instance.
-        
+
         Raises:
             ValueError: If classes is empty, data/setup_type not provided, or data path issues.
         """
@@ -281,7 +296,9 @@ class VFProjects:
         if not isinstance(classes, list):
             raise ValueError("classes must be a list")
         if setup_type not in VALID_SETUP_TYPES:
-            raise ValueError(f"Unsupported setup_type: {setup_type}. Supported: Bounding Box, Oriented Bounding Box, Segmentation, Classification, Video Detection, Video Segmentation.")
+            raise ValueError(
+                f"Unsupported setup_type: {setup_type}. Supported: Bounding Box, Oriented Bounding Box, Segmentation, Classification, Video Detection, Video Segmentation."
+            )
         if not os.path.exists(data):
             raise ValueError(f"Data path does not exist: {data}")
 
@@ -297,8 +314,11 @@ class VFProjects:
         # Create project path and instance
         project_path = os.path.join(projects_folder, secure_filename(name))
         project = ProjectRepository.create(
-            project_path, name=name, setup_type=SetupType(setup_type),
-            description=description, org_id=_scripting_organisation(),
+            project_path,
+            name=name,
+            setup_type=SetupType(setup_type),
+            description=description,
+            org_id=_scripting_organisation(),
         )
         project.add_classes(classes)
         logger.info(f"Added {len(classes)} classes to project {name}")
@@ -313,7 +333,7 @@ class VFProjects:
     @classmethod
     def get_project(cls, name, projects_folder=PROJECTS_FOLDER, strict=False):
         """Retrieve an existing Project by name.
-        
+
         Returns:
             Project or None: If project exists.
         """
@@ -342,34 +362,34 @@ class VFProjects:
         try:
             repo = ProjectRepository.open(root)
         except NotFound:
-            return {'error': 'Project not found'}
+            return {"error": "Project not found"}
 
         info = repo.info()
         stats = repo.statistics()
         return {
-            'name': name,
-            'description': info.description,
-            'setup_type': str(info.setup_type),
-            'classes': repo.classes(),
-            'total_images': stats.total_images,
-            'annotated_images': stats.annotated_images,
-            'non_annotated_images': stats.non_annotated_images,
-            'class_distribution': stats.class_distribution,
-            'annotations_per_image': stats.annotations_per_image,
+            "name": name,
+            "description": info.description,
+            "setup_type": str(info.setup_type),
+            "classes": repo.classes(),
+            "total_images": stats.total_images,
+            "annotated_images": stats.annotated_images,
+            "non_annotated_images": stats.non_annotated_images,
+            "class_distribution": stats.class_distribution,
+            "annotations_per_image": stats.annotations_per_image,
         }
 
     @classmethod
     def add_classes_to_project(cls, name, classes, projects_folder=PROJECTS_FOLDER):
         """Add classes to an existing project via the Python API.
-        
+
         Args:
             name (str): Project name.
             classes (list): List of class names to add.
             projects_folder (str, optional): Custom projects root folder.
-        
+
         Returns:
             bool: True if added successfully.
-        
+
         Raises:
             ValueError: If project not found or classes invalid.
         """
@@ -385,48 +405,51 @@ class VFProjects:
     @classmethod
     def plot_project_overview(cls, name, projects_folder=PROJECTS_FOLDER, output_dir=None, show=True):
         """Generate and display/save plots for project overview using matplotlib.
-        
+
         Args:
             name: Project name.
             output_dir: Optional dir to save PNG.
             show: If True, plt.show() (blocks in scripts).
-        
+
         Returns:
             matplotlib Figure.
         """
         data = cls.get_project_overview(name, projects_folder)
-        if 'error' in data:
-            raise ValueError(data['error'])
+        if "error" in data:
+            raise ValueError(data["error"])
 
         import matplotlib.pyplot as plt
 
         fig, axs = plt.subplots(1, 3, figsize=(15, 5))
 
         # Pie: Annotation status
-        axs[0].pie([data['annotated_images'], data['non_annotated_images']],
-                   labels=['Annotated', 'Non-annotated'], autopct='%1.1f%%')
-        axs[0].set_title('Image Annotation Status')
+        axs[0].pie(
+            [data["annotated_images"], data["non_annotated_images"]],
+            labels=["Annotated", "Non-annotated"],
+            autopct="%1.1f%%",
+        )
+        axs[0].set_title("Image Annotation Status")
 
         # Bar: Class distribution
-        classes = list(data['class_distribution'].keys())
-        counts = list(data['class_distribution'].values())
+        classes = list(data["class_distribution"].keys())
+        counts = list(data["class_distribution"].values())
         axs[1].bar(classes, counts)
-        axs[1].set_title('Class Distribution')
-        axs[1].tick_params(axis='x', rotation=45)
+        axs[1].set_title("Class Distribution")
+        axs[1].tick_params(axis="x", rotation=45)
 
         # Hist: Annotations per image
-        unique_counts = len(set(data['annotations_per_image']))
+        unique_counts = len(set(data["annotations_per_image"]))
         bins = min(10, unique_counts) if unique_counts > 0 else 1
-        axs[2].hist(data['annotations_per_image'], bins=bins)
-        axs[2].set_title('Annotations per Image')
-        axs[2].set_xlabel('Number of Annotations')
-        axs[2].set_ylabel('Number of Images')
+        axs[2].hist(data["annotations_per_image"], bins=bins)
+        axs[2].set_title("Annotations per Image")
+        axs[2].set_xlabel("Number of Annotations")
+        axs[2].set_ylabel("Number of Images")
 
         plt.tight_layout()
 
         if output_dir:
             os.makedirs(output_dir, exist_ok=True)
-            filepath = os.path.join(output_dir, f'{name}_overview.png')
+            filepath = os.path.join(output_dir, f"{name}_overview.png")
             plt.savefig(filepath)
             logger.info(f"Plots saved to {filepath}")
 
@@ -438,12 +461,13 @@ class VFProjects:
     @classmethod
     def delete_project(cls, name, projects_folder=PROJECTS_FOLDER):
         """Delete a project by name.
-        
+
         Returns:
             bool: True if deleted.
         """
         project_path = os.path.join(projects_folder, secure_filename(name))
         if os.path.exists(project_path):
+
             def _on_rm_error(func, path, exc_info):
                 # On Windows, read-only flags can block deletion.
                 try:
@@ -458,7 +482,9 @@ class VFProjects:
                 try:
                     shutil.rmtree(project_path, onerror=_on_rm_error)
                     if os.path.exists(project_path):
-                        raise PermissionError(f"Project folder still exists after deletion attempt: {project_path}")
+                        raise PermissionError(
+                            f"Project folder still exists after deletion attempt: {project_path}"
+                        )
                     logger.info(f"Deleted project {name}")
                     return True
                 except PermissionError as e:

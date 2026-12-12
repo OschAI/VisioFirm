@@ -126,8 +126,9 @@ class VFExporter:
     def _validate_format(self, format: str) -> None:
         if self.is_video:
             if format not in VALID_VIDEO_FORMATS:
-                raise ValidationFailed("Unknown video export format", format=format,
-                                       known=sorted(VALID_VIDEO_FORMATS))
+                raise ValidationFailed(
+                    "Unknown video export format", format=format, known=sorted(VALID_VIDEO_FORMATS)
+                )
             if format == "MOT" and self.kind is not SetupType.VIDEO_DETECTION:
                 raise ValidationFailed("MOT export needs a video detection project")
             if format in {"MASK_SEQUENCE", "MASK_VIDEO"} and self.kind is not SetupType.VIDEO_SEGMENTATION:
@@ -135,12 +136,14 @@ class VFExporter:
             return
 
         if format not in VALID_IMAGE_FORMATS:
-            raise ValidationFailed("Unknown image export format", format=format,
-                                   known=sorted(VALID_IMAGE_FORMATS))
+            raise ValidationFailed(
+                "Unknown image export format", format=format, known=sorted(VALID_IMAGE_FORMATS)
+            )
         allowed = _IMAGE_FORMATS.get(self.kind, set())
         if format not in allowed:
-            raise ValidationFailed(f"{self.kind.value} projects cannot export as {format}",
-                                   supported=sorted(allowed))
+            raise ValidationFailed(
+                f"{self.kind.value} projects cannot export as {format}", supported=sorted(allowed)
+            )
 
     def _annotated_images(self) -> list[str]:
         """Absolute paths of annotated images that still exist on disk."""
@@ -162,8 +165,11 @@ class VFExporter:
         if self.is_video:
             exports = get_videos_and_frames(self.repo, self.videos)
             return generate_video_export(
-                self.repo, exports, self.format,
-                extract_frames=self.extract_frames, semantic=self.semantic,
+                self.repo,
+                exports,
+                self.format,
+                extract_frames=self.extract_frames,
+                semantic=self.semantic,
             )
 
         splits = split_images(self._annotated_images(), self.split_choices, self.split_ratios)
@@ -185,6 +191,11 @@ class VFExporter:
         zip_path = self.path / f"{self.project_name}_{self.format}{suffix}.zip"
         zip_path.write_bytes(payload.getvalue())
 
-        logger.info("Exported %s (%s) for %s to %s", self.format,
-                    "video" if self.is_video else "image", self.project_name, zip_path)
+        logger.info(
+            "Exported %s (%s) for %s to %s",
+            self.format,
+            "video" if self.is_video else "image",
+            self.project_name,
+            zip_path,
+        )
         return str(zip_path)

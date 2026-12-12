@@ -179,7 +179,9 @@ def import_annotations(
             elif len(values) == 8:
                 box, rotation = _obb_to_box(values, image.width, image.height)
             elif len(values) >= 6 and len(values) % 2 == 0:
-                scaled = [values[i] * (image.width if i % 2 == 0 else image.height) for i in range(len(values))]
+                scaled = [
+                    values[i] * (image.width if i % 2 == 0 else image.height) for i in range(len(values))
+                ]
                 polygon = Polygon.from_flat(scaled)
             collect(image, _build(label, setup_type, box=box, polygon=polygon, rotation=rotation))
 

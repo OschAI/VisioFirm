@@ -26,8 +26,7 @@ def list_projects(args: argparse.Namespace) -> int:
             progress = f"{stats.annotated_images}/{stats.total_images}"
         except NotFound:
             progress = "—"
-        rows.append([folder, info.name, str(info.setup_type), owner,
-                     progress, info.created_at[:19]])
+        rows.append([folder, info.name, str(info.setup_type), owner, progress, info.created_at[:19]])
     console.table(["Folder", "Name", "Type", "Workspace", "Annotated", "Created"], rows)
     return 0
 

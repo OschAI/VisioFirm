@@ -26,20 +26,22 @@ import threading
 
 logger = logging.getLogger(__name__)
 
+
 class VFBlindTrust:
     """
     API for blind trust: Convert high-confidence pre-annotations to annotations.
-    
+
     Args:
         project: Project instance.
         confidence_threshold: Min confidence (default 0.5).
         user_id: Optional user ID for annotations.
     """
+
     def __init__(self, project, confidence_threshold=0.5, user_id=None):
         self.project = project
         self.confidence_threshold = confidence_threshold
         self.user_id = user_id
-        self.status = 'not_started'
+        self.status = "not_started"
         self.progress = 0
         self.thread = None
         self.processed_count = 0
@@ -53,7 +55,7 @@ class VFBlindTrust:
         from visiofirm.db.repository import ProjectRepository
 
         try:
-            self.status = 'running'
+            self.status = "running"
             self.progress = 0
 
             repo = ProjectRepository.of(self.project)
@@ -61,17 +63,16 @@ class VFBlindTrust:
                 user_id=self.user_id, min_confidence=self.confidence_threshold
             )
             self.progress = 100
-            self.status = 'completed'
-            logger.info("Blind trust accepted %d annotations for %s",
-                        self.processed_count, self.project.name)
+            self.status = "completed"
+            logger.info("Blind trust accepted %d annotations for %s", self.processed_count, self.project.name)
         except Exception as e:
             logger.error("Blind trust failed for %s: %s", self.project.name, e)
-            self.status = 'failed'
+            self.status = "failed"
             self.progress = 0
 
     def run(self):
         """Synchronous run."""
-        if self.status == 'running':
+        if self.status == "running":
             raise RuntimeError("Blind trust already running")
         self._run_core()
         return self.get_status()
@@ -84,7 +85,7 @@ class VFBlindTrust:
         no intermediate progress to observe: the worker reports once, at the
         end.
         """
-        if self.status == 'running':
+        if self.status == "running":
             raise RuntimeError("Blind trust already running")
 
         def worker():
@@ -98,4 +99,4 @@ class VFBlindTrust:
 
     def get_status(self):
         """Current status."""
-        return {'status': self.status, 'progress': self.progress, 'processed': self.processed_count}
+        return {"status": self.status, "progress": self.progress, "processed": self.processed_count}

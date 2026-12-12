@@ -24,8 +24,7 @@ def list_users(args: argparse.Namespace) -> int:
     console.table(
         ["ID", "Username", "Email", "Name", "Company", "API key"],
         [
-            [a.id, a.username, a.email, f"{a.first_name} {a.last_name}".strip(),
-             a.company, a.api_key or "—"]
+            [a.id, a.username, a.email, f"{a.first_name} {a.last_name}".strip(), a.company, a.api_key or "—"]
             for a in _store().users()
         ],
     )
@@ -45,8 +44,12 @@ def add_user(args: argparse.Namespace) -> int:
         return 2
 
     user_id = store.create_user(
-        first_name=first_name, last_name=last_name, username=username,
-        email=email, password=password, company=company,
+        first_name=first_name,
+        last_name=last_name,
+        username=username,
+        email=email,
+        password=password,
+        company=company,
     )
     if user_id is None:
         console.error(f"'{username}' or '{email}' is already taken.")
@@ -92,8 +95,9 @@ def list_workspaces(args: argparse.Namespace) -> int:
     rows = []
     for user in store.users():
         for org, role in store.organisations_for(user.id):
-            rows.append([org.slug, org.name, "personal" if org.personal else "shared",
-                         user.username, str(role)])
+            rows.append(
+                [org.slug, org.name, "personal" if org.personal else "shared", user.username, str(role)]
+            )
     console.table(["Slug", "Name", "Kind", "Member", "Role"], sorted(rows))
     return 0
 

@@ -79,7 +79,9 @@ def _captions(span: Span) -> str:
         if end - start < 0.3:
             continue
         text = "\n".join(lines[timing + 1 :]).replace("&nbsp;", " ").strip()
-        cues.append(f"{len(cues) + 1}\n{_srt_time(start - span.start)} --> {_srt_time(end - span.start)}\n{text}\n")
+        cues.append(
+            f"{len(cues) + 1}\n{_srt_time(start - span.start)} --> {_srt_time(end - span.start)}\n{text}\n"
+        )
     return "\n".join(cues)
 
 
@@ -90,9 +92,30 @@ def _piece(span: Span, srt: Path, out: Path) -> None:
         f"setpts=PTS/{span.speed},fps={FPS},scale={WIDTH}:-2:flags=lanczos"
     )
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-ss", str(span.start), "-to", str(span.end),
-         "-i", str(VIDEOS / f"{span.video}.webm"), "-vf", filters, "-an",
-         "-c:v", "libx264", "-crf", "10", "-preset", "veryfast", "-pix_fmt", "yuv444p", str(out)],
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            str(span.start),
+            "-to",
+            str(span.end),
+            "-i",
+            str(VIDEOS / f"{span.video}.webm"),
+            "-vf",
+            filters,
+            "-an",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "10",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv444p",
+            str(out),
+        ],
         check=True,
     )
 
@@ -108,9 +131,30 @@ def build(name: str, spans: list[Span], work: Path) -> Path:
     listing.write_text("".join(f"file '{piece}'\n" for piece in pieces))
     target = OUT / f"{name}.webp"
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
-         "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "72", "-compression_level", "6",
-         "-loop", "0", "-an", str(target)],
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(listing),
+            "-c:v",
+            "libwebp_anim",
+            "-lossless",
+            "0",
+            "-quality",
+            "72",
+            "-compression_level",
+            "6",
+            "-loop",
+            "0",
+            "-an",
+            str(target),
+        ],
         check=True,
     )
     return target

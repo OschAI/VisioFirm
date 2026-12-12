@@ -20,8 +20,7 @@ os.environ["VISIOFIRM_CACHE_DIR"] = str(_CACHE)
 # live outside the throwaway cache. Without this each run re-downloaded SAM and
 # YOLO into a fresh directory, and nothing ever removed the old ones.
 _WEIGHTS = Path(
-    os.environ.get("VISIOFIRM_TEST_WEIGHTS")
-    or Path(tempfile.gettempdir()) / "visiofirm-test-weights"
+    os.environ.get("VISIOFIRM_TEST_WEIGHTS") or Path(tempfile.gettempdir()) / "visiofirm-test-weights"
 )
 _WEIGHTS.mkdir(parents=True, exist_ok=True)
 (_CACHE / "weights").symlink_to(_WEIGHTS, target_is_directory=True)

@@ -102,9 +102,7 @@ class BackendSpec:
         except InferenceFailed:
             raise
         except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
-            raise InferenceFailed(
-                f"Could not initialise backend {self.name!r}", cause=str(exc)
-            ) from exc
+            raise InferenceFailed(f"Could not initialise backend {self.name!r}", cause=str(exc)) from exc
 
 
 SEGMENTERS: tuple[BackendSpec, ...] = (

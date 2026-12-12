@@ -59,7 +59,7 @@ def split_images(images: Sequence[str], split_choices: Sequence[str], split_rati
         boundaries.append(int(len(shuffled) * cumulative / 100))
 
     indices = [0, *boundaries, len(shuffled)]
-    return {name: shuffled[indices[i]:indices[i + 1]] for i, name in enumerate(split_choices)}
+    return {name: shuffled[indices[i] : indices[i + 1]] for i, name in enumerate(split_choices)}
 
 
 def _corners(annotation: Annotation) -> list[float]:
@@ -176,12 +176,14 @@ def generate_coco_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
 
             for record in records:
                 _add_image(zip_file, f"images/{split_name}/{os.path.basename(record.path)}", record.path)
-                images_list.append({
-                    "id": record.image_id,
-                    "file_name": os.path.basename(record.path),
-                    "width": record.width,
-                    "height": record.height,
-                })
+                images_list.append(
+                    {
+                        "id": record.image_id,
+                        "file_name": os.path.basename(record.path),
+                        "width": record.width,
+                        "height": record.height,
+                    }
+                )
 
                 for annotation in context.of(record):
                     entry: dict[str, Any] = {
@@ -209,7 +211,9 @@ def generate_coco_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
 
             coco = {
                 "info": info,
-                "licenses": [{"id": 1, "url": "https://creativecommons.org/licenses/by/4.0/", "name": "CC BY 4.0"}],
+                "licenses": [
+                    {"id": 1, "url": "https://creativecommons.org/licenses/by/4.0/", "name": "CC BY 4.0"}
+                ],
                 "images": images_list,
                 "annotations": annotations_list,
                 "categories": [{"id": index, "name": name} for name, index in category_ids.items()],
@@ -263,14 +267,20 @@ def generate_yolo_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
                 stem = os.path.splitext(os.path.basename(record.path))[0]
                 zip_file.writestr(f"{split_name}/labels/{stem}.txt", "\n".join(lines))
 
-        zip_file.writestr("data.yaml", yaml.dump({
-            "names": categories,
-            "nc": len(categories),
-            "train": "train/images" if "train" in splits else "",
-            "val": "val/images" if "val" in splits else "",
-            "test": "test/images" if "test" in splits else "",
-            "VisioFirm": _metadata(repo),
-        }, default_flow_style=False))
+        zip_file.writestr(
+            "data.yaml",
+            yaml.dump(
+                {
+                    "names": categories,
+                    "nc": len(categories),
+                    "train": "train/images" if "train" in splits else "",
+                    "val": "val/images" if "val" in splits else "",
+                    "test": "test/images" if "test" in splits else "",
+                    "VisioFirm": _metadata(repo),
+                },
+                default_flow_style=False,
+            ),
+        )
 
     buffer.seek(0)
     return buffer
@@ -354,15 +364,11 @@ def generate_classification_labels(
         for split_name, records in context.splits.items():
             if output_format == "csv":
                 lines = ["image_id,image_name,class_name"]
-                lines += [
-                    f"{r.image_id},{os.path.basename(r.path)},{context.label(r)}"
-                    for r in records
-                ]
+                lines += [f"{r.image_id},{os.path.basename(r.path)},{context.label(r)}" for r in records]
                 zip_file.writestr(f"annotation/{split_name}.csv", "\n".join(lines))
             elif output_format == "json":
                 payload = [
-                    {"image_id": r.image_id, "filename": os.path.basename(r.path),
-                     "class": context.label(r)}
+                    {"image_id": r.image_id, "filename": os.path.basename(r.path), "class": context.label(r)}
                     for r in records
                 ]
                 zip_file.writestr(f"annotation/{split_name}.json", json.dumps(payload, indent=2))
@@ -456,8 +462,9 @@ def generate_mask_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
                     drawn += 1
 
                 if not drawn:
-                    logger.debug("No fillable geometry for %s; mask stays empty",
-                                 os.path.basename(record.path))
+                    logger.debug(
+                        "No fillable geometry for %s; mask stays empty", os.path.basename(record.path)
+                    )
 
                 encoded = BytesIO()
                 mask.save(encoded, format="PNG")

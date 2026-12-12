@@ -1,4 +1,4 @@
-#visiofirm/routes/auth.py
+# visiofirm/routes/auth.py
 import os
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -23,21 +23,21 @@ module_dir = os.path.dirname(__file__)
 templates_dir = os.path.join(module_dir, "..", "templates")
 templates = Jinja2Templates(directory=templates_dir)
 
+
 @router.get("/login", response_class=HTMLResponse, name="auth.login")
 async def login_get(request: Request):
     return templates.TemplateResponse(request, "login.html")
 
+
 @router.post("/login", name="auth.login_post")
-async def login_post(
-    response: Response,
-    identifier: str = Form(...),
-    password: str = Form(...)
-):
+async def login_post(response: Response, identifier: str = Form(...), password: str = Form(...)):
     account = get_user_by_username(identifier) or get_user_by_email(identifier)
     if account is None or not verify_password(password, account.password_hash):
         # For error, redirect with message
-        return RedirectResponse(url="/auth/login?flash=error&message=Invalid username/email or password", status_code=303)
-    
+        return RedirectResponse(
+            url="/auth/login?flash=error&message=Invalid username/email or password", status_code=303
+        )
+
     settings = get_settings()
     access_token = create_access_token(data={"sub": str(account.id)})
     response = RedirectResponse(url="/dashboard?flash=success&message=Login successful!", status_code=303)
@@ -51,9 +51,11 @@ async def login_post(
     )
     return response
 
+
 @router.get("/register", response_class=HTMLResponse, name="auth.register")
 async def register_get(request: Request):
     return templates.TemplateResponse(request, "register.html")
+
 
 @router.post("/register", name="auth.register_post")
 async def register_post(
@@ -63,19 +65,27 @@ async def register_post(
     username: str = Form(...),
     email: str = Form(...),
     password: str = Form(...),
-    company: str = Form("")
+    company: str = Form(""),
 ):
     if not all([first_name, last_name, username, email, password]):
-        return RedirectResponse(url="/auth/register?flash=error&message=All required fields must be filled", status_code=303)
-    
+        return RedirectResponse(
+            url="/auth/register?flash=error&message=All required fields must be filled", status_code=303
+        )
+
     if create_user(first_name, last_name, username, email, password, company):
-        return RedirectResponse(url="/auth/login?flash=success&message=Registration successful. Please log in.", status_code=303)
+        return RedirectResponse(
+            url="/auth/login?flash=success&message=Registration successful. Please log in.", status_code=303
+        )
     else:
-        return RedirectResponse(url="/auth/register?flash=error&message=Username or email already exists", status_code=303)
+        return RedirectResponse(
+            url="/auth/register?flash=error&message=Username or email already exists", status_code=303
+        )
+
 
 @router.get("/profile", response_class=HTMLResponse, name="auth.profile")
 async def profile_get(request: Request, current_user: User = Depends(get_current_user_from_cookie)):
     return templates.TemplateResponse(request, "profile.html", {"user": current_user})
+
 
 @router.post("/profile", name="auth.profile_post")
 async def profile_post(
@@ -86,7 +96,7 @@ async def profile_post(
     email: str | None = Form(None),
     password: str | None = Form(None),
     company: str | None = Form(None),
-    regenerate_api_key: bool | None = Form(False)
+    regenerate_api_key: bool | None = Form(False),
 ):
     changes = UserUpdate(
         first_name=first_name or None,
@@ -102,19 +112,28 @@ async def profile_post(
 
     success = update_user(current_user.id, changes) or regenerate_api_key
     if success:
-        return RedirectResponse(url="/auth/profile?flash=success&message=Profile updated successfully!", status_code=303)
+        return RedirectResponse(
+            url="/auth/profile?flash=success&message=Profile updated successfully!", status_code=303
+        )
     else:
         return RedirectResponse(url="/auth/profile?flash=error&message=Email already exists", status_code=303)
 
+
 @router.get("/logout", name="auth.logout")
 async def logout(response: Response):
-    response = RedirectResponse(url="/auth/login?flash=success&message=You have been logged out.", status_code=303)
-    response.delete_cookie("access_token", httponly=True, samesite="lax", secure=get_settings().secure_cookies)
+    response = RedirectResponse(
+        url="/auth/login?flash=success&message=You have been logged out.", status_code=303
+    )
+    response.delete_cookie(
+        "access_token", httponly=True, samesite="lax", secure=get_settings().secure_cookies
+    )
     return response
+
 
 @router.get("/reset_password", response_class=HTMLResponse, name="auth.reset_password")
 async def reset_password_get(request: Request):
     return templates.TemplateResponse(request, "reset.html")
+
 
 @router.post("/reset_password", name="auth.reset_password_post")
 async def reset_password_post(
@@ -129,6 +148,7 @@ async def reset_password_post(
     could reach the server could take over any account. A forgotten password
     is now reset by an administrator: ``visiofirm users passwd <user>``.
     """
+
     def back(message: str) -> RedirectResponse:
         return RedirectResponse(url=f"/auth/reset_password?flash=error&message={message}", status_code=303)
 
@@ -143,5 +163,6 @@ async def reset_password_post(
         return back("Invalid username/email or current password")
     if not update_user(account.id, UserUpdate(password=password)):
         return back("Error changing the password")
-    return RedirectResponse(url="/auth/login?flash=success&message=Password changed. Please log in.",
-                            status_code=303)
+    return RedirectResponse(
+        url="/auth/login?flash=success&message=Password changed. Please log in.", status_code=303
+    )

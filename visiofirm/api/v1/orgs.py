@@ -40,8 +40,12 @@ async def list_organisations(user: CurrentUser, accounts: Accounts) -> list[Orga
     ]
 
 
-@router.post("", response_model=OrganisationOut, status_code=status.HTTP_201_CREATED,
-             summary="Create a shared workspace")
+@router.post(
+    "",
+    response_model=OrganisationOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a shared workspace",
+)
 async def create_organisation(
     body: OrganisationCreate, user: CurrentUser, accounts: Accounts
 ) -> OrganisationOut:
@@ -52,16 +56,11 @@ async def create_organisation(
 @router.get("/{slug}/members", response_model=list[MemberOut], summary="List members")
 async def list_members(slug: str, user: CurrentUser, accounts: Accounts) -> list[MemberOut]:
     org_id = _require_role(accounts, slug, user.id)
-    return [
-        MemberOut(username=m.username, email=m.email, role=str(m.role))
-        for m in accounts.members(org_id)
-    ]
+    return [MemberOut(username=m.username, email=m.email, role=str(m.role)) for m in accounts.members(org_id)]
 
 
 @router.put("/{slug}/members", response_model=MemberOut, summary="Invite or re-role a member")
-async def upsert_member(
-    slug: str, body: MemberUpsert, user: CurrentUser, accounts: Accounts
-) -> MemberOut:
+async def upsert_member(slug: str, body: MemberUpsert, user: CurrentUser, accounts: Accounts) -> MemberOut:
     org_id = _require_role(accounts, slug, user.id, administer=True)
     account = get_user_by_username(body.username) or get_user_by_email(body.username)
     if account is None:
@@ -70,11 +69,10 @@ async def upsert_member(
     return MemberOut(username=account.username, email=account.email, role=body.role)
 
 
-@router.delete("/{slug}/members/{username}", status_code=status.HTTP_204_NO_CONTENT,
-               summary="Remove a member")
-async def remove_member(
-    slug: str, username: str, user: CurrentUser, accounts: Accounts
-) -> None:
+@router.delete(
+    "/{slug}/members/{username}", status_code=status.HTTP_204_NO_CONTENT, summary="Remove a member"
+)
+async def remove_member(slug: str, username: str, user: CurrentUser, accounts: Accounts) -> None:
     org = accounts.organisation_by_slug(slug)
     if org.personal:
         raise ValidationFailed("A personal workspace has exactly one member", org=slug)

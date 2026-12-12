@@ -54,22 +54,50 @@ class DepthModel:
 # MoGe first: it is what makes a 3D box land where the object is. Within each
 # backend, smallest first, so a laptop has an obvious step down.
 DEPTH_MODELS: tuple[DepthModel, ...] = (
-    DepthModel("moge-2-vits", "MoGe-2 small", "moge", 35.0, True,
-               "Quickest of the three; a few seconds per image on a CPU."),
-    DepthModel("moge-2-vitb", "MoGe-2 base", "moge", 105.0, True,
-               "A middle step when the large model is too slow to iterate with."),
-    DepthModel("moge-2-vitl", "MoGe-2 large", "moge", 326.0, True,
-               "Best geometry, and the default. Roughly 1.3 GB on first use."),
-    DepthModel("yolo26n-depth.pt", "YOLO26 nano (depth)", "yolo", 3.0, False,
-               "Tiny and fast, but saturates near 50 m; indoor scenes only."),
-    DepthModel("yolo26s-depth.pt", "YOLO26 small (depth)", "yolo", 11.0, False,
-               "As above, with the same ceiling."),
-    DepthModel("yolo26m-depth.pt", "YOLO26 medium (depth)", "yolo", 26.0, False,
-               "As above, with the same ceiling."),
-    DepthModel("yolo26l-depth.pt", "YOLO26 large (depth)", "yolo", 44.0, False,
-               "As above, with the same ceiling."),
-    DepthModel("yolo26x-depth.pt", "YOLO26 extra (depth)", "yolo", 68.0, False,
-               "As above, with the same ceiling."),
+    DepthModel(
+        "moge-2-vits",
+        "MoGe-2 small",
+        "moge",
+        35.0,
+        True,
+        "Quickest of the three; a few seconds per image on a CPU.",
+    ),
+    DepthModel(
+        "moge-2-vitb",
+        "MoGe-2 base",
+        "moge",
+        105.0,
+        True,
+        "A middle step when the large model is too slow to iterate with.",
+    ),
+    DepthModel(
+        "moge-2-vitl",
+        "MoGe-2 large",
+        "moge",
+        326.0,
+        True,
+        "Best geometry, and the default. Roughly 1.3 GB on first use.",
+    ),
+    DepthModel(
+        "yolo26n-depth.pt",
+        "YOLO26 nano (depth)",
+        "yolo",
+        3.0,
+        False,
+        "Tiny and fast, but saturates near 50 m; indoor scenes only.",
+    ),
+    DepthModel(
+        "yolo26s-depth.pt", "YOLO26 small (depth)", "yolo", 11.0, False, "As above, with the same ceiling."
+    ),
+    DepthModel(
+        "yolo26m-depth.pt", "YOLO26 medium (depth)", "yolo", 26.0, False, "As above, with the same ceiling."
+    ),
+    DepthModel(
+        "yolo26l-depth.pt", "YOLO26 large (depth)", "yolo", 44.0, False, "As above, with the same ceiling."
+    ),
+    DepthModel(
+        "yolo26x-depth.pt", "YOLO26 extra (depth)", "yolo", 68.0, False, "As above, with the same ceiling."
+    ),
 )
 
 _BY_NAME = {spec.name: spec for spec in DEPTH_MODELS}
@@ -87,8 +115,9 @@ def model_named(name: str) -> DepthModel:
     """The catalogue entry for ``name``, or a listing of what is on offer."""
     spec = _BY_NAME.get(name)
     if spec is None:
-        raise ValidationFailed("Unknown depth model", model=name,
-                               supported=[entry.name for entry in DEPTH_MODELS])
+        raise ValidationFailed(
+            "Unknown depth model", model=name, supported=[entry.name for entry in DEPTH_MODELS]
+        )
     return spec
 
 
@@ -170,12 +199,14 @@ class DepthMap:
         return np.where(self.valid, raw, np.uint16(0)), low, high
 
     @classmethod
-    def from_png16(cls, raw: np.ndarray, low: float, high: float, model: str,
-                   intrinsics: Intrinsics | None = None) -> DepthMap:
+    def from_png16(
+        cls, raw: np.ndarray, low: float, high: float, model: str, intrinsics: Intrinsics | None = None
+    ) -> DepthMap:
         span = max(high - low, 1e-6)
         data = (raw.astype(np.float32) - 1.0) / 65534.0 * span + low
-        return cls(data=np.where(raw > 0, data, np.inf).astype(np.float32),
-                   model=model, intrinsics=intrinsics)
+        return cls(
+            data=np.where(raw > 0, data, np.inf).astype(np.float32), model=model, intrinsics=intrinsics
+        )
 
     def unproject(
         self,
@@ -195,11 +226,12 @@ class DepthMap:
         if colours.shape[:2] != self.data.shape:
             raise InferenceFailed(
                 "Depth map and image differ in size",
-                depth=self.data.shape, image=colours.shape[:2],
+                depth=self.data.shape,
+                image=colours.shape[:2],
             )
         stride = max(1, int(stride))
         z = self.data[::stride, ::stride].astype(np.float32)
-        rows, columns = np.mgrid[0:self.height:stride, 0:self.width:stride]
+        rows, columns = np.mgrid[0 : self.height : stride, 0 : self.width : stride]
 
         # Invalid pixels are infinite, and the principal point makes one column
         # and one row exactly zero -- inf * 0 is a NaN and a RuntimeWarning.
@@ -235,11 +267,13 @@ def estimate(image: np.ndarray, *, model: str = DEFAULT_MODEL, device: str | Non
     except ImportError as exc:  # torch missing: the platform-only install
         raise InferenceFailed(
             "Depth estimation needs the inference extra: pip install 'visiofirm[inference]'",
-            model=model, missing=str(exc),
+            model=model,
+            missing=str(exc),
         ) from exc
     except Exception as exc:  # noqa: BLE001 - a device that will not initialise
-        raise InferenceFailed("Could not select a device for depth estimation",
-                              model=model, device=device) from exc
+        raise InferenceFailed(
+            "Could not select a device for depth estimation", model=model, device=device
+        ) from exc
 
     if spec.backend == "moge":
         return _estimate_moge(image, spec, policy)
@@ -252,15 +286,16 @@ def _estimate_moge(image: np.ndarray, spec: DepthModel, policy: DevicePolicy) ->
     except ImportError as exc:
         raise InferenceFailed(
             "The MoGe depth backend could not be loaded",
-            model=spec.name, missing=str(exc),
+            model=spec.name,
+            missing=str(exc),
         ) from exc
 
     prediction = moge.estimate(image, name=spec.name, device=policy.device)
     data = np.where(prediction.mask, prediction.depth, np.inf).astype(np.float32)
     return DepthMap(
-        data=data, model=spec.name,
-        intrinsics=Intrinsics(fx=prediction.fx, fy=prediction.fy,
-                              cx=prediction.cx, cy=prediction.cy),
+        data=data,
+        model=spec.name,
+        intrinsics=Intrinsics(fx=prediction.fx, fy=prediction.fy, cx=prediction.cx, cy=prediction.cy),
     )
 
 

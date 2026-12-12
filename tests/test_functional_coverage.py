@@ -48,13 +48,10 @@ def server(cache_dir: Path):
     key = generate_api_key(get_user_by_username("testuser").id)
 
     app = visiofirm.create_app()
-    uvicorn_server = uvicorn.Server(
-        uvicorn.Config(app=app, host="127.0.0.1", port=PORT, log_level="error")
-    )
+    uvicorn_server = uvicorn.Server(uvicorn.Config(app=app, host="127.0.0.1", port=PORT, log_level="error"))
     threading.Thread(target=uvicorn_server.run, daemon=True).start()
 
-    api = httpx.Client(base_url=f"{BASE}/api/v1",
-                       headers={"Authorization": f"Bearer {key}"}, timeout=180)
+    api = httpx.Client(base_url=f"{BASE}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=180)
     for _ in range(60):
         try:
             if api.get("/health").status_code == 200:
@@ -89,27 +86,48 @@ def _upload(api, files: list[tuple[str, bytes]]) -> str:
         half = len(data) // 2 or len(data)
         parts = [data[:half], data[half:]] if data[half:] else [data]
         for chunk_index, part in enumerate(parts):
-            assert api.put(f"/uploads/{upload_id}/chunks", files={"chunk": (name, part)},
-                           data={"file_id": f"f{index}", "chunk_index": chunk_index}
-                           ).status_code == 200
-        assert api.post(f"/uploads/{upload_id}/files",
-                        data={"file_id": f"f{index}", "filename": name,
-                              "total_chunks": len(parts),
-                              "checksum": hashlib.md5(data).hexdigest()}).status_code == 200
+            assert (
+                api.put(
+                    f"/uploads/{upload_id}/chunks",
+                    files={"chunk": (name, part)},
+                    data={"file_id": f"f{index}", "chunk_index": chunk_index},
+                ).status_code
+                == 200
+            )
+        assert (
+            api.post(
+                f"/uploads/{upload_id}/files",
+                data={
+                    "file_id": f"f{index}",
+                    "filename": name,
+                    "total_chunks": len(parts),
+                    "checksum": hashlib.md5(data).hexdigest(),
+                },
+            ).status_code
+            == 200
+        )
     return upload_id
 
 
 @pytest.fixture(scope="module")
 def project(api) -> str:
     upload_id = _upload(api, [(f"img{i}.png", _png(i)) for i in range(4)])
-    response = api.post("/projects", json={
-        "name": "Fixture", "description": "d", "setup_type": "Bounding Box",
-        "classes": ["car", "bus"], "upload_id": upload_id})
+    response = api.post(
+        "/projects",
+        json={
+            "name": "Fixture",
+            "description": "d",
+            "setup_type": "Bounding Box",
+            "classes": ["car", "bus"],
+            "upload_id": upload_id,
+        },
+    )
     assert response.status_code == 201, response.text
     return response.json()["name"]
 
 
 # -------------------------------------------------------------------- server
+
 
 def test_health_and_capabilities(api):
     assert api.get("/health").json()["status"] == "ok"
@@ -129,22 +147,31 @@ def test_unauthenticated_is_rejected():
 
 # ------------------------------------------------------------------- uploads
 
+
 def test_upload_rejects_a_corrupted_file(api):
     upload_id = api.post("/uploads").json()["upload_id"]
-    api.put(f"/uploads/{upload_id}/chunks", files={"chunk": ("x.png", b"abc")},
-            data={"file_id": "g", "chunk_index": 0})
-    response = api.post(f"/uploads/{upload_id}/files",
-                        data={"file_id": "g", "filename": "x.png",
-                              "total_chunks": 1, "checksum": "deadbeef"})
+    api.put(
+        f"/uploads/{upload_id}/chunks",
+        files={"chunk": ("x.png", b"abc")},
+        data={"file_id": "g", "chunk_index": 0},
+    )
+    response = api.post(
+        f"/uploads/{upload_id}/files",
+        data={"file_id": "g", "filename": "x.png", "total_chunks": 1, "checksum": "deadbeef"},
+    )
     assert response.status_code == 400
 
 
 def test_upload_reports_which_chunks_are_missing(api):
     upload_id = api.post("/uploads").json()["upload_id"]
-    api.put(f"/uploads/{upload_id}/chunks", files={"chunk": ("x.png", b"abc")},
-            data={"file_id": "g", "chunk_index": 0})
-    response = api.post(f"/uploads/{upload_id}/files",
-                        data={"file_id": "g", "filename": "x.png", "total_chunks": 4})
+    api.put(
+        f"/uploads/{upload_id}/chunks",
+        files={"chunk": ("x.png", b"abc")},
+        data={"file_id": "g", "chunk_index": 0},
+    )
+    response = api.post(
+        f"/uploads/{upload_id}/files", data={"file_id": "g", "filename": "x.png", "total_chunks": 4}
+    )
     assert response.status_code == 400
     assert response.json()["context"]["missing_chunks"] == [1, 2, 3]
 
@@ -154,6 +181,7 @@ def test_upload_id_cannot_escape_its_directory(api):
 
 
 # ------------------------------------------------------------------ projects
+
 
 def test_project_created_from_upload(api, project):
     detail = api.get(f"/projects/{project}").json()
@@ -183,9 +211,15 @@ def test_import_adds_new_images(api, project):
 
 # --------------------------------------------------------------- annotations
 
+
 def test_annotations_round_trip(api, project):
-    assert api.put(f"/projects/{project}/images/img0.png/annotations", json={
-        "annotations": [{"label": "car", "bbox": [4, 4, 30, 20]}]}).status_code == 200
+    assert (
+        api.put(
+            f"/projects/{project}/images/img0.png/annotations",
+            json={"annotations": [{"label": "car", "bbox": [4, 4, 30, 20]}]},
+        ).status_code
+        == 200
+    )
     body = api.get(f"/projects/{project}/images/img0.png/annotations").json()
     assert body["reviewed"] is True
     assert body["annotations"][0]["label"] == "car"
@@ -194,8 +228,10 @@ def test_annotations_round_trip(api, project):
 
 def test_annotator_attribution_reaches_the_page(api, project, pages):
     """Initials beside a thumbnail come from the reviewer recorded on save."""
-    api.put(f"/projects/{project}/images/img0.png/annotations",
-            json={"annotations": [{"label": "car", "bbox": [4, 4, 30, 20]}]})
+    api.put(
+        f"/projects/{project}/images/img0.png/annotations",
+        json={"annotations": [{"label": "car", "bbox": [4, 4, 30, 20]}]},
+    )
     assert "T.U" in pages.get(f"/annotation/{project}").text
 
 
@@ -210,17 +246,33 @@ def test_images_can_be_filtered_by_annotation_state(api, project):
     assert [i["filename"] for i in annotated] == ["img0.png"]
 
 
-@pytest.mark.parametrize("setup,classes,payload,expected", [
-    ("Segmentation", ["road", "sky"], {"label": "road", "segmentation": [[0, 0, 40, 0, 40, 40]]}, "polygon"),
-    ("Oriented Bounding Box", ["ship"], {"label": "ship", "bbox": [2, 2, 20, 10], "rotation": 30}, "obbox"),
-    ("Classification", ["cat", "dog"], {"label": "cat"}, "classification"),
-])
+@pytest.mark.parametrize(
+    "setup,classes,payload,expected",
+    [
+        (
+            "Segmentation",
+            ["road", "sky"],
+            {"label": "road", "segmentation": [[0, 0, 40, 0, 40, 40]]},
+            "polygon",
+        ),
+        (
+            "Oriented Bounding Box",
+            ["ship"],
+            {"label": "ship", "bbox": [2, 2, 20, 10], "rotation": 30},
+            "obbox",
+        ),
+        ("Classification", ["cat", "dog"], {"label": "cat"}, "classification"),
+    ],
+)
 def test_every_geometry_round_trips(api, pages, setup, classes, payload, expected):
     name = setup.replace(" ", "")
     upload_id = _upload(api, [("img0.png", _png(21))])
-    assert api.post("/projects", json={
-        "name": name, "setup_type": setup, "classes": classes,
-        "upload_id": upload_id}).status_code == 201
+    assert (
+        api.post(
+            "/projects", json={"name": name, "setup_type": setup, "classes": classes, "upload_id": upload_id}
+        ).status_code
+        == 201
+    )
     assert pages.get(f"/annotation/{name}").status_code == 200
     api.put(f"/projects/{name}/images/img0.png/annotations", json={"annotations": [payload]})
     stored = api.get(f"/projects/{name}/images/img0.png/annotations").json()["annotations"][0]
@@ -231,22 +283,24 @@ def test_every_geometry_round_trips(api, pages, setup, classes, payload, expecte
 
 # ----------------------------------------------------------------- transfers
 
+
 @pytest.mark.parametrize("fmt", ["YOLO", "COCO", "PASCAL_VOC", "CSV", "MASK"])
 def test_export_formats(api, project, fmt):
-    response = api.post(f"/projects/{project}/exports", json={
-        "format": fmt, "split_choices": ["train"], "split_ratios": {"train": 100}})
+    response = api.post(
+        f"/projects/{project}/exports",
+        json={"format": fmt, "split_choices": ["train"], "split_ratios": {"train": 100}},
+    )
     assert response.status_code == 200 and len(response.content) > 0
 
 
 def test_archive_and_delete_images(api, project):
-    assert api.post(f"/projects/{project}/images/archive",
-                    json={"images": ["img1.png"]}).status_code == 200
-    body = api.request("DELETE", f"/projects/{project}/images",
-                       json={"images": ["img3.png"]}).json()
+    assert api.post(f"/projects/{project}/images/archive", json={"images": ["img1.png"]}).status_code == 200
+    body = api.request("DELETE", f"/projects/{project}/images", json={"images": ["img3.png"]}).json()
     assert body["deleted"] == 1
 
 
 # --------------------------------------------------------------------- video
+
 
 @pytest.fixture(scope="module")
 def video_project(api, cache_dir) -> str:
@@ -260,9 +314,19 @@ def video_project(api, cache_dir) -> str:
     writer.release()
 
     upload_id = _upload(api, [("clip.mp4", path.read_bytes())])
-    assert api.post("/projects", json={
-        "name": "Clip", "setup_type": "Video Detection", "classes": ["car"],
-        "upload_id": upload_id, "target_fps": 5}).status_code == 201
+    assert (
+        api.post(
+            "/projects",
+            json={
+                "name": "Clip",
+                "setup_type": "Video Detection",
+                "classes": ["car"],
+                "upload_id": upload_id,
+                "target_fps": 5,
+            },
+        ).status_code
+        == 201
+    )
     return "Clip"
 
 
@@ -275,19 +339,29 @@ def test_video_frames_registered(api, video_project):
 
 def test_video_frame_annotations_round_trip(api, video_project):
     video_id = api.get(f"/projects/{video_project}/videos").json()[0]["id"]
-    assert api.put(f"/projects/{video_project}/videos/{video_id}/frames/2/annotations", json={
-        "annotations": [{"label": "car", "bbox": [3, 3, 20, 15]}]}).status_code == 200
+    assert (
+        api.put(
+            f"/projects/{video_project}/videos/{video_id}/frames/2/annotations",
+            json={"annotations": [{"label": "car", "bbox": [3, 3, 20, 15]}]},
+        ).status_code
+        == 200
+    )
     body = api.get(f"/projects/{video_project}/videos/{video_id}/annotations").json()
     assert body["2"]["annotations"][0]["label"] == "car"
 
 
 def test_video_export(api, video_project):
-    assert api.post(f"/projects/{video_project}/exports", json={
-        "format": "COCO_VIDEO", "split_choices": ["train"],
-        "split_ratios": {"train": 100}}).status_code == 200
+    assert (
+        api.post(
+            f"/projects/{video_project}/exports",
+            json={"format": "COCO_VIDEO", "split_choices": ["train"], "split_ratios": {"train": 100}},
+        ).status_code
+        == 200
+    )
 
 
 # ------------------------------------------------------------------- the UI
+
 
 @pytest.mark.parametrize("path", ["/auth/login", "/auth/register", "/auth/reset_password"])
 def test_public_pages_render(pages, path):
@@ -303,10 +377,12 @@ def test_private_pages_render(pages, project):
 
 # ------------------------------------------------------------------- jobs
 
+
 def test_preannotation_runs_as_a_job(api, project):
-    job = api.post(f"/projects/{project}/predictions", json={
-        "mode": "custom-model", "model": "yolov8n.pt", "device": "cpu",
-        "box_threshold": 0.3}).json()
+    job = api.post(
+        f"/projects/{project}/predictions",
+        json={"mode": "custom-model", "model": "yolov8n.pt", "device": "cpu", "box_threshold": 0.3},
+    ).json()
     for _ in range(180):
         state = api.get(f"/jobs/{job['id']}").json()
         if state["state"] in ("completed", "failed"):
@@ -316,8 +392,7 @@ def test_preannotation_runs_as_a_job(api, project):
 
 
 def test_accept_predictions(api, project):
-    body = api.post(f"/projects/{project}/predictions/accept",
-                    json={"min_confidence": 0.3}).json()
+    body = api.post(f"/projects/{project}/predictions/accept", json={"min_confidence": 0.3}).json()
     assert "accepted" in body
 
 
@@ -333,9 +408,16 @@ def test_a_password_cannot_be_changed_without_the_current_one(pages):
     create_user("Reset", "Target", "resettarget", "resettarget@test.local", "original-pw", "acme")
 
     def change(current: str):
-        return pages.post("/auth/reset_password", follow_redirects=False, data={
-            "identifier": "resettarget", "current_password": current,
-            "password": "taken-over", "password_confirm": "taken-over"})
+        return pages.post(
+            "/auth/reset_password",
+            follow_redirects=False,
+            data={
+                "identifier": "resettarget",
+                "current_password": current,
+                "password": "taken-over",
+                "password_confirm": "taken-over",
+            },
+        )
 
     refused = change("a guess")
     assert refused.status_code == 303 and "flash=error" in refused.headers["location"]

@@ -49,7 +49,7 @@ WHOLE_OBJECT_SCORE = 0.85
 
 @dataclass(frozen=True, slots=True)
 class ClickResult:
-    mask: np.ndarray       # (H, W) bool
+    mask: np.ndarray  # (H, W) bool
     score: float
     backend: str
 
@@ -73,8 +73,7 @@ def choose(masks: np.ndarray, scores: np.ndarray, *, whole_object: bool = False)
 class ClickSegmenter:
     """One loaded model, shared by every editor, dropped when none is open."""
 
-    def __init__(self, *, loader: Callable[[], Segmenter] = load,
-                 stale_after: float = STALE_AFTER) -> None:
+    def __init__(self, *, loader: Callable[[], Segmenter] = load, stale_after: float = STALE_AFTER) -> None:
         self._loader = loader
         self._stale_after = stale_after
         self._model: Segmenter | None = None
@@ -187,13 +186,15 @@ class ClickSegmenter:
         self.heartbeat(client)
         with self._lock:
             model = self._ensure_model()
-            masks, scores = model.prompt(self._encoded(image_path), points, labels, box,
-                                         multimask=box is None)
+            masks, scores = model.prompt(
+                self._encoded(image_path), points, labels, box, multimask=box is None
+            )
             if len(masks) == 0:
                 raise InferenceFailed("Nothing was found at that point")
             index = choose(masks, scores, whole_object=whole_object)
-            return ClickResult(mask=np.asarray(masks[index], dtype=bool),
-                               score=float(scores[index]), backend=model.name)
+            return ClickResult(
+                mask=np.asarray(masks[index], dtype=bool), score=float(scores[index]), backend=model.name
+            )
 
 
 # Shared by every request in the process; VisioFirm's lifespan shuts it down.

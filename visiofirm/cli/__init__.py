@@ -47,12 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     worker_parser.add_argument("--redis-url", help="Queue URL (default: from settings).")
     worker_parser.set_defaults(run=serve_module.worker)
 
-    sub.add_parser("setup", help="Interactive first-run configuration.").set_defaults(
-        run=setup_module.wizard
-    )
-    sub.add_parser("doctor", help="Report what is installed and reachable.").set_defaults(
-        run=manage.doctor
-    )
+    sub.add_parser("setup", help="Interactive first-run configuration.").set_defaults(run=setup_module.wizard)
+    sub.add_parser("doctor", help="Report what is installed and reachable.").set_defaults(run=manage.doctor)
 
     _add_config(sub)
     _add_users(sub)
@@ -82,9 +78,7 @@ def _add_config(sub) -> None:
 
 def _add_users(sub) -> None:
     _, actions = _group(sub, "users", "Manage accounts.")
-    actions.add_parser("list", help="Every account on this install.").set_defaults(
-        run=accounts.list_users
-    )
+    actions.add_parser("list", help="Every account on this install.").set_defaults(run=accounts.list_users)
 
     add = actions.add_parser("add", help="Create an account and its personal workspace.")
     add.add_argument("--username")
@@ -137,9 +131,7 @@ def _add_db(sub) -> None:
     actions.add_parser("status", help="Backend, schema revision and paths.").set_defaults(
         run=manage.db_status
     )
-    actions.add_parser("upgrade", help="Apply any pending migrations.").set_defaults(
-        run=manage.db_upgrade
-    )
+    actions.add_parser("upgrade", help="Apply any pending migrations.").set_defaults(run=manage.db_upgrade)
     actions.add_parser("import", help="Import a pre-1.4 install into this one.").set_defaults(
         run=manage.db_import
     )

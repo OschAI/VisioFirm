@@ -87,8 +87,9 @@ async def dashboard(request: Request, user: User | None = Depends(current_user_o
             stats = open_project(entry["name"], user, write=False).statistics()
             entry["total"] = stats.total_images
             entry["annotated"] = stats.annotated_images
-            entry["percent"] = round(100 * stats.annotated_images / stats.total_images) \
-                if stats.total_images else 0
+            entry["percent"] = (
+                round(100 * stats.annotated_images / stats.total_images) if stats.total_images else 0
+            )
         except VisioFirmError:
             entry["total"] = entry["annotated"] = entry["percent"] = 0
         projects.append(entry)
@@ -121,15 +122,19 @@ async def annotation(
                 }
                 for video in repo.videos()
             ]
-            return templates.TemplateResponse(request, "video_annotation.html", {
-                "project_name": project_name,
-                "videos": videos,
-                "classes": repo.classes(),
-                "setup_type": str(info.setup_type),
-                "image_annotators": {},
-                "user": user,
-                "current_user_avatar": user.avatar,
-            })
+            return templates.TemplateResponse(
+                request,
+                "video_annotation.html",
+                {
+                    "project_name": project_name,
+                    "videos": videos,
+                    "classes": repo.classes(),
+                    "setup_type": str(info.setup_type),
+                    "image_annotators": {},
+                    "user": user,
+                    "current_user_avatar": user.avatar,
+                },
+            )
 
         sizes = {image.image_id: image for image in repo.images()}
         images, annotators = [], {}
@@ -138,26 +143,32 @@ async def annotation(
                 continue
             filename = os.path.basename(s.path)
             url = media_url(folder, "images", filename)
-            images.append({
-                "id": s.image_id,
-                "filename": filename,
-                "url": url,
-                "date": "",
-                "annotated": s.annotated or s.reviewed,
-                "preannotated": s.predicted and not s.annotated and not s.reviewed,
-            })
+            images.append(
+                {
+                    "id": s.image_id,
+                    "filename": filename,
+                    "url": url,
+                    "date": "",
+                    "annotated": s.annotated or s.reviewed,
+                    "preannotated": s.predicted and not s.annotated and not s.reviewed,
+                }
+            )
             annotators[url] = user_initials(s.reviewer_id)
 
-        return templates.TemplateResponse(request, "image_annotation.html", {
-            "project_name": project_name,
-            "images": images,
-            "classes": repo.classes(),
-            "annotation_style_config": info.annotation_style,
-            "setup_type": str(info.setup_type),
-            "image_annotators": annotators,
-            "user": user,
-            "current_user_avatar": user.avatar,
-        })
+        return templates.TemplateResponse(
+            request,
+            "image_annotation.html",
+            {
+                "project_name": project_name,
+                "images": images,
+                "classes": repo.classes(),
+                "annotation_style_config": info.annotation_style,
+                "setup_type": str(info.setup_type),
+                "image_annotators": annotators,
+                "user": user,
+                "current_user_avatar": user.avatar,
+            },
+        )
     except VisioFirmError:
         raise
     except Exception:

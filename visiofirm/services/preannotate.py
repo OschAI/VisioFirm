@@ -99,8 +99,9 @@ def _to_annotations(results: dict, setup_type: SetupType) -> list[Annotation]:
                 if polygon is None:
                     continue
                 annotations.append(
-                    Annotation(label=str(label), kind=AnnotationKind.POLYGON,
-                               polygon=polygon, confidence=confidence)
+                    Annotation(
+                        label=str(label), kind=AnnotationKind.POLYGON, polygon=polygon, confidence=confidence
+                    )
                 )
             else:
                 if index >= len(boxes):
@@ -142,8 +143,9 @@ def _to_box3d(repo: ProjectRepository, path: str, results: dict, *, device: str)
         except (InferenceFailed, ValidationFailed) as exc:
             logger.debug("No 3D box for %r: %s", label, exc)
             continue
-        found.append(Annotation(label=str(label), kind=AnnotationKind.BOX3D, box3d=box3d,
-                                confidence=float(score)))
+        found.append(
+            Annotation(label=str(label), kind=AnnotationKind.BOX3D, box3d=box3d, confidence=float(score))
+        )
     return found
 
 
@@ -196,7 +198,9 @@ def run_preannotation(
                 with Image.open(path) as handle_image:
                     image = handle_image.convert("RGB")
                 results = processor.process_image(
-                    image=image, classes_str=classes_str, mode=mode,
+                    image=image,
+                    classes_str=classes_str,
+                    mode=mode,
                     box_threshold=request.box_threshold,
                 )
                 if setup_type.is_3d:

@@ -41,8 +41,7 @@ def catalogue(task: str = "detect") -> list[str]:
         # YOLO-World and YOLOE. (The YOLO26 ``-text`` heads are not among
         # them: they find regions of *text* in an image, as oriented boxes.)
         return sorted(
-            (n for n in known_models()
-             if n.endswith(".pt") and ("-world" in n or n.startswith("yoloe"))),
+            (n for n in known_models() if n.endswith(".pt") and ("-world" in n or n.startswith("yoloe"))),
             key=_ordering,
         )
 
@@ -76,8 +75,10 @@ def catalogue(task: str = "detect") -> list[str]:
             # The YOLO26 text-region detectors are oriented-box models.
             if stem.endswith(suffix) or (task == "obb" and stem.endswith("-text")):
                 names.append(name)
-        elif not any(stem.endswith(s) for s in ("-seg", "-obb", "-cls", "-pose", "-depth",
-                                                "-text", "-distill", "-reid", "-seg-pf")):
+        elif not any(
+            stem.endswith(s)
+            for s in ("-seg", "-obb", "-cls", "-pose", "-depth", "-text", "-distill", "-reid", "-seg-pf")
+        ):
             names.append(name)
 
     return sorted(names, key=_ordering)

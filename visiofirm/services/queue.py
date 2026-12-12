@@ -170,7 +170,8 @@ class QueueJobs(JobBackend):
             logger.warning(
                 "Job %s (%s) has no payload; running it in this process. "
                 "Submit with payload= to hand it to a worker.",
-                job.id, kind,
+                job.id,
+                kind,
             )
             return self._run_locally(job, work, payload)
 
@@ -188,9 +189,7 @@ class QueueJobs(JobBackend):
         logger.info("Queued job %s (%s) for %s", job.id, kind, key)
         return job
 
-    def _run_locally(
-        self, job: Job, work: JobWork | None, payload: Mapping[str, Any] | None
-    ) -> Job:
+    def _run_locally(self, job: Job, work: JobWork | None, payload: Mapping[str, Any] | None) -> Job:
         """Execute an undistributable job on the submitting process."""
         from visiofirm.services.jobs import _execute
 

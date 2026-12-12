@@ -101,9 +101,7 @@ def install_error_handlers(app: FastAPI) -> None:
     from fastapi.responses import JSONResponse
 
     @app.exception_handler(RequestValidationError)
-    async def _handle_invalid_request(
-        request: Request, exc: RequestValidationError
-    ) -> JSONResponse:
+    async def _handle_invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
         """Render FastAPI's own validation failures in the envelope above.
 
         Left alone, these come back as ``{"detail": [ ... ]}`` -- no ``error``
@@ -130,7 +128,11 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(VisioFirmError)
     async def _handle_known(request: Request, exc: VisioFirmError) -> JSONResponse:
         logger.warning(
-            "%s on %s %s: %s", exc.code, request.method, request.url.path, exc.detail,
+            "%s on %s %s: %s",
+            exc.code,
+            request.method,
+            request.url.path,
+            exc.detail,
             extra={"context": exc.context},
         )
         return JSONResponse(status_code=exc.status_code, content=exc.as_payload())
@@ -138,9 +140,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
         incident = uuid.uuid4().hex[:12]
-        logger.exception(
-            "unhandled error [%s] on %s %s", incident, request.method, request.url.path
-        )
+        logger.exception("unhandled error [%s] on %s %s", incident, request.method, request.url.path)
         return JSONResponse(
             status_code=500,
             content={

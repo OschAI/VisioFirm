@@ -156,7 +156,9 @@ class Project:
     def add_classes(self, classes: Iterable[str]) -> dict[str, Any]:
         return self.client.request("POST", f"{self._base}/classes", json={"classes": list(classes)})
 
-    def images(self, *, annotated: bool | None = None, limit: int = 0, offset: int = 0) -> list[dict[str, Any]]:
+    def images(
+        self, *, annotated: bool | None = None, limit: int = 0, offset: int = 0
+    ) -> list[dict[str, Any]]:
         params: dict[str, Any] = {"limit": limit, "offset": offset}
         if annotated is not None:
             params["annotated"] = str(annotated).lower()
@@ -233,7 +235,9 @@ class Project:
         )
         return Job(self.client, started["id"])
 
-    def accept_predictions(self, *, min_confidence: float = 0.5, video_id: int | None = None) -> dict[str, int]:
+    def accept_predictions(
+        self, *, min_confidence: float = 0.5, video_id: int | None = None
+    ) -> dict[str, int]:
         """Promote model predictions to annotations without review."""
         return self.client.request(
             "POST",

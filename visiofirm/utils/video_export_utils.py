@@ -70,9 +70,7 @@ def _annotations(repo: ProjectRepository, exports: Sequence[VideoExport]) -> dic
     One query for the whole selection: asked per frame, a long clip costs a
     pooled connection and a round trip for each of its annotated frames.
     """
-    return repo.annotations_by_image(
-        [frame.image_id for export in exports for frame in export.frames]
-    )
+    return repo.annotations_by_image([frame.image_id for export in exports for frame in export.frames])
 
 
 def get_videos_and_frames(
@@ -83,8 +81,9 @@ def get_videos_and_frames(
     if selected_videos:
         # By filename, as the editor sends them, or by path on the server.
         wanted = set(selected_videos) | {str(Path(path).resolve()) for path in selected_videos}
-        videos = [v for v in repo.videos()
-                  if Path(v.path).name in wanted or str(Path(v.path).resolve()) in wanted]
+        videos = [
+            v for v in repo.videos() if Path(v.path).name in wanted or str(Path(v.path).resolve()) in wanted
+        ]
     else:
         videos = repo.videos_with_annotations()
 
@@ -99,8 +98,9 @@ def get_videos_and_frames(
     if not exports:
         raise ValidationFailed("No annotated videos found")
 
-    logger.info("Exporting %d videos with %d annotated frames",
-                len(exports), sum(len(e.frames) for e in exports))
+    logger.info(
+        "Exporting %d videos with %d annotated frames", len(exports), sum(len(e.frames) for e in exports)
+    )
     return exports
 
 
@@ -181,14 +181,16 @@ def generate_coco_video_export(
                 ):
                     continue
 
-                images_list.append({
-                    "id": image_id,
-                    "video_id": export.name,
-                    "frame_index": frame.frame_number,
-                    "file_name": file_name,
-                    "width": export.video.width,
-                    "height": export.video.height,
-                })
+                images_list.append(
+                    {
+                        "id": image_id,
+                        "video_id": export.name,
+                        "frame_index": frame.frame_number,
+                        "file_name": file_name,
+                        "width": export.video.width,
+                        "height": export.video.height,
+                    }
+                )
 
                 for annotation in annotations.get(frame.image_id, []):
                     entry: dict[str, Any] = {
@@ -220,7 +222,9 @@ def generate_coco_video_export(
                 "project_description": info.description,
                 "description": "Video annotations in COCO format",
             },
-            "licenses": [{"id": 1, "url": "https://creativecommons.org/licenses/by/4.0/", "name": "CC BY 4.0"}],
+            "licenses": [
+                {"id": 1, "url": "https://creativecommons.org/licenses/by/4.0/", "name": "CC BY 4.0"}
+            ],
             "images": images_list,
             "annotations": annotations_list,
             "categories": [{"id": index, "name": name} for name, index in category_ids.items()],
@@ -250,8 +254,12 @@ def generate_mot_export(
             lines = ["# frame, -1, left, top, width, height, 1.0, -1, -1, -1"]
             for frame in export.frames:
                 if options.extract_frames:
-                    _maybe_extract(zip_file, export, frame.frame_number,
-                                   f"frames/{export.name}_{frame.frame_number:06d}.jpg")
+                    _maybe_extract(
+                        zip_file,
+                        export,
+                        frame.frame_number,
+                        f"frames/{export.name}_{frame.frame_number:06d}.jpg",
+                    )
                 for annotation in annotations.get(frame.image_id, []):
                     box = annotation.box
                     if box is None:
@@ -370,8 +378,9 @@ def generate_mask_video_export(
 
             handle, temp_path = tempfile.mkstemp(suffix=".mp4", prefix="visiofirm-mask-")
             os.close(handle)
-            writer = cv2.VideoWriter(temp_path, cv2.VideoWriter_fourcc(*"mp4v"),
-                                     export.video.fps or 30.0, (width, height))
+            writer = cv2.VideoWriter(
+                temp_path, cv2.VideoWriter_fourcc(*"mp4v"), export.video.fps or 30.0, (width, height)
+            )
             try:
                 carried = np.zeros((height, width), dtype=np.uint8)
                 for index in range(total):
@@ -381,7 +390,8 @@ def generate_mask_video_export(
                     if options.extract_frames:
                         encoded = BytesIO()
                         Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)).save(
-                            encoded, format="JPEG", quality=95)
+                            encoded, format="JPEG", quality=95
+                        )
                         zip_file.writestr(f"frames/{export.name}_{index:06d}.jpg", encoded.getvalue())
                     carried = masks.get(index, carried)
                     writer.write(cv2.cvtColor(carried, cv2.COLOR_GRAY2BGR))
@@ -418,8 +428,7 @@ def generate_video_export(
 ) -> BytesIO:
     """Dispatch to the writer for ``format``."""
     if format not in _WRITERS:
-        raise ValidationFailed("Unsupported video export format", format=format,
-                               known=sorted(_WRITERS))
+        raise ValidationFailed("Unsupported video export format", format=format, known=sorted(_WRITERS))
     # A segmentation project asked for plain COCO means polygons, not boxes.
     if repo.setup_type is SetupType.VIDEO_SEGMENTATION and format == "COCO_VIDEO":
         format = "COCO_SEG_VIDEO"

@@ -10,6 +10,7 @@ from rapidfuzz.distance import Levenshtein
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
 def is_valid_image(file_path):
     """Verify if the file is a valid image."""
     try:
@@ -20,15 +21,16 @@ def is_valid_image(file_path):
         logger.error(f"Invalid image detected: {file_path}, error: {e}")
         return False
 
+
 class CocoAnnotationParser:
     def __init__(self, coco_json_path):
         with open(coco_json_path) as f:
             self.coco_data = json.load(f)
-        self.categories = {cat['id']: cat['name'] for cat in self.coco_data.get('categories', [])}
-        self.images_dict = {img['id']: img['file_name'] for img in self.coco_data.get('images', [])}
+        self.categories = {cat["id"]: cat["name"] for cat in self.coco_data.get("categories", [])}
+        self.images_dict = {img["id"]: img["file_name"] for img in self.coco_data.get("images", [])}
         self.annotations_by_image = {}
-        for anno in self.coco_data.get('annotations', []):
-            image_id = anno['image_id']
+        for anno in self.coco_data.get("annotations", []):
+            image_id = anno["image_id"]
             if image_id not in self.annotations_by_image:
                 self.annotations_by_image[image_id] = []
             self.annotations_by_image[image_id].append(anno)
@@ -40,12 +42,13 @@ class CocoAnnotationParser:
                 if img_id in self.annotations_by_image:
                     annotations = [
                         {
-                            'category_name': self.categories.get(anno['category_id'], 'unknown'),
-                            'bbox': anno.get('bbox'),
-                            'segmentation': anno.get('segmentation')
-                        } for anno in self.annotations_by_image[img_id]
+                            "category_name": self.categories.get(anno["category_id"], "unknown"),
+                            "bbox": anno.get("bbox"),
+                            "segmentation": anno.get("segmentation"),
+                        }
+                        for anno in self.annotations_by_image[img_id]
                     ]
-                    #logger.info(f"Retrieved {len(annotations)} COCO annotations for {image_file_name}")
+                    # logger.info(f"Retrieved {len(annotations)} COCO annotations for {image_file_name}")
                     return annotations
                 else:
                     logger.info(f"No COCO annotations found for {image_file_name}")
@@ -53,16 +56,20 @@ class CocoAnnotationParser:
         logger.info(f"Image {image_file_name} not found in COCO annotations")
         return []
 
+
 class YoloAnnotationParser:
     def __init__(self, yaml_path, images_dir=None):
         with open(yaml_path) as f:
             self.yaml_data = yaml.safe_load(f)
-        self.classes = self.yaml_data.get('names', [])
+        self.classes = self.yaml_data.get("names", [])
         self.images_dir = images_dir
-        logger.info(f"Initialized YOLO parser for {yaml_path}" + (f" with images_dir={images_dir}" if images_dir else ""))
+        logger.info(
+            f"Initialized YOLO parser for {yaml_path}"
+            + (f" with images_dir={images_dir}" if images_dir else "")
+        )
 
     def get_annotations_for_image(self, image_file_name):
-        txt_base = os.path.splitext(image_file_name)[0] + '.txt'
+        txt_base = os.path.splitext(image_file_name)[0] + ".txt"
         if self.images_dir:
             txt_file = os.path.join(self.images_dir, txt_base)
         else:
@@ -70,7 +77,7 @@ class YoloAnnotationParser:
             # For simplicity: Return empty if no dir (handled in parse_and_add_annotations by checking existence)
             logger.warning(f"No images_dir provided for YOLO; cannot locate {txt_base} without path")
             return []
-        
+
         if os.path.exists(txt_file):
             annotations = []
             with open(txt_file) as f:
@@ -84,32 +91,39 @@ class YoloAnnotationParser:
                         class_name = self.classes[class_id]
                         if len(parts) == 5:
                             x_center, y_center, w, h = map(float, parts[1:5])
-                            annotations.append({
-                                'category_name': class_name,
-                                'bbox_norm': [x_center, y_center, w, h],
-                                'obbox': None,
-                                'segmentation': None
-                            })
+                            annotations.append(
+                                {
+                                    "category_name": class_name,
+                                    "bbox_norm": [x_center, y_center, w, h],
+                                    "obbox": None,
+                                    "segmentation": None,
+                                }
+                            )
                         elif len(parts) == 9:
                             points = list(map(float, parts[1:9]))
-                            annotations.append({
-                                'category_name': class_name,
-                                'bbox_norm': None,
-                                'obbox': points,
-                                'segmentation': None
-                            })
+                            annotations.append(
+                                {
+                                    "category_name": class_name,
+                                    "bbox_norm": None,
+                                    "obbox": points,
+                                    "segmentation": None,
+                                }
+                            )
                         elif len(parts) > 5 and (len(parts) - 1) % 2 == 0:
                             points = list(map(float, parts[1:]))
-                            annotations.append({
-                                'category_name': class_name,
-                                'bbox_norm': None,
-                                'obbox': None,
-                                'segmentation': points
-                            })
-            #logger.info(f"Retrieved {len(annotations)} YOLO annotations for {image_file_name}")
+                            annotations.append(
+                                {
+                                    "category_name": class_name,
+                                    "bbox_norm": None,
+                                    "obbox": None,
+                                    "segmentation": points,
+                                }
+                            )
+            # logger.info(f"Retrieved {len(annotations)} YOLO annotations for {image_file_name}")
             return annotations
         logger.info(f"No YOLO annotations found for {image_file_name}")
         return []
+
 
 class NameMatcher:
     def __init__(self, project_classes, similarity_threshold=0.85):
@@ -137,5 +151,5 @@ class NameMatcher:
                 best_similarity = similarity
                 best_match = project_class
 
-        #logger.info(f"Matched '{annotation_class}' to '{best_match}' with similarity {best_similarity}")
+        # logger.info(f"Matched '{annotation_class}' to '{best_match}' with similarity {best_similarity}")
         return best_match

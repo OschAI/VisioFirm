@@ -3,6 +3,7 @@
 Its own cache directory, so nothing here touches the real projects in
 ~/.cache/visiofirm_cache. Usage: serve_demo.py CACHE_DIR [PORT]
 """
+
 import json
 import os
 import sys
@@ -32,8 +33,9 @@ user = get_user_by_username("demo")
 assert user is not None
 KEY = generate_api_key(user.id)
 
-server = uvicorn.Server(uvicorn.Config(app=visiofirm.create_app(), host="127.0.0.1",
-                                       port=PORT, log_level="warning"))
+server = uvicorn.Server(
+    uvicorn.Config(app=visiofirm.create_app(), host="127.0.0.1", port=PORT, log_level="warning")
+)
 threading.Thread(target=server.run, daemon=True).start()
 for _ in range(120):
     try:
@@ -44,8 +46,9 @@ for _ in range(120):
 
 # To a file, not to stdout: uvicorn logs on the same stream and interleaved
 # writes have truncated the key mid-line before now.
-Path(CACHE, "demo-session.json").write_text(json.dumps(
-    {"port": PORT, "cache": CACHE, "key": KEY, "user": "demo", "password": "demo-pass"}))
+Path(CACHE, "demo-session.json").write_text(
+    json.dumps({"port": PORT, "cache": CACHE, "key": KEY, "user": "demo", "password": "demo-pass"})
+)
 print(f"READY port={PORT} cache={CACHE}", flush=True)
 while True:
     time.sleep(3600)

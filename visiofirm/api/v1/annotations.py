@@ -38,36 +38,44 @@ def _image_id(repo: ProjectRepository, name: str, filename: str) -> int:
     return image.image_id
 
 
-@router.get("/images/{filename}/annotations", response_model=AnnotationPage,
-            summary="Annotations and predictions for one image")
-async def get_annotations(
-    name: str, filename: str, user: CurrentUser, repo: Projects
-) -> AnnotationPage:
+@router.get(
+    "/images/{filename}/annotations",
+    response_model=AnnotationPage,
+    summary="Annotations and predictions for one image",
+)
+async def get_annotations(name: str, filename: str, user: CurrentUser, repo: Projects) -> AnnotationPage:
     image_id = _image_id(repo, name, filename)
     return AnnotationPage(
-        annotations=[AnnotationOut.from_domain(a)
-                     for a in repo.annotations(image_id, predictions=False)],
-        predictions=[AnnotationOut.from_domain(a)
-                     for a in repo.annotations(image_id, predictions=True)],
+        annotations=[AnnotationOut.from_domain(a) for a in repo.annotations(image_id, predictions=False)],
+        predictions=[AnnotationOut.from_domain(a) for a in repo.annotations(image_id, predictions=True)],
         reviewed=repo.is_reviewed(image_id),
     )
 
 
-@router.put("/images/{filename}/annotations", response_model=SaveResult,
-            summary="Replace an image's annotations")
+@router.put(
+    "/images/{filename}/annotations", response_model=SaveResult, summary="Replace an image's annotations"
+)
 async def save_annotations(
     name: str, filename: str, body: AnnotationSave, user: CurrentUser, repo: Projects
 ) -> SaveResult:
     image_id = _image_id(repo, name, filename)
     annotations = [item.to_domain(repo.setup_type) for item in body.annotations]
-    return SaveResult(saved=repo.replace_annotations(
-        image_id, annotations, user_id=user.id,
-        mark_reviewed=body.mark_reviewed and not body.draft, keep_predictions=body.draft,
-    ))
+    return SaveResult(
+        saved=repo.replace_annotations(
+            image_id,
+            annotations,
+            user_id=user.id,
+            mark_reviewed=body.mark_reviewed and not body.draft,
+            keep_predictions=body.draft,
+        )
+    )
 
 
-@router.get("/videos/{video_id}/annotations", response_model=dict[int, FrameAnnotations],
-            summary="Every annotation of a video, by frame")
+@router.get(
+    "/videos/{video_id}/annotations",
+    response_model=dict[int, FrameAnnotations],
+    summary="Every annotation of a video, by frame",
+)
 async def video_annotations(
     name: str, video_id: int, user: CurrentUser, repo: Projects
 ) -> dict[int, FrameAnnotations]:
@@ -81,8 +89,11 @@ async def video_annotations(
     }
 
 
-@router.put("/videos/{video_id}/frames/{frame_number}/annotations", response_model=SaveResult,
-            summary="Replace a video frame's annotations")
+@router.put(
+    "/videos/{video_id}/frames/{frame_number}/annotations",
+    response_model=SaveResult,
+    summary="Replace a video frame's annotations",
+)
 async def save_frame_annotations(
     name: str,
     video_id: int,
@@ -96,10 +107,15 @@ async def save_frame_annotations(
     image_id = repo.frame_image_id(video_id, frame_number)
     setup_type = repo.setup_type
     annotations = [item.to_domain(setup_type) for item in body.annotations]
-    return {"saved": repo.replace_annotations(
-        image_id, annotations, user_id=user.id,
-        mark_reviewed=body.mark_reviewed and not body.draft, keep_predictions=body.draft,
-    )}
+    return {
+        "saved": repo.replace_annotations(
+            image_id,
+            annotations,
+            user_id=user.id,
+            mark_reviewed=body.mark_reviewed and not body.draft,
+            keep_predictions=body.draft,
+        )
+    }
 
 
 @router.delete("/annotations", response_model=Deleted, summary="Delete annotations")
@@ -115,25 +131,32 @@ async def delete_annotations(
     mine_only: bool = Query(default=False),
 ) -> Deleted:
     frame_range = (start_frame, end_frame) if start_frame is not None and end_frame is not None else None
-    return Deleted(deleted=repo.delete_annotations(
-        image_id=_image_id(repo, name, image) if image else None,
-        video_id=video_id,
-        frame_range=frame_range,
-        user_id=user.id if mine_only else None,
-        predictions=predictions,
-        unmark_reviewed=predictions is not True,
-    ))
+    return Deleted(
+        deleted=repo.delete_annotations(
+            image_id=_image_id(repo, name, image) if image else None,
+            video_id=video_id,
+            frame_range=frame_range,
+            user_id=user.id if mine_only else None,
+            predictions=predictions,
+            unmark_reviewed=predictions is not True,
+        )
+    )
 
 
-@router.post("/predictions", response_model=JobStatus, status_code=status.HTTP_202_ACCEPTED,
-             summary="Start AI pre-annotation")
+@router.post(
+    "/predictions",
+    response_model=JobStatus,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start AI pre-annotation",
+)
 async def start_preannotation(
     name: str, body: PreannotateRequest, user: CurrentUser, repo: Projects, jobs: Jobs
 ) -> JobStatus:
     from visiofirm.services.preannotate import run_preannotation
 
     job = jobs.submit(
-        "preannotate", f"preannotate:{name}",
+        "preannotate",
+        f"preannotate:{name}",
         lambda handle: run_preannotation(repo, body, handle),
         # Lets a worker process pick this up; a closure cannot cross a process
         # boundary, so services.tasks rebuilds the run from this payload.
@@ -142,14 +165,15 @@ async def start_preannotation(
     return JobStatus(**job.snapshot())
 
 
-@router.post("/predictions/accept", response_model=Accepted,
-             summary="Promote predictions to annotations")
+@router.post("/predictions/accept", response_model=Accepted, summary="Promote predictions to annotations")
 async def accept_predictions(
     name: str, body: AcceptPredictionsRequest, user: CurrentUser, repo: Projects
 ) -> Accepted:
-    return Accepted(accepted=repo.accept_predictions(
-        user_id=user.id, min_confidence=body.min_confidence, video_id=body.video_id
-    ))
+    return Accepted(
+        accepted=repo.accept_predictions(
+            user_id=user.id, min_confidence=body.min_confidence, video_id=body.video_id
+        )
+    )
 
 
 @router.delete("/predictions", response_model=Deleted, summary="Discard predictions")
@@ -157,8 +181,12 @@ async def delete_predictions(name: str, user: CurrentUser, repo: Projects) -> De
     return Deleted(deleted=repo.delete_annotations(predictions=True, unmark_reviewed=False))
 
 
-@router.post("/videos/{video_id}/tracking", response_model=JobStatus,
-             status_code=status.HTTP_202_ACCEPTED, summary="Track objects across frames")
+@router.post(
+    "/videos/{video_id}/tracking",
+    response_model=JobStatus,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Track objects across frames",
+)
 async def track_objects(
     name: str,
     video_id: int,
@@ -171,7 +199,8 @@ async def track_objects(
     if body.end_frame < body.start_frame:
         raise ValidationFailed(
             "end_frame must not precede start_frame",
-            start_frame=body.start_frame, end_frame=body.end_frame,
+            start_frame=body.start_frame,
+            end_frame=body.end_frame,
         )
 
     video = repo.require_video(video_id)
@@ -195,16 +224,21 @@ async def track_objects(
         from visiofirm.tracker import VFTracker
 
         tracker = VFTracker(
-            project=repo, video_path=video.path,
-            start_frame=body.start_frame, end_frame=body.end_frame,
-            initial_annotations=seeds, method=body.method,
-            tracker_type=body.tracker_type, use_keyframes=body.use_keyframes,
-            output_type=body.output_type, sam_model=body.sam_model, device=body.device,
+            project=repo,
+            video_path=video.path,
+            start_frame=body.start_frame,
+            end_frame=body.end_frame,
+            initial_annotations=seeds,
+            method=body.method,
+            tracker_type=body.tracker_type,
+            use_keyframes=body.use_keyframes,
+            output_type=body.output_type,
+            sam_model=body.sam_model,
+            device=body.device,
         )
         tracker.run()
         handle.progress(100, "tracking complete")
-        return {"frames": body.end_frame - body.start_frame + 1,
-                "stored": tracker.push_to_db() or 0}
+        return {"frames": body.end_frame - body.start_frame + 1, "stored": tracker.push_to_db() or 0}
 
     job = jobs.submit("track", f"track:{name}:{video_id}", work)
     return JobStatus(**job.snapshot())

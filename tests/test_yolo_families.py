@@ -13,9 +13,19 @@ from visiofirm.domain import AnnotationKind, SetupType  # noqa: E402
 from visiofirm.utils import downloader  # noqa: E402
 
 PUBLISHED = {
-    "yolo26n.pt", "yolo26n-seg.pt", "yolo26n-obb.pt", "yolo26n-cls.pt", "yolo26n-pose.pt",
-    "yolo26n-text.pt", "yolo26n-sem-ade20k.pt", "yolo26n-objv1-150.pt", "yolo26n-objv1-seg.pt",
-    "yoloe-26n-seg.pt", "yoloe-26n-seg-pf.pt", "yolov8s-worldv2.pt", "yolo_nas_s.pt",
+    "yolo26n.pt",
+    "yolo26n-seg.pt",
+    "yolo26n-obb.pt",
+    "yolo26n-cls.pt",
+    "yolo26n-pose.pt",
+    "yolo26n-text.pt",
+    "yolo26n-sem-ade20k.pt",
+    "yolo26n-objv1-150.pt",
+    "yolo26n-objv1-seg.pt",
+    "yoloe-26n-seg.pt",
+    "yoloe-26n-seg-pf.pt",
+    "yolov8s-worldv2.pt",
+    "yolo_nas_s.pt",
 }
 
 
@@ -35,12 +45,18 @@ def test_every_yolo26_task_lands_in_its_own_list(published) -> None:
 
 def test_open_vocabulary_is_yoloe_and_world_but_not_the_text_region_detectors(published) -> None:
     assert set(downloader.catalogue("open_vocabulary")) == {
-        "yoloe-26n-seg.pt", "yoloe-26n-seg-pf.pt", "yolov8s-worldv2.pt"}
+        "yoloe-26n-seg.pt",
+        "yoloe-26n-seg-pf.pt",
+        "yolov8s-worldv2.pt",
+    }
 
 
 def test_semantic_segmentation_heads_are_offered_nowhere(published) -> None:
-    every = {n for task in ("detect", "segment", "obb", "classify", "pose", "open_vocabulary")
-             for n in downloader.catalogue(task)}
+    every = {
+        n
+        for task in ("detect", "segment", "obb", "classify", "pose", "open_vocabulary")
+        for n in downloader.catalogue(task)
+    }
     assert "yolo26n-sem-ade20k.pt" not in every
 
 
@@ -53,10 +69,12 @@ class _Obb:
         self.cls = torch.tensor([r[6] for r in rows])
         corners = []
         for cx, cy, w, h, t, *_ in rows:
-            corners.append([[cx + dx * math.cos(t) - dy * math.sin(t),
-                             cy + dx * math.sin(t) + dy * math.cos(t)]
-                            for dx, dy in ((-w / 2, -h / 2), (w / 2, -h / 2),
-                                           (w / 2, h / 2), (-w / 2, h / 2))])
+            corners.append(
+                [
+                    [cx + dx * math.cos(t) - dy * math.sin(t), cy + dx * math.sin(t) + dy * math.cos(t)]
+                    for dx, dy in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2))
+                ]
+            )
         self.xyxyxyxy = torch.tensor(corners, dtype=torch.float32)
 
 
@@ -96,10 +114,8 @@ def test_an_oriented_model_keeps_its_angle_in_an_oriented_project() -> None:
 
     from visiofirm.services.preannotate import _to_annotations
 
-    rows = [(100.0, 80.0, 40.0, 20.0, math.radians(30), 0.9, 0),
-            (50.0, 50.0, 10.0, 10.0, 0.0, 0.8, 1)]
-    out = _processor(rows).process_image(Image.new("RGB", (200, 160)), "plane",
-                                         mode="OrientedBoundingBox")
+    rows = [(100.0, 80.0, 40.0, 20.0, math.radians(30), 0.9, 0), (50.0, 50.0, 10.0, 10.0, 0.0, 0.8, 1)]
+    out = _processor(rows).process_image(Image.new("RGB", (200, 160)), "plane", mode="OrientedBoundingBox")
 
     annotations = _to_annotations(out, SetupType.ORIENTED_BOUNDING_BOX)
     assert [a.label for a in annotations] == ["plane"], "only the project's classes"
@@ -107,15 +123,15 @@ def test_an_oriented_model_keeps_its_angle_in_an_oriented_project() -> None:
     assert plane.kind is AnnotationKind.OBBOX
     assert plane.rotation == pytest.approx(30.0, abs=1e-3)
     assert (plane.box.x, plane.box.y, plane.box.width, plane.box.height) == pytest.approx(
-        (80.0, 70.0, 40.0, 20.0))
+        (80.0, 70.0, 40.0, 20.0)
+    )
 
 
 def test_an_oriented_model_gives_a_box_project_the_enclosing_box() -> None:
     from PIL import Image
 
     rows = [(100.0, 80.0, 40.0, 20.0, math.radians(90), 0.9, 0)]
-    out = _processor(rows).process_image(Image.new("RGB", (200, 160)), "plane",
-                                         mode="BoundingBox")
+    out = _processor(rows).process_image(Image.new("RGB", (200, 160)), "plane", mode="BoundingBox")
 
     assert "rotations" not in out
     # Turned a quarter, the 40x20 box stands 20 wide and 40 tall.
@@ -140,13 +156,12 @@ def test_a_3d_project_gets_a_box_lifted_from_each_mask(monkeypatch) -> None:
     def fake_lift(repo, path, mask, *, model=None, device=None):
         if mask.sum() < 10:
             raise InferenceFailed("The depth map has no estimate on that object")
-        return Box3D(cx=0.0, cy=0.0, cz=6.0, length=1.0, width=0.5, height=float(mask.sum()) / 100,
-                     yaw=0.0)
+        return Box3D(cx=0.0, cy=0.0, cz=6.0, length=1.0, width=0.5, height=float(mask.sum()) / 100, yaw=0.0)
 
     monkeypatch.setattr(depth_service, "lift_object", fake_lift)
     masks = np.zeros((3, 20, 20), dtype=np.float32)
-    masks[0, 0:10, 0:18] = 1      # a person
-    masks[1, 0:2, 0:2] = 1        # too small to have depth: dropped, not fatal
+    masks[0, 0:10, 0:18] = 1  # a person
+    masks[1, 0:2, 0:2] = 1  # too small to have depth: dropped, not fatal
     results = {"labels": ["person", "bicycle", "person"], "scores": [0.9, 0.8, 0.7], "masks": masks}
 
     found = _to_box3d(None, "scene.png", results, device="auto")

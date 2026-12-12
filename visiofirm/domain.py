@@ -117,7 +117,12 @@ class BBox:
 
     def padded(self, pixels: float, *, bounds: tuple[int, int] | None = None) -> BBox:
         """Grow on every side, optionally clipped to an ``(width, height)`` image."""
-        x1, y1, x2, y2 = self.x - pixels, self.y - pixels, self.x + self.width + pixels, self.y + self.height + pixels
+        x1, y1, x2, y2 = (
+            self.x - pixels,
+            self.y - pixels,
+            self.x + self.width + pixels,
+            self.y + self.height + pixels,
+        )
         if bounds is not None:
             max_x, max_y = bounds
             x1, y1 = max(0.0, x1), max(0.0, y1)
@@ -132,9 +137,9 @@ class BBox:
         """
         x = max(0.0, min(self.x, float(width) - 1.0))
         y = max(0.0, min(self.y, float(height) - 1.0))
-        return BBox(x, y,
-                    max(1.0, min(self.width, float(width) - x)),
-                    max(1.0, min(self.height, float(height) - y)))
+        return BBox(
+            x, y, max(1.0, min(self.width, float(width) - x)), max(1.0, min(self.height, float(height) - y))
+        )
 
     def iou(self, other: BBox) -> float:
         ax1, ay1, ax2, ay2 = self.xyxy
@@ -197,11 +202,11 @@ class Box3D:
     cy: float
     cz: float
     length: float  # along +z, the camera's view direction
-    width: float   # along +x
+    width: float  # along +x
     height: float  # along +y
-    yaw: float = 0.0    # radians about the camera's +y (down) axis
+    yaw: float = 0.0  # radians about the camera's +y (down) axis
     pitch: float = 0.0  # radians about the box's own width (+x) axis
-    roll: float = 0.0   # radians about the box's own length (+z) axis
+    roll: float = 0.0  # radians about the box's own length (+z) axis
 
     def __post_init__(self) -> None:
         for name in ("length", "width", "height"):
@@ -213,17 +218,28 @@ class Box3D:
     @classmethod
     def from_values(cls, values: Mapping[str, float]) -> Box3D:
         return cls(
-            cx=float(values["cx"]), cy=float(values["cy"]), cz=float(values["cz"]),
-            length=float(values["length"]), width=float(values["width"]),
-            height=float(values["height"]), yaw=float(values.get("yaw", 0.0)),
-            pitch=float(values.get("pitch", 0.0)), roll=float(values.get("roll", 0.0)),
+            cx=float(values["cx"]),
+            cy=float(values["cy"]),
+            cz=float(values["cz"]),
+            length=float(values["length"]),
+            width=float(values["width"]),
+            height=float(values["height"]),
+            yaw=float(values.get("yaw", 0.0)),
+            pitch=float(values.get("pitch", 0.0)),
+            roll=float(values.get("roll", 0.0)),
         )
 
     def as_values(self) -> dict[str, float]:
         return {
-            "cx": self.cx, "cy": self.cy, "cz": self.cz,
-            "length": self.length, "width": self.width, "height": self.height,
-            "yaw": self.yaw, "pitch": self.pitch, "roll": self.roll,
+            "cx": self.cx,
+            "cy": self.cy,
+            "cz": self.cz,
+            "length": self.length,
+            "width": self.width,
+            "height": self.height,
+            "yaw": self.yaw,
+            "pitch": self.pitch,
+            "roll": self.roll,
         }
 
     @property
@@ -255,14 +271,15 @@ class Box3D:
         r = self.rotation()
         half_w, half_h, half_l = self.width / 2, self.height / 2, self.length / 2
         points = []
-        for dy in (half_h, -half_h):          # +y is down, so bottom first
-            for dx, dz in ((-half_w, -half_l), (half_w, -half_l),
-                           (half_w, half_l), (-half_w, half_l)):
-                points.append((
-                    self.cx + r[0][0] * dx + r[0][1] * dy + r[0][2] * dz,
-                    self.cy + r[1][0] * dx + r[1][1] * dy + r[1][2] * dz,
-                    self.cz + r[2][0] * dx + r[2][1] * dy + r[2][2] * dz,
-                ))
+        for dy in (half_h, -half_h):  # +y is down, so bottom first
+            for dx, dz in ((-half_w, -half_l), (half_w, -half_l), (half_w, half_l), (-half_w, half_l)):
+                points.append(
+                    (
+                        self.cx + r[0][0] * dx + r[0][1] * dy + r[0][2] * dz,
+                        self.cy + r[1][0] * dx + r[1][1] * dy + r[1][2] * dz,
+                        self.cz + r[2][0] * dx + r[2][1] * dy + r[2][2] * dz,
+                    )
+                )
         return tuple(points)
 
 

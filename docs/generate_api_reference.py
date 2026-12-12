@@ -22,8 +22,10 @@ def schema_name(schema: dict) -> str:
     if "$ref" in schema:
         return schema["$ref"].rsplit("/", 1)[-1]
     if "anyOf" in schema:
-        return " | ".join(schema_name(option) for option in schema["anyOf"]
-                          if option.get("type") != "null") or "null"
+        return (
+            " | ".join(schema_name(option) for option in schema["anyOf"] if option.get("type") != "null")
+            or "null"
+        )
     if schema.get("type") == "array":
         return f"{schema_name(schema.get('items', {}))}[]"
     if "enum" in schema:
@@ -141,8 +143,7 @@ def main() -> int:
     )
     (DOCS / "api" / "reference.md").write_text(render(document), encoding="utf-8")
     paths = sum(len(ops) for ops in document["paths"].values())
-    print(f"docs/api/reference.md: {paths} operations, "
-          f"{len(document['components']['schemas'])} models")
+    print(f"docs/api/reference.md: {paths} operations, {len(document['components']['schemas'])} models")
     return 0
 
 

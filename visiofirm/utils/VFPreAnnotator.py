@@ -17,6 +17,7 @@ from visiofirm.utils.downloader import get_or_download_model
 os.makedirs(WEIGHTS_FOLDER, exist_ok=True)
 logger = logging.getLogger(__name__)
 
+
 def class_name_map(mapping: dict[str, str], class_name: str) -> str:
     """The project's spelling of a class the model reported."""
     return mapping.get(class_name.lower(), class_name)
@@ -104,7 +105,7 @@ class ImageProcessor:
 
     @staticmethod
     def _parse_classes(classes_str: str):
-        raw_classes = [c.strip() for c in classes_str.replace(';', ',').split(',') if c.strip()]
+        raw_classes = [c.strip() for c in classes_str.replace(";", ",").split(",") if c.strip()]
         clean_classes = [c.replace("picture of ", "").replace("photo of ", "").strip() for c in raw_classes]
         clean_classes = [c for c in clean_classes if c]
         prompts = [f"{'an' if c[0].lower() in 'aeiou' else 'a'} {c}" for c in clean_classes]
@@ -145,7 +146,13 @@ class ImageProcessor:
         clean_class_set = {c.replace("a ", "").replace("an ", "").strip().lower() for c in class_list}
         class_mapping = {}
         for user_class in class_list:
-            user_class_clean = user_class.replace("a ", "").replace("an ", "").replace("photo of ", "").replace("picture of ", "").strip()
+            user_class_clean = (
+                user_class.replace("a ", "")
+                .replace("an ", "")
+                .replace("photo of ", "")
+                .replace("picture of ", "")
+                .strip()
+            )
             class_mapping[user_class_clean.lower()] = user_class_clean
         results = self.yolo_model.predict(image, conf=conf_threshold, verbose=self.verbose, retina_masks=True)
         boxes = []
@@ -171,13 +178,18 @@ class ImageProcessor:
                 cx, cy, w, h, radians = (float(v) for v in rotated[idx])
                 # Ultralytics' angle turns clockwise in image coordinates (y
                 # down), which is how the editor draws ``rotation`` too.
-                oriented.append(([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2],
-                                 float(np.degrees(radians))))
+                oriented.append(
+                    ([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], float(np.degrees(radians)))
+                )
                 scores.append(float(first.obb.conf[idx]))
                 labels.append(class_name_map(class_mapping, class_name))
-            return {"boxes": np.array(boxes, dtype=np.float32).reshape(-1, 4),
-                    "scores": np.array(scores, dtype=np.float32), "labels": labels,
-                    "masks": None, "oriented": oriented}
+            return {
+                "boxes": np.array(boxes, dtype=np.float32).reshape(-1, 4),
+                "scores": np.array(scores, dtype=np.float32),
+                "labels": labels,
+                "masks": None,
+                "oriented": oriented,
+            }
 
         # Newer Ultralytics API (YOLOv5/8/9/10/11/12): list[Results]
         if isinstance(results, list) and len(results) > 0 and hasattr(results[0], "boxes"):
@@ -247,27 +259,30 @@ class ImageProcessor:
             "boxes": np.array(boxes, dtype=np.float32),
             "scores": np.array(scores, dtype=np.float32),
             "labels": labels,
-            "masks": masks
+            "masks": masks,
         }
+
     def _run_sam2(self, image: Image.Image, boxes: np.ndarray) -> np.ndarray:
         if boxes.size == 0:
             return np.zeros((0, image.size[1], image.size[0]), dtype=np.float32)
-        prompts = [BBox(x=float(x1), y=float(y1), width=float(x2 - x1), height=float(y2 - y1))
-                   for x1, y1, x2, y2 in boxes]
+        prompts = [
+            BBox(x=float(x1), y=float(y1), width=float(x2 - x1), height=float(y2 - y1))
+            for x1, y1, x2, y2 in boxes
+        ]
         return self.segmenter.segment(image, prompts)
-    
+
     def get_best_label(self, image, candidate_labels):
         """Pick the likeliest label for a crop. Returns ``(label, confidence)``."""
         best = self.clip.best(image, candidate_labels)
         return best.label, best.score
-    
+
     def process_image(
         self,
         image: Image.Image,
         classes_str: str,
         mode: str = "BoundingBox",
         box_threshold: float = None,
-        text_threshold: float = None
+        text_threshold: float = None,
     ) -> dict:
         box_threshold = box_threshold or self.box_threshold
         text_threshold = text_threshold or self.text_threshold
@@ -332,9 +347,12 @@ class ImageProcessor:
                     masks = np.array(new_masks)
         if mode == "OrientedBoundingBox" and self.model_type == "yolo" and result.get("oriented"):
             # An oriented model in an oriented project: keep the angle.
-            return {"boxes": np.array([box for box, _ in result["oriented"]], dtype=np.float32),
-                    "rotations": [angle for _, angle in result["oriented"]],
-                    "scores": scores, "labels": labels}
+            return {
+                "boxes": np.array([box for box, _ in result["oriented"]], dtype=np.float32),
+                "rotations": [angle for _, angle in result["oriented"]],
+                "scores": scores,
+                "labels": labels,
+            }
         if mode in ["BoundingBox", "OrientedBoundingBox"]:
             return {"boxes": boxes, "scores": scores, "labels": labels}
         elif mode == "Segmentation":

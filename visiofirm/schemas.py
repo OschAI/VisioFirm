@@ -36,7 +36,9 @@ class ErrorResponse(Schema):
     error: str = Field(description="Stable machine-readable code.")
     detail: str
     context: dict[str, object] | None = None
-    incident: str | None = Field(default=None, description="Set for unexpected failures; quote it in bug reports.")
+    incident: str | None = Field(
+        default=None, description="Set for unexpected failures; quote it in bug reports."
+    )
 
 
 # ------------------------------------------------------------------ annotations
@@ -56,9 +58,17 @@ class Box3DIn(Schema):
     roll: float = Field(default=0.0, description="Radians about the box's length axis, after pitch.")
 
     def to_domain(self) -> Box3D:
-        return Box3D(cx=self.cx, cy=self.cy, cz=self.cz, length=self.length,
-                     width=self.width, height=self.height, yaw=self.yaw,
-                     pitch=self.pitch, roll=self.roll)
+        return Box3D(
+            cx=self.cx,
+            cy=self.cy,
+            cz=self.cz,
+            length=self.length,
+            width=self.width,
+            height=self.height,
+            yaw=self.yaw,
+            pitch=self.pitch,
+            roll=self.roll,
+        )
 
     @classmethod
     def from_domain(cls, box: Box3D) -> Self:
@@ -85,7 +95,8 @@ class AnnotationIn(BaseModel):
     box3d: Box3DIn | None = None
     confidence: Confidence | None = None
     keyframe_frame: int | None = Field(
-        default=None, ge=0,
+        default=None,
+        ge=0,
         description="Frame this was drawn on. Interpolation and keyframe tracking need it.",
     )
 
@@ -116,8 +127,11 @@ class AnnotationIn(BaseModel):
             # The 2D box rides along when the client sends one: it is the
             # footprint the editor drew on the image, and the exporters want it.
             return Annotation(
-                label=self.label, kind=AnnotationKind.BOX3D, box=box,
-                box3d=self.box3d.to_domain(), confidence=self.confidence,
+                label=self.label,
+                kind=AnnotationKind.BOX3D,
+                box=box,
+                box3d=self.box3d.to_domain(),
+                confidence=self.confidence,
             )
 
         if setup_type is SetupType.CLASSIFICATION:
@@ -180,8 +194,9 @@ class AnnotationSave(Schema):
     draft: bool = Field(
         default=False,
         description="Keep work in progress without accepting anything: items sent with a "
-                    "confidence stay model proposals, and the image is not marked reviewed. "
-                    "Without it, a save is an approval and every item becomes the annotator's.")
+        "confidence stay model proposals, and the image is not marked reviewed. "
+        "Without it, a save is an approval and every item becomes the annotator's.",
+    )
 
 
 class AnnotationPage(Schema):
@@ -310,8 +325,8 @@ class PreannotateRequest(Schema):
     device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     box_threshold: Confidence = 0.2
     segmenter: str = Field(
-        default="auto",
-        description="Segmentation backend; see GET /api/v1/models. 'auto' is SAM 2.1 tiny.")
+        default="auto", description="Segmentation backend; see GET /api/v1/models. 'auto' is SAM 2.1 tiny."
+    )
 
 
 class AcceptPredictionsRequest(Schema):
@@ -356,7 +371,8 @@ class ExportRequest(Schema):
     format: str
     images: list[str] | None = None
     videos: list[str] | None = Field(
-        default=None, description="Video filenames (or server paths) to export; all when omitted.")
+        default=None, description="Video filenames (or server paths) to export; all when omitted."
+    )
     split_choices: list[str] = Field(default_factory=lambda: ["train"])
     split_ratios: dict[str, float] = Field(default_factory=lambda: {"train": 100})
     extract_frames: bool = False
@@ -460,8 +476,7 @@ class ImportResult(Schema):
 class DepthRequest(Schema):
     """Ask for one image's depth map."""
 
-    model: str = Field(default="moge-2-vitl",
-                       description="A name from GET /depth/models.")
+    model: str = Field(default="moge-2-vitl", description="A name from GET /depth/models.")
     device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
     refresh: bool = Field(default=False, description="Re-estimate even if one is cached.")
 
@@ -474,41 +489,45 @@ class LiftRequest(Schema):
     width: float = Field(gt=0)
     height: float = Field(gt=0)
     polygon: list[tuple[float, float]] | None = Field(
-        default=None, min_length=3,
+        default=None,
+        min_length=3,
         description="The object's outline in image pixels, as a one-click "
-                    "segmentation gives it. When present the box is fitted to "
-                    "the depth inside it, turned to face the way the object "
-                    "does; the rectangle is then only its bounds.")
-    model: str | None = Field(default=None,
-                              description="Depth model; the cached one by default.")
+        "segmentation gives it. When present the box is fitted to "
+        "the depth inside it, turned to face the way the object "
+        "does; the rectangle is then only its bounds.",
+    )
+    model: str | None = Field(default=None, description="Depth model; the cached one by default.")
     device: Literal["auto", "cpu", "cuda", "mps"] = "auto"
 
 
 class SegmentClient(Schema):
     """Which open editor is asking; the click model stays loaded while any is."""
 
-    client: str = Field(min_length=8, max_length=64,
-                        description="A random id the editor makes once per tab.")
+    client: str = Field(min_length=8, max_length=64, description="A random id the editor makes once per tab.")
 
 
 class SegmentRequest(SegmentClient):
     """One click (or several, or a box) on an image, to segment the object there."""
 
     points: list[tuple[float, float]] = Field(
-        default_factory=list, max_length=64,
-        description="Clicks in image pixels.")
+        default_factory=list, max_length=64, description="Clicks in image pixels."
+    )
     labels: list[int] = Field(
-        default_factory=list, max_length=64,
-        description="One per point: 1 keeps what is under it, 0 excludes it.")
+        default_factory=list,
+        max_length=64,
+        description="One per point: 1 keeps what is under it, 0 excludes it.",
+    )
     box: tuple[float, float, float, float] | None = Field(
-        default=None, description="An optional box prompt, x1 y1 x2 y2 in image pixels.")
+        default=None, description="An optional box prompt, x1 y1 x2 y2 in image pixels."
+    )
     whole_object: bool = Field(
         default=False,
         description="Prefer the whole object over SAM's best-scored part -- a person "
-                    "rather than their jacket. 3D projects always do.")
+        "rather than their jacket. 3D projects always do.",
+    )
     box3d: bool = Field(
-        default=False,
-        description="Also fit a 3D box to the mask, from the image's depth map.")
+        default=False, description="Also fit a 3D box to the mask, from the image's depth map."
+    )
     model: str | None = Field(default=None, description="Depth model for box3d; the cached one by default.")
 
 

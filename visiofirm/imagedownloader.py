@@ -29,20 +29,22 @@ from visiofirm.errors import NotFound, ValidationFailed
 
 logger = logging.getLogger(__name__)
 
+
 class VFImageDownloader:
     """
     API for zipping and saving images.
-    
+
     Args:
         project: ProjectRepository instance.
         path: Directory to save ZIP (creates if needed; not root/file).
         selected_images: Optional list of filenames (e.g., ['img1.jpg']); None for all.
     """
+
     def __init__(self, project: ProjectRepository, path: str, selected_images: list[str] | None = None):
         if not isinstance(project, ProjectRepository):
             raise ValidationFailed("project must be a ProjectRepository")
         path_obj = Path(path)
-        if path_obj.is_file() or path == '/':
+        if path_obj.is_file() or path == "/":
             raise ValidationFailed("path must be a non-root directory, not a file", path=path)
         self.project = project
         self.path = path_obj
@@ -53,8 +55,10 @@ class VFImageDownloader:
         images_path = str(ProjectRepository.of(self.project).images_dir)
         if not os.path.exists(images_path):
             raise NotFound("No images directory found", project=self.project.name, path=images_path)
-        
-        all_images = [f for f in os.listdir(images_path) if os.path.splitext(f)[1].lower() in VALID_IMAGE_EXTENSIONS]
+
+        all_images = [
+            f for f in os.listdir(images_path) if os.path.splitext(f)[1].lower() in VALID_IMAGE_EXTENSIONS
+        ]
         if self.selected_images:
             selected = [f for f in all_images if os.path.basename(f) in self.selected_images]
             if len(selected) != len(self.selected_images):
@@ -67,14 +71,15 @@ class VFImageDownloader:
         self.path.mkdir(parents=True, exist_ok=True)
         filenames = self._get_images()
         if not filenames:
-            raise ValidationFailed("No images to download", project=self.project.name,
-                                   selected=len(self.selected_images))
+            raise ValidationFailed(
+                "No images to download", project=self.project.name, selected=len(self.selected_images)
+            )
 
         images_path = str(ProjectRepository.of(self.project).images_dir)
-        zip_filename = f'{self.project.name}_images.zip'
+        zip_filename = f"{self.project.name}_images.zip"
         zip_path = self.path / zip_filename
 
-        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for filename in filenames:
                 file_path = os.path.join(images_path, filename)
                 if os.path.exists(file_path):

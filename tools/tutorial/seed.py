@@ -88,13 +88,19 @@ def _catalogue(root: Path, split: str) -> dict[str, list[Target]]:
             continue
         x, y, width, height = annotation["bbox"]
         found[image["file_name"]].append(
-            Target(names[annotation["category_id"]], x, y, width, height,
-                   _inside(annotation, image["width"], image["height"])))
+            Target(
+                names[annotation["category_id"]],
+                x,
+                y,
+                width,
+                height,
+                _inside(annotation, image["width"], image["height"]),
+            )
+        )
     return found
 
 
-def choose(root: Path, wanted: tuple[str, ...], limit: int,
-           minimum: int = 2) -> dict[Path, list[Target]]:
+def choose(root: Path, wanted: tuple[str, ...], limit: int, minimum: int = 2) -> dict[Path, list[Target]]:
     """Images whose prominent objects are all things we are labelling.
 
     All of them, not merely some: a frame holding one unlabelled elephant
@@ -123,22 +129,32 @@ def upload(client: httpx.Client, files: list[Path]) -> str:
         )
         client.post(
             f"/uploads/{upload_id}/files",
-            data={"file_id": f"f{index}", "filename": path.name,
-                  "total_chunks": 1, "checksum": hashlib.md5(data).hexdigest()},
+            data={
+                "file_id": f"f{index}",
+                "filename": path.name,
+                "total_chunks": 1,
+                "checksum": hashlib.md5(data).hexdigest(),
+            },
         )
     return upload_id
 
 
-def create(client: httpx.Client, name: str, setup_type: str,
-           classes: list[str], files: list[Path]) -> None:
-    response = client.post("/projects", json={
-        "name": name, "description": f"{setup_type} example",
-        "setup_type": setup_type, "classes": classes,
-        "upload_id": upload(client, files),
-    })
+def create(client: httpx.Client, name: str, setup_type: str, classes: list[str], files: list[Path]) -> None:
+    response = client.post(
+        "/projects",
+        json={
+            "name": name,
+            "description": f"{setup_type} example",
+            "setup_type": setup_type,
+            "classes": classes,
+            "upload_id": upload(client, files),
+        },
+    )
     body = response.json()
-    print(f"  {response.status_code}  {name:16} {setup_type:18} "
-          f"{body.get('image_count', body.get('video_count', 0))} files")
+    print(
+        f"  {response.status_code}  {name:16} {setup_type:18} "
+        f"{body.get('image_count', body.get('video_count', 0))} files"
+    )
 
 
 def whole_vehicle(path: Path, found: list[Target]) -> float:
@@ -152,16 +168,23 @@ def whole_vehicle(path: Path, found: list[Target]) -> float:
     with Image.open(path) as image:
         width, height = image.size
     margin = 12
-    return max((t.width * t.height for t in found
-                if t.label in ("car", "bus") and t.x > margin and t.y > margin
-                and t.x + t.width < width - margin and t.y + t.height < height - margin),
-               default=0.0)
+    return max(
+        (
+            t.width * t.height
+            for t in found
+            if t.label in ("car", "bus")
+            and t.x > margin
+            and t.y > margin
+            and t.x + t.width < width - margin
+            and t.y + t.height < height - margin
+        ),
+        default=0.0,
+    )
 
 
 def main() -> int:
     base, key, root, manifest = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
-    client = httpx.Client(base_url=f"{base}/api/v1",
-                          headers={"Authorization": f"Bearer {key}"}, timeout=600)
+    client = httpx.Client(base_url=f"{base}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=600)
 
     street = choose(root, STREET, limit=8)
     pets = choose(root, SUBJECTS, limit=4, minimum=1)
@@ -170,16 +193,16 @@ def main() -> int:
     # Chapter one creates the Bounding Box project on camera, so only the
     # projects later chapters open are seeded here.
     subject_classes = sorted({t.label for found in pets.values() for t in found})
-    create(client, "Animal Shapes", "Segmentation", subject_classes or ["cat"],
-           list(pets) or list(street)[:3])
+    create(
+        client, "Animal Shapes", "Segmentation", subject_classes or ["cat"], list(pets) or list(street)[:3]
+    )
     depth = sorted(street, key=lambda path: -whole_vehicle(path, street[path]))[:3]
     create(client, "Street Depth", "3D Bounding Box", ["car", "person", "bus"], depth)
     create(client, "Traffic Clip", "Video Detection", VIDEO_CLASSES, [root / "video.mp4"])
 
     targets = {
         path.name: [
-            {"label": t.label, "x": t.x, "y": t.y, "width": t.width, "height": t.height,
-             "click": t.click}
+            {"label": t.label, "x": t.x, "y": t.y, "width": t.width, "height": t.height, "click": t.click}
             for t in found
         ]
         for path, found in {**street, **pets}.items()
@@ -193,13 +216,18 @@ def main() -> int:
     for path in street:
         shutil.copy(path, staging / path.name)
 
-    manifest.write_text(json.dumps({
-        "street_dir": str(staging),
-        "street": [p.name for p in street],
-        "pets": [p.name for p in pets],
-        "depth": [p.name for p in depth],
-        "targets": targets,
-    }, indent=2))
+    manifest.write_text(
+        json.dumps(
+            {
+                "street_dir": str(staging),
+                "street": [p.name for p in street],
+                "pets": [p.name for p in pets],
+                "depth": [p.name for p in depth],
+                "targets": targets,
+            },
+            indent=2,
+        )
+    )
     print(f"  staged {len(street)} images in {staging}")
     print(f"  wrote {manifest} ({len(targets)} images with ground truth)")
     return 0

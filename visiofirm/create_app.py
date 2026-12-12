@@ -118,8 +118,7 @@ def create_app() -> FastAPI:
     module_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=str(module_dir / "templates"))
     app_instance.state.templates = templates
-    app_instance.mount("/static", RevalidatedStaticFiles(directory=str(module_dir / "static")),
-                       name="static")
+    app_instance.mount("/static", RevalidatedStaticFiles(directory=str(module_dir / "static")), name="static")
 
     app_instance.state.max_content_length = get_settings().max_upload_bytes
     app_instance.state.secret_key = SECRET_KEY
@@ -131,9 +130,7 @@ def create_app() -> FastAPI:
     app_instance.include_router(pages_router)
 
     @app_instance.get("/")
-    async def root(
-        request: Request, current_user: User | None = Depends(get_current_user_optional)
-    ):
+    async def root(request: Request, current_user: User | None = Depends(get_current_user_optional)):
         destination = "/dashboard" if current_user else "/auth/login"
         return RedirectResponse(url=destination, status_code=status.HTTP_303_SEE_OTHER)
 

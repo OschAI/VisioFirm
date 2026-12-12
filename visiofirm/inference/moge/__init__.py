@@ -126,7 +126,7 @@ def estimate(image: np.ndarray, *, name: str, device: str) -> Prediction:
         # copy(): the caller's array is usually a read-only PIL view, and torch
         # refuses to alias one without complaining.
         pixels = torch.from_numpy(np.ascontiguousarray(image).copy()).to(device)
-        pixels = (pixels.permute(2, 0, 1).float() / 255.0)
+        pixels = pixels.permute(2, 0, 1).float() / 255.0
         with torch.inference_mode(), warnings.catch_warnings():
             # MoGe asks for a float32 autocast around its geometry solve, which
             # torch declines on CPU with a warning per block. The fallback it
@@ -144,26 +144,28 @@ def estimate(image: np.ndarray, *, name: str, device: str) -> Prediction:
         # extra; say so rather than letting a bare ModuleNotFoundError out.
         raise InferenceFailed(
             "MoGe needs the full inference extra: pip install 'visiofirm[inference]'",
-            model=name, missing=str(exc),
+            model=name,
+            missing=str(exc),
         ) from exc
     except Exception as exc:  # noqa: BLE001 - any model failure is one failure here
         raise InferenceFailed(
             f"MoGe depth estimation failed: {type(exc).__name__}: {exc}",
-            model=name, device=device, checkpoint=repo,
+            model=name,
+            device=device,
+            checkpoint=repo,
         ) from exc
 
     depth = output["depth"].float().cpu().numpy().astype(np.float32)
-    mask = (
-        output["mask"].cpu().numpy().astype(bool)
-        if "mask" in output
-        else np.isfinite(depth)
-    )
+    mask = output["mask"].cpu().numpy().astype(bool) if "mask" in output else np.isfinite(depth)
     # MoGe normalises intrinsics by the image size; VisioFirm works in pixels.
     normalised = output["intrinsics"].float().cpu().numpy()
     return Prediction(
-        depth=depth, mask=mask,
-        fx=float(normalised[0, 0]) * width, fy=float(normalised[1, 1]) * height,
-        cx=float(normalised[0, 2]) * width, cy=float(normalised[1, 2]) * height,
+        depth=depth,
+        mask=mask,
+        fx=float(normalised[0, 0]) * width,
+        fy=float(normalised[1, 1]) * height,
+        cx=float(normalised[0, 2]) * width,
+        cy=float(normalised[1, 2]) * height,
     )
 
 

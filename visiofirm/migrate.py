@@ -65,6 +65,8 @@ def migrate_all(settings: Settings | None = None) -> ImportReport:
     if report:
         logger.info(
             "Imported %d account(s) and %d project(s) from the pre-1.4 layout: %s",
-            report.users, len(report.projects), ", ".join(report.projects) or "none",
+            report.users,
+            len(report.projects),
+            ", ".join(report.projects) or "none",
         )
     return report

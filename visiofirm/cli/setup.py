@@ -103,9 +103,12 @@ def wizard(args: argparse.Namespace) -> int:
     console.heading("1. Where it listens")
     shared = console.confirm("Will other people reach this over the network", default=False)
     changes["VISIOFIRM_HOST"] = console.ask("Bind address", "0.0.0.0" if shared else "127.0.0.1")
-    changes["VISIOFIRM_PORT"] = str(console.ask_int(
-        "Port (0 picks the first free one from 8000)", settings.port,
-    ))
+    changes["VISIOFIRM_PORT"] = str(
+        console.ask_int(
+            "Port (0 picks the first free one from 8000)",
+            settings.port,
+        )
+    )
     if shared:
         behind_tls = console.confirm("Is it behind HTTPS (a proxy or load balancer)", default=True)
         changes["VISIOFIRM_SECURE_COOKIES"] = "true" if behind_tls else "false"
@@ -126,9 +129,7 @@ def wizard(args: argparse.Namespace) -> int:
         name = console.ask("Database name", "visiofirm")
         user = console.ask("Database user", "visiofirm")
         password = console.secret("Database password")
-        changes["VISIOFIRM_DATABASE_URL"] = (
-            f"postgresql+psycopg://{user}:{password}@{host}:{port}/{name}"
-        )
+        changes["VISIOFIRM_DATABASE_URL"] = f"postgresql+psycopg://{user}:{password}@{host}:{port}/{name}"
         console.hint("  Install the driver with: pip install 'visiofirm[postgres]'")
     else:
         changes["VISIOFIRM_DATABASE_URL"] = ""
@@ -190,8 +191,11 @@ def _offer_first_account() -> None:
             console.error("A password is required.")
             continue
         user_id = store.create_user(
-            first_name=first_name, last_name=last_name, username=username,
-            email=email, password=password,
+            first_name=first_name,
+            last_name=last_name,
+            username=username,
+            email=email,
+            password=password,
         )
         if user_id is None:
             console.error("That username or email is already taken.")

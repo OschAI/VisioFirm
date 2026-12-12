@@ -71,9 +71,7 @@ def sliding_window(
     sizes = (window_size,) * len(axes) if isinstance(window_size, int) else window_size
     strides = (stride,) * len(axes) if isinstance(stride, int) else stride
     if not len(sizes) == len(strides) == len(axes):
-        raise ValueError(
-            f"window_size {sizes}, stride {strides} and dim {axes} must agree in length"
-        )
+        raise ValueError(f"window_size {sizes}, stride {strides} and dim {axes} must agree in length")
     for axis, size, step in zip(axes, sizes, strides):
         x = x.unfold(axis, size, step)
     return x
@@ -90,9 +88,8 @@ def intrinsics_from_focal_center(
     fx, fy, cx, cy = torch.broadcast_tensors(fx, fy, cx, cy)
     zeros, ones = torch.zeros_like(fx), torch.ones_like(fx)
     return torch.stack(
-        [fx, zeros, cx,
-         zeros, fy, cy,
-         zeros, zeros, ones], dim=-1,
+        [fx, zeros, cx, zeros, fy, cy, zeros, zeros, ones],
+        dim=-1,
     ).unflatten(-1, (3, 3))
 
 

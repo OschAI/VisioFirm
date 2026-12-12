@@ -112,10 +112,15 @@ def _organisation(row: RowMapping) -> Organisation:
 
 def _account(row: RowMapping) -> Account:
     return Account(
-        id=row["id"], username=row["username"], email=row["email"],
-        password_hash=row["password_hash"], first_name=row["first_name"],
-        last_name=row["last_name"], company=row["company"] or "",
-        api_key=row["api_key"], created_at=row["created_at"],
+        id=row["id"],
+        username=row["username"],
+        email=row["email"],
+        password_hash=row["password_hash"],
+        first_name=row["first_name"],
+        last_name=row["last_name"],
+        company=row["company"] or "",
+        api_key=row["api_key"],
+        created_at=row["created_at"],
     )
 
 
@@ -126,27 +131,27 @@ class AccountStore:
     def create_organisation(self, name: str, *, owner_id: int, personal: bool = False) -> Organisation:
         slug = slugify(name)
         with transaction() as conn:
-            if conn.execute(
-                select(organisation.c.id).where(organisation.c.slug == slug)
-            ).first():
+            if conn.execute(select(organisation.c.id).where(organisation.c.slug == slug)).first():
                 raise Conflict("An organisation with that name already exists", slug=slug)
             org_id = conn.execute(
                 insert(organisation).values(name=name, slug=slug, personal=personal)
             ).inserted_primary_key[0]
-            conn.execute(
-                insert(membership).values(org_id=org_id, user_id=owner_id, role=str(Role.OWNER))
-            )
+            conn.execute(insert(membership).values(org_id=org_id, user_id=owner_id, role=str(Role.OWNER)))
         return Organisation(org_id, name, slug, personal)
 
     def personal_organisation(self, user_id: int, username: str) -> Organisation:
         """The organisation a user's own projects go to, created on first use."""
         with connection() as conn:
-            row = conn.execute(
-                select(organisation)
-                .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
-                .where(membership.c.user_id == user_id, organisation.c.personal.is_(True))
-                .limit(1)
-            ).mappings().first()
+            row = (
+                conn.execute(
+                    select(organisation)
+                    .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
+                    .where(membership.c.user_id == user_id, organisation.c.personal.is_(True))
+                    .limit(1)
+                )
+                .mappings()
+                .first()
+            )
         if row is not None:
             return _organisation(row)
 
@@ -162,54 +167,54 @@ class AccountStore:
 
     def _create_personal(self, name: str, slug: str, user_id: int) -> Organisation:
         with transaction() as conn:
-            if conn.execute(
-                select(organisation.c.id).where(organisation.c.slug == slug)
-            ).first():
+            if conn.execute(select(organisation.c.id).where(organisation.c.slug == slug)).first():
                 raise Conflict("slug taken", slug=slug)
             org_id = conn.execute(
                 insert(organisation).values(name=name, slug=slug, personal=True)
             ).inserted_primary_key[0]
-            conn.execute(
-                insert(membership).values(org_id=org_id, user_id=user_id, role=str(Role.OWNER))
-            )
+            conn.execute(insert(membership).values(org_id=org_id, user_id=user_id, role=str(Role.OWNER)))
         return Organisation(org_id, name, slug, True)
 
     def organisation(self, org_id: int) -> Organisation:
         with connection() as conn:
-            row = conn.execute(
-                select(organisation).where(organisation.c.id == org_id)
-            ).mappings().first()
+            row = conn.execute(select(organisation).where(organisation.c.id == org_id)).mappings().first()
         if row is None:
             raise NotFound("Organisation not found", org_id=org_id)
         return _organisation(row)
 
     def organisation_by_slug(self, slug: str) -> Organisation:
         with connection() as conn:
-            row = conn.execute(
-                select(organisation).where(organisation.c.slug == slug)
-            ).mappings().first()
+            row = conn.execute(select(organisation).where(organisation.c.slug == slug)).mappings().first()
         if row is None:
             raise NotFound("Organisation not found", org=slug)
         return _organisation(row)
 
     def organisations_for(self, user_id: int) -> list[tuple[Organisation, Role]]:
         with connection() as conn:
-            rows = conn.execute(
-                select(organisation, membership.c.role)
-                .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
-                .where(membership.c.user_id == user_id)
-                .order_by(organisation.c.id)
-            ).mappings().all()
+            rows = (
+                conn.execute(
+                    select(organisation, membership.c.role)
+                    .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
+                    .where(membership.c.user_id == user_id)
+                    .order_by(organisation.c.id)
+                )
+                .mappings()
+                .all()
+            )
         return [(_organisation(r), Role(r["role"])) for r in rows]
 
     def members(self, org_id: int) -> list[Member]:
         with connection() as conn:
-            rows = conn.execute(
-                select(users.c.id, users.c.username, users.c.email, membership.c.role)
-                .select_from(membership.join(users, users.c.id == membership.c.user_id))
-                .where(membership.c.org_id == org_id)
-                .order_by(users.c.id)
-            ).mappings().all()
+            rows = (
+                conn.execute(
+                    select(users.c.id, users.c.username, users.c.email, membership.c.role)
+                    .select_from(membership.join(users, users.c.id == membership.c.user_id))
+                    .where(membership.c.org_id == org_id)
+                    .order_by(users.c.id)
+                )
+                .mappings()
+                .all()
+            )
         return [Member(r["id"], r["username"], r["email"], Role(r["role"])) for r in rows]
 
     def add_member(self, org_id: int, user_id: int, role: Role) -> None:
@@ -220,9 +225,7 @@ class AccountStore:
                 )
             ).first()
             if existing is None:
-                conn.execute(
-                    insert(membership).values(org_id=org_id, user_id=user_id, role=str(role))
-                )
+                conn.execute(insert(membership).values(org_id=org_id, user_id=user_id, role=str(role)))
             else:
                 conn.execute(
                     update(membership)
@@ -247,9 +250,7 @@ class AccountStore:
             if role == str(Role.OWNER) and owners <= 1:
                 raise Conflict("An organisation must keep at least one owner", org_id=org_id)
             conn.execute(
-                delete(membership).where(
-                    membership.c.org_id == org_id, membership.c.user_id == user_id
-                )
+                delete(membership).where(membership.c.org_id == org_id, membership.c.user_id == user_id)
             )
 
     def role_in(self, org_id: int, user_id: int) -> Role | None:
@@ -264,20 +265,29 @@ class AccountStore:
     # ------------------------------------------------------------------ projects
     def project_record(self, folder: str) -> ProjectRecord | None:
         with connection() as conn:
-            row = conn.execute(
-                select(project.c.folder, project.c.org_id, project.c.created_by)
-                .where(project.c.folder == folder)
-            ).mappings().first()
+            row = (
+                conn.execute(
+                    select(project.c.folder, project.c.org_id, project.c.created_by).where(
+                        project.c.folder == folder
+                    )
+                )
+                .mappings()
+                .first()
+            )
         return ProjectRecord(row["folder"], row["org_id"], row["created_by"]) if row else None
 
     def projects_visible_to(self, user_id: int) -> list[ProjectRecord]:
         with connection() as conn:
-            rows = conn.execute(
-                select(project.c.folder, project.c.org_id, project.c.created_by)
-                .select_from(project.join(membership, membership.c.org_id == project.c.org_id))
-                .where(membership.c.user_id == user_id)
-                .order_by(project.c.folder)
-            ).mappings().all()
+            rows = (
+                conn.execute(
+                    select(project.c.folder, project.c.org_id, project.c.created_by)
+                    .select_from(project.join(membership, membership.c.org_id == project.c.org_id))
+                    .where(membership.c.user_id == user_id)
+                    .order_by(project.c.folder)
+                )
+                .mappings()
+                .all()
+            )
         return [ProjectRecord(r["folder"], r["org_id"], r["created_by"]) for r in rows]
 
     def authorise(self, folder: str, user_id: int, *, write: bool = False) -> ProjectRecord:
@@ -308,9 +318,7 @@ class AccountStore:
         """Register an account, returning its id or ``None`` if it is taken."""
         with transaction() as conn:
             taken = conn.execute(
-                select(users.c.id).where(
-                    (users.c.username == username) | (users.c.email == email)
-                )
+                select(users.c.id).where((users.c.username == username) | (users.c.email == email))
             ).first()
             if taken is not None:
                 return None

@@ -52,8 +52,7 @@ BACKBONE = ("tinyvit", "11m")
 # OpenAI's ``clip`` package and otherwise fetched once.
 VOCABULARY_FILE = "bpe_simple_vocab_16e6.txt.gz"
 VOCABULARY_URL = (
-    "https://raw.githubusercontent.com/SimonZeng7108/efficientsam3/main/sam3/assets/"
-    + VOCABULARY_FILE
+    "https://raw.githubusercontent.com/SimonZeng7108/efficientsam3/main/sam3/assets/" + VOCABULARY_FILE
 )
 
 
@@ -71,8 +70,7 @@ def _checkpoint() -> str:
 
     cache = str(_weights_dir())
     try:
-        return hf_hub_download(CHECKPOINT_REPOSITORY, CHECKPOINT_FILE, cache_dir=cache,
-                               local_files_only=True)
+        return hf_hub_download(CHECKPOINT_REPOSITORY, CHECKPOINT_FILE, cache_dir=cache, local_files_only=True)
     except Exception:  # noqa: BLE001 - not on disk yet
         logger.info("Downloading %s from %s (1.6 GB, once)", CHECKPOINT_FILE, CHECKPOINT_REPOSITORY)
         return hf_hub_download(CHECKPOINT_REPOSITORY, CHECKPOINT_FILE, cache_dir=cache)
@@ -129,7 +127,10 @@ class EfficientSAM3Segmenter(Segmenter):
         except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
             raise InferenceFailed(
                 "Could not build the EfficientSAM3 model",
-                checkpoint=str(weights), backbone=backbone, model=model_name, cause=str(exc),
+                checkpoint=str(weights),
+                backbone=backbone,
+                model=model_name,
+                cause=str(exc),
             ) from exc
         self._processor = Sam3Processor(self._model)
         logger.info("EfficientSAM3 (%s/%s) ready on %s", backbone, model_name, self.policy.describe())
@@ -178,8 +179,11 @@ class EfficientSAM3Segmenter(Segmenter):
         masks = []
         for box in boxes:
             found, scores = self.prompt(encoded, box=tuple(box.xyxy), multimask=False)
-            masks.append(found[int(np.argmax(scores))] if len(found) else
-                         np.zeros((image.size[1], image.size[0]), dtype=bool))
+            masks.append(
+                found[int(np.argmax(scores))]
+                if len(found)
+                else np.zeros((image.size[1], image.size[0]), dtype=bool)
+            )
         return np.stack(masks).astype(np.float32)
 
     def close(self) -> None:

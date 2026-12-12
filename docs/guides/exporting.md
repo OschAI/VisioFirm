@@ -305,10 +305,14 @@ from visiofirm.exporter import VFExporter
 from visiofirm.projects import VFProjects
 
 project = VFProjects.get_project("Forklifts")
-path = VFExporter(project=project, path="/out", format="COCO",
-                  split_choices=["train", "val"],
-                  split_ratios={"train": 80, "val": 20}).export()
-print(path)   # /out/Forklifts_COCO.zip
+path = VFExporter(
+    project=project,
+    path="/out",
+    format="COCO",
+    split_choices=["train", "val"],
+    split_ratios={"train": 80, "val": 20},
+).export()
+print(path)  # /out/Forklifts_COCO.zip
 ```
 
 `path` must be a directory; it is created if it does not exist.

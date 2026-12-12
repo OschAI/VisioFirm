@@ -67,7 +67,10 @@ class VFTrackerBase:
     """
     Base class for trackers.
     """
-    def __init__(self, project, video_path, start_frame, end_frame, initial_annotations, frame_step=1, device='cpu'):
+
+    def __init__(
+        self, project, video_path, start_frame, end_frame, initial_annotations, frame_step=1, device="cpu"
+    ):
         self.project = project
         self.video_path = video_path
         self.start_frame = int(start_frame)  # Ensure int
@@ -75,7 +78,7 @@ class VFTrackerBase:
         self.initial_annotations = initial_annotations
         self.frame_step = frame_step
         self.device = device
-        self.status = 'not_started'
+        self.status = "not_started"
         self.progress = 0
         self.results: dict[int, list[Annotation]] = {}
         self.thread: threading.Thread | None = None
@@ -94,7 +97,7 @@ class VFTrackerBase:
         the API as a 500 rather than vanishing into a single log line.
         """
         logger.exception("%s for %s", detail, self.video_path)
-        self.status = 'failed'
+        self.status = "failed"
         self.progress = 0
         if isinstance(exc, VisioFirmError):
             raise exc
@@ -122,12 +125,13 @@ class VFTrackerBase:
 
     def _seed_annotation(self, seed: Mapping[str, Any]) -> Annotation | None:
         """Convert one caller-supplied seed into a tracked annotation."""
-        box = self._clamped_box(seed['bbox']) if seed.get('bbox') else None
+        box = self._clamped_box(seed["bbox"]) if seed.get("bbox") else None
         if box is None:
             logger.warning(f"Skipping seed annotation without a usable box: {seed}")
             return None
-        return Annotation(label=seed.get('label', 'object'), kind=AnnotationKind.RECT,
-                          box=box, confidence=1.0)
+        return Annotation(
+            label=seed.get("label", "object"), kind=AnnotationKind.RECT, box=box, confidence=1.0
+        )
 
     def _group_seeds_by_frame(self, *, drop_distant: bool) -> dict[int, list[Annotation]]:
         """Group the seeds by the in-range frame nearest each ``keyframe_frame``.
@@ -140,10 +144,9 @@ class VFTrackerBase:
         grouped: dict[int, list[Annotation]] = {}
         if not self.frame_data:
             return grouped
-        ordered = sorted(self.initial_annotations,
-                         key=lambda a: a.get('keyframe_frame', self.start_frame))
+        ordered = sorted(self.initial_annotations, key=lambda a: a.get("keyframe_frame", self.start_frame))
         for seed in ordered:
-            wanted = int(seed.get('keyframe_frame', self.start_frame))
+            wanted = int(seed.get("keyframe_frame", self.start_frame))
             nearest = min(self.frame_data, key=lambda f: abs(f.frame_number - wanted)).frame_number
             if abs(nearest - wanted) > 1:
                 logger.warning(f"No close match for keyframe_frame {wanted}, using {nearest}")
@@ -173,7 +176,9 @@ class VFTrackerBase:
             prev_annos = self.results[max(prev_fns)]
             next_annos = self.results[min(next_fns)]
             if len(prev_annos) != len(next_annos):
-                logger.warning(f"Annotation count mismatch {len(prev_annos)} vs {len(next_annos)} at {fn}, skipping average")
+                logger.warning(
+                    f"Annotation count mismatch {len(prev_annos)} vs {len(next_annos)} at {fn}, skipping average"
+                )
                 continue
             # assume same order and labels
             avg_annos = []
@@ -231,11 +236,18 @@ class VFTrackerBase:
         known = {f.frame_number: f for f in repo.frames(self.video_id)}
         missing = sum(1 for n in range(start_frame, end_frame + 1) if n not in known)
         if missing:
-            logger.warning("Missing %d frame rows in range [%d, %d] for video %s",
-                           missing, start_frame, end_frame, self.video_id)
+            logger.warning(
+                "Missing %d frame rows in range [%d, %d] for video %s",
+                missing,
+                start_frame,
+                end_frame,
+                self.video_id,
+            )
 
         self.frame_data = [
-            known[n] if n in known else FrameRecord(
+            known[n]
+            if n in known
+            else FrameRecord(
                 frame_id=-1,
                 video_id=self.video_id,
                 image_id=-1,
@@ -248,32 +260,34 @@ class VFTrackerBase:
 
     def run(self):
         """Synchronous run. Blocks until done."""
-        if self.status == 'running':
+        if self.status == "running":
             raise Conflict("Tracking already running", video=self.video_path)
         self._run_core()
         return self.get_status()
 
     def run_threaded(self, callback: Callable[[dict], None] | None = None):
         """Background thread. Optional callback for status."""
-        if self.status == 'running':
+        if self.status == "running":
             raise Conflict("Tracking already running", video=self.video_path)
         self.thread = threading.Thread(target=self._run_core)
         self.thread.start()
         if callback:
+
             def poll():
                 while self.thread.is_alive():
                     callback(self.get_status())
                     time.sleep(1)
                 callback(self.get_status())
+
             threading.Thread(target=poll).start()
         return self.thread
 
     def get_status(self) -> dict[str, Any]:
         """Status snapshot, with the tracked shapes in the UI's JSON shape."""
         results = None
-        if self.status == 'completed':
+        if self.status == "completed":
             results = {fn: [a.to_payload() for a in annos] for fn, annos in self.results.items()}
-        return {'status': self.status, 'progress': self.progress, 'results': results}
+        return {"status": self.status, "progress": self.progress, "results": results}
 
     def _run_core(self):
         raise NotImplementedError("Subclasses must implement _run_core")
@@ -345,12 +359,15 @@ class VFTrackerBase:
                             box = self._interpolate_box(prev_anno.box, next_anno.box, factor)
                             if box is None:
                                 continue
-                            interpolated_annos.append(Annotation(
-                                label=prev_anno.label,
-                                kind=AnnotationKind.RECT,
-                                box=box,
-                                confidence=((prev_anno.confidence or 1.0) + (next_anno.confidence or 1.0)) / 2,
-                            ))
+                            interpolated_annos.append(
+                                Annotation(
+                                    label=prev_anno.label,
+                                    kind=AnnotationKind.RECT,
+                                    box=box,
+                                    confidence=((prev_anno.confidence or 1.0) + (next_anno.confidence or 1.0))
+                                    / 2,
+                                )
+                            )
 
                         # Add interpolated annotations for this frame
                         results_dict[record.frame_number] = interpolated_annos
@@ -362,7 +379,7 @@ class VFTrackerBase:
         names are compatibility views now, and views are not writable.  Frames
         that already carry human annotations are left untouched.
         """
-        if self.status != 'completed':
+        if self.status != "completed":
             raise Conflict("Tracking must be completed before pushing to DB", status=self.status)
 
         from visiofirm.db.repository import ProjectRepository
@@ -380,8 +397,12 @@ class VFTrackerBase:
             repo.delete_annotations(image_id=image_id, predictions=True, unmark_reviewed=False)
             stored += repo.add_predictions(image_id, annos)
 
-        logger.info("Pushed %d tracked proposals across %d frames for %s",
-                    stored, len(self.results), self.project.name)
+        logger.info(
+            "Pushed %d tracked proposals across %d frames for %s",
+            stored,
+            len(self.results),
+            self.project.name,
+        )
         return stored
 
 
@@ -390,22 +411,33 @@ class CV2Tracker(VFTrackerBase):
     OpenCV-based tracker with optional interpolation for multiple annotated frames.
     Supports multiple annotations for single and multiple classes.
     """
+
     OPENCV_TRACKERS = {
-        'csrt': cv2.TrackerCSRT_create,
-        'kcf': cv2.TrackerKCF_create,
-        'mil': cv2.TrackerMIL_create,
-        'boosting': cv2.legacy.TrackerBoosting_create,
-        'medianflow': cv2.legacy.TrackerMedianFlow_create,
-        'tld': cv2.legacy.TrackerTLD_create,
-        'mosse': cv2.legacy.TrackerMOSSE_create,
+        "csrt": cv2.TrackerCSRT_create,
+        "kcf": cv2.TrackerKCF_create,
+        "mil": cv2.TrackerMIL_create,
+        "boosting": cv2.legacy.TrackerBoosting_create,
+        "medianflow": cv2.legacy.TrackerMedianFlow_create,
+        "tld": cv2.legacy.TrackerTLD_create,
+        "mosse": cv2.legacy.TrackerMOSSE_create,
     }
 
-    def __init__(self, project, video_path, start_frame, end_frame, initial_annotations,
-                 tracker_type='csrt', use_keyframes=False, frame_step=1):
+    def __init__(
+        self,
+        project,
+        video_path,
+        start_frame,
+        end_frame,
+        initial_annotations,
+        tracker_type="csrt",
+        use_keyframes=False,
+        frame_step=1,
+    ):
         super().__init__(project, video_path, start_frame, end_frame, initial_annotations, frame_step)
         if tracker_type not in self.OPENCV_TRACKERS:
-            raise ValidationFailed("Unsupported tracker", tracker_type=tracker_type,
-                                   options=list(self.OPENCV_TRACKERS))
+            raise ValidationFailed(
+                "Unsupported tracker", tracker_type=tracker_type, options=list(self.OPENCV_TRACKERS)
+            )
         self.tracker_type = tracker_type
         self.use_keyframes = use_keyframes
         self.keyframe_map: dict[int, list[Annotation]] = {}
@@ -433,7 +465,9 @@ class CV2Tracker(VFTrackerBase):
             corrected = []
             for j, anno in enumerate(annos):
                 if j >= len(prev_annos) or j >= len(next_annos):
-                    logger.warning(f"Mismatched annotation count at fn {frame_number}, skipping interpolation")
+                    logger.warning(
+                        f"Mismatched annotation count at fn {frame_number}, skipping interpolation"
+                    )
                     corrected.append(anno)
                     continue
                 box = self._interpolate_box(prev_annos[j].box, next_annos[j].box, factor)
@@ -443,7 +477,7 @@ class CV2Tracker(VFTrackerBase):
 
     def _run_core(self):
         try:
-            self.status = 'running'
+            self.status = "running"
             self.progress = 0
 
             self._get_frame_data()
@@ -452,8 +486,9 @@ class CV2Tracker(VFTrackerBase):
             self._init_capture()
 
             if not self.frame_data:
-                raise ValidationFailed("No frames in range", start_frame=self.start_frame,
-                                       end_frame=self.end_frame)
+                raise ValidationFailed(
+                    "No frames in range", start_frame=self.start_frame, end_frame=self.end_frame
+                )
 
             first_frame_num = self.frame_data[0].frame_number
             # Seek once to first frame and read
@@ -465,8 +500,9 @@ class CV2Tracker(VFTrackerBase):
                 self.cap.set(cv2.CAP_PROP_POS_FRAMES, first_frame_num)
                 ret, frame = self.cap.read()
             if not ret:
-                raise InferenceFailed("Failed to read first frame", frame=first_frame_num,
-                                      video=self.video_path)
+                raise InferenceFailed(
+                    "Failed to read first frame", frame=first_frame_num, video=self.video_path
+                )
 
             # Init trackers at first frame
             if self.use_keyframes:
@@ -491,7 +527,9 @@ class CV2Tracker(VFTrackerBase):
                     ret, frame = self.cap.read()
 
                 if not ret:
-                    logger.warning(f"Failed to read frame {record.frame_number} at idx {idx}; attempting one retry...")
+                    logger.warning(
+                        f"Failed to read frame {record.frame_number} at idx {idx}; attempting one retry..."
+                    )
                     # Retry once
                     self.cap.set(cv2.CAP_PROP_POS_FRAMES, record.frame_number)
                     ret, frame = self.cap.read()
@@ -504,8 +542,10 @@ class CV2Tracker(VFTrackerBase):
 
                 # If keyframe, reset trackers
                 if self.use_keyframes and record.frame_number in self.keyframe_map:
-                    trackers = [(self._new_tracker(frame, anno), anno.label)
-                                for anno in self.keyframe_map[record.frame_number]]
+                    trackers = [
+                        (self._new_tracker(frame, anno), anno.label)
+                        for anno in self.keyframe_map[record.frame_number]
+                    ]
 
                 # Update trackers
                 frame_annos = []
@@ -518,8 +558,9 @@ class CV2Tracker(VFTrackerBase):
                     if box is None:
                         logger.warning(f"Degenerate box for {label} at frame {record.frame_number}")
                         continue
-                    frame_annos.append(Annotation(label=label, kind=AnnotationKind.RECT,
-                                                  box=box, confidence=1.0))
+                    frame_annos.append(
+                        Annotation(label=label, kind=AnnotationKind.RECT, box=box, confidence=1.0)
+                    )
 
                 if self.use_keyframes and frame_annos:
                     frame_annos = self._corrected_by_keyframes(record.frame_number, frame_annos)
@@ -531,7 +572,7 @@ class CV2Tracker(VFTrackerBase):
             self.average_multiples_of_30()
             if self.cap:
                 self.cap.release()
-            self.status = 'completed'
+            self.status = "completed"
             logger.info(f"Tracking completed for {self.video_path}")
         except Exception as exc:  # noqa: BLE001 - re-raised typed by _fail
             if self.cap:
@@ -544,31 +585,37 @@ class VFInterpolator(VFTrackerBase):
     Pure interpolation tracker between annotated start and end frames (or multiple keyframes).
     Supports multiple annotations for single and multiple classes.
     """
+
     def __init__(self, project, video_path, start_frame, end_frame, initial_annotations, frame_step=1):
         super().__init__(project, video_path, start_frame, end_frame, initial_annotations, frame_step)
         self.keyframe_map: dict[int, list[Annotation]] = {}
 
     def _run_core(self):
         try:
-            self.status = 'running'
+            self.status = "running"
             self.progress = 0
 
             self._get_frame_data()
             if not self.frame_data:
-                raise ValidationFailed("No frames in range", start_frame=self.start_frame,
-                                       end_frame=self.end_frame)
+                raise ValidationFailed(
+                    "No frames in range", start_frame=self.start_frame, end_frame=self.end_frame
+                )
             self.keyframe_map = self._group_seeds_by_frame(drop_distant=True)
             if len(self.keyframe_map) < 2:
-                raise ValidationFailed("For interpolation, at least 2 keyframes are required",
-                                       keyframes=len(self.keyframe_map))
+                raise ValidationFailed(
+                    "For interpolation, at least 2 keyframes are required", keyframes=len(self.keyframe_map)
+                )
 
             keyframes_fn = sorted(self.keyframe_map)
             num_objects = len(self.keyframe_map[keyframes_fn[0]])
             for fn in keyframes_fn:
                 if len(self.keyframe_map[fn]) != num_objects:
-                    raise ValidationFailed("All keyframes must have the same number of annotations",
-                                           frame=fn, expected=num_objects,
-                                           given=len(self.keyframe_map[fn]))
+                    raise ValidationFailed(
+                        "All keyframes must have the same number of annotations",
+                        frame=fn,
+                        expected=num_objects,
+                        given=len(self.keyframe_map[fn]),
+                    )
 
             # No need for capture in pure interpolation
             num_frames = len(self.frame_data)
@@ -591,14 +638,15 @@ class VFInterpolator(VFTrackerBase):
                     box = self._interpolate_box(prev_anno.box, next_anno.box, factor)
                     if box is None:
                         continue
-                    frame_annos.append(Annotation(label=prev_anno.label, kind=AnnotationKind.RECT,
-                                                  box=box, confidence=1.0))
+                    frame_annos.append(
+                        Annotation(label=prev_anno.label, kind=AnnotationKind.RECT, box=box, confidence=1.0)
+                    )
                 self.results[record.frame_number] = frame_annos
                 self.progress = (idx + 1) / num_frames * 100
 
             self.fill_missing_segments(self.results)
             self.average_multiples_of_30()
-            self.status = 'completed'
+            self.status = "completed"
             logger.info(f"Interpolation completed for {self.video_path}")
         except Exception as exc:  # noqa: BLE001 - re-raised typed by _fail
             self._fail("Interpolation failed", exc)
@@ -621,7 +669,7 @@ def sample_pos_neg_from_mask(mask, n_pos=6, n_neg=12, neg_dilate=25):
         if len(xs) <= n_pos:
             choose = np.arange(len(xs))
         else:
-            choose = np.linspace(0, len(xs)-1, n_pos).astype(int)
+            choose = np.linspace(0, len(xs) - 1, n_pos).astype(int)
         for idx in choose:
             pts.append([int(xs[idx]), int(ys[idx])])
             lbls.append(1)
@@ -634,7 +682,7 @@ def sample_pos_neg_from_mask(mask, n_pos=6, n_neg=12, neg_dilate=25):
         if len(nxs) <= n_neg:
             choose = np.arange(len(nxs))
         else:
-            choose = np.linspace(0, len(nxs)-1, n_neg).astype(int)
+            choose = np.linspace(0, len(nxs) - 1, n_neg).astype(int)
         for idx in choose:
             pts.append([int(nxs[idx]), int(nys[idx])])
             lbls.append(0)
@@ -646,19 +694,19 @@ def _centroid_from_polygon(segmentation):
     segmentation: flat list [x0,y0,x1,y1,...]
     returns (cx,cy) as floats
     """
-    pts = np.array(segmentation).reshape(-1,2)
+    pts = np.array(segmentation).reshape(-1, 2)
     if pts.shape[0] == 0:
         return None
     # polygon centroid formula
-    x = pts[:,0]
-    y = pts[:,1]
-    area = 0.5 * np.sum(x[:-1]*y[1:] - x[1:]*y[:-1]) if pts.shape[0] > 2 else 0
+    x = pts[:, 0]
+    y = pts[:, 1]
+    area = 0.5 * np.sum(x[:-1] * y[1:] - x[1:] * y[:-1]) if pts.shape[0] > 2 else 0
     if abs(area) < 1e-6:
         # fallback to mean
         return float(np.mean(x)), float(np.mean(y))
-    factor = 1/(6*area)
-    cx = factor * np.sum((x[:-1] + x[1:]) * (x[:-1]*y[1:] - x[1:]*y[:-1]))
-    cy = factor * np.sum((y[:-1] + y[1:]) * (x[:-1]*y[1:] - x[1:]*y[:-1]))
+    factor = 1 / (6 * area)
+    cx = factor * np.sum((x[:-1] + x[1:]) * (x[:-1] * y[1:] - x[1:] * y[:-1]))
+    cy = factor * np.sum((y[:-1] + y[1:]) * (x[:-1] * y[1:] - x[1:] * y[:-1]))
     return float(cx), float(cy)
 
 
@@ -668,28 +716,40 @@ class VFAutoPropagator(VFTrackerBase):
     points inside the mask and negative points in the surrounding ring, then pass
     these per-object prompts to SAM2VideoPredictor to propagate masks across frames.
     """
-    def __init__(self, project, video_path, start_frame, end_frame, initial_annotations, frame_step=1,
-                 output_type='bbox', sam_model='sam2.1_t.pt', device='cpu'):
-        super().__init__(project, video_path, start_frame, end_frame, initial_annotations, frame_step, device=device)
+
+    def __init__(
+        self,
+        project,
+        video_path,
+        start_frame,
+        end_frame,
+        initial_annotations,
+        frame_step=1,
+        output_type="bbox",
+        sam_model="sam2.1_t.pt",
+        device="cpu",
+    ):
+        super().__init__(
+            project, video_path, start_frame, end_frame, initial_annotations, frame_step, device=device
+        )
         self.output_type = output_type
         self.sam_model = sam_model
         # build simple prompts list so we keep label order
         self.prompts = []
         for anno in self.initial_annotations:
-            label = anno.get('label', 'object')
-            if 'bbox' in anno:
-                x,y,w,h = anno['bbox']
-                self.prompts.append({'type':'bbox','data':[x, y, x+w, y+h],'label':label})
-            elif 'segmentation' in anno:
-                self.prompts.append({'type':'segmentation','data':anno['segmentation'],'label':label})
-            elif 'points' in anno and anno['points']:
+            label = anno.get("label", "object")
+            if "bbox" in anno:
+                x, y, w, h = anno["bbox"]
+                self.prompts.append({"type": "bbox", "data": [x, y, x + w, y + h], "label": label})
+            elif "segmentation" in anno:
+                self.prompts.append({"type": "segmentation", "data": anno["segmentation"], "label": label})
+            elif "points" in anno and anno["points"]:
                 # use first point if multiple provided
-                self.prompts.append({'type':'point','data':anno['points'][0],'label':label})
+                self.prompts.append({"type": "point", "data": anno["points"][0], "label": label})
             else:
                 logger.warning(f"Skipping annotation without bbox/segmentation/points: {anno}")
         if not self.prompts:
-            raise ValidationFailed("No valid initial annotations found",
-                                   given=len(self.initial_annotations))
+            raise ValidationFailed("No valid initial annotations found", given=len(self.initial_annotations))
 
     def _annotations_from_mask(self, mask, label: str, frame_index: int) -> list[Annotation]:
         """Turn one propagated mask into the shape the project asked for."""
@@ -698,14 +758,20 @@ class VFAutoPropagator(VFTrackerBase):
             logger.warning(f"No contour found for {label} at frame {frame_index}")
             return []
         cnt = max(contours, key=cv2.contourArea)
-        if self.output_type == 'mask':
+        if self.output_type == "mask":
             epsilon = 0.001 * cv2.arcLength(cnt, True)
             segmentation = cv2.approxPolyDP(cnt, epsilon, True).flatten().tolist()
             if len(segmentation) < 6:
                 logger.warning(f"Degenerate contour for {label} at frame {frame_index}")
                 return []
-            return [Annotation(label=label, kind=AnnotationKind.POLYGON,
-                               polygon=Polygon.from_flat(segmentation), confidence=1.0)]
+            return [
+                Annotation(
+                    label=label,
+                    kind=AnnotationKind.POLYGON,
+                    polygon=Polygon.from_flat(segmentation),
+                    confidence=1.0,
+                )
+            ]
         box = self._clamped_box(cv2.boundingRect(cnt))
         if box is None:
             logger.warning(f"Degenerate box for {label} at frame {frame_index}")
@@ -715,12 +781,13 @@ class VFAutoPropagator(VFTrackerBase):
     def _run_core(self):
         temp_video = None
         try:
-            self.status = 'running'
+            self.status = "running"
             self.progress = 0
             self._get_frame_data()
             if not self.frame_data:
-                raise ValidationFailed("No frames in range", start_frame=self.start_frame,
-                                       end_frame=self.end_frame)
+                raise ValidationFailed(
+                    "No frames in range", start_frame=self.start_frame, end_frame=self.end_frame
+                )
             first_frame_num = self.frame_data[0].frame_number
 
             # read annotated (first) frame
@@ -735,8 +802,9 @@ class VFAutoPropagator(VFTrackerBase):
                 ret, frame_bgr = cap.read()
                 cap.release()
             if not ret:
-                raise InferenceFailed("Failed to read annotated frame", frame=first_frame_num,
-                                      video=self.video_path)
+                raise InferenceFailed(
+                    "Failed to read annotated frame", frame=first_frame_num, video=self.video_path
+                )
 
             # convert to RGB for ultralytics SAM
             frame_rgb = frame_bgr[:, :, ::-1]
@@ -754,39 +822,45 @@ class VFAutoPropagator(VFTrackerBase):
             for p in self.prompts:
                 mask = None
                 try:
-                    if p['type'] == 'bbox':
+                    if p["type"] == "bbox":
                         # call SAM with bbox (xyxy)
-                        mask = first_mask(sam_init(frame_rgb, bboxes=[p['data']], verbose=False, save=False))
-                    elif p['type'] == 'segmentation':
+                        mask = first_mask(sam_init(frame_rgb, bboxes=[p["data"]], verbose=False, save=False))
+                    elif p["type"] == "segmentation":
                         # compute centroid and call SAM with a point
-                        centroid = _centroid_from_polygon(p['data'])
+                        centroid = _centroid_from_polygon(p["data"])
                         if centroid is None:
                             logger.warning("Could not compute centroid, skipping object")
                             continue
                         cx, cy = centroid
-                        mask = first_mask(sam_init(frame_rgb, points=[[int(cx), int(cy)]], labels=[1],
-                                                   verbose=False, save=False))
-                    elif p['type'] == 'point':
-                        px, py = p['data']
-                        mask = first_mask(sam_init(frame_rgb, points=[[int(px), int(py)]], labels=[1],
-                                                   verbose=False, save=False))
+                        mask = first_mask(
+                            sam_init(
+                                frame_rgb, points=[[int(cx), int(cy)]], labels=[1], verbose=False, save=False
+                            )
+                        )
+                    elif p["type"] == "point":
+                        px, py = p["data"]
+                        mask = first_mask(
+                            sam_init(
+                                frame_rgb, points=[[int(px), int(py)]], labels=[1], verbose=False, save=False
+                            )
+                        )
                 except Exception as exc:
                     logger.warning(f"SAM init inference failed for prompt {p}: {exc}")
                     mask = None
 
                 # fallbacks if SAM didn't return a mask
                 if mask is None:
-                    if p['type'] == 'bbox':
+                    if p["type"] == "bbox":
                         # create mask by filling bbox region
-                        x1,y1,x2,y2 = map(int, p['data'])
+                        x1, y1, x2, y2 = map(int, p["data"])
                         mask = np.zeros((frame_rgb.shape[0], frame_rgb.shape[1]), dtype=np.uint8)
-                        x2 = min(x2, mask.shape[1]-1)
-                        y2 = min(y2, mask.shape[0]-1)
-                        mask[y1:y2+1, x1:x2+1] = 1
+                        x2 = min(x2, mask.shape[1] - 1)
+                        y2 = min(y2, mask.shape[0] - 1)
+                        mask[y1 : y2 + 1, x1 : x2 + 1] = 1
                         logger.info("Using bbox-as-mask fallback")
-                    elif p['type'] == 'segmentation':
+                    elif p["type"] == "segmentation":
                         # rasterize polygon
-                        pts = np.array(p['data']).reshape(-1,2).astype(np.int32)
+                        pts = np.array(p["data"]).reshape(-1, 2).astype(np.int32)
                         mask = np.zeros((frame_rgb.shape[0], frame_rgb.shape[1]), dtype=np.uint8)
                         if pts.shape[0] >= 3:
                             cv2.fillPoly(mask, [pts], 1)
@@ -794,30 +868,35 @@ class VFAutoPropagator(VFTrackerBase):
                         else:
                             logger.warning("Invalid segmentation fallback; skipping object")
                             continue
-                    elif p['type'] == 'point':
+                    elif p["type"] == "point":
                         # small disk around point
-                        px,py = int(p['data'][0]), int(p['data'][1])
+                        px, py = int(p["data"][0]), int(p["data"][1])
                         mask = np.zeros((frame_rgb.shape[0], frame_rgb.shape[1]), dtype=np.uint8)
-                        cv2.circle(mask, (px,py), radius=5, color=1, thickness=-1)
+                        cv2.circle(mask, (px, py), radius=5, color=1, thickness=-1)
                         logger.info("Using point-disk fallback")
 
                 # sample positive and negative points from mask
                 pts, lbls = sample_pos_neg_from_mask(mask, n_pos=6, n_neg=12, neg_dilate=25)
                 # ensure at least one positive
-                if not any(l==1 for l in lbls):
+                if not any(l == 1 for l in lbls):
                     ys, xs = np.where(mask > 0)
                     if len(xs) > 0:
-                        cx = int(np.mean(xs)); cy = int(np.mean(ys))
-                        pts.insert(0, [cx, cy]); lbls.insert(0, 1)
+                        cx = int(np.mean(xs))
+                        cy = int(np.mean(ys))
+                        pts.insert(0, [cx, cy])
+                        lbls.insert(0, 1)
                     else:
                         # as last resort use centroid of bbox or provided point
-                        if p['type'] == 'bbox':
-                            x1,y1,x2,y2 = map(int, p['data'])
-                            cx = (x1 + x2)//2; cy = (y1 + y2)//2
-                            pts.insert(0, [cx, cy]); lbls.insert(0, 1)
-                        elif p['type'] == 'point':
-                            px,py = int(p['data'][0]), int(p['data'][1])
-                            pts.insert(0, [px, py]); lbls.insert(0, 1)
+                        if p["type"] == "bbox":
+                            x1, y1, x2, y2 = map(int, p["data"])
+                            cx = (x1 + x2) // 2
+                            cy = (y1 + y2) // 2
+                            pts.insert(0, [cx, cy])
+                            lbls.insert(0, 1)
+                        elif p["type"] == "point":
+                            px, py = int(p["data"][0]), int(p["data"][1])
+                            pts.insert(0, [px, py])
+                            lbls.insert(0, 1)
 
                 if not pts:
                     logger.warning(f"Could not create point prompt for object {p}; skipping")
@@ -825,14 +904,16 @@ class VFAutoPropagator(VFTrackerBase):
 
                 points_per_object.append(pts)
                 labels_per_object.append(lbls)
-                object_labels.append(p['label'])
+                object_labels.append(p["label"])
 
             # free single-image sam_init
             del sam_init
 
             if not points_per_object:
-                raise InferenceFailed("Failed to build any per-object point prompts from annotated frame",
-                                      prompts=len(self.prompts))
+                raise InferenceFailed(
+                    "Failed to build any per-object point prompts from annotated frame",
+                    prompts=len(self.prompts),
+                )
 
             # Prepare temp video segment (extract exactly len(self.frame_data) frames)
             temp_video = os.path.join(TMP_FOLDER, f"temp_video_{int(time.time())}.mp4")
@@ -842,7 +923,7 @@ class VFAutoPropagator(VFTrackerBase):
             self.video_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             self.video_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             self.fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-            fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
             out = cv2.VideoWriter(temp_video, fourcc, self.fps, (self.video_w, self.video_h))
 
             num_frames = len(self.frame_data)
@@ -865,10 +946,13 @@ class VFAutoPropagator(VFTrackerBase):
             out.release()
             cap.release()
             if frame_count < num_frames:
-                logger.warning(f"Only extracted {frame_count}/{num_frames} frames; video may be shorter than expected")
+                logger.warning(
+                    f"Only extracted {frame_count}/{num_frames} frames; video may be shorter than expected"
+                )
             if frame_count == 0:
-                raise InferenceFailed("No frames extracted for segment", video=self.video_path,
-                                      start_frame=first_frame_num)
+                raise InferenceFailed(
+                    "No frames extracted for segment", video=self.video_path, start_frame=first_frame_num
+                )
 
             # instantiate SAM2VideoPredictor with same model
             model_path = get_or_download_model(self.sam_model)
@@ -880,15 +964,12 @@ class VFAutoPropagator(VFTrackerBase):
                 model=model_path,
                 save=False,
                 verbose=False,
-                device=self.device
+                device=self.device,
             )
             predictor = SAM2VideoPredictor(overrides=overrides)
 
             # Prepare prompt args: ultralytics supports lists-of-lists for per-object points/labels
-            prompt_args = {
-                "points": points_per_object,
-                "labels": labels_per_object
-            }
+            prompt_args = {"points": points_per_object, "labels": labels_per_object}
 
             # run predictor (stream=True yields per-frame results)
             results = predictor(temp_video, **prompt_args, stream=True)
@@ -907,14 +988,15 @@ class VFAutoPropagator(VFTrackerBase):
                 annos = []
                 # masks axis 0 corresponds to objects; map to object_labels order
                 for j in range(min(masks.shape[0], len(object_labels))):
-                    annos.extend(self._annotations_from_mask(
-                        (masks[j] > 0).astype(np.uint8), object_labels[j], i))
+                    annos.extend(
+                        self._annotations_from_mask((masks[j] > 0).astype(np.uint8), object_labels[j], i)
+                    )
 
                 if annos:
                     results_dict[frame_num] = annos
 
             # optionally fill missing (only meaningful for bbox outputs)
-            if self.output_type != 'mask':
+            if self.output_type != "mask":
                 self.fill_missing_segments(results_dict)
             self.results = results_dict
             self.average_multiples_of_30()
@@ -922,12 +1004,14 @@ class VFAutoPropagator(VFTrackerBase):
             # cleanup
             if os.path.exists(temp_video):
                 os.unlink(temp_video)
-            self.status = 'completed'
+            self.status = "completed"
             del predictor
-            if self.device.startswith('cuda'):
+            if self.device.startswith("cuda"):
                 import torch
+
                 torch.cuda.empty_cache()
             import gc
+
             gc.collect()
             logger.info(f"SAM2 propagation (prepared from annotated frame) completed for {self.video_path}")
 
@@ -941,21 +1025,53 @@ class VFTracker:
     """
     API wrapper for object tracking across video frames.
     """
-    def __init__(self, project, video_path, start_frame, end_frame, initial_annotations,
-                 method='cv2', tracker_type='csrt', use_keyframes=False, frame_step=1,
-                 output_type='bbox', sam_model='sam2.1_t.pt', device='cpu'):
-        if method == 'cv2':
-            self.impl = CV2Tracker(project, video_path, start_frame, end_frame, initial_annotations,
-                                   tracker_type=tracker_type, use_keyframes=use_keyframes, frame_step=frame_step)
-        elif method == 'interpolate':
-            self.impl = VFInterpolator(project, video_path, start_frame, end_frame, initial_annotations,
-                                       frame_step=frame_step)
-        elif method == 'sam2':
-            self.impl = VFAutoPropagator(project, video_path, start_frame, end_frame, initial_annotations,
-                                         frame_step=frame_step, output_type=output_type, sam_model=sam_model, device=device)
+
+    def __init__(
+        self,
+        project,
+        video_path,
+        start_frame,
+        end_frame,
+        initial_annotations,
+        method="cv2",
+        tracker_type="csrt",
+        use_keyframes=False,
+        frame_step=1,
+        output_type="bbox",
+        sam_model="sam2.1_t.pt",
+        device="cpu",
+    ):
+        if method == "cv2":
+            self.impl = CV2Tracker(
+                project,
+                video_path,
+                start_frame,
+                end_frame,
+                initial_annotations,
+                tracker_type=tracker_type,
+                use_keyframes=use_keyframes,
+                frame_step=frame_step,
+            )
+        elif method == "interpolate":
+            self.impl = VFInterpolator(
+                project, video_path, start_frame, end_frame, initial_annotations, frame_step=frame_step
+            )
+        elif method == "sam2":
+            self.impl = VFAutoPropagator(
+                project,
+                video_path,
+                start_frame,
+                end_frame,
+                initial_annotations,
+                frame_step=frame_step,
+                output_type=output_type,
+                sam_model=sam_model,
+                device=device,
+            )
         else:
-            raise ValidationFailed("Unsupported method", method=method,
-                                   options=['cv2', 'interpolate', 'sam2'])
+            raise ValidationFailed(
+                "Unsupported method", method=method, options=["cv2", "interpolate", "sam2"]
+            )
 
     def run(self):
         return self.impl.run()

@@ -16,10 +16,10 @@ from visiofirm import Client
 vf = Client("http://localhost:8000", api_key="...")
 
 project = vf.create_project("Cars", setup_type="Bounding Box", classes=["car", "truck"])
-project.upload("./dataset")              # one image, or every image in a directory tree
+project.upload("./dataset")  # one image, or every image in a directory tree
 
 job = project.preannotate(mode="zero-shot", model="tiny")
-job.wait()                               # blocks until the job finishes
+job.wait()  # blocks until the job finishes
 
 for image in project.images(annotated=False):
     page = project.annotations(image["filename"])
@@ -73,13 +73,13 @@ from visiofirm import VFProjects, VFExporter
 
 project = VFProjects.new_project(
     classes=["car", "truck"],
-    data="./dataset",            # directory, archive, or a folder with COCO/YOLO labels
+    data="./dataset",  # directory, archive, or a folder with COCO/YOLO labels
     setup_type="Bounding Box",
     name="Cars",
 )
 
-VFProjects.list()                       # name, title, path, creation date, setup type
-VFProjects.get_project_overview("Cars") # counts and class distribution
+VFProjects.list()  # name, title, path, creation date, setup type
+VFProjects.get_project_overview("Cars")  # counts and class distribution
 
 VFExporter(project=project, path="./out", format="YOLO").export()
 ```

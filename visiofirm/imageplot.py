@@ -67,8 +67,12 @@ class VFImagePlot:
 
         self.annotations = self.repo.annotations(self.record.image_id, predictions=False)
         self.preannotations = self.repo.annotations(self.record.image_id, predictions=True)
-        logger.info("Loaded %d annotations and %d predictions for %s",
-                    len(self.annotations), len(self.preannotations), self.record.path)
+        logger.info(
+            "Loaded %d annotations and %d predictions for %s",
+            len(self.annotations),
+            len(self.preannotations),
+            self.record.path,
+        )
 
     def _find(self, image_id: int | None, image_name: str | None) -> ImageRecord:
         images = self.repo.images()
@@ -89,20 +93,28 @@ class VFImagePlot:
 
         if annotation.kind is AnnotationKind.POLYGON and annotation.polygon is not None:
             points = annotation.polygon.points
-            axis.add_patch(patches.Polygon(
-                list(zip(points[0::2], points[1::2])),
-                linewidth=2, edgecolor=colour, facecolor="none"))
-            axis.text(points[0], points[1] - 5, annotation.label,
-                      color=colour, fontsize=8, weight="bold")
+            axis.add_patch(
+                patches.Polygon(
+                    list(zip(points[0::2], points[1::2])), linewidth=2, edgecolor=colour, facecolor="none"
+                )
+            )
+            axis.text(points[0], points[1] - 5, annotation.label, color=colour, fontsize=8, weight="bold")
             return
 
         if annotation.box is None:
             return
         box = annotation.box
-        axis.add_patch(patches.Rectangle(
-            (box.x, box.y), box.width, box.height,
-            angle=annotation.rotation if annotation.kind is AnnotationKind.OBBOX else 0.0,
-            linewidth=2, edgecolor=colour, facecolor="none"))
+        axis.add_patch(
+            patches.Rectangle(
+                (box.x, box.y),
+                box.width,
+                box.height,
+                angle=annotation.rotation if annotation.kind is AnnotationKind.OBBOX else 0.0,
+                linewidth=2,
+                edgecolor=colour,
+                facecolor="none",
+            )
+        )
         axis.text(box.x, box.y - 5, annotation.label, color=colour, fontsize=8, weight="bold")
 
     def plot(self) -> Figure:

@@ -186,9 +186,16 @@ PROJECT_MIGRATIONS: tuple[Migration, ...] = (
             # briefly creates these in v2 and drops them here, which costs
             # microseconds and keeps the upgrade path honest for databases that
             # stopped at v2.
-            f"DROP VIEW IF EXISTS {name}" for name in (
-                "Frames", "Videos", "ReviewedImages", "Preannotations",
-                "Annotations", "Images", "Classes", "Project_Configuration",
+            f"DROP VIEW IF EXISTS {name}"
+            for name in (
+                "Frames",
+                "Videos",
+                "ReviewedImages",
+                "Preannotations",
+                "Annotations",
+                "Images",
+                "Classes",
+                "Project_Configuration",
             )
         ),
     ),
@@ -229,9 +236,7 @@ _LEGACY_KIND = {
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
-    ).fetchone()
+    row = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
     return row is not None
 
 
@@ -266,8 +271,14 @@ def _normalise_kind(raw: str | None, setup_type: str, *, has_box: bool, has_poly
 
 
 _LEGACY_TABLES = (
-    "Project_Configuration", "Classes", "Images", "Annotations",
-    "Preannotations", "ReviewedImages", "Videos", "Frames",
+    "Project_Configuration",
+    "Classes",
+    "Images",
+    "Annotations",
+    "Preannotations",
+    "ReviewedImages",
+    "Videos",
+    "Frames",
 )
 
 
@@ -338,9 +349,7 @@ def _upgrade_legacy_project(conn: sqlite3.Connection) -> None:
     ):
         if not _table_exists(conn, table):
             continue
-        rows = conn.execute(
-            f"SELECT a.* FROM {table} a JOIN image i ON i.id = a.image_id"
-        ).fetchall()
+        rows = conn.execute(f"SELECT a.* FROM {table} a JOIN image i ON i.id = a.image_id").fetchall()
         conn.executemany(
             "INSERT INTO annotation "
             "(image_id, user_id, kind, label, x, y, width, height, rotation, segmentation, confidence) "
@@ -395,7 +404,9 @@ def _upgrade_legacy_project(conn: sqlite3.Connection) -> None:
 def migrate_project_db(path: str | Path) -> int:
     """Bring a project database to the current schema; returns its version."""
     with transaction(path) as conn:
-        if conn.execute("PRAGMA user_version").fetchone()[0] == 0 and _table_exists(conn, "Project_Configuration"):
+        if conn.execute("PRAGMA user_version").fetchone()[0] == 0 and _table_exists(
+            conn, "Project_Configuration"
+        ):
             _upgrade_legacy_project(conn)
             return PROJECT_MIGRATIONS[-1].version
         return _apply(conn, PROJECT_MIGRATIONS)

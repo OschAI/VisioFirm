@@ -35,13 +35,15 @@ from sqlalchemy.types import DateTime
 # Explicit names let Alembic emit ALTER statements for constraints on every
 # dialect; without them SQLite produces unnamed constraints Alembic cannot
 # address later.
-metadata = MetaData(naming_convention={
-    "ix": "ix_%(table_name)s_%(column_0_N_name)s",
-    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-    "ck": "ck_%(table_name)s_%(constraint_name)s",
-    "fk": "fk_%(table_name)s_%(column_0_name)s",
-    "pk": "pk_%(table_name)s",
-})
+metadata = MetaData(
+    naming_convention={
+        "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_name)s",
+        "pk": "pk_%(table_name)s",
+    }
+)
 
 
 def _now() -> datetime:
@@ -53,7 +55,8 @@ _Timestamp = DateTime(timezone=True)
 
 
 users = Table(
-    "users", metadata,
+    "users",
+    metadata,
     Column("id", Integer, primary_key=True),
     Column("username", String(120), nullable=False, unique=True),
     Column("email", String(255), nullable=False, unique=True),
@@ -66,7 +69,8 @@ users = Table(
 )
 
 organisation = Table(
-    "organisation", metadata,
+    "organisation",
+    metadata,
     Column("id", Integer, primary_key=True),
     Column("name", String(120), nullable=False),
     Column("slug", String(64), nullable=False, unique=True),
@@ -77,7 +81,8 @@ organisation = Table(
 )
 
 membership = Table(
-    "membership", metadata,
+    "membership",
+    metadata,
     Column("org_id", Integer, ForeignKey("organisation.id", ondelete="CASCADE"), primary_key=True),
     Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
     Column("role", String(16), nullable=False),
@@ -87,7 +92,8 @@ membership = Table(
 )
 
 project = Table(
-    "project", metadata,
+    "project",
+    metadata,
     Column("id", Integer, primary_key=True),
     # ``folder`` is the directory under projects/ and the key every URL uses;
     # ``name`` is what the annotator typed and may differ after sanitising.
@@ -103,7 +109,8 @@ project = Table(
 )
 
 project_class = Table(
-    "project_class", metadata,
+    "project_class",
+    metadata,
     Column("id", Integer, primary_key=True),
     Column("project_id", Integer, ForeignKey("project.id", ondelete="CASCADE"), nullable=False),
     Column("name", String(255), nullable=False),
@@ -114,7 +121,8 @@ project_class = Table(
 )
 
 image = Table(
-    "image", metadata,
+    "image",
+    metadata,
     Column("id", Integer, primary_key=True),
     Column("project_id", Integer, ForeignKey("project.id", ondelete="CASCADE"), nullable=False),
     Column("path", Text, nullable=False),
@@ -129,7 +137,8 @@ image = Table(
 # nullable confidence: NULL means a person drew it. Two tables with identical
 # geometry forced every read, write and delete path to be written twice.
 annotation = Table(
-    "annotation", metadata,
+    "annotation",
+    metadata,
     Column("id", Integer, primary_key=True),
     Column("image_id", Integer, ForeignKey("image.id", ondelete="CASCADE"), nullable=False),
     Column("user_id", Integer),
@@ -152,7 +161,8 @@ annotation = Table(
 )
 
 video = Table(
-    "video", metadata,
+    "video",
+    metadata,
     Column("id", Integer, primary_key=True),
     Column("project_id", Integer, ForeignKey("project.id", ondelete="CASCADE"), nullable=False),
     Column("path", Text, nullable=False),
@@ -168,7 +178,8 @@ video = Table(
 # Frames reuse the image table through a virtual path (``<video>#<n>``) rather
 # than being extracted to disk, so annotating a video costs no storage.
 frame = Table(
-    "frame", metadata,
+    "frame",
+    metadata,
     Column("id", Integer, primary_key=True),
     Column("video_id", Integer, ForeignKey("video.id", ondelete="CASCADE"), nullable=False),
     Column("image_id", Integer, ForeignKey("image.id", ondelete="CASCADE"), nullable=False),
@@ -183,10 +194,10 @@ frame = Table(
 # disk beside the image -- a float32 array per image would be megabytes in the
 # database -- and these columns are what turn those integers back into metres.
 depth_map = Table(
-    "depth_map", metadata,
+    "depth_map",
+    metadata,
     Column("id", Integer, primary_key=True),
-    Column("image_id", Integer, ForeignKey("image.id", ondelete="CASCADE"),
-           nullable=False, unique=True),
+    Column("image_id", Integer, ForeignKey("image.id", ondelete="CASCADE"), nullable=False, unique=True),
     Column("path", Text, nullable=False),
     Column("model", String(120), nullable=False),
     Column("min_depth", Float, nullable=False),
@@ -203,6 +214,15 @@ depth_map = Table(
 )
 
 __all__ = [
-    "annotation", "depth_map", "frame", "image", "membership", "metadata", "organisation",
-    "project", "project_class", "users", "video",
+    "annotation",
+    "depth_map",
+    "frame",
+    "image",
+    "membership",
+    "metadata",
+    "organisation",
+    "project",
+    "project_class",
+    "users",
+    "video",
 ]

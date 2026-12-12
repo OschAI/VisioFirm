@@ -97,9 +97,7 @@ def test_the_vendored_licences_ship_with_the_code_they_cover() -> None:
 
 def test_every_directory_of_modules_is_a_package() -> None:
     missing = [
-        str(d.relative_to(ROOT))
-        for d in _directories_with_modules()
-        if not (d / "__init__.py").is_file()
+        str(d.relative_to(ROOT)) for d in _directories_with_modules() if not (d / "__init__.py").is_file()
     ]
     assert not missing, (
         f"these directories hold modules but no __init__.py, so setuptools will "

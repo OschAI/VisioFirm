@@ -301,11 +301,10 @@ from visiofirm import Client
 vf = Client("http://localhost:8000", api_key="...")
 project = vf.project("Forklifts")
 
-job = project.preannotate(mode="zero-shot", model="base",
-                          device="cuda", box_threshold=0.15)
-print(job.wait()["result"])        # blocks, raises if the job failed
+job = project.preannotate(mode="zero-shot", model="base", device="cuda", box_threshold=0.15)
+print(job.wait()["result"])  # blocks, raises if the job failed
 
-print(project.accept_predictions(min_confidence=0.5))   # {'accepted': 489}
+print(project.accept_predictions(min_confidence=0.5))  # {'accepted': 489}
 
 # What is left, image by image
 for image in project.images(annotated=False):

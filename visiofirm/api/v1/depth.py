@@ -42,9 +42,14 @@ MAX_POINTS = 600_000
 
 
 def _camera_out(intrinsics, *, inferred: bool) -> CameraOut:
-    return CameraOut(fx=intrinsics.fx, fy=intrinsics.fy,
-                     cx=intrinsics.cx, cy=intrinsics.cy,
-                     hfov_degrees=intrinsics.hfov_degrees, inferred=inferred)
+    return CameraOut(
+        fx=intrinsics.fx,
+        fy=intrinsics.fy,
+        cx=intrinsics.cx,
+        cy=intrinsics.cy,
+        hfov_degrees=intrinsics.hfov_degrees,
+        inferred=inferred,
+    )
 
 
 def _depth_out(name: str, repo, record) -> DepthOut:
@@ -60,17 +65,15 @@ def _depth_out(name: str, repo, record) -> DepthOut:
         width=record.width,
         height=record.height,
         url=media_url(repo.folder, "depth", Path(record.path).name),
-        preview_url=(f"/api/v1/projects/{quote(name)}/images/"
-                     f"{quote(filename)}/depth/preview?v={quote(record.model)}"),
+        preview_url=(
+            f"/api/v1/projects/{quote(name)}/images/{quote(filename)}/depth/preview?v={quote(record.model)}"
+        ),
         camera=_camera_out(inferred, inferred=True) if inferred else None,
     )
 
 
-@router.get("/depth/models", response_model=list[DepthModelOut],
-            summary="Depth models available")
-async def depth_models(
-    name: str, user: CurrentUser, repo: ReadableProject
-) -> list[DepthModelOut]:
+@router.get("/depth/models", response_model=list[DepthModelOut], summary="Depth models available")
+async def depth_models(name: str, user: CurrentUser, repo: ReadableProject) -> list[DepthModelOut]:
     """The catalogue, best first.
 
     The client needs more than the names: whether a model infers the camera
@@ -78,17 +81,19 @@ async def depth_models(
     """
     return [
         DepthModelOut(
-            name=spec.name, label=spec.label, backend=spec.backend,
+            name=spec.name,
+            label=spec.label,
+            backend=spec.backend,
             parameters_m=spec.parameters_m,
             predicts_intrinsics=spec.predicts_intrinsics,
-            note=spec.note, default=spec.name == DEFAULT_MODEL,
+            note=spec.note,
+            default=spec.name == DEFAULT_MODEL,
         )
         for spec in DEPTH_MODELS
     ]
 
 
-@router.post("/images/{filename}/depth", response_model=DepthOut,
-             summary="Estimate depth for one image")
+@router.post("/images/{filename}/depth", response_model=DepthOut, summary="Estimate depth for one image")
 def estimate_depth(
     name: str, filename: str, body: DepthRequest, user: CurrentUser, repo: ReadableProject
 ) -> DepthOut:
@@ -107,18 +112,17 @@ def estimate_depth(
 
     image = repo.require_image(str((repo.images_dir / filename).resolve()))
     _, record = estimate_for_image(
-        repo, image.path, model=body.model,
+        repo,
+        image.path,
+        model=body.model,
         device=None if body.device == "auto" else body.device,
         refresh=body.refresh,
     )
     return _depth_out(name, repo, record)
 
 
-@router.get("/images/{filename}/depth", response_model=DepthOut,
-            summary="An image's cached depth map")
-async def get_depth(
-    name: str, filename: str, user: CurrentUser, repo: ReadableProject
-) -> DepthOut:
+@router.get("/images/{filename}/depth", response_model=DepthOut, summary="An image's cached depth map")
+async def get_depth(name: str, filename: str, user: CurrentUser, repo: ReadableProject) -> DepthOut:
     image = repo.require_image(str((repo.images_dir / filename).resolve()))
     record = repo.depth_record(image.image_id)
     if record is None:
@@ -126,8 +130,7 @@ async def get_depth(
     return _depth_out(name, repo, record)
 
 
-@router.post("/images/{filename}/box3d", response_model=Box3DIn,
-             summary="Stand a 3D box in a 2D rectangle")
+@router.post("/images/{filename}/box3d", response_model=Box3DIn, summary="Stand a 3D box in a 2D rectangle")
 def lift_box(
     name: str, filename: str, body: LiftRequest, user: CurrentUser, repo: ReadableProject
 ) -> Box3DIn:
@@ -147,23 +150,25 @@ def lift_box(
     image = repo.require_image(str((repo.images_dir / filename).resolve()))
     if body.polygon is not None:
         box = lift_mask(
-            repo, image.path, body.polygon,
-            model=body.model, device=None if body.device == "auto" else body.device,
+            repo,
+            image.path,
+            body.polygon,
+            model=body.model,
+            device=None if body.device == "auto" else body.device,
         )
         return Box3DIn(**box.as_values())
     box = lift_rect(
-        repo, image.path,
+        repo,
+        image.path,
         BBox(x=body.x, y=body.y, width=body.width, height=body.height),
-        model=body.model, device=None if body.device == "auto" else body.device,
+        model=body.model,
+        device=None if body.device == "auto" else body.device,
     )
     return Box3DIn(**box.as_values())
 
 
-@router.get("/images/{filename}/depth/preview",
-            summary="The depth map as a colour image")
-def depth_preview(
-    name: str, filename: str, user: CurrentUser, repo: ReadableProject
-) -> Response:
+@router.get("/images/{filename}/depth/preview", summary="The depth map as a colour image")
+def depth_preview(name: str, filename: str, user: CurrentUser, repo: ReadableProject) -> Response:
     """The Depth view's image.
 
     The stored map is a 16-bit PNG, which a browser renders as a flat grey
@@ -197,13 +202,14 @@ def point_cloud(
     filename: str,
     user: CurrentUser,
     repo: ReadableProject,
-    stride: int = Query(default=2, ge=1, le=16,
-                        description="Sample every Nth pixel; 1 is every pixel."),
-    hfov: float | None = Query(default=None, ge=10, le=170,
-                               description="Override the field of view instead of using "
-                                           "the camera the depth backend inferred."),
-    max_depth: float | None = Query(default=None, gt=0,
-                                    description="Drop points beyond this many metres."),
+    stride: int = Query(default=2, ge=1, le=16, description="Sample every Nth pixel; 1 is every pixel."),
+    hfov: float | None = Query(
+        default=None,
+        ge=10,
+        le=170,
+        description="Override the field of view instead of using the camera the depth backend inferred.",
+    ),
+    max_depth: float | None = Query(default=None, gt=0, description="Drop points beyond this many metres."),
 ) -> Response:
     """A packed binary cloud: a 32-byte header, then positions, then colours.
 
@@ -216,7 +222,11 @@ def point_cloud(
     image = repo.require_image(str((repo.images_dir / filename).resolve()))
     stride = _stride_within_budget(image.width, image.height, stride)
     cloud = cloud_for_image(
-        repo, image.path, stride=stride, hfov_degrees=hfov, max_depth=max_depth,
+        repo,
+        image.path,
+        stride=stride,
+        hfov_degrees=hfov,
+        max_depth=max_depth,
     )
     return Response(
         content=pack(cloud),
@@ -242,12 +252,19 @@ def _stride_within_budget(width: int, height: int, wanted: int) -> int:
     return stride
 
 
-@router.get("/images/{filename}/camera", response_model=CameraOut,
-            summary="The camera a point cloud is unprojected with")
+@router.get(
+    "/images/{filename}/camera",
+    response_model=CameraOut,
+    summary="The camera a point cloud is unprojected with",
+)
 async def camera(
-    name: str, filename: str, user: CurrentUser, repo: ReadableProject,
-    hfov: float | None = Query(default=None, ge=10, le=170,
-                               description="Override the inferred field of view."),
+    name: str,
+    filename: str,
+    user: CurrentUser,
+    repo: ReadableProject,
+    hfov: float | None = Query(
+        default=None, ge=10, le=170, description="Override the inferred field of view."
+    ),
 ) -> CameraOut:
     """What the cloud was built with: the inferred camera, or an assumed one.
 
@@ -260,13 +277,21 @@ async def camera(
     record = repo.depth_record(image.image_id)
     inferred = stored_intrinsics(record) is not None if record else False
     intrinsics = intrinsics_for_image(
-        repo, image.image_id, image.width, image.height, hfov_degrees=hfov,
+        repo,
+        image.image_id,
+        image.width,
+        image.height,
+        hfov_degrees=hfov,
     )
     return _camera_out(intrinsics, inferred=inferred and hfov is None)
 
 
-@router.post("/depth", response_model=JobStatus, status_code=status.HTTP_202_ACCEPTED,
-             summary="Estimate depth for the whole project")
+@router.post(
+    "/depth",
+    response_model=JobStatus,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Estimate depth for the whole project",
+)
 async def estimate_all(
     name: str, body: DepthRequest, user: CurrentUser, repo: ReadableProject, jobs: Jobs
 ) -> JobStatus:
@@ -282,7 +307,9 @@ async def estimate_all(
             handle.progress(100.0 * index / max(1, len(pending)), Path(image.path).name)
             try:
                 estimate_for_image(
-                    repo, image.path, model=body.model,
+                    repo,
+                    image.path,
+                    model=body.model,
                     device=None if body.device == "auto" else body.device,
                     refresh=body.refresh,
                 )

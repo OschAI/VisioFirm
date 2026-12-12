@@ -37,8 +37,7 @@ def _project(root: Path, name: str, setup: SetupType, classes: list[str]) -> Pro
     # Folder names are unique across an install, because every project lives in
     # one directory; tests build several with the same display name.
     folder = f"{name}-{uuid.uuid4().hex[:8]}"
-    repo = ProjectRepository.create(root / folder, name=name, setup_type=setup,
-                                    org_id=ensure_organisation())
+    repo = ProjectRepository.create(root / folder, name=name, setup_type=setup, org_id=ensure_organisation())
     repo.add_classes(classes)
     repo.images_dir.mkdir(parents=True, exist_ok=True)
     entries = []
@@ -59,10 +58,14 @@ def _entries(repo: ProjectRepository, fmt: str, tmp_path: Path, **kwargs) -> dic
 @pytest.fixture
 def bbox_project(cache_dir: Path) -> ProjectRepository:
     repo = _project(cache_dir / "fidelity-bbox", "Bbox", SetupType.BOUNDING_BOX, ["car", "bus"])
-    repo.replace_annotations(repo.images()[0].image_id, [
-        Annotation(label="car", kind=AnnotationKind.RECT, box=BBox(10, 20, 40, 30)),
-        Annotation(label="bus", kind=AnnotationKind.RECT, box=BBox(60, 10, 20, 20)),
-    ], user_id=1)
+    repo.replace_annotations(
+        repo.images()[0].image_id,
+        [
+            Annotation(label="car", kind=AnnotationKind.RECT, box=BBox(10, 20, 40, 30)),
+            Annotation(label="bus", kind=AnnotationKind.RECT, box=BBox(60, 10, 20, 20)),
+        ],
+        user_id=1,
+    )
     return repo
 
 
@@ -111,9 +114,11 @@ def test_csv_header_and_rows(bbox_project, tmp_path):
 
 def test_oriented_box_corners_are_rotated_about_the_centre(cache_dir, tmp_path):
     repo = _project(cache_dir / "fidelity-obb", "Obb", SetupType.ORIENTED_BOUNDING_BOX, ["ship"])
-    repo.replace_annotations(repo.images()[0].image_id, [
-        Annotation(label="ship", kind=AnnotationKind.OBBOX, box=BBox(10, 10, 40, 20), rotation=90.0)
-    ], user_id=1)
+    repo.replace_annotations(
+        repo.images()[0].image_id,
+        [Annotation(label="ship", kind=AnnotationKind.OBBOX, box=BBox(10, 10, 40, 20), rotation=90.0)],
+        user_id=1,
+    )
 
     row = _entries(repo, "YOLO", tmp_path)["train/labels/im0.txt"].decode().split()
     assert row[0] == "0"
@@ -132,9 +137,11 @@ def test_oriented_box_corners_are_rotated_about_the_centre(cache_dir, tmp_path):
 def test_segmentation_polygon_survives_coco_and_mask(cache_dir, tmp_path):
     repo = _project(cache_dir / "fidelity-seg", "Seg", SetupType.SEGMENTATION, ["road"])
     points = [10, 10, 60, 10, 60, 50, 10, 50]
-    repo.replace_annotations(repo.images()[0].image_id, [
-        Annotation(label="road", kind=AnnotationKind.POLYGON, polygon=Polygon.from_flat(points))
-    ], user_id=1)
+    repo.replace_annotations(
+        repo.images()[0].image_id,
+        [Annotation(label="road", kind=AnnotationKind.POLYGON, polygon=Polygon.from_flat(points))],
+        user_id=1,
+    )
 
     coco = json.loads(_entries(repo, "COCO", tmp_path)["annotations/instances_train.json"])
     annotation = coco["annotations"][0]
@@ -154,10 +161,12 @@ def test_classification_csv_exports(cache_dir, tmp_path):
     passed where the splits mapping was expected."""
     repo = _project(cache_dir / "fidelity-cls", "Cls", SetupType.CLASSIFICATION, ["cat", "dog"])
     first, second = repo.images()[:2]
-    repo.replace_annotations(first.image_id, [Annotation(label="cat", kind=AnnotationKind.CLASSIFICATION)],
-                             user_id=1)
-    repo.replace_annotations(second.image_id, [Annotation(label="dog", kind=AnnotationKind.CLASSIFICATION)],
-                             user_id=1)
+    repo.replace_annotations(
+        first.image_id, [Annotation(label="cat", kind=AnnotationKind.CLASSIFICATION)], user_id=1
+    )
+    repo.replace_annotations(
+        second.image_id, [Annotation(label="dog", kind=AnnotationKind.CLASSIFICATION)], user_id=1
+    )
 
     rows = _entries(repo, "CSV", tmp_path)["annotation/train.csv"].decode().splitlines()
     assert rows[0] == "image_id,image_name,class_name"
@@ -168,8 +177,7 @@ def test_rejects_formats_a_geometry_cannot_express(bbox_project, cache_dir, tmp_
     with pytest.raises(ValidationFailed):
         VFExporter(project=bbox_project, path=str(tmp_path), format="NONSENSE")
 
-    obb = _project(cache_dir / "fidelity-obb-reject", "ObbReject",
-                   SetupType.ORIENTED_BOUNDING_BOX, ["ship"])
+    obb = _project(cache_dir / "fidelity-obb-reject", "ObbReject", SetupType.ORIENTED_BOUNDING_BOX, ["ship"])
     with pytest.raises(ValidationFailed):
         VFExporter(project=obb, path=str(tmp_path), format="COCO")
 
@@ -196,19 +204,28 @@ def test_exporter_accepts_a_repository(tmp_path) -> None:
     from visiofirm.db.repository import ProjectRepository
     from visiofirm.exporter import VFExporter
 
-    repo = ProjectRepository.create(tmp_path / f"Dup-{uuid.uuid4().hex[:8]}", name="Dup",
-                                    setup_type=SetupType.BOUNDING_BOX, org_id=ensure_organisation())
+    repo = ProjectRepository.create(
+        tmp_path / f"Dup-{uuid.uuid4().hex[:8]}",
+        name="Dup",
+        setup_type=SetupType.BOUNDING_BOX,
+        org_id=ensure_organisation(),
+    )
     repo.add_classes(["car"])
     exported = VFExporter(project=repo, path=str(tmp_path), format="COCO").repo
     assert exported.project_id == repo.project_id
+
 
 @pytest.fixture
 def video_project(cache_dir: Path) -> ProjectRepository:
     import cv2
 
     root = cache_dir / "fidelity-video"
-    repo = ProjectRepository.create(root / f"Vid-{uuid.uuid4().hex[:8]}", name="Vid",
-                                    setup_type=SetupType.VIDEO_SEGMENTATION, org_id=ensure_organisation())
+    repo = ProjectRepository.create(
+        root / f"Vid-{uuid.uuid4().hex[:8]}",
+        name="Vid",
+        setup_type=SetupType.VIDEO_SEGMENTATION,
+        org_id=ensure_organisation(),
+    )
     repo.add_classes(["road"])
     repo.videos_dir.mkdir(parents=True, exist_ok=True)
     path = repo.videos_dir / "clip.mp4"
@@ -221,10 +238,17 @@ def video_project(cache_dir: Path) -> ProjectRepository:
     video_id = repo.add_video(VideoRecord(0, str(path.resolve()), "clip.mp4", 1.0, 10.0, 10, WIDTH, HEIGHT))
     repo.register_frames(video_id, target_fps=5.0)
     for frame in (2, 4):
-        repo.replace_annotations(repo.frame_image_id(video_id, frame), [
-            Annotation(label="road", kind=AnnotationKind.POLYGON,
-                       polygon=Polygon.from_flat([5, 5, 50, 5, 50, 40, 5, 40]))
-        ], user_id=1)
+        repo.replace_annotations(
+            repo.frame_image_id(video_id, frame),
+            [
+                Annotation(
+                    label="road",
+                    kind=AnnotationKind.POLYGON,
+                    polygon=Polygon.from_flat([5, 5, 50, 5, 50, 40, 5, 40]),
+                )
+            ],
+            user_id=1,
+        )
     return repo
 
 

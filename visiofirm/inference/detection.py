@@ -78,14 +78,10 @@ class GroundingDinoDetector:
         try:
             self._processor = AutoProcessor.from_pretrained(model_id)
             self._model = (
-                GroundingDinoForObjectDetection.from_pretrained(model_id)
-                .to(self.policy.torch_device)
-                .eval()
+                GroundingDinoForObjectDetection.from_pretrained(model_id).to(self.policy.torch_device).eval()
             )
         except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
-            raise InferenceFailed(
-                "Could not load Grounding DINO", model=model_id, cause=str(exc)
-            ) from exc
+            raise InferenceFailed("Could not load Grounding DINO", model=model_id, cause=str(exc)) from exc
         logger.info("Grounding DINO %s ready on %s", model_id, self.policy.describe())
 
     def detect(
@@ -106,9 +102,9 @@ class GroundingDinoDetector:
 
         for start in range(0, len(requested), CLASSES_PER_CAPTION):
             batch = requested[start : start + CLASSES_PER_CAPTION]
-            inputs = self._processor(
-                images=image, text=_caption(batch), return_tensors="pt"
-            ).to(self.policy.torch_device)
+            inputs = self._processor(images=image, text=_caption(batch), return_tensors="pt").to(
+                self.policy.torch_device
+            )
 
             try:
                 with self.policy.inference():

@@ -91,10 +91,17 @@ def estimate_for_image(
 
     camera = depth.intrinsics
     saved = repo.save_depth(
-        record.image_id, path=str(target), model=model,
-        min_depth=low, max_depth=high, width=depth.width, height=depth.height,
-        fx=camera.fx if camera else None, fy=camera.fy if camera else None,
-        cx=camera.cx if camera else None, cy=camera.cy if camera else None,
+        record.image_id,
+        path=str(target),
+        model=model,
+        min_depth=low,
+        max_depth=high,
+        width=depth.width,
+        height=depth.height,
+        fx=camera.fx if camera else None,
+        fy=camera.fy if camera else None,
+        cx=camera.cx if camera else None,
+        cy=camera.cy if camera else None,
     )
     logger.info("Depth for %s: %.2f-%.2f m", Path(image_path).name, low, high)
     return depth, saved
@@ -110,8 +117,9 @@ def load_cached(record: DepthRecord) -> DepthMap | None:
     except (OSError, UnidentifiedImageError):
         logger.warning("Depth map missing from disk, re-estimating: %s", record.path)
         return None
-    return DepthMap.from_png16(raw, record.min_depth, record.max_depth, record.model,
-                               intrinsics=stored_intrinsics(record))
+    return DepthMap.from_png16(
+        raw, record.min_depth, record.max_depth, record.model, intrinsics=stored_intrinsics(record)
+    )
 
 
 def stored_intrinsics(record: DepthRecord) -> Intrinsics | None:
@@ -122,8 +130,12 @@ def stored_intrinsics(record: DepthRecord) -> Intrinsics | None:
 
 
 def intrinsics_for_image(
-    repo: ProjectRepository, image_id: int, width: int, height: int,
-    *, hfov_degrees: float | None = None,
+    repo: ProjectRepository,
+    image_id: int,
+    width: int,
+    height: int,
+    *,
+    hfov_degrees: float | None = None,
 ) -> Intrinsics:
     """The camera to unproject this image with.
 
@@ -170,15 +182,14 @@ def cloud_for_image(
     if colours.shape[:2] != depth.data.shape:
         raise InferenceFailed(
             "Cached depth map no longer matches the image",
-            image=colours.shape[:2], depth=depth.data.shape,
+            image=colours.shape[:2],
+            depth=depth.data.shape,
         )
 
     if hfov_degrees is not None:
         intrinsics = Intrinsics.assumed(depth.width, depth.height, hfov_degrees)
     else:
-        intrinsics = depth.intrinsics or Intrinsics.assumed(
-            depth.width, depth.height, DEFAULT_HFOV_DEGREES
-        )
+        intrinsics = depth.intrinsics or Intrinsics.assumed(depth.width, depth.height, DEFAULT_HFOV_DEGREES)
     points, rgb = depth.unproject(colours, intrinsics, stride=stride, max_depth=max_depth)
     return Cloud(points=points, colours=rgb, intrinsics=intrinsics)
 
@@ -228,10 +239,10 @@ def colourise(depth: DepthMap) -> np.ndarray:
     scaled = np.clip((inverse - near) / max(float(far - near), 1e-6), 0.0, 1.0)
 
     stops = np.array([anchor[0] for anchor in TURBO_ANCHORS], dtype=np.float32)
-    rgb = np.stack([
-        np.interp(scaled, stops, [anchor[channel] for anchor in TURBO_ANCHORS])
-        for channel in (1, 2, 3)
-    ], axis=-1).astype(np.uint8)
+    rgb = np.stack(
+        [np.interp(scaled, stops, [anchor[channel] for anchor in TURBO_ANCHORS]) for channel in (1, 2, 3)],
+        axis=-1,
+    ).astype(np.uint8)
     rgb[~valid] = NO_ESTIMATE
     return rgb
 
@@ -276,18 +287,17 @@ def lift_rect(
     right = min(depth.width, int(rect.x + rect.width))
     bottom = min(depth.height, int(rect.y + rect.height))
     if right - left < 2 or bottom - top < 2:
-        raise ValidationFailed("Box is too small to measure", width=right - left,
-                               height=bottom - top)
+        raise ValidationFailed("Box is too small to measure", width=right - left, height=bottom - top)
 
     patch = depth.data[top:bottom, left:right]
     usable = patch[np.isfinite(patch) & (patch > 0)]
     if usable.size < 4:
         raise InferenceFailed(
-            "The depth map has no estimate inside that box", image=Path(image_path).name,
+            "The depth map has no estimate inside that box",
+            image=Path(image_path).name,
         )
 
-    intrinsics = depth.intrinsics or Intrinsics.assumed(
-        depth.width, depth.height, DEFAULT_HFOV_DEGREES)
+    intrinsics = depth.intrinsics or Intrinsics.assumed(depth.width, depth.height, DEFAULT_HFOV_DEGREES)
     distance = float(np.median(usable))
 
     # What the rectangle subtends at that distance is the object's size.
@@ -301,14 +311,11 @@ def lift_rect(
     # edges of a box drawn round a person catch the street metres behind them,
     # and taking the spread over the whole box made that person 5.8 m deep.
     core = patch[
-        int(patch.shape[0] * 0.25):int(patch.shape[0] * 0.75) or None,
-        int(patch.shape[1] * 0.25):int(patch.shape[1] * 0.75) or None,
+        int(patch.shape[0] * 0.25) : int(patch.shape[0] * 0.75) or None,
+        int(patch.shape[1] * 0.25) : int(patch.shape[1] * 0.75) or None,
     ]
     middle = core[np.isfinite(core) & (core > 0)]
-    spread = (
-        float(np.percentile(middle, 80) - np.percentile(middle, 20))
-        if middle.size >= 4 else 0.0
-    )
+    spread = float(np.percentile(middle, 80) - np.percentile(middle, 20)) if middle.size >= 4 else 0.0
     # Clamped twice. Against the object's own width, because a single view
     # cannot tell a lorry from a car boot; and against the distance, because
     # perspective magnifies the near face by cz / (cz - length/2) -- let the
@@ -324,11 +331,12 @@ def lift_rect(
         cx=(centre_column - intrinsics.cx) * distance / intrinsics.fx,
         cy=(centre_row - intrinsics.cy) * distance / intrinsics.fy,
         cz=distance,
-        length=max(length, 0.1), width=max(width, 0.1), height=max(height, 0.1),
+        length=max(length, 0.1),
+        width=max(width, 0.1),
+        height=max(height, 0.1),
         yaw=0.0,
     )
-    return fit_to_silhouette(box, (left, top, right, bottom), intrinsics,
-                             (depth.width, depth.height))
+    return fit_to_silhouette(box, (left, top, right, bottom), intrinsics, (depth.width, depth.height))
 
 
 # How far round the vertical the footprint search steps, in degrees. One
@@ -372,8 +380,7 @@ def fit_box(points: np.ndarray) -> Box3D:
     points = np.asarray(points, dtype=np.float64)
     points = points[np.isfinite(points).all(axis=1)]
     if len(points) < 8:
-        raise InferenceFailed("Too few depth points on the object to fit a box",
-                              points=len(points))
+        raise InferenceFailed("Too few depth points on the object to fit a box", points=len(points))
     if len(points) > FIT_POINT_BUDGET:
         chosen = np.random.default_rng(0).choice(len(points), FIT_POINT_BUDGET, replace=False)
         points = points[chosen]
@@ -427,9 +434,13 @@ def fit_box(points: np.ndarray) -> Box3D:
     yaw = float((yaw + np.pi) % (2 * np.pi) - np.pi)
 
     return Box3D(
-        cx=float(centre[0]), cy=float((top + bottom) / 2), cz=float(centre[1]),
-        length=max(float(length), 0.05), width=max(float(width), 0.05),
-        height=max(float(bottom - top), 0.05), yaw=yaw,
+        cx=float(centre[0]),
+        cy=float((top + bottom) / 2),
+        cz=float(centre[1]),
+        length=max(float(length), 0.05),
+        width=max(float(width), 0.05),
+        height=max(float(bottom - top), 0.05),
+        yaw=yaw,
     )
 
 
@@ -477,8 +488,7 @@ def _largest(fits: Callable[[float], bool], low: float, high: float) -> float | 
     return low
 
 
-def fit_to_silhouette(box: Box3D, silhouette: Bounds, intrinsics: Intrinsics,
-                      size: tuple[int, int]) -> Box3D:
+def fit_to_silhouette(box: Box3D, silhouette: Bounds, intrinsics: Intrinsics, size: tuple[int, int]) -> Box3D:
     """Hold a box to its object's outline on the photograph, and to the image.
 
     One photograph measures an object across the image well and along the
@@ -502,18 +512,28 @@ def fit_to_silhouette(box: Box3D, silhouette: Bounds, intrinsics: Intrinsics,
     left, top, right, bottom = silhouette
     margin_x = SILHOUETTE_MARGIN * (right - left) + SILHOUETTE_PIXELS
     margin_y = SILHOUETTE_MARGIN * (bottom - top) + SILHOUETTE_PIXELS
-    allowed = (max(0.0, left - margin_x), max(0.0, top - margin_y),
-               min(float(size[0]), right + margin_x), min(float(size[1]), bottom + margin_y))
+    allowed = (
+        max(0.0, left - margin_x),
+        max(0.0, top - margin_y),
+        min(float(size[0]), right + margin_x),
+        min(float(size[1]), bottom + margin_y),
+    )
 
     def fits(candidate: Box3D) -> bool:
         bounds = projected_bounds(candidate, intrinsics)
         return bounds is not None and (
-            bounds[0] >= allowed[0] - 0.5 and bounds[1] >= allowed[1] - 0.5
-            and bounds[2] <= allowed[2] + 0.5 and bounds[3] <= allowed[3] + 0.5)
+            bounds[0] >= allowed[0] - 0.5
+            and bounds[1] >= allowed[1] - 0.5
+            and bounds[2] <= allowed[2] + 0.5
+            and bounds[3] <= allowed[3] + 0.5
+        )
 
     def moved(candidate: Box3D, du: float, dv: float) -> Box3D:
-        return replace(candidate, cx=candidate.cx + du * candidate.cz / intrinsics.fx,
-                       cy=candidate.cy + dv * candidate.cz / intrinsics.fy)
+        return replace(
+            candidate,
+            cx=candidate.cx + du * candidate.cz / intrinsics.fx,
+            cy=candidate.cy + dv * candidate.cz / intrinsics.fy,
+        )
 
     def centred(candidate: Box3D) -> Box3D:
         """Slid onto the silhouette's centre, then inside the allowed area if it fits there."""
@@ -535,8 +555,11 @@ def fit_to_silhouette(box: Box3D, silhouette: Bounds, intrinsics: Intrinsics,
                 return 0.0
             return max(0.0, lo_allowed - low) - max(0.0, high - hi_allowed)
 
-        return moved(candidate, push(bounds[0], bounds[2], allowed[0], allowed[2]),
-                     push(bounds[1], bounds[3], allowed[1], allowed[3]))
+        return moved(
+            candidate,
+            push(bounds[0], bounds[2], allowed[0], allowed[2]),
+            push(bounds[1], bounds[3], allowed[1], allowed[3]),
+        )
 
     # Which ground side runs along the line of sight: the rotation's columns
     # are the box's width, height and length directions.
@@ -563,9 +586,14 @@ def fit_to_silhouette(box: Box3D, silhouette: Bounds, intrinsics: Intrinsics,
     box = with_depth(box, floor)
 
     def scaled(t: float) -> Box3D:
-        return centred(replace(box, length=max(box.length * t, SILHOUETTE_FLOOR),
-                               width=max(box.width * t, SILHOUETTE_FLOOR),
-                               height=max(box.height * t, SILHOUETTE_FLOOR)))
+        return centred(
+            replace(
+                box,
+                length=max(box.length * t, SILHOUETTE_FLOOR),
+                width=max(box.width * t, SILHOUETTE_FLOOR),
+                height=max(box.height * t, SILHOUETTE_FLOOR),
+            )
+        )
 
     smallest = min(1.0, SILHOUETTE_FLOOR / max(min(box.length, box.width, box.height), 1e-9))
     return scaled(_largest(lambda t: fits(scaled(t)), smallest, 1.0) or smallest)
@@ -632,29 +660,33 @@ def lift_object(
     z = depth.data
     usable = mask & np.isfinite(z) & (z > 0)
     if usable.sum() < 8:
-        raise InferenceFailed("The depth map has no estimate on that object",
-                              image=Path(image_path).name)
+        raise InferenceFailed("The depth map has no estimate on that object", image=Path(image_path).name)
     values = z[usable]
     median = float(np.median(values))
     spread = 1.4826 * float(np.median(np.abs(values - median)))
     usable &= np.abs(z - median) <= max(4.0 * spread, 0.05 * median)
 
-    intrinsics = depth.intrinsics or Intrinsics.assumed(
-        depth.width, depth.height, DEFAULT_HFOV_DEGREES)
+    intrinsics = depth.intrinsics or Intrinsics.assumed(depth.width, depth.height, DEFAULT_HFOV_DEGREES)
     rows, columns = np.nonzero(usable)
     distances = z[rows, columns].astype(np.float64)
-    points = np.stack((
-        (columns - intrinsics.cx) * distances / intrinsics.fx,
-        (rows - intrinsics.cy) * distances / intrinsics.fy,
-        distances,
-    ), axis=1)
+    points = np.stack(
+        (
+            (columns - intrinsics.cx) * distances / intrinsics.fx,
+            (rows - intrinsics.cy) * distances / intrinsics.fy,
+            distances,
+        ),
+        axis=1,
+    )
     # The silhouette is the whole mask, not the eroded, filtered pixels the
     # depth came from: it is what the annotator sees the object cover.
     outline_rows, outline_columns = np.nonzero(np.asarray(canvas) > 0)
-    silhouette = (float(outline_columns.min()), float(outline_rows.min()),
-                  float(outline_columns.max() + 1), float(outline_rows.max() + 1))
-    return fit_to_silhouette(fit_box(points), silhouette, intrinsics,
-                             (depth.width, depth.height))
+    silhouette = (
+        float(outline_columns.min()),
+        float(outline_rows.min()),
+        float(outline_columns.max() + 1),
+        float(outline_rows.max() + 1),
+    )
+    return fit_to_silhouette(fit_box(points), silhouette, intrinsics, (depth.width, depth.height))
 
 
 def pack(cloud: Cloud) -> bytes:
@@ -668,15 +700,20 @@ def pack(cloud: Cloud) -> bytes:
 
     header = struct.pack(
         "<4sIIffff",
-        b"VFPC",                       # magic, so a stale response fails loudly
-        1,                             # layout version
+        b"VFPC",  # magic, so a stale response fails loudly
+        1,  # layout version
         len(cloud),
-        cloud.intrinsics.fx, cloud.intrinsics.fy,
-        cloud.intrinsics.cx, cloud.intrinsics.cy,
+        cloud.intrinsics.fx,
+        cloud.intrinsics.fy,
+        cloud.intrinsics.cx,
+        cloud.intrinsics.cy,
     )
     padding = b"\x00" * (32 - len(header))
-    return b"".join((
-        header, padding,
-        np.ascontiguousarray(cloud.points, dtype="<f4").tobytes(),
-        np.ascontiguousarray(cloud.colours, dtype=np.uint8).tobytes(),
-    ))
+    return b"".join(
+        (
+            header,
+            padding,
+            np.ascontiguousarray(cloud.points, dtype="<f4").tobytes(),
+            np.ascontiguousarray(cloud.colours, dtype=np.uint8).tobytes(),
+        )
+    )

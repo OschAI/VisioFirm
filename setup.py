@@ -66,29 +66,34 @@ DOCS_REQUIRES = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 DEV_REQUIRES = ["pytest>=8.0", "httpx>=0.27", "ruff>=0.8"] + DOCS_REQUIRES
 
 
-with open('README.md', encoding='utf-8') as f:
+with open("README.md", encoding="utf-8") as f:
     long_description = f.read()
 
 setup(
-    name='visiofirm',
+    name="visiofirm",
     # No version here: setuptools_scm derives it from the git tag. See
     # [tool.setuptools_scm] in pyproject.toml.
-    author='Safouane El Ghazouali',
-    author_email='safouane.elghazouali@gmail.com',
-    description='Fast almost fully automated image annotation tool for computer vision tasks detection, oriented bounding boxes and segmentation.',
+    author="Safouane El Ghazouali",
+    author_email="safouane.elghazouali@gmail.com",
+    description="Fast almost fully automated image annotation tool for computer vision tasks detection, oriented bounding boxes and segmentation.",
     long_description=long_description,
-    long_description_content_type='text/markdown',
-    url='https://github.com/OschAI/VisioFirm',
+    long_description_content_type="text/markdown",
+    url="https://github.com/OschAI/VisioFirm",
     packages=find_packages(),
     include_package_data=True,
     # Alembic looks these up on disk at runtime; they are not imported, so
     # find_packages() would not carry them into the wheel on its own.
-    package_data={"visiofirm": ["db/migrations/*.py", "db/migrations/*.mako",
-                                "db/migrations/versions/*.py",
-                                # Apache 2.0 requires the notice to travel with
-                                # the vendored DINOv2 and MoGe code.
-                                "inference/moge/VENDOR.md",
-                                "inference/moge/vendor/LICENSE"]},
+    package_data={
+        "visiofirm": [
+            "db/migrations/*.py",
+            "db/migrations/*.mako",
+            "db/migrations/versions/*.py",
+            # Apache 2.0 requires the notice to travel with
+            # the vendored DINOv2 and MoGe code.
+            "inference/moge/VENDOR.md",
+            "inference/moge/vendor/LICENSE",
+        ]
+    },
     # Platform: the API, the UI and storage.  No torch -- roughly 120 MB of
     # dependencies rather than 1.9 GB, so a server that only serves annotation
     # work does not carry a machine-learning stack it never calls.
@@ -103,14 +108,14 @@ setup(
         "all": INFERENCE_REQUIRES + PLOTS_REQUIRES + QUEUE_REQUIRES + POSTGRES_REQUIRES,
     },
     entry_points={
-        'console_scripts': [
-            'visiofirm = visiofirm.cli:main',
+        "console_scripts": [
+            "visiofirm = visiofirm.cli:main",
         ]
     },
     classifiers=[
-        'Programming Language :: Python :: 3',
-        'License :: OSI Approved :: Apache Software License',
-        'Operating System :: OS Independent',
+        "Programming Language :: Python :: 3",
+        "License :: OSI Approved :: Apache Software License",
+        "Operating System :: OS Independent",
     ],
-    python_requires='>=3.11',
+    python_requires=">=3.11",
 )

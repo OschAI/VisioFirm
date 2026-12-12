@@ -84,9 +84,7 @@ class UploadArea:
         if not safe:
             raise ValidationFailed("Malformed filename", filename=(filename or "")[:80])
         if len(safe.encode("utf-8")) > MAX_FILENAME_BYTES:
-            raise ValidationFailed(
-                "Filename is too long", limit_bytes=MAX_FILENAME_BYTES, given=len(safe)
-            )
+            raise ValidationFailed("Filename is too long", limit_bytes=MAX_FILENAME_BYTES, given=len(safe))
         return self.path / safe
 
     def files(self) -> dict[str, int]:
@@ -124,8 +122,7 @@ def sweep_stale_uploads() -> int:
     return removed
 
 
-@router.post("", response_model=UploadCreated, status_code=status.HTTP_201_CREATED,
-             summary="Start an upload")
+@router.post("", response_model=UploadCreated, status_code=status.HTTP_201_CREATED, summary="Start an upload")
 async def start_upload(user: CurrentUser) -> UploadCreated:
     sweep_stale_uploads()
     return UploadCreated(upload_id=UploadArea.create().upload_id)
@@ -196,8 +193,11 @@ async def upload_status(upload_id: str, user: CurrentUser) -> UploadStatus:
     return UploadStatus(upload_id=upload_id, files=area.files(), pending_chunks=area.pending())
 
 
-@router.get("/{upload_id}/annotations", response_model=AnnotationSummary,
-            summary="Preview the annotation files in an upload")
+@router.get(
+    "/{upload_id}/annotations",
+    response_model=AnnotationSummary,
+    summary="Preview the annotation files in an upload",
+)
 async def inspect_annotations(
     upload_id: str,
     user: CurrentUser,

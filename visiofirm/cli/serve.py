@@ -40,7 +40,6 @@ def _url(host: str, port: int) -> str:
     return f"http://{'localhost' if local else host}:{port}"
 
 
-
 def free_port(start: int, host: str) -> int:
     """First free port at or above ``start``."""
     for port in range(start, 65536):
@@ -55,14 +54,19 @@ def free_port(start: int, host: str) -> int:
 
 def add_serve_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--host", help="Bind address (default: from settings, 127.0.0.1).")
-    parser.add_argument("--port", type=int, help="Port (default: from settings, else the first free from 8000).")
+    parser.add_argument(
+        "--port", type=int, help="Port (default: from settings, else the first free from 8000)."
+    )
     parser.add_argument("--no-browser", action="store_true", help="Do not open a browser window.")
     parser.add_argument(
-        "--log-level", choices=["critical", "error", "warning", "info", "debug"],
+        "--log-level",
+        choices=["critical", "error", "warning", "info", "debug"],
         help="uvicorn log level (default: info).",
     )
     parser.add_argument(
-        "-i", "--interactive", action="store_true",
+        "-i",
+        "--interactive",
+        action="store_true",
         help="Ask for the address, port and browser behaviour before starting.",
     )
 
@@ -85,8 +89,7 @@ def serve(args: argparse.Namespace) -> int:
         open_browser = console.confirm("Open a browser window", default=open_browser)
 
     port = port or free_port(8000, host)
-    return run(host=host, port=port, open_browser=open_browser,
-               log_level=args.log_level or "info")
+    return run(host=host, port=port, open_browser=open_browser, log_level=args.log_level or "info")
 
 
 def run(

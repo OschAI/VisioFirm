@@ -86,7 +86,8 @@ def test_intrinsics_broadcast_a_scalar_principal_point_over_a_batch() -> None:
 def test_unprojection_inverts_the_intrinsics_it_was_given() -> None:
     depth = torch.full((1, 6, 8), 3.0)
     camera = shim.pt.intrinsics_from_focal_center(
-        torch.tensor([1.2]), torch.tensor([1.2]), torch.tensor(0.5), torch.tensor(0.5))
+        torch.tensor([1.2]), torch.tensor([1.2]), torch.tensor(0.5), torch.tensor(0.5)
+    )
     points = shim.pt.depth_map_to_point_map(depth, camera)
 
     assert points.shape == (1, 6, 8, 3)
@@ -111,19 +112,27 @@ def test_every_shimmed_function_matches_utils3d() -> None:
 
     checks: list[tuple[str, torch.Tensor, torch.Tensor]] = [
         ("uv_map", shim.pt.uv_map((7, 5)), utils3d_moge.pt.uv_map((7, 5))),
-        ("pixel_coord_map",
-         shim.pt.pixel_coord_map((7, 5)), utils3d_moge.pt.pixel_coord_map((7, 5))),
-        ("sliding_window keyword",
-         shim.pt.sliding_window(window_input, window_size=3, stride=1, dim=(-2, -1)),
-         utils3d_moge.pt.sliding_window(window_input, window_size=3, stride=1, dim=(-2, -1))),
-        ("sliding_window positional",
-         shim.pt.sliding_window(grid_input, (3, 5), 1, dim=(0, 1)),
-         utils3d_moge.pt.sliding_window(grid_input, (3, 5), 1, dim=(0, 1))),
-        ("intrinsics_from_focal_center",
-         camera, utils3d_moge.pt.intrinsics_from_focal_center(focal, focal, centre, centre)),
-        ("depth_map_to_point_map",
-         shim.pt.depth_map_to_point_map(depth, camera),
-         utils3d_moge.pt.depth_map_to_point_map(depth, intrinsics=camera)),
+        ("pixel_coord_map", shim.pt.pixel_coord_map((7, 5)), utils3d_moge.pt.pixel_coord_map((7, 5))),
+        (
+            "sliding_window keyword",
+            shim.pt.sliding_window(window_input, window_size=3, stride=1, dim=(-2, -1)),
+            utils3d_moge.pt.sliding_window(window_input, window_size=3, stride=1, dim=(-2, -1)),
+        ),
+        (
+            "sliding_window positional",
+            shim.pt.sliding_window(grid_input, (3, 5), 1, dim=(0, 1)),
+            utils3d_moge.pt.sliding_window(grid_input, (3, 5), 1, dim=(0, 1)),
+        ),
+        (
+            "intrinsics_from_focal_center",
+            camera,
+            utils3d_moge.pt.intrinsics_from_focal_center(focal, focal, centre, centre),
+        ),
+        (
+            "depth_map_to_point_map",
+            shim.pt.depth_map_to_point_map(depth, camera),
+            utils3d_moge.pt.depth_map_to_point_map(depth, intrinsics=camera),
+        ),
     ]
     for label, mine, theirs in checks:
         assert mine.shape == theirs.shape, label
@@ -131,8 +140,10 @@ def test_every_shimmed_function_matches_utils3d() -> None:
 
 
 # --------------------------------------------------------------- the real thing
-@pytest.mark.skipif(os.environ.get("VISIOFIRM_TEST_DEPTH") != "1",
-                    reason="set VISIOFIRM_TEST_DEPTH=1 to download ~140 MB and run the model")
+@pytest.mark.skipif(
+    os.environ.get("VISIOFIRM_TEST_DEPTH") != "1",
+    reason="set VISIOFIRM_TEST_DEPTH=1 to download ~140 MB and run the model",
+)
 def test_moge_returns_metric_depth_and_a_camera() -> None:
     """The claim the 3D feature rests on: metres, not disparity."""
     import numpy as np

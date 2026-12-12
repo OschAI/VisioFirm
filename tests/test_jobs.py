@@ -118,6 +118,7 @@ def test_find_returns_the_latest_job_for_a_key(backend):
 
 # ------------------------------------------------------------- task registry
 
+
 def test_shipped_tasks_are_registered():
     """A worker can only run kinds that have a handler."""
     import visiofirm.services.tasks  # noqa: F401 - registration side effect
@@ -146,6 +147,7 @@ def test_submission_without_work_or_payload_is_rejected(backend):
 
 
 # -------------------------------------------------------------------- config
+
 
 def test_backend_selection_falls_back_when_redis_is_unreachable(monkeypatch):
     """A platform that cannot reach Redis still serves, in-process."""

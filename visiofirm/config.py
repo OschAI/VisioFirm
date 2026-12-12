@@ -88,10 +88,13 @@ class Settings(BaseSettings):
     port: int = Field(default=0, ge=0, le=65535, description="0 picks the first free port from 8000.")
     secret_key: SecretStr | None = Field(default=None, description="Omit to use a generated, persisted key.")
     token_ttl_days: int = Field(default=15, gt=0)
-    secure_cookies: bool = Field(default=False, description="Set behind TLS so cookies carry the Secure flag.")
+    secure_cookies: bool = Field(
+        default=False, description="Set behind TLS so cookies carry the Secure flag."
+    )
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
     media_max_age: int = Field(
-        default=3600, ge=0,
+        default=3600,
+        ge=0,
         description="Cache-Control max-age for project media, in seconds.",
     )
     media_accel_prefix: str | None = Field(
@@ -108,7 +111,9 @@ class Settings(BaseSettings):
         default="inprocess",
         description="'inprocess' runs jobs in the web process; 'redis' hands them to visiofirm worker.",
     )
-    redis_url: str = Field(default="redis://localhost:6379/0", description="Used when job_backend is 'redis'.")
+    redis_url: str = Field(
+        default="redis://localhost:6379/0", description="Used when job_backend is 'redis'."
+    )
     job_workers: int = Field(default=2, ge=1, description="In-process job threads.")
     job_history: int = Field(default=100, ge=1, description="Finished jobs kept in memory.")
     job_history_seconds: int = Field(default=3600, ge=60, description="How long Redis keeps a finished job.")
@@ -116,7 +121,9 @@ class Settings(BaseSettings):
     # --- inference --------------------------------------------------------
     device: DevicePreference = "auto"
     batch_size: int = Field(default=0, ge=0, description="0 selects a per-device default.")
-    detector_image_size: int = Field(default=800, ge=320, description="Long-edge resize for open-vocabulary detection.")
+    detector_image_size: int = Field(
+        default=800, ge=320, description="Long-edge resize for open-vocabulary detection."
+    )
     torch_threads: int = Field(default=0, ge=0, description="0 keeps the PyTorch default.")
 
     # --- directory layout -------------------------------------------------
@@ -164,7 +171,13 @@ class Settings(BaseSettings):
 
     def ensure_layout(self) -> None:
         """Create the directory tree. Safe to call repeatedly."""
-        for directory in (self.cache_dir, self.projects_dir, self.weights_dir, self.tmp_dir, self.uploads_dir):
+        for directory in (
+            self.cache_dir,
+            self.projects_dir,
+            self.weights_dir,
+            self.tmp_dir,
+            self.uploads_dir,
+        ):
             directory.mkdir(parents=True, exist_ok=True)
 
     def resolve_secret_key(self) -> str:
@@ -206,6 +219,7 @@ def get_settings() -> Settings:
 # port lands, together with the ``migrate_layout`` step that moves project
 # folders under ``projects/``.
 # ---------------------------------------------------------------------------
+
 
 def get_cache_folder() -> str:
     """Deprecated: use ``get_settings().cache_dir``.

@@ -42,18 +42,28 @@ def kitti_line(annotation: Annotation) -> str:
         raise ValidationFailed("Annotation carries no 3D box", label=annotation.label)
     flat = annotation.box
     left, top, right, bottom = flat.xyxy if flat else (0.0, 0.0, 0.0, 0.0)
-    return " ".join(str(value) for value in (
-        annotation.label.replace(" ", "_"),
-        0.0,              # truncated
-        0,                # occluded
-        round(UNSET, 2),  # alpha: the observation angle, which we do not compute
-        round(left, 2), round(top, 2), round(right, 2), round(bottom, 2),
-        # height, width, length -- KITTI's order, not ours.
-        round(box.height, 3), round(box.width, 3), round(box.length, 3),
-        # The bottom face, not the centre; +y is down, so the base is below it.
-        round(box.cx, 3), round(box.cy + box.height / 2, 3), round(box.cz, 3),
-        round(box.yaw, 4),
-    ))
+    return " ".join(
+        str(value)
+        for value in (
+            annotation.label.replace(" ", "_"),
+            0.0,  # truncated
+            0,  # occluded
+            round(UNSET, 2),  # alpha: the observation angle, which we do not compute
+            round(left, 2),
+            round(top, 2),
+            round(right, 2),
+            round(bottom, 2),
+            # height, width, length -- KITTI's order, not ours.
+            round(box.height, 3),
+            round(box.width, 3),
+            round(box.length, 3),
+            # The bottom face, not the centre; +y is down, so the base is below it.
+            round(box.cx, 3),
+            round(box.cy + box.height / 2, 3),
+            round(box.cz, 3),
+            round(box.yaw, 4),
+        )
+    )
 
 
 def kitti_to_box(line: str) -> Box3D:
@@ -61,8 +71,9 @@ def kitti_to_box(line: str) -> Box3D:
     fields = line.split()
     height, width, length = (float(v) for v in fields[8:11])
     cx, base_y, cz = (float(v) for v in fields[11:14])
-    return Box3D(cx=cx, cy=base_y - height / 2, cz=cz,
-                 length=length, width=width, height=height, yaw=float(fields[14]))
+    return Box3D(
+        cx=cx, cy=base_y - height / 2, cz=cz, length=length, width=width, height=height, yaw=float(fields[14])
+    )
 
 
 def nuscenes_record(annotation: Annotation, sample_token: str) -> dict[str, object]:
@@ -77,9 +88,10 @@ def nuscenes_record(annotation: Annotation, sample_token: str) -> dict[str, obje
     # +z (forward) is global +x. So Ry(yaw) Rx(pitch) Rz(roll) becomes
     # Rz(-yaw) Ry(-pitch) Rx(roll). The negations are what mirror every box,
     # silently, when they are missed.
-    rotation = _multiply(_multiply(_about((0.0, 0.0, 1.0), -box.yaw),
-                                   _about((0.0, 1.0, 0.0), -box.pitch)),
-                         _about((1.0, 0.0, 0.0), box.roll))
+    rotation = _multiply(
+        _multiply(_about((0.0, 0.0, 1.0), -box.yaw), _about((0.0, 1.0, 0.0), -box.pitch)),
+        _about((1.0, 0.0, 0.0), box.roll),
+    )
     if rotation[0] < 0:  # one sign per orientation, so equal boxes write equal JSON
         rotation = tuple(-value for value in rotation)
     return {

@@ -67,8 +67,12 @@ async def list_images(
     ]
 
 
-@router.post("/images", response_model=UploadResult, status_code=status.HTTP_201_CREATED,
-             summary="Upload images directly")
+@router.post(
+    "/images",
+    response_model=UploadResult,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload images directly",
+)
 async def upload_images(
     name: str,
     user: CurrentUser,
@@ -108,7 +112,8 @@ async def upload_images(
                     if written > settings.max_upload_bytes:
                         raise ValidationFailed(
                             "Image exceeds the upload limit",
-                            filename=filename, limit_bytes=settings.max_upload_bytes,
+                            filename=filename,
+                            limit_bytes=settings.max_upload_bytes,
                         )
                     sink.write(chunk)
             with Image.open(destination) as image:
@@ -128,9 +133,7 @@ async def upload_images(
 
 
 @router.delete("/images", response_model=Deleted, summary="Delete images")
-async def delete_images(
-    name: str, body: DeleteImagesRequest, user: CurrentUser, repo: Projects
-) -> Deleted:
+async def delete_images(name: str, body: DeleteImagesRequest, user: CurrentUser, repo: Projects) -> Deleted:
     """Remove images from disk and the database; annotations cascade."""
     from visiofirm.services.depth import depth_path
 
@@ -171,19 +174,21 @@ def archive_images(
 async def list_videos(name: str, user: CurrentUser, repo: Projects) -> list[VideoOut]:
     return [
         VideoOut(
-            id=v.video_id, name=v.name, url=media_url(repo.folder, "videos", Path(v.path).name),
-            duration=v.duration, fps=v.fps, frame_count=v.frame_count,
-            width=v.width, height=v.height,
+            id=v.video_id,
+            name=v.name,
+            url=media_url(repo.folder, "videos", Path(v.path).name),
+            duration=v.duration,
+            fps=v.fps,
+            frame_count=v.frame_count,
+            width=v.width,
+            height=v.height,
         )
         for v in repo.videos()
     ]
 
 
-@router.get("/videos/{video_id}/frames", response_model=list[FrameOut],
-            summary="List registered frames")
-async def list_frames(
-    name: str, video_id: int, user: CurrentUser, repo: Projects
-) -> list[FrameOut]:
+@router.get("/videos/{video_id}/frames", response_model=list[FrameOut], summary="List registered frames")
+async def list_frames(name: str, video_id: int, user: CurrentUser, repo: Projects) -> list[FrameOut]:
     repo.require_video(video_id)
     return [
         FrameOut(frame_number=f.frame_number, timestamp=f.timestamp, subsampled=f.subsampled)

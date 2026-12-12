@@ -91,8 +91,10 @@ def _detect(image: np.ndarray) -> list[tuple[str, tuple[float, float, float, flo
 
 
 def _lift(
-    label: str, rect: tuple[float, float, float, float],
-    depth: DepthMap, intrinsics: Intrinsics,
+    label: str,
+    rect: tuple[float, float, float, float],
+    depth: DepthMap,
+    intrinsics: Intrinsics,
 ) -> Box3D | None:
     """Put a standard-sized vehicle where the depth map says that vehicle is.
 
@@ -101,7 +103,7 @@ def _lift(
     windows, and the median ignores both.
     """
     x1, y1, x2, y2 = rect
-    patch = depth.data[int(y1):int(y2), int(x1):int(x2)]
+    patch = depth.data[int(y1) : int(y2), int(x1) : int(x2)]
     usable = patch[np.isfinite(patch) & (patch > 0)]
     if usable.size < 16:
         return None
@@ -113,8 +115,7 @@ def _lift(
     # The 2D box's centre column and its base, carried out to that distance.
     cx = ((x1 + x2) / 2 - intrinsics.cx) * distance / intrinsics.fx
     base = (y2 - intrinsics.cy) * distance / intrinsics.fy
-    return Box3D(cx=cx, cy=base - height / 2, cz=distance,
-                 length=length, width=width, height=height)
+    return Box3D(cx=cx, cy=base - height / 2, cz=distance, length=length, width=width, height=height)
 
 
 def _deduplicate(boxes: list[Box3D]) -> tuple[Box3D, ...]:
@@ -122,8 +123,7 @@ def _deduplicate(boxes: list[Box3D]) -> tuple[Box3D, ...]:
     kept: list[Box3D] = []
     for box in sorted(boxes, key=lambda b: -b.length * b.width * b.height):
         here = np.array([box.cx, box.cy, box.cz])
-        if any(np.linalg.norm(here - np.array([k.cx, k.cy, k.cz])) < SAME_OBJECT_METRES
-               for k in kept):
+        if any(np.linalg.norm(here - np.array([k.cx, k.cy, k.cz])) < SAME_OBJECT_METRES for k in kept):
             continue
         kept.append(box)
     return tuple(kept)
@@ -136,10 +136,12 @@ def build(image_path: Path, model: str) -> Scene:
 
     intrinsics = depth.intrinsics or Intrinsics.assumed(depth.width, depth.height)
     low, high = depth.range
-    print(f"  range: {low:.1f}-{high:.1f} m, "
-          f"{depth.valid.mean() * 100:.0f}% valid, "
-          f"{'inferred' if depth.intrinsics else 'assumed'} "
-          f"{intrinsics.hfov_degrees:.0f} degree lens")
+    print(
+        f"  range: {low:.1f}-{high:.1f} m, "
+        f"{depth.valid.mean() * 100:.0f}% valid, "
+        f"{'inferred' if depth.intrinsics else 'assumed'} "
+        f"{intrinsics.hfov_degrees:.0f} degree lens"
+    )
 
     lifted = [_lift(label, rect, depth, intrinsics) for label, rect in _detect(colours)]
     kept = _deduplicate([box for box in lifted if box is not None])
@@ -148,10 +150,15 @@ def build(image_path: Path, model: str) -> Scene:
     horizon = float(np.clip(middle * HORIZON_PAST_MEDIAN_BOX, *HORIZON_LIMITS))
     kept = tuple(box for box in kept if box.cz < horizon)
     points, point_colours = depth.unproject(colours, intrinsics, stride=2, max_depth=horizon)
-    print(f"  cloud: {len(points)} points inside {horizon:.0f} m, "
-          f"{len(kept)} boxes kept")
-    return Scene(colours=colours, depth=depth, intrinsics=intrinsics,
-                 points=points, point_colours=point_colours, boxes=kept)
+    print(f"  cloud: {len(points)} points inside {horizon:.0f} m, {len(kept)} boxes kept")
+    return Scene(
+        colours=colours,
+        depth=depth,
+        intrinsics=intrinsics,
+        points=points,
+        point_colours=point_colours,
+        boxes=kept,
+    )
 
 
 # ------------------------------------------------------------------- panels
@@ -228,8 +235,7 @@ def frame_cloud(scene: Scene, steps: int) -> Framing:
     # The midpoint of the boxes' extent rather than their median, so the view
     # is centred on what is shown instead of on where the cars happen to crowd.
     if scene.boxes:
-        corners = np.concatenate(
-            [np.asarray(box.corners(), dtype=np.float32) for box in scene.boxes])
+        corners = np.concatenate([np.asarray(box.corners(), dtype=np.float32) for box in scene.boxes])
         centre = ((corners.min(axis=0) + corners.max(axis=0)) / 2).astype(np.float32)
     else:
         centre = np.median(scene.points, axis=0)
@@ -238,7 +244,8 @@ def frame_cloud(scene: Scene, steps: int) -> Framing:
     # the thing the card is advertising and have to be legible.
     subject = (
         np.concatenate([np.asarray(box.corners(), dtype=np.float32) for box in scene.boxes])
-        if scene.boxes else scene.points[:: max(1, len(scene.points) // 20000)]
+        if scene.boxes
+        else scene.points[:: max(1, len(scene.points) // 20000)]
     )
     sample = scene.points[:: max(1, len(scene.points) // 20000)]
 
@@ -246,8 +253,7 @@ def frame_cloud(scene: Scene, steps: int) -> Framing:
     for step in range(steps):
         rotation = _rotation(step / steps)
         turned = (subject - centre) @ rotation.T
-        reach = max(float(np.abs(turned[:, 0]).max()) * HEIGHT / WIDTH,
-                    float(np.abs(turned[:, 1]).max()))
+        reach = max(float(np.abs(turned[:, 0]).max()) * HEIGHT / WIDTH, float(np.abs(turned[:, 1]).max()))
         push = max(push, focal * reach / (FILL * HEIGHT / 2))
         # Clear the nearest point so nothing lands behind the camera mid-orbit.
         nearest = min(nearest, float(((sample - centre) @ rotation.T)[:, 2].min()))
@@ -268,8 +274,10 @@ def cloud_panel(scene: Scene, framing: Framing, phase: float) -> Image.Image:
     frame = np.full((HEIGHT, WIDTH, 3), INK, dtype=np.uint8)
     inside = (
         (projected[:, 2] > 0.2)
-        & (projected[:, 0] >= 0) & (projected[:, 0] < WIDTH - 1)
-        & (projected[:, 1] >= 0) & (projected[:, 1] < HEIGHT - 1)
+        & (projected[:, 0] >= 0)
+        & (projected[:, 0] < WIDTH - 1)
+        & (projected[:, 1] >= 0)
+        & (projected[:, 1] < HEIGHT - 1)
     )
     visible, shade = projected[inside], scene.point_colours[inside]
 
@@ -292,9 +300,7 @@ def cloud_panel(scene: Scene, framing: Framing, phase: float) -> Image.Image:
 
 
 # Bottom face, top face, then the four uprights -- the order corners() returns.
-EDGES = ((0, 1), (1, 2), (2, 3), (3, 0),
-         (4, 5), (5, 6), (6, 7), (7, 4),
-         (0, 4), (1, 5), (2, 6), (3, 7))
+EDGES = ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))
 
 
 def _draw_boxes(panel: Image.Image, scene: Scene, framing: Framing, phase: float) -> None:
@@ -328,10 +334,34 @@ def encode(sequence: list[Image.Image], output: Path) -> None:
     four seconds was 2.4 MB as a GIF and under 200 KB this way."""
     output.parent.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-         "-s", f"{WIDTH}x{HEIGHT}", "-r", str(FPS), "-i", "-",
-         "-an", "-c:v", "libx264", "-preset", "veryslow", "-crf", "26",
-         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)],
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{WIDTH}x{HEIGHT}",
+            "-r",
+            str(FPS),
+            "-i",
+            "-",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryslow",
+            "-crf",
+            "26",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(output),
+        ],
         stdin=subprocess.PIPE,
     )
     assert process.stdin is not None
@@ -347,8 +377,7 @@ def main() -> int:
     parser.add_argument("--image", type=Path, default=DEFAULT_IMAGE)
     parser.add_argument("--model", default="moge-2-vitl")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--preview", type=Path,
-                        help="write the frames as PNGs here instead of encoding")
+    parser.add_argument("--preview", type=Path, help="write the frames as PNGs here instead of encoding")
     arguments = parser.parse_args()
 
     scene = build(arguments.image, arguments.model)
@@ -363,8 +392,10 @@ def main() -> int:
 
     encode(sequence, arguments.out)
     size = arguments.out.stat().st_size
-    print(f"  {arguments.out.relative_to(ROOT)}: "
-          f"{len(sequence)} frames, {len(sequence) / FPS:.1f}s, {size / 1024:.0f} KB")
+    print(
+        f"  {arguments.out.relative_to(ROOT)}: "
+        f"{len(sequence)} frames, {len(sequence) / FPS:.1f}s, {size / 1024:.0f} KB"
+    )
     return 0
 
 

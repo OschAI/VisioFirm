@@ -63,9 +63,9 @@ def test_outsider_cannot_read_modify_or_delete(api, alice_project):
 
     assert client.get("projects/AliceSecret", headers=bob).status_code == 404
     assert client.get("projects/AliceSecret/classes", headers=bob).status_code == 404
-    assert client.post(
-        "projects/AliceSecret/classes", json={"classes": ["dog"]}, headers=bob
-    ).status_code == 404
+    assert (
+        client.post("projects/AliceSecret/classes", json={"classes": ["dog"]}, headers=bob).status_code == 404
+    )
     assert client.delete("projects/AliceSecret", headers=bob).status_code == 404
     # A 404 rather than a 403: the project's existence is not disclosed.
     assert client.get("projects", headers=bob).json() == []
@@ -108,14 +108,15 @@ def test_invited_editor_can_annotate_but_not_delete(api, alice_project):
     assert shared.status_code == 201, shared.text
 
     assert client.get("projects/LabWork", headers=bob).status_code == 404
-    assert client.put(
-        f"orgs/{slug}/members", json={"username": "bob", "role": "editor"}, headers=alice
-    ).status_code == 200
+    assert (
+        client.put(
+            f"orgs/{slug}/members", json={"username": "bob", "role": "editor"}, headers=alice
+        ).status_code
+        == 200
+    )
 
     assert client.get("projects/LabWork", headers=bob).status_code == 200
-    assert client.post(
-        "projects/LabWork/classes", json={"classes": ["dog"]}, headers=bob
-    ).status_code == 200
+    assert client.post("projects/LabWork/classes", json={"classes": ["dog"]}, headers=bob).status_code == 200
     # Editors change data; only owners destroy the project.
     assert client.delete("projects/LabWork", headers=bob).status_code == 403
 
@@ -125,14 +126,17 @@ def test_viewer_may_read_and_export_but_not_write(api):
     alice, carol = _client(keys["alice"]), _client(keys["carol"])
     slug = client.get("orgs", headers=alice).json()[-1]["slug"]
 
-    assert client.put(
-        f"orgs/{slug}/members", json={"username": "carol", "role": "viewer"}, headers=alice
-    ).status_code == 200
+    assert (
+        client.put(
+            f"orgs/{slug}/members", json={"username": "carol", "role": "viewer"}, headers=alice
+        ).status_code
+        == 200
+    )
 
     assert client.get("projects/LabWork/classes", headers=carol).status_code == 200
-    assert client.post(
-        "projects/LabWork/classes", json={"classes": ["bird"]}, headers=carol
-    ).status_code == 403
+    assert (
+        client.post("projects/LabWork/classes", json={"classes": ["bird"]}, headers=carol).status_code == 403
+    )
     # Exports are POSTs but only read, so a viewer reaches the exporter itself:
     # the 400 below comes from the empty project, not from the permission check.
     export = client.post("projects/LabWork/exports", json={"format": "YOLO"}, headers=carol)
@@ -144,9 +148,12 @@ def test_only_owners_change_membership(api):
     alice, carol = _client(keys["alice"]), _client(keys["carol"])
     slug = client.get("orgs", headers=alice).json()[-1]["slug"]
 
-    assert client.put(
-        f"orgs/{slug}/members", json={"username": "bob", "role": "owner"}, headers=carol
-    ).status_code == 403
+    assert (
+        client.put(
+            f"orgs/{slug}/members", json={"username": "bob", "role": "owner"}, headers=carol
+        ).status_code
+        == 403
+    )
     assert client.get(f"orgs/{slug}/members", headers=carol).status_code == 200
 
 

@@ -191,9 +191,7 @@ class ProjectRepository:
         """Open the project stored in ``root``, by its folder name."""
         root = Path(root)
         with connection() as conn:
-            row = conn.execute(
-                select(project.c.id).where(project.c.folder == root.name)
-            ).first()
+            row = conn.execute(select(project.c.id).where(project.c.folder == root.name)).first()
         if row is None:
             raise NotFound("Project not found", project=root.name)
         return cls(row[0], root)
@@ -206,9 +204,11 @@ class ProjectRepository:
         which filters by membership afterwards. API routes never call it.
         """
         with connection() as conn:
-            rows = conn.execute(
-                select(project).order_by(project.c.created_at.desc(), project.c.id.desc())
-            ).mappings().all()
+            rows = (
+                conn.execute(select(project).order_by(project.c.created_at.desc(), project.c.id.desc()))
+                .mappings()
+                .all()
+            )
         return [
             (
                 row["folder"],
@@ -259,9 +259,7 @@ class ProjectRepository:
     # ---------------------------------------------------------------- project
     def info(self) -> ProjectInfo:
         with connection() as conn:
-            row = conn.execute(
-                select(project).where(project.c.id == self.project_id)
-            ).mappings().first()
+            row = conn.execute(select(project).where(project.c.id == self.project_id)).mappings().first()
         if row is None:
             raise NotFound("Project metadata missing", project_id=self.project_id)
         style = None
@@ -303,11 +301,13 @@ class ProjectRepository:
     def classes(self) -> list[str]:
         """Class names in their declared order (YOLO import indexes into this)."""
         with connection() as conn:
-            return list(conn.execute(
-                select(project_class.c.name)
-                .where(project_class.c.project_id == self.project_id)
-                .order_by(project_class.c.position, project_class.c.id)
-            ).scalars())
+            return list(
+                conn.execute(
+                    select(project_class.c.name)
+                    .where(project_class.c.project_id == self.project_id)
+                    .order_by(project_class.c.position, project_class.c.id)
+                ).scalars()
+            )
 
     def add_classes(self, names: Iterable[str]) -> int:
         wanted = list(dict.fromkeys(n.strip() for n in names if n and n.strip()))
@@ -352,9 +352,7 @@ class ProjectRepository:
 
     def image_by_path(self, path: str) -> ImageRecord | None:
         with connection() as conn:
-            row = conn.execute(
-                self._images().where(image.c.path == path)
-            ).mappings().first()
+            row = conn.execute(self._images().where(image.c.path == path)).mappings().first()
         return ImageRecord(row["id"], row["path"], row["width"], row["height"]) if row else None
 
     def require_image(self, path: str) -> ImageRecord:
@@ -365,9 +363,7 @@ class ProjectRepository:
 
     def require_image_by_id(self, image_id: int) -> ImageRecord:
         with connection() as conn:
-            row = conn.execute(
-                self._images().where(image.c.id == image_id)
-            ).mappings().first()
+            row = conn.execute(self._images().where(image.c.id == image_id)).mappings().first()
         if row is None:
             raise NotFound("Image not found in project", image_id=image_id)
         return ImageRecord(row["id"], row["path"], row["width"], row["height"])
@@ -381,8 +377,14 @@ class ProjectRepository:
         human = func.count(annotation.c.id).filter(annotation.c.confidence.is_(None))
         predicted = func.count(annotation.c.id).filter(annotation.c.confidence.is_not(None))
         statement = (
-            select(image.c.id, image.c.path, image.c.reviewed_at, image.c.reviewed_by,
-                   human.label("human"), predicted.label("predicted"))
+            select(
+                image.c.id,
+                image.c.path,
+                image.c.reviewed_at,
+                image.c.reviewed_by,
+                human.label("human"),
+                predicted.label("predicted"),
+            )
             .select_from(image.outerjoin(annotation, annotation.c.image_id == image.c.id))
             .where(image.c.project_id == self.project_id)
             .group_by(image.c.id, image.c.path, image.c.reviewed_at, image.c.reviewed_by)
@@ -423,9 +425,7 @@ class ProjectRepository:
             .exists()
         )
         with connection() as conn:
-            rows = conn.execute(
-                self._images().where(human).order_by(image.c.id)
-            ).mappings().all()
+            rows = conn.execute(self._images().where(human).order_by(image.c.id)).mappings().all()
         return [ImageRecord(r["id"], r["path"], r["width"], r["height"]) for r in rows]
 
     def images_by_path(self) -> dict[str, ImageRecord]:
@@ -452,16 +452,19 @@ class ProjectRepository:
         return [Annotation.from_row(row) for row in rows]
 
     def annotations_by_image(
-        self, image_ids: Sequence[int] | None = None, *, predictions: bool | None = False,
+        self,
+        image_ids: Sequence[int] | None = None,
+        *,
+        predictions: bool | None = False,
     ) -> dict[int, list[Annotation]]:
         """Annotations for many images at once, keyed by image id.
 
         Exporters walk every image in a project; asking per image turned a
         10 000-image export into 10 000 round trips.
         """
-        statement = select(annotation).where(annotation.c.image_id.in_(
-            self._owned_image_ids() if image_ids is None else image_ids
-        ))
+        statement = select(annotation).where(
+            annotation.c.image_id.in_(self._owned_image_ids() if image_ids is None else image_ids)
+        )
         if predictions is True:
             statement = statement.where(annotation.c.confidence.is_not(None))
         elif predictions is False:
@@ -487,39 +490,64 @@ class ProjectRepository:
     def depth_record(self, image_id: int) -> DepthRecord | None:
         """What is stored about one image's depth estimate, if anything."""
         with connection() as conn:
-            row = conn.execute(
-                select(depth_map).where(depth_map.c.image_id == image_id)
-            ).mappings().first()
+            row = conn.execute(select(depth_map).where(depth_map.c.image_id == image_id)).mappings().first()
         return _depth(row) if row else None
 
     def save_depth(
-        self, image_id: int, *, path: str, model: str,
-        min_depth: float, max_depth: float, width: int, height: int,
-        fx: float | None = None, fy: float | None = None,
-        cx: float | None = None, cy: float | None = None,
+        self,
+        image_id: int,
+        *,
+        path: str,
+        model: str,
+        min_depth: float,
+        max_depth: float,
+        width: int,
+        height: int,
+        fx: float | None = None,
+        fy: float | None = None,
+        cx: float | None = None,
+        cy: float | None = None,
     ) -> DepthRecord:
         """Record a depth estimate, replacing any earlier one for the image."""
         values = {
-            "image_id": image_id, "path": path, "model": model,
-            "min_depth": min_depth, "max_depth": max_depth,
-            "width": width, "height": height,
-            "fx": fx, "fy": fy, "cx": cx, "cy": cy,
+            "image_id": image_id,
+            "path": path,
+            "model": model,
+            "min_depth": min_depth,
+            "max_depth": max_depth,
+            "width": width,
+            "height": height,
+            "fx": fx,
+            "fy": fy,
+            "cx": cx,
+            "cy": cy,
         }
         with transaction() as conn:
             conn.execute(delete(depth_map).where(depth_map.c.image_id == image_id))
             conn.execute(insert(depth_map).values(**values))
-        return DepthRecord(image_id=image_id, path=path, model=model,
-                           min_depth=min_depth, max_depth=max_depth,
-                           width=width, height=height,
-                           fx=fx, fy=fy, cx=cx, cy=cy)
+        return DepthRecord(
+            image_id=image_id,
+            path=path,
+            model=model,
+            min_depth=min_depth,
+            max_depth=max_depth,
+            width=width,
+            height=height,
+            fx=fx,
+            fy=fy,
+            cx=cx,
+            cy=cy,
+        )
 
     def images_without_depth(self) -> list[ImageRecord]:
         """Images the depth pass has not reached yet, in stable id order."""
         estimated = select(depth_map.c.image_id)
         with connection() as conn:
-            rows = conn.execute(
-                self._images().where(image.c.id.not_in(estimated)).order_by(image.c.id)
-            ).mappings().all()
+            rows = (
+                conn.execute(self._images().where(image.c.id.not_in(estimated)).order_by(image.c.id))
+                .mappings()
+                .all()
+            )
         return [ImageRecord(r["id"], r["path"], r["width"], r["height"]) for r in rows]
 
     def replace_annotations(
@@ -544,9 +572,7 @@ class ProjectRepository:
 
         with transaction() as conn:
             owned = conn.execute(
-                select(image.c.id).where(
-                    image.c.id == image_id, image.c.project_id == self.project_id
-                )
+                select(image.c.id).where(image.c.id == image_id, image.c.project_id == self.project_id)
             ).first()
             if owned is None:
                 raise NotFound("Image not found in project", image_id=image_id)
@@ -604,9 +630,7 @@ class ProjectRepository:
         ]
         if video_id is not None:
             conditions.append(
-                annotation.c.image_id.in_(
-                    select(frame.c.image_id).where(frame.c.video_id == video_id)
-                )
+                annotation.c.image_id.in_(select(frame.c.image_id).where(frame.c.video_id == video_id))
             )
         with transaction() as conn:
             result = conn.execute(
@@ -648,9 +672,7 @@ class ProjectRepository:
                     if image_ids is not None
                     else image.c.project_id == self.project_id
                 )
-                conn.execute(
-                    update(image).where(target).values(reviewed_at=None, reviewed_by=None)
-                )
+                conn.execute(update(image).where(target).values(reviewed_at=None, reviewed_by=None))
             return deleted
 
     def _resolve_image_ids(
@@ -678,37 +700,41 @@ class ProjectRepository:
         with transaction() as conn:
             conn.execute(
                 insert_ignore(conn, video),
-                [{
-                    "project_id": self.project_id,
-                    "path": record.path,
-                    "name": record.name,
-                    "duration": record.duration,
-                    "fps": record.fps,
-                    "frame_count": record.frame_count,
-                    "width": record.width,
-                    "height": record.height,
-                }],
+                [
+                    {
+                        "project_id": self.project_id,
+                        "path": record.path,
+                        "name": record.name,
+                        "duration": record.duration,
+                        "fps": record.fps,
+                        "frame_count": record.frame_count,
+                        "width": record.width,
+                        "height": record.height,
+                    }
+                ],
             )
             return conn.execute(
-                select(video.c.id).where(
-                    video.c.project_id == self.project_id, video.c.path == record.path
-                )
+                select(video.c.id).where(video.c.project_id == self.project_id, video.c.path == record.path)
             ).scalar_one()
 
     def videos(self) -> list[VideoRecord]:
         with connection() as conn:
-            rows = conn.execute(
-                select(video).where(video.c.project_id == self.project_id).order_by(video.c.id)
-            ).mappings().all()
+            rows = (
+                conn.execute(select(video).where(video.c.project_id == self.project_id).order_by(video.c.id))
+                .mappings()
+                .all()
+            )
         return [_video(r) for r in rows]
 
     def require_video(self, video_id: int) -> VideoRecord:
         with connection() as conn:
-            row = conn.execute(
-                select(video).where(
-                    video.c.id == video_id, video.c.project_id == self.project_id
+            row = (
+                conn.execute(
+                    select(video).where(video.c.id == video_id, video.c.project_id == self.project_id)
                 )
-            ).mappings().first()
+                .mappings()
+                .first()
+            )
         if row is None:
             raise NotFound("Video not found", video_id=video_id)
         return _video(row)
@@ -728,8 +754,12 @@ class ProjectRepository:
             conn.execute(
                 insert_ignore(conn, image),
                 [
-                    {"project_id": self.project_id, "path": path,
-                     "width": record.width, "height": record.height}
+                    {
+                        "project_id": self.project_id,
+                        "path": path,
+                        "width": record.width,
+                        "height": record.height,
+                    }
                     for path in paths
                 ],
             )
@@ -761,9 +791,11 @@ class ProjectRepository:
 
     def frames(self, video_id: int) -> list[FrameRecord]:
         with connection() as conn:
-            rows = conn.execute(
-                select(frame).where(frame.c.video_id == video_id).order_by(frame.c.frame_number)
-            ).mappings().all()
+            rows = (
+                conn.execute(select(frame).where(frame.c.video_id == video_id).order_by(frame.c.frame_number))
+                .mappings()
+                .all()
+            )
         return [_frame(r) for r in rows]
 
     def frame_image_id(self, video_id: int, frame_number: int) -> int:
@@ -773,18 +805,29 @@ class ProjectRepository:
         with transaction() as conn:
             conn.execute(
                 insert_ignore(conn, image),
-                [{"project_id": self.project_id, "path": path,
-                  "width": record.width, "height": record.height}],
+                [
+                    {
+                        "project_id": self.project_id,
+                        "path": path,
+                        "width": record.width,
+                        "height": record.height,
+                    }
+                ],
             )
             image_id = conn.execute(
-                select(image.c.id).where(
-                    image.c.project_id == self.project_id, image.c.path == path
-                )
+                select(image.c.id).where(image.c.project_id == self.project_id, image.c.path == path)
             ).scalar_one()
             conn.execute(
                 insert_ignore(conn, frame),
-                [{"video_id": video_id, "image_id": image_id, "frame_number": frame_number,
-                  "timestamp": record.timestamp_of(frame_number), "subsampled": False}],
+                [
+                    {
+                        "video_id": video_id,
+                        "image_id": image_id,
+                        "frame_number": frame_number,
+                        "timestamp": record.timestamp_of(frame_number),
+                        "subsampled": False,
+                    }
+                ],
             )
             return image_id
 
@@ -811,11 +854,13 @@ class ProjectRepository:
             .exists()
         )
         with connection() as conn:
-            rows = conn.execute(
-                select(frame)
-                .where(frame.c.video_id == video_id, human)
-                .order_by(frame.c.frame_number)
-            ).mappings().all()
+            rows = (
+                conn.execute(
+                    select(frame).where(frame.c.video_id == video_id, human).order_by(frame.c.frame_number)
+                )
+                .mappings()
+                .all()
+            )
         return [_frame(r) for r in rows]
 
     def videos_with_annotations(self) -> list[VideoRecord]:
@@ -827,11 +872,13 @@ class ProjectRepository:
             .exists()
         )
         with connection() as conn:
-            rows = conn.execute(
-                select(video)
-                .where(video.c.project_id == self.project_id, human)
-                .order_by(video.c.id)
-            ).mappings().all()
+            rows = (
+                conn.execute(
+                    select(video).where(video.c.project_id == self.project_id, human).order_by(video.c.id)
+                )
+                .mappings()
+                .all()
+            )
         return [_video(r) for r in rows]
 
     # ------------------------------------------------------------- statistics
@@ -841,12 +888,15 @@ class ProjectRepository:
         with connection() as conn:
             total = _count(conn, image, image.c.project_id == self.project_id)
             annotated = conn.execute(
-                select(func.count(func.distinct(annotation.c.image_id)))
-                .where(human, annotation.c.image_id.in_(owned))
+                select(func.count(func.distinct(annotation.c.image_id))).where(
+                    human, annotation.c.image_id.in_(owned)
+                )
             ).scalar_one()
             reviewed = _count(
-                conn, image,
-                image.c.project_id == self.project_id, image.c.reviewed_at.is_not(None),
+                conn,
+                image,
+                image.c.project_id == self.project_id,
+                image.c.reviewed_at.is_not(None),
             )
             distribution = {
                 r["label"]: r["n"]
@@ -857,32 +907,57 @@ class ProjectRepository:
                     .order_by(func.count().desc(), annotation.c.label)
                 ).mappings()
             }
-            per_image = list(conn.execute(
-                select(func.count(annotation.c.id))
-                .select_from(image.outerjoin(
-                    annotation,
-                    (annotation.c.image_id == image.c.id) & human,
-                ))
-                .where(image.c.project_id == self.project_id)
-                .group_by(image.c.id)
-            ).scalars())
+            per_image = list(
+                conn.execute(
+                    select(func.count(annotation.c.id))
+                    .select_from(
+                        image.outerjoin(
+                            annotation,
+                            (annotation.c.image_id == image.c.id) & human,
+                        )
+                    )
+                    .where(image.c.project_id == self.project_id)
+                    .group_by(image.c.id)
+                ).scalars()
+            )
         return ProjectStatistics(total, annotated, reviewed, distribution, per_image)
 
 
 def _depth(row: RowMapping) -> DepthRecord:
     return DepthRecord(
-        image_id=row["image_id"], path=row["path"], model=row["model"],
-        min_depth=row["min_depth"], max_depth=row["max_depth"],
-        width=row["width"], height=row["height"],
-        fx=row["fx"], fy=row["fy"], cx=row["cx"], cy=row["cy"],
+        image_id=row["image_id"],
+        path=row["path"],
+        model=row["model"],
+        min_depth=row["min_depth"],
+        max_depth=row["max_depth"],
+        width=row["width"],
+        height=row["height"],
+        fx=row["fx"],
+        fy=row["fy"],
+        cx=row["cx"],
+        cy=row["cy"],
     )
 
 
 def _video(row: RowMapping) -> VideoRecord:
-    return VideoRecord(row["id"], row["path"], row["name"], row["duration"], row["fps"],
-                       row["frame_count"], row["width"], row["height"])
+    return VideoRecord(
+        row["id"],
+        row["path"],
+        row["name"],
+        row["duration"],
+        row["fps"],
+        row["frame_count"],
+        row["width"],
+        row["height"],
+    )
 
 
 def _frame(row: RowMapping) -> FrameRecord:
-    return FrameRecord(row["id"], row["video_id"], row["image_id"], row["frame_number"],
-                       bool(row["subsampled"]), row["timestamp"])
+    return FrameRecord(
+        row["id"],
+        row["video_id"],
+        row["image_id"],
+        row["frame_number"],
+        bool(row["subsampled"]),
+        row["timestamp"],
+    )

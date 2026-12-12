@@ -60,9 +60,9 @@ class ClipLabeler:
             raise ValidationFailed("No candidate labels to rank")
 
         prompts = [f"a photo of a {label}" for label in candidates]
-        inputs = self._processor(
-            text=prompts, images=image, return_tensors="pt", padding=True
-        ).to(self.policy.torch_device)
+        inputs = self._processor(text=prompts, images=image, return_tensors="pt", padding=True).to(
+            self.policy.torch_device
+        )
 
         with self.policy.inference():
             probabilities = self._model(**inputs).logits_per_image.softmax(dim=-1)[0]

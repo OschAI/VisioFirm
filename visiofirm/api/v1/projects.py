@@ -101,12 +101,18 @@ def _ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> Impor
         if not meta:
             logger.warning("Could not read video metadata for %s", path.name)
             continue
-        video_id = repo.add_video(VideoRecord(
-            video_id=0, path=str(path.resolve()), name=path.name,
-            duration=float(meta["duration"]), fps=float(meta["fps"]),
-            frame_count=int(meta["frame_count"]),
-            width=int(meta["width"]), height=int(meta["height"]),
-        ))
+        video_id = repo.add_video(
+            VideoRecord(
+                video_id=0,
+                path=str(path.resolve()),
+                name=path.name,
+                duration=float(meta["duration"]),
+                fps=float(meta["fps"]),
+                frame_count=int(meta["frame_count"]),
+                width=int(meta["width"]),
+                height=int(meta["height"]),
+            )
+        )
         repo.register_frames(video_id, target_fps=target_fps)
         new_videos += 1
 
@@ -129,11 +135,17 @@ async def list_projects(user: CurrentUser, accounts: Accounts) -> list[ProjectSu
             logger.exception("Skipping unreadable project %s", record.name)
             continue
         org, role = orgs[record.org_id]
-        summaries.append(ProjectSummary(
-            name=info.name, setup_type=info.setup_type, created_at=info.created_at,
-            image_count=stats.total_images, annotated_count=stats.annotated_images,
-            org=org.slug, role=str(role),
-        ))
+        summaries.append(
+            ProjectSummary(
+                name=info.name,
+                setup_type=info.setup_type,
+                created_at=info.created_at,
+                image_count=stats.total_images,
+                annotated_count=stats.annotated_images,
+                org=org.slug,
+                role=str(role),
+            )
+        )
     return summaries
 
 
@@ -142,11 +154,10 @@ async def suggest_name(user: CurrentUser) -> SuggestedName:
     return SuggestedName(name=_unique_name())
 
 
-@router.post("", response_model=ProjectDetail, status_code=status.HTTP_201_CREATED,
-             summary="Create a project")
-async def create_project(
-    body: ProjectCreate, user: CurrentUser, accounts: Accounts
-) -> ProjectDetail:
+@router.post(
+    "", response_model=ProjectDetail, status_code=status.HTTP_201_CREATED, summary="Create a project"
+)
+async def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accounts) -> ProjectDetail:
     if body.org:
         org = accounts.organisation_by_slug(body.org)
         role = accounts.role_in(org.org_id, user.id)
@@ -166,8 +177,12 @@ async def create_project(
     # row behind, and the duplicate check above then refused the name for
     # good -- a project whose import failed could never be created again.
     repo = ProjectRepository.create(
-        root, name=name, setup_type=body.setup_type, description=body.description,
-        org_id=org.org_id, created_by=user.id,
+        root,
+        name=name,
+        setup_type=body.setup_type,
+        description=body.description,
+        org_id=org.org_id,
+        created_by=user.id,
     )
     try:
         repo.add_classes(body.classes)
@@ -205,8 +220,9 @@ async def delete_project(name: str, user: CurrentUser, accounts: Accounts) -> No
         raise Conflict("Project folder is still in use", project=name)
 
 
-@router.get("/{name}/statistics", response_model=ProjectStatisticsOut,
-            summary="Annotation progress and class balance")
+@router.get(
+    "/{name}/statistics", response_model=ProjectStatisticsOut, summary="Annotation progress and class balance"
+)
 async def project_statistics(name: str, user: CurrentUser, repo: Projects) -> ProjectStatisticsOut:
     stats = repo.statistics()
     return ProjectStatisticsOut(
@@ -225,9 +241,7 @@ async def list_classes(name: str, user: CurrentUser, repo: Projects) -> list[str
 
 
 @router.post("/{name}/classes", response_model=ClassesResult, summary="Add classes")
-async def add_classes(
-    name: str, body: ClassesAdd, user: CurrentUser, repo: Projects
-) -> ClassesResult:
+async def add_classes(name: str, body: ClassesAdd, user: CurrentUser, repo: Projects) -> ClassesResult:
     return ClassesResult(added=repo.add_classes(body.classes), classes=repo.classes())
 
 
@@ -238,9 +252,7 @@ async def set_style(name: str, body: AnnotationStyle, user: CurrentUser, repo: P
 
 
 @router.post("/{name}/imports", response_model=ImportResult, summary="Import an upload")
-async def import_upload(
-    name: str, body: ImportRequest, user: CurrentUser, repo: Projects
-) -> ImportResult:
+async def import_upload(name: str, body: ImportRequest, user: CurrentUser, repo: Projects) -> ImportResult:
     """Add an upload's images, videos and annotations to an existing project."""
     return _ingest(repo, body.upload_id, body.target_fps)
 

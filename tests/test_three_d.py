@@ -55,8 +55,9 @@ def project(cache_dir: Path) -> ProjectRepository:
     import uuid
 
     folder = cache_dir / "three-d" / f"Yard-{uuid.uuid4().hex[:8]}"
-    repo = ProjectRepository.create(folder, name="Yard", setup_type=SetupType.BOUNDING_BOX_3D,
-                                    org_id=ensure_organisation())
+    repo = ProjectRepository.create(
+        folder, name="Yard", setup_type=SetupType.BOUNDING_BOX_3D, org_id=ensure_organisation()
+    )
     repo.add_classes(["car"])
     repo.images_dir.mkdir(parents=True, exist_ok=True)
     path = repo.images_dir / "scene.png"
@@ -68,8 +69,7 @@ def project(cache_dir: Path) -> ProjectRepository:
 
 def test_a_3d_box_round_trips_through_the_database(project: ProjectRepository) -> None:
     image = project.images()[0]
-    annotation = Annotation(label="car", kind=AnnotationKind.BOX3D, box3d=BOX,
-                            box=BBox(10, 20, 100, 60))
+    annotation = Annotation(label="car", kind=AnnotationKind.BOX3D, box3d=BOX, box=BBox(10, 20, 100, 60))
     project.replace_annotations(image.image_id, [annotation], user_id=1)
 
     stored = project.annotations(image.image_id)[0]
@@ -139,8 +139,7 @@ def test_invalid_pixels_are_left_out_of_the_point_cloud() -> None:
 def test_an_inferred_camera_is_carried_on_the_depth_map() -> None:
     """What makes MoGe worth the weight: the focal length is measured, not assumed."""
     camera = Intrinsics(fx=900.0, fy=900.0, cx=479.5, cy=269.5)
-    depth = DepthMap(data=np.full((540, 960), 3.0, dtype=np.float32),
-                     model="moge-2-vitl", intrinsics=camera)
+    depth = DepthMap(data=np.full((540, 960), 3.0, dtype=np.float32), model="moge-2-vitl", intrinsics=camera)
     assert depth.intrinsics is camera
     assert depth.intrinsics.hfov_degrees == pytest.approx(56.1, abs=0.1)
     # And the default stays absent for a backend that infers nothing.
@@ -178,8 +177,7 @@ def test_the_field_of_view_is_bounded() -> None:
 
 # ------------------------------------------------------------------- exports
 def test_kitti_orders_dimensions_hwl_and_anchors_y_at_the_bottom_face() -> None:
-    annotation = Annotation(label="car", kind=AnnotationKind.BOX3D, box3d=BOX,
-                            box=BBox(10, 20, 100, 60))
+    annotation = Annotation(label="car", kind=AnnotationKind.BOX3D, box3d=BOX, box=BBox(10, 20, 100, 60))
     fields = kitti_line(annotation).split()
     assert len(fields) == 15
     assert fields[0] == "car"
@@ -198,10 +196,14 @@ def test_nuscenes_uses_the_global_frame_wlh_and_a_real_first_quaternion() -> Non
 
     # camera (x right, y down, z forward) -> global (x forward, y left, z up)
     assert record["translation"] == [
-        pytest.approx(BOX.cz), pytest.approx(-BOX.cx), pytest.approx(-BOX.cy),
+        pytest.approx(BOX.cz),
+        pytest.approx(-BOX.cx),
+        pytest.approx(-BOX.cy),
     ]
     assert record["size"] == [
-        pytest.approx(BOX.width), pytest.approx(BOX.length), pytest.approx(BOX.height),
+        pytest.approx(BOX.width),
+        pytest.approx(BOX.length),
+        pytest.approx(BOX.height),
     ]
     # Yaw turns about the camera's down axis; global yaw turns about up. The
     # two are opposed, so the angle negates on the way out.
@@ -224,8 +226,12 @@ def test_nuscenes_corners_land_where_the_camera_frame_says_they_should() -> None
 
     rebuilt = []
     for dz in (-height / 2, height / 2):
-        for dx, dy in ((length / 2, width / 2), (length / 2, -width / 2),
-                       (-length / 2, -width / 2), (-length / 2, width / 2)):
+        for dx, dy in (
+            (length / 2, width / 2),
+            (length / 2, -width / 2),
+            (-length / 2, -width / 2),
+            (-length / 2, width / 2),
+        ):
             cos, sin = math.cos(yaw), math.sin(yaw)
             rebuilt.append((tx + dx * cos - dy * sin, ty + dx * sin + dy * cos, tz + dz))
 
@@ -237,17 +243,14 @@ def test_nuscenes_corners_land_where_the_camera_frame_says_they_should() -> None
         assert actual == pytest.approx(wanted, abs=1e-4)
 
 
-TILTED = Box3D(cx=-0.6, cy=0.3, cz=6.0, length=3.1, width=1.2, height=0.9,
-               yaw=2.4, pitch=0.35, roll=-0.5)
+TILTED = Box3D(cx=-0.6, cy=0.3, cz=6.0, length=3.1, width=1.2, height=0.9, yaw=2.4, pitch=0.35, roll=-0.5)
 
 
 def _rotate(q, v):
     """A vector turned by a real-first unit quaternion."""
     w, x, y, z = q
     tx, ty, tz = 2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])
-    return (v[0] + w * tx + y * tz - z * ty,
-            v[1] + w * ty + z * tx - x * tz,
-            v[2] + w * tz + x * ty - y * tx)
+    return (v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx)
 
 
 def test_pitch_and_roll_turn_the_box_about_its_own_axes() -> None:
@@ -280,8 +283,12 @@ def test_nuscenes_quaternion_carries_pitch_and_roll() -> None:
     t = record["translation"]
     rebuilt = []
     for dz in (-height / 2, height / 2):
-        for dx, dy in ((length / 2, width / 2), (length / 2, -width / 2),
-                       (-length / 2, -width / 2), (-length / 2, width / 2)):
+        for dx, dy in (
+            (length / 2, width / 2),
+            (length / 2, -width / 2),
+            (-length / 2, -width / 2),
+            (-length / 2, width / 2),
+        ):
             r = _rotate(q, (dx, dy, dz))
             rebuilt.append((t[0] + r[0], t[1] + r[1], t[2] + r[2]))
     expected = [(z, -x, -y) for x, y, z in TILTED.corners()]
@@ -341,8 +348,7 @@ def test_a_face_seen_square_on_gets_depth_behind_it_not_in_front() -> None:
     # A 2 m-wide wall at 10 m: only the front is visible, so nothing says how
     # deep it is. The box grows away from the camera, the face stays put.
     rng = np.random.default_rng(1)
-    face = np.column_stack((rng.uniform(-1, 1, 4000), rng.uniform(-0.5, 0.5, 4000),
-                            np.full(4000, 10.0)))
+    face = np.column_stack((rng.uniform(-1, 1, 4000), rng.uniform(-0.5, 0.5, 4000), np.full(4000, 10.0)))
     fitted = fit_box(face)
 
     assert fitted.length == pytest.approx(2.0, rel=0.05)

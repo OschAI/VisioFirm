@@ -57,13 +57,21 @@ def init_db() -> None:
     migrate()
 
 
-def create_user(first_name: str, last_name: str, username: str, email: str,
-                password: str, company: str = "") -> bool:
+def create_user(
+    first_name: str, last_name: str, username: str, email: str, password: str, company: str = ""
+) -> bool:
     """Register an account, returning whether the name and email were free."""
-    return get_account_store().create_user(
-        first_name=first_name, last_name=last_name, username=username,
-        email=email, password=password, company=company,
-    ) is not None
+    return (
+        get_account_store().create_user(
+            first_name=first_name,
+            last_name=last_name,
+            username=username,
+            email=email,
+            password=password,
+            company=company,
+        )
+        is not None
+    )
 
 
 def update_user(user_id: int, changes: UserUpdate) -> bool:
@@ -101,7 +109,16 @@ def user_initials(user_id: int | None) -> str | None:
 
 
 __all__ = [
-    "Account", "User", "UserUpdate", "create_user", "generate_api_key",
-    "get_user_by_api_key", "get_user_by_email", "get_user_by_id",
-    "get_user_by_username", "init_db", "update_user", "user_initials",
+    "Account",
+    "User",
+    "UserUpdate",
+    "create_user",
+    "generate_api_key",
+    "get_user_by_api_key",
+    "get_user_by_email",
+    "get_user_by_id",
+    "get_user_by_username",
+    "init_db",
+    "update_user",
+    "user_initials",
 ]

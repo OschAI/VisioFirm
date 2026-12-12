@@ -8,6 +8,7 @@ from visiofirm.models.user import get_user_by_api_key
 
 current_user_id = None  # Global: Set by login, used by wrappers/Project methods
 
+
 def login(identifier: str, api_key: str) -> bool:
     """
     Authenticate via API key (from profile).
@@ -23,10 +24,12 @@ def login(identifier: str, api_key: str) -> bool:
     current_user_id = account.id
     return True
 
+
 def logout():
     """Clear auth state."""
     global current_user_id
     current_user_id = None
+
 
 def get_current_user_id() -> int | None:
     """Helper: Get current user ID (for debugging)."""

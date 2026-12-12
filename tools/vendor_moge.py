@@ -91,8 +91,7 @@ TRIM_NOTE = (
 
 # `moge/model/__init__.py` upstream imports v1 and v3 as well; v3 needs the CUDA
 # extension, so the vendored package gets bare namespace files instead.
-PACKAGE_STUBS = ("__init__.py", "model/__init__.py",
-                 "model/modules/__init__.py", "utils/__init__.py")
+PACKAGE_STUBS = ("__init__.py", "model/__init__.py", "model/modules/__init__.py", "utils/__init__.py")
 
 STUB = '"""Vendored from microsoft/MoGe; see ../VENDOR.md."""\n'
 
@@ -100,8 +99,9 @@ STUB = '"""Vendored from microsoft/MoGe; see ../VENDOR.md."""\n'
 def _trim(text: str, header: str, keep: tuple[str, ...]) -> str:
     """Reduce a module to `keep` plus a fixed import header."""
     tree = ast.parse(text)
-    kept = [node for node in tree.body
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in keep]
+    kept = [
+        node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in keep
+    ]
     missing = set(keep) - {node.name for node in kept}
     if missing:
         raise SystemExit(f"upstream no longer defines {sorted(missing)}")
@@ -118,7 +118,9 @@ def _checkout(destination: Path) -> Path:
 def _copy(source: Path) -> None:
     head = subprocess.run(
         ["git", "-C", str(source), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     if head != COMMIT:
         raise SystemExit(f"checkout is at {head}, expected the pinned {COMMIT}")
@@ -150,8 +152,9 @@ def _copy(source: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from", dest="source", type=Path,
-                        help="an existing MoGe checkout, already at the pinned commit")
+    parser.add_argument(
+        "--from", dest="source", type=Path, help="an existing MoGe checkout, already at the pinned commit"
+    )
     arguments = parser.parse_args()
 
     if arguments.source is not None:

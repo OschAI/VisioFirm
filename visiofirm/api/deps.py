@@ -29,9 +29,7 @@ def project_root(name: str) -> Path:
     if not safe:
         raise ValidationFailed("Invalid project name", name=name[:80])
     if len(safe.encode("utf-8")) > MAX_NAME_BYTES:
-        raise ValidationFailed(
-            "Project name is too long", limit_bytes=MAX_NAME_BYTES, given=len(safe)
-        )
+        raise ValidationFailed("Project name is too long", limit_bytes=MAX_NAME_BYTES, given=len(safe))
     candidate = (root / safe).resolve()
     try:
         candidate.relative_to(root)
