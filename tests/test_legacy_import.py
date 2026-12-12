@@ -14,6 +14,7 @@ convenient approximation, because the difference is what breaks: 1.3's
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -64,9 +65,11 @@ def upgraded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     cache = tmp_path / "cache"
     (cache / "projects" / "OldProject").mkdir(parents=True)
 
-    with sqlite3.connect(cache / "users.db") as conn:
+    # closing(): a bare ``with sqlite3.connect`` leaves the file open, and Windows
+    # then refuses to rename it when the import retires it.
+    with closing(sqlite3.connect(cache / "users.db")) as conn:
         conn.executescript(LEGACY_USERS)
-    with sqlite3.connect(cache / "projects" / "OldProject" / "config.db") as conn:
+    with closing(sqlite3.connect(cache / "projects" / "OldProject" / "config.db")) as conn:
         conn.executescript(LEGACY_PROJECT)
 
     # Pinned to its own SQLite file rather than whatever the suite is
