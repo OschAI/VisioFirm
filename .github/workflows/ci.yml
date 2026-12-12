@@ -93,7 +93,7 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: setup.py
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev]" pytest-github-actions-annotate-failures
       - name: The platform must import without torch or ultralytics
         run: python -c "import sys, visiofirm.create_app; assert 'torch' not in sys.modules and 'ultralytics' not in sys.modules"
       - name: pytest
@@ -188,15 +188,20 @@ jobs:
           for _ in $(seq 1 60); do
             curl -fsS http://127.0.0.1:8940/api/v1/health >/dev/null && break || sleep 2
           done
-      - name: Annotate in a real browser
-        run: npm run e2e
-      - name: Annotate a video in a real browser
-        run: npm run e2e:video
-      - name: Annotate in 3D in a real browser
-        # SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
-        run: npm run e2e:3d
-      - name: Share a project between two accounts
-        run: npm run e2e:sharing
+      - name: Browser sessions (annotate, video, 3D, sharing)
+        # Every suite runs even after one fails; failing steps become annotations.
+        # The 3D suite uses SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
+        run: |
+          failed=""
+          for suite in e2e e2e:video e2e:3d e2e:sharing; do
+            echo "::group::$suite"
+            npm run "$suite" 2>&1 | tee "$RUNNER_TEMP/$suite.log" || failed="$failed $suite"
+            echo "::endgroup::"
+          done
+          for suite in $failed; do
+            grep -E 'FAIL|rror' "$RUNNER_TEMP/$suite.log" | head -20 | sed "s/^/::error title=$suite::/"
+          done
+          [ -z "$failed" ]
 
   dependency-review:
     name: Dependency review
