@@ -24,8 +24,11 @@ logger = logging.getLogger(__name__)
 
 
 def known_models() -> set[str]:
-    """Every weight ultralytics publishes, as filenames."""
-    from ultralytics.utils.downloads import GITHUB_ASSETS_NAMES
+    """Every weight ultralytics publishes, as filenames; none without the inference extra."""
+    try:
+        from ultralytics.utils.downloads import GITHUB_ASSETS_NAMES
+    except ImportError:
+        return set()
 
     return set(GITHUB_ASSETS_NAMES)
 

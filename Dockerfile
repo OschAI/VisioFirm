@@ -93,11 +93,13 @@ ENV PIP_CONSTRAINT=/etc/pip-torch-constraints.txt \
 # ultralytics declares a hard `opencv-python` requirement, which unpacks into
 # the same cv2/ directory as the contrib build and removes the trackers -- and
 # links against a GUI stack this image deliberately omits. Install order is
-# load-bearing; tests/test_opencv_build.py asserts the result.
+# load-bearing: remove opencv-python first, then reinstall the contrib build,
+# since uninstalling opencv-python afterwards deletes the shared cv2 files.
+# tests/test_opencv_build.py asserts the result.
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-cache-dir ".[inference,queue,postgres]" \
-    && pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1" \
     && pip uninstall -y opencv-python \
+    && pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1" \
     && pip uninstall -y pip setuptools wheel
 
 # ------------------------------------------------------- platform runtime

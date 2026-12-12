@@ -1,0 +1,29 @@
+name: Set up VisioFirm with the model stack
+description: Python, CPU torch, VisioFirm with every extra, and the contrib OpenCV build.
+
+inputs:
+  python-version:
+    description: Python version to install.
+    default: '3.12'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+        cache-dependency-path: setup.py
+
+    - name: Install
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        # CPU wheels: runners have no GPU, and the CUDA build is ~2.5 GB.
+        pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        pip install -e ".[all,dev]"
+        # ultralytics requires opencv-python, which shares the cv2 directory with
+        # the contrib build. Remove it first, then reinstall the contrib build:
+        # the other order deletes cv2's files. tests/test_opencv_build.py checks it.
+        pip uninstall -y opencv-python
+        pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"

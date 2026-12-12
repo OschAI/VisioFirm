@@ -11,6 +11,7 @@ Marked ``slow`` because it boots a real server and writes real files.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import os
 import threading
@@ -378,6 +379,7 @@ def test_private_pages_render(pages, project):
 # ------------------------------------------------------------------- jobs
 
 
+@pytest.mark.skipif(importlib.util.find_spec("ultralytics") is None, reason="needs the inference extra")
 def test_preannotation_runs_as_a_job(api, project):
     job = api.post(
         f"/projects/{project}/predictions",

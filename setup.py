@@ -63,7 +63,13 @@ POSTGRES_REQUIRES = ["psycopg[binary]>=3.2"]
 DOCS_REQUIRES = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 
 # What CI runs; `pip install -e '.[dev]'` reproduces it.
-DEV_REQUIRES = ["pytest>=8.0", "httpx>=0.27", "ruff>=0.8"] + DOCS_REQUIRES
+DEV_REQUIRES = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "httpx>=0.27",
+    "ruff>=0.17",
+    "pre-commit>=4.0",
+] + DOCS_REQUIRES
 
 
 with open("README.md", encoding="utf-8") as f:

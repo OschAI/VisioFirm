@@ -2,32 +2,47 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main, 'release/**']
   pull_request:
+  # Weekly, to catch a new torch, ultralytics or transformers release breaking
+  # something while the code itself has not changed.
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint and format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install "ruff==0.17.6"
+      - name: ruff check
+        run: ruff check --output-format=github .
+      - name: ruff format
+        run: ruff format --check --diff .
+
   frontend:
     name: Front-end types and build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '22', cache: npm }
       - run: npm ci
       - name: Types
         run: npm run check
       - name: Build
         run: npm run build
-      - name: Documentation site must build
-        run: |
-          pip install mkdocs mkdocs-material
-          mkdocs build --strict -d /tmp/site
       - name: Committed output must match the sources
         run: |
           # visiofirm/static/js is generated from static/ts and committed so a
@@ -35,48 +50,57 @@ jobs:
           git diff --exit-code -- visiofirm/static/js \
             || { echo "::error::static/js is stale; run 'npm run build' and commit"; exit 1; }
 
-  lint:
-    name: Lint
+  docs:
+    name: Documentation builds
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: pip install ruff
-      - run: ruff check visiofirm tests
+      - run: pip install mkdocs mkdocs-material
+      - run: mkdocs build --strict -d "${RUNNER_TEMP}/site"
 
-  backend:
-    name: Backend tests (Python ${{ matrix.python }})
+  tests:
+    name: Tests (Python ${{ matrix.python }}, model stack)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python: ['3.11', '3.12', '3.13']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-inference
+        with: { python-version: '${{ matrix.python }}' }
+      - name: pytest
+        run: pytest -q --cov=visiofirm --cov-report=term-missing:skip-covered --durations=10
+      - name: Coverage summary
+        if: matrix.python == '3.12'
+        run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+  platform:
+    # The install without the model stack is what most servers run, and the
+    # only one cheap enough to test on every OS.
+    name: Tests (${{ matrix.os }}, platform install)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python }}
+          python-version: '3.12'
           cache: pip
-      - name: Install with the inference extra
-        run: |
-          python -m pip install --upgrade pip
-          # CPU wheels: CI has no GPU and the CUDA build is ~2.5 GB.
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[all]"
-          # ultralytics pulls non-contrib opencv, which shadows the contrib
-          # build and removes the trackers. Order is load-bearing; see
-          # tests/test_opencv_build.py.
-          pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
-          pip uninstall -y opencv-python || true
-          pip install pytest httpx
-      - name: Fast tests
-        run: pytest tests/ -q -m "not slow"
-      - name: Full suite
-        run: pytest tests/ -q
+          cache-dependency-path: setup.py
+      - run: pip install -e ".[dev]"
+      - name: The platform must import without torch or ultralytics
+        run: python -c "import sys, visiofirm.create_app; assert 'torch' not in sys.modules and 'ultralytics' not in sys.modules"
+      - name: pytest
+        run: pytest -q
 
   postgres:
-    name: Backend tests on PostgreSQL
+    name: Tests on PostgreSQL
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -90,26 +114,42 @@ jobs:
           --health-cmd "pg_isready -U visiofirm"
           --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12', cache: pip }
-      - run: |
-          python -m pip install --upgrade pip
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[all]"
-          pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
-          pip uninstall -y opencv-python || true
-          pip install pytest httpx
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-inference
       - name: The same suite, against a real PostgreSQL
         env:
           VISIOFIRM_DATABASE_URL: postgresql+psycopg://visiofirm:visiofirm@127.0.0.1:5432/visiofirm
-        run: pytest tests/ -q
+        run: pytest -q
+
+  package:
+    name: Package builds and installs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # setuptools_scm reads the version from tags and history.
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - name: The wheel installs and runs with its UI
+        run: |
+          python -m venv "${RUNNER_TEMP}/wheel"
+          "${RUNNER_TEMP}/wheel/bin/pip" install dist/*.whl
+          "${RUNNER_TEMP}/wheel/bin/visiofirm" --version
+          "${RUNNER_TEMP}/wheel/bin/python" -c "from importlib.resources import files; assert files('visiofirm').joinpath('static/js/annotationCore.js').is_file()"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
 
   docker:
     name: Image builds and the default stack serves
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the platform image
         run: docker build --target platform -t visiofirm:platform .
       - name: The stack must come up and accept a sign-in
@@ -126,24 +166,21 @@ jobs:
         run: |
           docker compose -f docker-compose.yml -f docker-compose.postgres.yml config >/dev/null
           docker compose -f docker-compose.yml -f docker-compose.queue.yml config >/dev/null
+      - name: Build the inference image
+        # Several GB and ~15 minutes: weekly and on demand only.
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker build --target inference -t visiofirm:inference .
       - if: always()
         run: docker compose logs --tail=50 && docker compose down -v
 
   browser:
-    name: Browser session
+    name: Browser sessions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12', cache: pip }
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-inference
+      - uses: actions/setup-node@v7
         with: { node-version: '22', cache: npm }
-      - run: |
-          python -m pip install --upgrade pip
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[all]"
-          pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
-          pip uninstall -y opencv-python || true
       - run: npm ci && npx playwright install --with-deps chromium
       - name: Serve a seeded instance
         run: |
@@ -160,3 +197,13 @@ jobs:
         run: npm run e2e:3d
       - name: Share a project between two accounts
         run: npm run e2e:sharing
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high

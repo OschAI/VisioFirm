@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/OschAI/VisioFirm/security/advisories/new
+    about: Report privately, not as a public issue. See SECURITY.md.

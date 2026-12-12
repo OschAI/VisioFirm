@@ -9,14 +9,16 @@ need to place a change correctly.
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu  # or the CUDA index
-pip install -e ".[all]" pytest httpx
+pip install -e ".[all,dev]"
 
 # ultralytics requires non-contrib opencv, which unpacks into the same cv2
-# directory and removes the tracking module. The contrib build goes last.
-pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
+# directory and has no tracking module. Remove it, then reinstall the contrib
+# build: uninstalling opencv-python afterwards would delete cv2's shared files.
 pip uninstall -y opencv-python
+pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
 
-npm ci     # front-end toolchain
+pre-commit install   # ruff on every commit
+npm ci               # front-end toolchain
 ```
 
 Run it with `visiofirm`. The platform install (`pip install -e .`, no extra)
@@ -26,13 +28,16 @@ are only touching the API or the UI.
 ## Checks
 
 ```bash
-pytest tests/ -q               # 82 tests; add -m "not slow" to skip the ones that boot a server
+ruff check . && ruff format --check .   # lint and formatting
+pytest tests/ -q               # add -m "not slow" to skip the ones that boot a server
 npm run check                  # TypeScript
 npm run build                  # static/ts -> static/js
 npm run e2e                    # a real browser session (needs a server on :8940, see tests/e2e/serve.py)
 ```
 
-All of these run in CI on every push and pull request.
+All of these run in CI on every push to `main` and on every pull request,
+along with the suite on Python 3.11 to 3.13, the platform install on Linux,
+macOS and Windows, PostgreSQL, the Docker image, a package build and CodeQL.
 
 ## Conventions
 
