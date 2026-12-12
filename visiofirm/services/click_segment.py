@@ -126,7 +126,8 @@ class ClickSegmenter:
         """Forget editors that stopped calling in; unload if none is left."""
         cutoff = time.monotonic() - self._stale_after
         with self._lock:
-            self._clients = {c: seen for c, seen in self._clients.items() if seen >= cutoff}
+            # Stale once stale_after has fully elapsed, even on a coarse clock (Windows ticks ~15 ms).
+            self._clients = {c: seen for c, seen in self._clients.items() if seen > cutoff}
             if not self._clients:
                 self.unload()
 

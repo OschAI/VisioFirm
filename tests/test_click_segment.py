@@ -84,7 +84,9 @@ def test_the_last_editor_closing_unloads_the_model(picture) -> None:
     assert not session.loaded and model.closed
 
 
-def test_an_editor_that_stops_calling_in_lets_the_model_go(picture) -> None:
+def test_an_editor_that_stops_calling_in_lets_the_model_go(picture, monkeypatch) -> None:
+    # A frozen clock, as Windows' ~15 ms tick gives: the click and the reap read the same time.
+    monkeypatch.setattr("visiofirm.services.click_segment.time.monotonic", lambda: 1000.0)
     model = FakeModel()
     session = ClickSegmenter(loader=lambda: model, stale_after=0.0)
     session.click(picture, "tab-aaaaaaaa", [(45, 45)], [1])
