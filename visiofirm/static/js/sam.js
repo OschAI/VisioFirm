@@ -1,70 +1,97 @@
-import { currentImage, annotations, selectedClass, setupType, updateTagHighlights, setSelectedAnnotation, setWorker, worker } from './globals.js';
+import { annotations, currentImageKey, selectedClass, setupType, updateTagHighlights, setSelectedAnnotation } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
-export async function initializeSegmentor() {
-    console.log('Main: Setting up SAM worker...');
-    setWorker(new Worker(new URL('./samWorker.js', import.meta.url), { type: 'module' }));
-    return new Promise((resolve, reject) => {
-        worker.onmessage = (event) => {
-            const { status, message } = event.data;
-            if (status === 'ready') {
-                console.log('Main: Worker ready');
-                resolve();
-            }
-            else if (status === 'error') {
-                console.error('Main: Worker initialization failed:', message);
-                reject(new Error(message));
-            }
-        };
-        worker.postMessage({ type: 'init' });
+import { placeBox3D, projectName } from './box3dLift.js';
+import { api } from './api.js';
+/** This tab, to the server: a random id, made once. */
+const CLIENT = typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `tab-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+// Under the server's 90 s staleness limit, with room for one lost beat.
+const HEARTBEAT_MS = 30_000;
+let heartbeat = null;
+let preparedFor = null;
+function currentFilename() {
+    return (currentImageKey ?? '').split('/').pop() ?? '';
+}
+/** Keep the server's model while this tab uses it; let it go when the tab closes. */
+function startHeartbeat() {
+    if (heartbeat !== null)
+        return;
+    heartbeat = window.setInterval(() => { void api.segment.heartbeat(CLIENT).catch(() => { }); }, HEARTBEAT_MS);
+    window.addEventListener('pagehide', () => {
+        const body = new Blob([JSON.stringify({ client: CLIENT })], { type: 'application/json' });
+        navigator.sendBeacon(api.segment.releaseUrl(), body);
     });
 }
+/** Called at start-up. The model itself is not loaded until the tool is used. */
+export async function initializeSegmentor() {
+    // Nothing to do until the one-click tool is picked: loading the model
+    // costs GPU memory an annotator drawing boxes by hand never needs.
+}
+/**
+ * Load the model and encode the current image ahead of the first click.
+ * Called when the one-click tool is picked, and on moving to another image
+ * with it picked, so a click only pays for the click.
+ */
+export function prepareSegmentor() {
+    const filename = currentFilename();
+    if (!filename || preparedFor === filename)
+        return;
+    preparedFor = filename;
+    startHeartbeat();
+    void api.segment.prepare(projectName(), filename, CLIENT).catch((error) => {
+        preparedFor = null;
+        console.warn('One-click model could not be prepared:', error);
+    });
+}
+function toAnnotation(result) {
+    if (setupType === 'Segmentation') {
+        if (result.polygon.length < 3)
+            return null;
+        return { type: 'polygon', points: result.polygon.map(([x, y]) => ({ x, y })), closed: true,
+            label: selectedClass };
+    }
+    return {
+        type: setupType === 'Oriented Bounding Box' ? 'obbox' : 'rect',
+        x: result.x, y: result.y, width: result.width, height: result.height,
+        rotation: 0, label: selectedClass,
+    };
+}
+/** Segment the object under ``point`` (image pixels) and add it as an annotation. */
 export async function segmentArea(point) {
-    if (!worker) {
-        console.error('Worker not ready');
+    const filename = currentFilename();
+    if (!filename)
+        return null;
+    startHeartbeat();
+    const threeD = setupType === '3D Bounding Box';
+    const started = performance.now();
+    try {
+        const result = await api.segment.click(projectName(), filename, {
+            client: CLIENT,
+            points: [[point.x, point.y]],
+            labels: [1],
+            // A 3D box is for the whole object: a person, not their jacket.
+            whole_object: threeD,
+            box3d: threeD,
+        });
+        console.log(`One-click: ${result.backend} answered in ${Math.round(performance.now() - started)} ms,`
+            + ` score ${result.score.toFixed(2)}`);
+        if (threeD && result.box3d)
+            return await placeBox3D(result.box3d, selectedClass);
+        const annotation = toAnnotation(result);
+        if (!annotation)
+            return null;
+        pushToUndoStack();
+        annotations.push(annotation);
+        setSelectedAnnotation(null);
+        updateTagHighlights();
+        drawImage();
+        return annotation;
+    }
+    catch (error) {
+        alert(`One-click annotation failed: ${error.message}`);
         return null;
     }
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = currentImage.width;
-    tempCanvas.height = currentImage.height;
-    const tempCtx = tempCanvas.getContext('2d');
-    tempCtx.drawImage(currentImage, 0, 0);
-    const imageData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
-    const imageId = currentImage.src || Date.now().toString();
-    const buffer = imageData.data.buffer;
-    worker.postMessage({
-        type: 'segment',
-        point,
-        imageBuffer: buffer,
-        width: tempCanvas.width,
-        height: tempCanvas.height,
-        imageId,
-        setupType: setupType,
-        selectedClass: selectedClass
-    }, [buffer]);
-    return new Promise((resolve) => {
-        const handler = (event) => {
-            const { status, result, duration, score, message } = event.data;
-            worker.removeEventListener('message', handler); // Cleanup
-            if (status === 'complete' && result) {
-                console.log(`Main: Segmentation done in ${duration}s, score: ${score}`);
-                pushToUndoStack();
-                annotations.push(result);
-                setSelectedAnnotation(null);
-                updateTagHighlights();
-                drawImage();
-                resolve(result);
-            }
-            else if (status === 'no-mask') {
-                console.log('No mask generated');
-                resolve(null);
-            }
-            else if (status === 'error') {
-                console.error('Worker error:', message);
-                resolve(null);
-            }
-        };
-        worker.addEventListener('message', handler);
-    });
 }
 //# sourceMappingURL=sam.js.map

@@ -15,12 +15,14 @@ from __future__ import annotations
 import importlib
 import importlib.util
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import numpy as np
+from PIL import Image
 
+from visiofirm.domain import BBox
 from visiofirm.errors import InferenceFailed
 
 
@@ -30,11 +32,28 @@ class Segmenter(ABC):
     name: ClassVar[str] = "segmenter"
 
     @abstractmethod
-    def segment(self, image: Any, boxes: Sequence[Any]) -> np.ndarray:
+    def segment(self, image: Image.Image, boxes: Sequence[BBox]) -> np.ndarray:
         """Return an ``(N, H, W)`` float32 array holding one mask per box."""
 
+    def encode(self, image: Image.Image) -> object:
+        """Prepare an image for :meth:`prompt`. What it returns is the backend's
+        own business; a backend that can caches its image encoding in it."""
+        raise InferenceFailed(f"Backend {self.name!r} does not answer clicks")
+
+    def prompt(
+        self,
+        encoded: object,
+        points: Sequence[tuple[float, float]] = (),
+        labels: Sequence[int] = (),
+        box: tuple[float, float, float, float] | None = None,
+        *,
+        multimask: bool = True,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """``(masks, scores)`` for clicks and/or a box on what :meth:`encode` returned."""
+        raise InferenceFailed(f"Backend {self.name!r} does not answer clicks")
+
     @staticmethod
-    def _empty(image: Any) -> np.ndarray:
+    def _empty(image: Image.Image) -> np.ndarray:
         width, height = image.size
         return np.zeros((0, height, width), dtype=np.float32)
 
@@ -69,7 +88,7 @@ class BackendSpec:
     def is_available(self) -> bool:
         return not self.missing
 
-    def load(self, **kwargs: Any) -> Any:
+    def load(self, *, device: str, weights: str | None) -> Segmenter:
         if not self.is_available:
             raise InferenceFailed(
                 f"Backend {self.name!r} is unavailable; install its dependencies",
@@ -78,7 +97,8 @@ class BackendSpec:
             )
         module_path, _, attribute = self.target.partition(":")
         try:
-            return getattr(importlib.import_module(module_path), attribute)(**kwargs)
+            factory: Callable[..., Segmenter] = getattr(importlib.import_module(module_path), attribute)
+            return factory(device=device) if weights is None else factory(device=device, weights=weights)
         except InferenceFailed:
             raise
         except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
@@ -92,15 +112,21 @@ SEGMENTERS: tuple[BackendSpec, ...] = (
         name="sam2",
         target="visiofirm.inference.segmentation:UltralyticsSAMSegmenter",
         requires=("torch", "ultralytics"),
-        description="SAM 2.1 through Ultralytics (default)",
+        description="SAM 2.1 tiny through Ultralytics (default)",
     ),
     BackendSpec(
         name="efficientsam3",
         target="visiofirm.inference.efficientsam3:EfficientSAM3Segmenter",
-        requires=("torch", "sam3"),
-        description="EfficientSAM3 distilled SAM3 (optional; install from git)",
+        requires=("torch", "sam3", "einops"),
+        description="EfficientSAM3 distilled SAM3 (install from git)",
     ),
 )
+
+# The preference order behind "auto". Measured on 80 COCO objects, SAM 2.1
+# tiny gave a mask overlapping the truth by more than 0.7 for 57% of single
+# clicks and 86% of boxes; EfficientSAM3's point-and-box checkpoint, 39% and
+# 66%. SAM 2.1 also loads in 0.5 s rather than 7 s, in a fifth of the memory.
+PREFERENCE = ("sam2", "efficientsam3")
 
 _BY_NAME = {spec.name: spec for spec in SEGMENTERS}
 
@@ -115,9 +141,20 @@ def available() -> list[str]:
     return sorted(spec.name for spec in SEGMENTERS if spec.is_available)
 
 
-def load(name: str = "sam2", **kwargs: Any) -> Segmenter:
-    """Instantiate a backend by name."""
+def resolve(name: str = "auto") -> str:
+    """The backend ``name`` stands for: ``auto`` is the best one installed."""
+    if name != "auto":
+        return name
+    for candidate in PREFERENCE:
+        if _BY_NAME[candidate].is_available:
+            return candidate
+    return PREFERENCE[-1]
+
+
+def load(name: str = "auto", *, device: str = "auto", weights: str | None = None) -> Segmenter:
+    """Instantiate a backend by name, or the best installed one for ``auto``."""
+    name = resolve(name)
     spec = _BY_NAME.get(name)
     if spec is None:
         raise InferenceFailed(f"Unknown segmentation backend {name!r}", known=sorted(_BY_NAME))
-    return spec.load(**kwargs)
+    return spec.load(device=device, weights=weights)

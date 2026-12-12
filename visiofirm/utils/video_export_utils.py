@@ -81,8 +81,10 @@ def get_videos_and_frames(
 ) -> list[VideoExport]:
     """Collect annotated frames for the selected videos (all when omitted)."""
     if selected_videos:
-        wanted = {str(Path(path).resolve()) for path in selected_videos}
-        videos = [v for v in repo.videos() if str(Path(v.path).resolve()) in wanted]
+        # By filename, as the editor sends them, or by path on the server.
+        wanted = set(selected_videos) | {str(Path(path).resolve()) for path in selected_videos}
+        videos = [v for v in repo.videos()
+                  if Path(v.path).name in wanted or str(Path(v.path).resolve()) in wanted]
     else:
         videos = repo.videos_with_annotations()
 

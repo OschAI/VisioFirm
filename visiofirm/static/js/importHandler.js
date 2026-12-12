@@ -1,12 +1,21 @@
 import { uploadFiles } from './chunkedUpload.js';
 import { api } from './api.js';
-// Store upload state
+/** The upload the dialog last completed, to create or extend a project with. */
 let storedUploadId = null;
-// Helper to read all directory entries, handling pagination
+function isFileEntry(entry) {
+    return entry.isFile;
+}
+function isDirectoryEntry(entry) {
+    return entry.isDirectory;
+}
+function readFile(entry) {
+    return new Promise((resolve, reject) => entry.file(resolve, reject));
+}
+/** Every entry of a directory: `readEntries` answers in batches until it answers empty. */
 async function readAllDirectoryEntries(directoryReader) {
     const entries = [];
     try {
-        while (true) {
+        for (;;) {
             const batch = await new Promise((resolve, reject) => directoryReader.readEntries(resolve, reject));
             if (batch.length === 0)
                 break;
@@ -18,12 +27,12 @@ async function readAllDirectoryEntries(directoryReader) {
     }
     return entries;
 }
-// Process directory recursively, preserving full path
+/** Walk a dropped entry recursively, keeping each file's path inside the drop. */
 async function processDirectoryEntry(directoryEntry, basePath = '', fileList = []) {
     const currentPath = basePath ? `${basePath}/${directoryEntry.name}` : directoryEntry.name;
     try {
-        if (directoryEntry.isFile) {
-            const file = await new Promise((resolve, reject) => directoryEntry.file(resolve, reject));
+        if (isFileEntry(directoryEntry)) {
+            const file = await readFile(directoryEntry);
             // Assign webkitRelativePath to preserve folder structure
             Object.defineProperty(file, 'webkitRelativePath', {
                 value: currentPath,
@@ -31,9 +40,8 @@ async function processDirectoryEntry(directoryEntry, basePath = '', fileList = [
             });
             fileList.push(file);
         }
-        else if (directoryEntry.isDirectory) {
-            const directoryReader = directoryEntry.createReader();
-            const entries = await readAllDirectoryEntries(directoryReader);
+        else if (isDirectoryEntry(directoryEntry)) {
+            const entries = await readAllDirectoryEntries(directoryEntry.createReader());
             for (const entry of entries) {
                 await processDirectoryEntry(entry, currentPath, fileList);
             }
@@ -51,6 +59,12 @@ function requireIcon(dropZone) {
         throw new Error('Drop zone is missing its .drop-icon');
     return icon;
 }
+/** The dialog's file picker. Callers look it up by id, which only promises an HTMLElement. */
+function requireFileInput(element) {
+    if (!(element instanceof HTMLInputElement))
+        throw new Error('Expected the file <input>');
+    return element;
+}
 // Collect all files from DataTransfer, handling files and directories
 async function getAllFilesFromTransfer(dataTransfer) {
     const files = [];
@@ -60,13 +74,11 @@ async function getAllFilesFromTransfer(dataTransfer) {
             return;
         const entry = item.webkitGetAsEntry?.();
         try {
-            if (entry?.isFile) {
-                const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-                files.push(file);
+            if (entry && isFileEntry(entry)) {
+                files.push(await readFile(entry));
             }
-            else if (entry?.isDirectory) {
-                const dirFiles = await processDirectoryEntry(entry);
-                files.push(...dirFiles);
+            else if (entry && isDirectoryEntry(entry)) {
+                files.push(...await processDirectoryEntry(entry));
             }
             else {
                 const file = item.getAsFile();
@@ -112,7 +124,8 @@ export function showFileList(files, listElement, dropIcon, compressMsg) {
     }
 }
 // Initialize drop zone with comprehensive file handling
-export function initDropZone(dropZone, fileInput, fileList, dropIcon, compressMsg, progressContainer, submitBtn, isImportModal = false) {
+export function initDropZone(dropZone, fileInputElement, fileList, dropIcon, compressMsg, progressContainer, submitBtn) {
+    const fileInput = requireFileInput(fileInputElement);
     const handleFiles = async (files) => {
         if (files.length === 0) {
             progressContainer.innerHTML = '<p class="error">No files selected</p>';
@@ -124,7 +137,6 @@ export function initDropZone(dropZone, fileInput, fileList, dropIcon, compressMs
         await uploadFilesForProject(files, fileList, dropIcon, compressMsg, progressContainer, submitBtn);
         showFileList(files, fileList, dropIcon, compressMsg);
     };
-    //dropZone.addEventListener('click', () => fileInput.click());
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
         dropZone.classList.add('dragover');
@@ -152,13 +164,13 @@ export function initDropZone(dropZone, fileInput, fileList, dropIcon, compressMs
     });
 }
 // Initialize import modal with consistent behavior
-export function initImportModal(modal, form, dropZone, fileInput, fileList, closeBtn, compressMsg, progressContainer, submitBtn, enableDragDetection = false) {
+export function initImportModal(modal, _form, dropZone, fileInputElement, fileList, closeBtn, compressMsg, progressContainer, submitBtn, enableDragDetection = false) {
+    const fileInput = requireFileInput(fileInputElement);
     const modalState = {
         openedByDrag: false,
         hasDroppedFiles: false,
-        dragTimer: null
     };
-    initDropZone(dropZone, fileInput, fileList, requireIcon(dropZone), compressMsg, progressContainer, submitBtn, true);
+    initDropZone(dropZone, fileInput, fileList, requireIcon(dropZone), compressMsg, progressContainer, submitBtn);
     closeBtn.addEventListener('click', () => {
         modal.style.display = 'none';
         resetModalState();
@@ -174,13 +186,13 @@ export function initImportModal(modal, form, dropZone, fileInput, fileList, clos
                     dropZone.classList.add('dragover');
                     modalState.openedByDrag = true;
                     modalState.hasDroppedFiles = false;
-                    submitBtn.disabled = true;
+                    submitBtn.toggleAttribute('disabled', true);
                 }
             }
         });
         document.addEventListener('dragleave', (e) => {
             if (e.relatedTarget === null && modalState.openedByDrag && !modalState.hasDroppedFiles) {
-                modalState.dragTimer = setTimeout(() => {
+                modalState.dragTimer = window.setTimeout(() => {
                     modal.style.display = 'none';
                     resetModalState();
                 }, 100);
@@ -198,7 +210,7 @@ export function initImportModal(modal, form, dropZone, fileInput, fileList, clos
         requireIcon(dropZone).classList.remove('loaded');
         compressMsg.style.display = 'none';
         progressContainer.innerHTML = '';
-        submitBtn.disabled = true;
+        submitBtn.toggleAttribute('disabled', true);
         modalState.openedByDrag = false;
         modalState.hasDroppedFiles = false;
         dropZone.classList.remove('dragover');
@@ -214,36 +226,33 @@ async function uploadFilesForProject(files, fileList, dropIcon, compressMsg, pro
         return;
     submitBtn?.setAttribute('disabled', 'true');
     createProgressBars(files, progressContainer);
-    try {
-        storedUploadId = await uploadFiles(files, updateProgress);
+    const hideFileList = () => {
         fileList.innerHTML = '';
         fileList.style.display = 'none';
         dropIcon?.classList.remove('loaded');
         compressMsg.style.display = 'none';
+    };
+    try {
+        storedUploadId = await uploadFiles(files, updateProgress);
+        hideFileList();
         progressContainer.innerHTML = '<p class="upload-success">Upload complete!</p>';
         submitBtn?.removeAttribute('disabled');
     }
     catch (error) {
         console.error('Upload failed:', error);
         progressContainer.innerHTML = '<p class="error">Upload failed. Please try again.</p>';
-        resetUploadState();
-    }
-    function updateProgress(fileProgress) {
-        fileProgress.forEach(({ uploaded, total }, fileName) => {
-            const progressElement = document.getElementById(`progress-${fileName.replace(/\W/g, '_')}`);
-            if (progressElement) {
-                progressElement.style.width = `${(uploaded / total) * 100}%`;
-            }
-        });
-    }
-    function resetUploadState() {
-        fileList.innerHTML = '';
-        fileList.style.display = 'none';
-        dropIcon?.classList.remove('loaded');
-        compressMsg.style.display = 'none';
+        hideFileList();
         storedUploadId = null;
         submitBtn?.setAttribute('disabled', 'true');
     }
+}
+function updateProgress(fileProgress) {
+    fileProgress.forEach(({ uploaded, total }, fileName) => {
+        const progressElement = document.getElementById(`progress-${fileName.replace(/\W/g, '_')}`);
+        if (progressElement) {
+            progressElement.style.width = `${(uploaded / total) * 100}%`;
+        }
+    });
 }
 // Create progress bars for uploaded files
 function createProgressBars(files, container) {

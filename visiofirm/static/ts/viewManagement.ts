@@ -1,6 +1,6 @@
 import { selectImage } from './imageHandling.js';
 
-export function switchToAnnotationView(imgElement = null) {
+export function switchToAnnotationView(imgElement: HTMLImageElement | null = null): void {
     console.log('Switching to annotation view');
     const gridView = document.getElementById('grid-view');
     const annotationView = document.getElementById('annotation-view');
@@ -23,8 +23,8 @@ export function switchToAnnotationView(imgElement = null) {
     let index = 0; // Default to first
 
     if (imgElement) {
-        const gridCard = imgElement.closest('.grid-card');
-        const listRow = imgElement.closest('#list-table tbody tr');
+        const gridCard = imgElement.closest<HTMLElement>('.grid-card');
+        const listRow = imgElement.closest<HTMLElement>('#list-table tbody tr');
 
         if (gridCard) {
             index = Array.from(document.querySelectorAll<HTMLElement>('.grid-card')).indexOf(gridCard);
@@ -40,21 +40,12 @@ export function switchToAnnotationView(imgElement = null) {
         }
     }
 
-    const allThumbnails = document.querySelectorAll<HTMLElement>('#annotation-view .thumbnail-row img'); // Fresh query for current order
-    const targetImg = allThumbnails[index];
-    if (targetImg) {
-        // Ensure src is set (redundant after force-load, but safe)
-        if (!(targetImg as HTMLImageElement).src) {
-            (targetImg as HTMLImageElement).src = targetImg.dataset.src;
-        }
-        selectImage(targetImg, index);
-    } else if (allThumbnails.length > 0) {
-        // Fallback for button click or invalid index
-        const firstImg = allThumbnails[0];
-        if (!(firstImg as HTMLImageElement).src) {
-            (firstImg as HTMLImageElement).src = firstImg.dataset.src;
-        }
-        selectImage(firstImg, 0);
+    const allThumbnails = document.querySelectorAll<HTMLImageElement>('#annotation-view .thumbnail-row img');
+    const position = allThumbnails[index] ? index : 0;
+    const target = allThumbnails[position];
+    if (target) {
+        if (!target.src) target.src = target.dataset.src;
+        selectImage(target, position);
     } else {
         console.error('No thumbnails available in annotation view');
     }
@@ -93,7 +84,7 @@ export function initializeGridView() {
     annotationView.classList.remove('show');
 }
 
-export function sortImages(sortType) {
+export function sortImages(sortType: string): void {
     const gridCards = Array.from(document.querySelectorAll<HTMLElement>('.grid-card'));
     const listRows = Array.from(document.querySelectorAll<HTMLElement>('#list-table tbody tr'));
     const thumbnailRows = Array.from(document.querySelectorAll<HTMLElement>('.thumbnail-row'));
@@ -188,7 +179,7 @@ export function sortImages(sortType) {
     // document.querySelectorAll<HTMLElement>('.thumbnail-row').forEach((row, index) => { ... });
 }
 
-export function toggleView(viewType) {
+export function toggleView(viewType: 'grid' | 'list'): void {
     if (viewType === 'grid') {
         document.getElementById('grid-thumbnails').style.display = 'grid';
         document.getElementById('list-table').style.display = 'none';

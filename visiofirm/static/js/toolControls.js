@@ -1,7 +1,7 @@
-import { mode, gridEnabled, selectedAnnotation, annotations, undoStack, viewport, currentImageIndex, thumbnailImages, currentImage, setupType, currentImageKey, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation, setAnnotations } from './globals.js';
+import { mode, gridEnabled, selectedAnnotation, annotations, undoStack, viewport, currentImageIndex, thumbnailImages, setupType, currentImageKey, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation, setAnnotations } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { selectImage } from './imageHandling.js';
-import { pushToUndoStack } from './annotationCore.js';
+import { pushToUndoStack, duplicateAnnotation } from './annotationCore.js';
 export function initToolControls() {
     const rectBtn = document.getElementById('rect-mode');
     if (rectBtn) {
@@ -88,11 +88,9 @@ export function initToolControls() {
         duplicateBtn.addEventListener('click', () => {
             if (selectedAnnotation) {
                 pushToUndoStack();
-                const duplicate = scaleAnnotation(selectedAnnotation, currentImage.width, currentImage.height, currentImage.width, currentImage.height);
-                duplicate.x += 0.3 * duplicate.x;
-                duplicate.y += 0.3 * duplicate.y;
-                annotations.push(duplicate); // Note: Direct push is okay since we're modifying the array, not reassigning it
-                setSelectedAnnotation(duplicate); // Use setter
+                const duplicate = duplicateAnnotation(selectedAnnotation);
+                setAnnotations([...annotations, duplicate]);
+                setSelectedAnnotation(duplicate);
                 drawImage();
             }
         });
@@ -133,6 +131,9 @@ export function initToolControls() {
         magicModeBtn.addEventListener('click', () => {
             setMode('magic');
             updateButtonStates();
+            // Load the server's model and encode this image now, so the
+            // first click does not wait for both.
+            void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
         });
     }
     // Hide buttons based on setupType
@@ -157,23 +158,5 @@ function updateButtonStates() {
             btn.classList.remove('active');
         }
     });
-}
-function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, targetHeight) {
-    const scaleX = targetWidth / sourceWidth;
-    const scaleY = targetHeight / sourceHeight;
-    const scaled = JSON.parse(JSON.stringify(annotation));
-    if (scaled.type === 'rect') {
-        scaled.x *= scaleX;
-        scaled.y *= scaleY;
-        scaled.width *= scaleX;
-        scaled.height *= scaleY;
-    }
-    else if (scaled.type === 'polygon') {
-        scaled.points = scaled.points.map(p => ({
-            x: p.x * scaleX,
-            y: p.y * scaleY
-        }));
-    }
-    return scaled;
 }
 //# sourceMappingURL=toolControls.js.map

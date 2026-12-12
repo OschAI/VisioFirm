@@ -731,6 +731,12 @@ Auth.Reset Password
 
 Auth.Reset Password Post
 
+Change a password, given the current one.
+
+It used to set any account's password from its name alone, so anyone who
+could reach the server could take over any account. A forgotten password
+is now reset by an administrator: ``visiofirm users passwd <user>``.
+
 **Body** (`application/x-www-form-urlencoded`): `Body_auth_reset_password_post_auth_reset_password_post`
 
 | Status | Returns |
@@ -945,6 +951,85 @@ Save annotation display style
 | 200 | `Saved` |
 | 422 | `HTTPValidationError` |
 
+### Segment
+
+#### `POST /api/v1/projects/{name}/images/{filename}/segment`
+
+Segment the object under a click
+
+The object at the clicked points, as an outline and its bounds.
+
+The first click on an image encodes it (tens of milliseconds on a GPU,
+about a second on a CPU); later clicks on the same image reuse that.
+With ``box3d`` the mask is also lifted into a metric 3D box, using the
+image's depth map.
+
+Synchronous and ``def``: the work is GPU-bound, and Starlette runs a sync
+handler in its threadpool rather than stalling the event loop.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SegmentRequest`
+
+| Status | Returns |
+|---|---|
+| 200 | `SegmentOut` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/segment/prepare`
+
+Load the click model and encode an image ahead of a click
+
+Sent when the annotator picks the one-click tool or moves to another
+image with it, so the first click does not also pay for loading the model.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SegmentClient`
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/segment/heartbeat`
+
+Keep the click model loaded while an editor is open
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SegmentClient`
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/segment/release`
+
+An editor closed; drop the click model if no other is open
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SegmentClient`
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 422 | `HTTPValidationError` |
+
 ### Uploads
 
 #### `POST /api/v1/uploads`
@@ -1122,6 +1207,7 @@ One annotation as the API returns it.
 |---|---|---|---|
 | `annotations` | AnnotationIn[] | no |  |
 | `mark_reviewed` | boolean | no |  |
+| `draft` | boolean | no | Keep work in progress without accepting anything: items sent with a confidence stay model proposals, and the image is not marked reviewed. Without it, a save is an approval and every item becomes the annotator's. |
 
 ### `AnnotationStyle`
 
@@ -1210,6 +1296,7 @@ What an upload's annotation files contain, before committing to import.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `identifier` | string | yes |  |
+| `current_password` | string | yes |  |
 | `password` | string | yes |  |
 | `password_confirm` | string | yes |  |
 
@@ -1240,6 +1327,8 @@ An oriented 3D box in metres, in the camera frame.
 | `width` | number | yes |  |
 | `height` | number | yes |  |
 | `yaw` | number | no | Radians about the camera's down axis. |
+| `pitch` | number | no | Radians about the box's width axis, after yaw. |
+| `roll` | number | no | Radians about the box's length axis, after pitch. |
 
 ### `CameraOut`
 
@@ -1358,7 +1447,7 @@ Ask for one image's depth map.
 |---|---|---|---|
 | `format` | string | yes |  |
 | `images` | string[] | no |  |
-| `videos` | string[] | no |  |
+| `videos` | string[] | no | Video filenames (or server paths) to export; all when omitted. |
 | `split_choices` | string[] | no |  |
 | `split_ratios` | object | no |  |
 | `extract_frames` | boolean | no |  |
@@ -1445,7 +1534,7 @@ Add an existing upload's contents to a project already created.
 
 ### `LiftRequest`
 
-A 2D rectangle to stand a 3D box in.
+A 2D rectangle to stand a 3D box in, or an object's outline to fit one to.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -1453,6 +1542,7 @@ A 2D rectangle to stand a 3D box in.
 | `y` | number | yes | Top edge, in image pixels. |
 | `width` | number | yes |  |
 | `height` | number | yes |  |
+| `polygon` | object[][] | no | The object's outline in image pixels, as a one-click segmentation gives it. When present the box is fitted to the depth inside it, turned to face the way the object does; the rectangle is then only its bounds. |
 | `model` | string | no | Depth model; the cached one by default. |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 
@@ -1505,7 +1595,7 @@ A workspace the signed-in account belongs to.
 | `model` | string | no | 'tiny'/'base' for DINO, else a YOLO weight name or path. |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `box_threshold` | number | no |  |
-| `segmenter` | string | no | Segmentation backend; see GET /api/v1/models. |
+| `segmenter` | string | no | Segmentation backend; see GET /api/v1/models. 'auto' is SAM 2.1 tiny. |
 
 ### `ProjectCreate`
 
@@ -1570,6 +1660,41 @@ Acknowledgement for a write with nothing else to report.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `saved` | boolean | no |  |
+
+### `SegmentClient`
+
+Which open editor is asking; the click model stays loaded while any is.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `client` | string | yes | A random id the editor makes once per tab. |
+
+### `SegmentOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `polygon` | object[][] | yes |  |
+| `x` | number | yes |  |
+| `y` | number | yes |  |
+| `width` | number | yes |  |
+| `height` | number | yes |  |
+| `score` | number | yes |  |
+| `backend` | string | yes | The segmentation model that answered. |
+| `box3d` | Box3DIn | no |  |
+
+### `SegmentRequest`
+
+One click (or several, or a box) on an image, to segment the object there.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `client` | string | yes | A random id the editor makes once per tab. |
+| `points` | object[][] | no | Clicks in image pixels. |
+| `labels` | integer[] | no | One per point: 1 keeps what is under it, 0 excludes it. |
+| `box` | object[] | no | An optional box prompt, x1 y1 x2 y2 in image pixels. |
+| `whole_object` | boolean | no | Prefer the whole object over SAM's best-scored part -- a person rather than their jacket. 3D projects always do. |
+| `box3d` | boolean | no | Also fit a 3D box to the mask, from the image's depth map. |
+| `model` | string | no | Depth model for box3d; the cached one by default. |
 
 ### `SetupType`
 

@@ -32,20 +32,22 @@ async function withRetry(task, describe) {
             }
         }
     }
-    throw new Error(`${describe} failed after ${MAX_ATTEMPTS} attempts: ${lastError.message}`);
+    const reason = lastError instanceof Error ? lastError.message : String(lastError);
+    throw new Error(`${describe} failed after ${MAX_ATTEMPTS} attempts: ${reason}`);
 }
 /**
  * Upload every file and return the upload id to create or extend a project with.
  * `onProgress` receives a Map of filename to {uploaded, total}.
  */
-export async function uploadFiles(files, onProgress = (_progress) => { }) {
+export async function uploadFiles(files, onProgress = () => { }) {
     const { upload_id: uploadId } = await api.uploads.create();
-    const progress = new Map([...files].map((file) => [file.name, { uploaded: 0, total: file.size }]));
+    const progress = new Map(files.map((file) => [file.name, { uploaded: 0, total: file.size }]));
     for (const file of files) {
         if (file.size === 0)
             continue;
         const fileId = fileIdFor(file);
         const totalChunks = Math.ceil(file.size / CHUNK_BYTES);
+        const fileProgress = progress.get(file.name);
         // Chunks already on the server from an interrupted attempt.
         let alreadySent = 0;
         try {
@@ -56,7 +58,7 @@ export async function uploadFiles(files, onProgress = (_progress) => { }) {
             // A fresh upload has no status yet; start from the beginning.
         }
         if (alreadySent) {
-            progress.get(file.name).uploaded = Math.min(alreadySent * CHUNK_BYTES, file.size);
+            fileProgress.uploaded = Math.min(alreadySent * CHUNK_BYTES, file.size);
             onProgress(progress);
         }
         const pending = [];
@@ -68,7 +70,7 @@ export async function uploadFiles(files, onProgress = (_progress) => { }) {
                     fileId, chunkIndex: index,
                     blob: file.slice(start, end), filename: file.name,
                 }), `Chunk ${index} of ${file.name}`);
-                progress.get(file.name).uploaded += end - start;
+                fileProgress.uploaded += end - start;
                 onProgress(progress);
             });
         }

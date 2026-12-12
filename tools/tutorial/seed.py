@@ -27,7 +27,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import httpx
+import numpy as np
 
 # Objects worth drawing a box around on camera: big enough to see at 720p,
 # and nameable without a caption.
@@ -52,6 +54,20 @@ class Target:
     y: float
     width: float
     height: float
+    # Where a person would click to segment it: the point deepest inside its
+    # outline. The centre of the box can fall on something else -- the cow in
+    # front of the giraffe.
+    click: tuple[float, float]
+
+
+def _inside(annotation: dict, width: int, height: int) -> tuple[float, float]:
+    """The pixel farthest from the edge of the object's COCO polygons."""
+    mask = np.zeros((height, width), np.uint8)
+    for polygon in annotation["segmentation"]:
+        cv2.fillPoly(mask, [np.array(polygon).reshape(-1, 2).astype(np.int32)], 1)
+    distance = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+    y, x = np.unravel_index(int(np.argmax(distance)), distance.shape)
+    return float(x), float(y)
 
 
 def _catalogue(root: Path, split: str) -> dict[str, list[Target]]:
@@ -63,7 +79,7 @@ def _catalogue(root: Path, split: str) -> dict[str, list[Target]]:
 
     found: dict[str, list[Target]] = collections.defaultdict(list)
     for annotation in document["annotations"]:
-        if annotation.get("iscrowd"):
+        if annotation.get("iscrowd") or not isinstance(annotation["segmentation"], list):
             continue
         image = images[annotation["image_id"]]
         if image["file_name"] not in present:
@@ -72,7 +88,8 @@ def _catalogue(root: Path, split: str) -> dict[str, list[Target]]:
             continue
         x, y, width, height = annotation["bbox"]
         found[image["file_name"]].append(
-            Target(names[annotation["category_id"]], x, y, width, height))
+            Target(names[annotation["category_id"]], x, y, width, height,
+                   _inside(annotation, image["width"], image["height"])))
     return found
 
 
@@ -124,6 +141,23 @@ def create(client: httpx.Client, name: str, setup_type: str,
           f"{body.get('image_count', body.get('video_count', 0))} files")
 
 
+def whole_vehicle(path: Path, found: list[Target]) -> float:
+    """Area of the image's largest car or bus clear of the frame's edges, or 0.
+
+    The 3D chapter clicks one: a vehicle cut off by the border gives a
+    squeezed box, and a person in a crowd a box on someone's hand.
+    """
+    from PIL import Image
+
+    with Image.open(path) as image:
+        width, height = image.size
+    margin = 12
+    return max((t.width * t.height for t in found
+                if t.label in ("car", "bus") and t.x > margin and t.y > margin
+                and t.x + t.width < width - margin and t.y + t.height < height - margin),
+               default=0.0)
+
+
 def main() -> int:
     base, key, root, manifest = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
     client = httpx.Client(base_url=f"{base}/api/v1",
@@ -138,13 +172,14 @@ def main() -> int:
     subject_classes = sorted({t.label for found in pets.values() for t in found})
     create(client, "Animal Shapes", "Segmentation", subject_classes or ["cat"],
            list(pets) or list(street)[:3])
-    create(client, "Street Depth", "3D Bounding Box", ["car", "person", "bus"],
-           list(street)[:3])
+    depth = sorted(street, key=lambda path: -whole_vehicle(path, street[path]))[:3]
+    create(client, "Street Depth", "3D Bounding Box", ["car", "person", "bus"], depth)
     create(client, "Traffic Clip", "Video Detection", VIDEO_CLASSES, [root / "video.mp4"])
 
     targets = {
         path.name: [
-            {"label": t.label, "x": t.x, "y": t.y, "width": t.width, "height": t.height}
+            {"label": t.label, "x": t.x, "y": t.y, "width": t.width, "height": t.height,
+             "click": t.click}
             for t in found
         ]
         for path, found in {**street, **pets}.items()
@@ -162,6 +197,7 @@ def main() -> int:
         "street_dir": str(staging),
         "street": [p.name for p in street],
         "pets": [p.name for p in pets],
+        "depth": [p.name for p in depth],
         "targets": targets,
     }, indent=2))
     print(f"  staged {len(street)} images in {staging}")

@@ -40,7 +40,7 @@ implementation that a larger deployment swaps in.
 |---|---|---|---|
 | storage | one SQLite file | PostgreSQL | `VISIOFIRM_DATABASE_URL` |
 | `services/jobs.py` `JobBackend` | in-process threads | Redis queue + `visiofirm worker` | `VISIOFIRM_JOB_BACKEND` |
-| `inference/registry.py` `Segmenter` | SAM 2.1 via ultralytics | EfficientSAM3, or your own | `segmenter` on the request |
+| `inference/registry.py` `Segmenter` | SAM 2.1 tiny via ultralytics, or EfficientSAM3 | either by name, or your own | `segmenter` on the request |
 | media transfer | uvicorn streams the file | nginx via `X-Accel-Redirect` | `VISIOFIRM_MEDIA_ACCEL_PREFIX` |
 | model catalogue | ultralytics' asset registry | — | `utils/downloader.catalogue()` |
 
@@ -135,9 +135,12 @@ The cache is a PNG rather than the float32 array it came from: a 1080p map is
 depth range is finer than the estimate itself. The two numbers that undo the
 quantisation live in the `depth_map` row beside it.
 
-A box is stored as its true centre, three extents and a yaw, in the camera
-frame (+x right, +y down, +z forward). Only yaw, because a single view does
-not constrain roll or pitch. That frame is KITTI's camera frame, so the
+A box is stored as its true centre, three extents and three angles (yaw,
+then pitch about the box's width axis, then roll about its length axis), in
+the camera frame (+x right, +y down, +z forward). A single view does not
+measure pitch or roll, so fitted boxes start level and the annotator turns
+them. KITTI's format carries yaw only and drops the other two; nuScenes'
+quaternion carries all three. That frame is KITTI's camera frame, so the
 exporter relabels rather than rotates — `utils/export_3d.py` holds both
 conversions, because KITTI orders dimensions height-width-length with `y` at
 the bottom face while nuScenes orders them width-length-height in a different

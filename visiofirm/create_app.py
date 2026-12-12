@@ -69,12 +69,34 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        # The one-click model holds GPU memory until the last editor closes;
+        # stopping VisioFirm is the last editor closing.
+        from visiofirm.services.click_segment import SEGMENTER
+
+        SEGMENTER.shutdown()
         app.state.jobs.shutdown()
         if app.state.owns_tracker:
             app.state.tracker.end_session(print_path=False)
         from visiofirm.db.engine import dispose
 
         dispose()
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    """Static files the browser checks before reusing.
+
+    With no Cache-Control a browser may reuse a script without asking, for
+    a while after it last changed, so after an upgrade a page could run new
+    HTML against the old JavaScript: a 3D project's one-click tool then made
+    2D boxes, because the cached worker predated the 3D path. ``no-cache``
+    still lets it keep the copy; it asks first, and an unchanged file costs a
+    304 against the ETag the server already sends.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
 
 
 def create_app() -> FastAPI:
@@ -96,7 +118,8 @@ def create_app() -> FastAPI:
     module_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=str(module_dir / "templates"))
     app_instance.state.templates = templates
-    app_instance.mount("/static", StaticFiles(directory=str(module_dir / "static")), name="static")
+    app_instance.mount("/static", RevalidatedStaticFiles(directory=str(module_dir / "static")),
+                       name="static")
 
     app_instance.state.max_content_length = get_settings().max_upload_bytes
     app_instance.state.secret_key = SECRET_KEY

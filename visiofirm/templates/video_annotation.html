@@ -879,7 +879,7 @@ body {
     <div class="videos-classes-wrapper">
         <div class="videos-list">
             {% for video in videos %}
-                <div class="video-item" data-url="{{ video.url }}" data-video-id="{{ video.id }}" data-video-path="{{ video.absolute_path }}">
+                <div class="video-item" data-url="{{ video.url }}" data-video-id="{{ video.id }}" data-filename="{{ video.filename }}">
                     <p>{{ video.id }}</p>
                     <img src="" alt="First frame of {{ video.filename }}" data-video-url="{{ video.url }}">
                 </div>

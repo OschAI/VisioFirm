@@ -142,9 +142,15 @@ def lift_box(
     separate, authenticated write through the annotations endpoint.
     """
     from visiofirm.domain import BBox
-    from visiofirm.services.depth import lift_rect
+    from visiofirm.services.depth import lift_mask, lift_rect
 
     image = repo.require_image(str((repo.images_dir / filename).resolve()))
+    if body.polygon is not None:
+        box = lift_mask(
+            repo, image.path, body.polygon,
+            model=body.model, device=None if body.device == "auto" else body.device,
+        )
+        return Box3DIn(**box.as_values())
     box = lift_rect(
         repo, image.path,
         BBox(x=body.x, y=body.y, width=body.width, height=body.height),

@@ -5,15 +5,22 @@ import cv2
 import numpy as np
 import torch
 from PIL import Image
-from ultralytics import SAM, YOLO
+from ultralytics import YOLO
 
 from visiofirm.config import WEIGHTS_FOLDER
+from visiofirm.domain import BBox
 from visiofirm.errors import InferenceFailed, ValidationFailed
 from visiofirm.inference.device import DevicePolicy
+from visiofirm.inference.registry import Segmenter
 from visiofirm.utils.downloader import get_or_download_model
 
 os.makedirs(WEIGHTS_FOLDER, exist_ok=True)
 logger = logging.getLogger(__name__)
+
+def class_name_map(mapping: dict[str, str], class_name: str) -> str:
+    """The project's spelling of a class the model reported."""
+    return mapping.get(class_name.lower(), class_name)
+
 
 class ImageProcessor:
     def __init__(
@@ -26,6 +33,7 @@ class ImageProcessor:
         text_threshold: float = 0.3,
         segmentation_min_area: int = 100,
         verbose: bool = False,
+        segmenter: str = "auto",
     ):
         self.policy = DevicePolicy.resolve(device)
         self.device_str = self.policy.device
@@ -38,6 +46,8 @@ class ImageProcessor:
         self.segmentation_min_area = segmentation_min_area
         self.verbose = verbose
         self._clip: tuple | None = None
+        self.segmenter_name = segmenter
+        self._segmenter: Segmenter | None = None
         self._prompted: list[str] | None = None
 
         if self.model_type == "clip":
@@ -59,11 +69,23 @@ class ImageProcessor:
                 supported=["yolo", "clip", "grounding_dino_tiny", "grounding_dino_base"],
             )
 
-        # Download and load SAM
-        self.sam2_model_path = get_or_download_model(self.sam2_model_path)
-        self.sam2_model = SAM(self.sam2_model_path)
-        if self.verbose:
-            self.sam2_model.info()
+    @property
+    def segmenter(self) -> Segmenter:
+        """Load the box-to-mask model on first use.
+
+        Only segmentation projects turn boxes into masks, so a box project
+        never pays for it. ``auto`` is EfficientSAM3 when it is installed and
+        SAM 2.1 otherwise; passing an explicit SAM weight keeps SAM 2.1.
+        """
+        if self._segmenter is None:
+            from visiofirm.inference import load
+
+            if self.segmenter_name == "sam2" or self.sam2_model_path != "sam2.1_t.pt":
+                self._segmenter = load("sam2", weights=self.sam2_model_path, device=self.device_str)
+            else:
+                self._segmenter = load(self.segmenter_name, device=self.device_str)
+            logger.info("Pre-annotation masks from %s", self._segmenter.name)
+        return self._segmenter
 
     @property
     def clip(self):
@@ -130,6 +152,32 @@ class ImageProcessor:
         scores = []
         labels = []
         kept_idx = []
+        oriented = []
+
+        # Oriented-box heads (``-obb``, and the YOLO26 ``-text`` region
+        # detectors) return their detections in ``obb`` and leave ``boxes``
+        # empty, so reading ``boxes`` alone crashed every OBB model.
+        if isinstance(results, list) and results and results[0].obb is not None:
+            first = results[0]
+            names = first.names
+            corners = first.obb.xyxyxyxy.cpu().numpy()
+            rotated = first.obb.xywhr.cpu().numpy()
+            for idx in range(len(rotated)):
+                class_name = names.get(int(first.obb.cls[idx])) if isinstance(names, dict) else None
+                if not class_name or class_name.lower() not in clean_class_set:
+                    continue
+                xs, ys = corners[idx][:, 0], corners[idx][:, 1]
+                boxes.append([float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())])
+                cx, cy, w, h, radians = (float(v) for v in rotated[idx])
+                # Ultralytics' angle turns clockwise in image coordinates (y
+                # down), which is how the editor draws ``rotation`` too.
+                oriented.append(([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2],
+                                 float(np.degrees(radians))))
+                scores.append(float(first.obb.conf[idx]))
+                labels.append(class_name_map(class_mapping, class_name))
+            return {"boxes": np.array(boxes, dtype=np.float32).reshape(-1, 4),
+                    "scores": np.array(scores, dtype=np.float32), "labels": labels,
+                    "masks": None, "oriented": oriented}
 
         # Newer Ultralytics API (YOLOv5/8/9/10/11/12): list[Results]
         if isinstance(results, list) and len(results) > 0 and hasattr(results[0], "boxes"):
@@ -159,7 +207,9 @@ class ImageProcessor:
                     kept_idx.append(idx)
 
             masks = first.masks.data.cpu().numpy().astype(np.float32) if first.masks is not None else None
-            if masks is not None and len(kept_idx) > 0:
+            if masks is not None:
+                # Always, even when nothing was kept: an unfiltered mask stack
+                # next to an empty box list paired masks with the wrong boxes.
                 masks = masks[kept_idx]
         # Legacy YOLOv5 output compatibility: results.xyxy[0]
         elif hasattr(results, "xyxy"):
@@ -202,21 +252,9 @@ class ImageProcessor:
     def _run_sam2(self, image: Image.Image, boxes: np.ndarray) -> np.ndarray:
         if boxes.size == 0:
             return np.zeros((0, image.size[1], image.size[0]), dtype=np.float32)
-        multi_bboxes = [[int(x1), int(y1), int(x2), int(y2)] for x1, y1, x2, y2 in boxes]
-      
-        with self.policy.inference():
-            results = self.sam2_model.predict(image, bboxes=multi_bboxes, device=self.device, verbose=self.verbose)
-          
-            if not results:
-                return np.zeros((0, image.size[1], image.size[0]), dtype=np.float32)
-          
-            res = results[0]
-            if res.masks is not None and len(res.masks.data) > 0:
-                masks = res.masks.data.cpu().numpy().astype(np.float32)
-            else:
-                masks = np.zeros((len(multi_bboxes), image.size[1], image.size[0]), dtype=np.float32)
-      
-        return masks
+        prompts = [BBox(x=float(x1), y=float(y1), width=float(x2 - x1), height=float(y2 - y1))
+                   for x1, y1, x2, y2 in boxes]
+        return self.segmenter.segment(image, prompts)
     
     def get_best_label(self, image, candidate_labels):
         """Pick the likeliest label for a crop. Returns ``(label, confidence)``."""
@@ -292,6 +330,11 @@ class ImageProcessor:
                 labels = [labels[i] for i in valid]
                 if mode == "Segmentation":
                     masks = np.array(new_masks)
+        if mode == "OrientedBoundingBox" and self.model_type == "yolo" and result.get("oriented"):
+            # An oriented model in an oriented project: keep the angle.
+            return {"boxes": np.array([box for box, _ in result["oriented"]], dtype=np.float32),
+                    "rotations": [angle for _, angle in result["oriented"]],
+                    "scores": scores, "labels": labels}
         if mode in ["BoundingBox", "OrientedBoundingBox"]:
             return {"boxes": boxes, "scores": scores, "labels": labels}
         elif mode == "Segmentation":

@@ -1,6 +1,7 @@
 import { api } from './api.js';
-import { currentImageKey, currentImage, annotations, annotationCache, undoStack, thumbnailImages, viewport, canvas, ctx, setupType, confidenceThreshold, setSelectedLabel, setCurrentImageKey, setCurrentImage, setAnnotations, setAnnotationCache, setUndoStack, setSelectedAnnotation, setCurrentImageIndex, updateTagHighlights, isAnnotationLabelHidden } from './globals.js';
+import { currentImageKey, mode, currentImage, annotations, annotationCache, undoStack, thumbnailImages, viewport, canvas, ctx, setupType, confidenceThreshold, setSelectedLabel, setCurrentImageKey, setCurrentImage, setAnnotations, setAnnotationCache, setUndoStack, setSelectedAnnotation, setCurrentImageIndex, updateTagHighlights, isAnnotationLabelHidden } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
+import { saveBox3DEdits } from './viewModes.js';
 import { updateAnnotationStatus, updateClassTags } from './main.js';
 export function updateAnnotationSummary() {
     const summary = document.getElementById('annotation-summary');
@@ -37,6 +38,9 @@ export async function selectImage(imgElement, index = -1) {
         imageKey = url.pathname;
     }
     console.log('Selecting Image:', imageKey);
+    // Moving on ends any 3D box edit: save it while the current image is
+    // still the one being saved.
+    saveBox3DEdits();
     if (currentImageKey) {
         setAnnotationCache({
             ...annotationCache,
@@ -45,6 +49,10 @@ export async function selectImage(imgElement, index = -1) {
     }
     img.onload = async () => {
         setCurrentImageKey(imageKey);
+        if (mode === 'magic') {
+            // The one-click tool is in hand: have the server encode this image.
+            void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
+        }
         setCurrentImageIndex(index >= 0 ? index : Array.from(thumbnailImages).indexOf(imgElement));
         setCurrentImage(img);
         if (setupType === '3D Bounding Box') {
@@ -79,11 +87,6 @@ export async function selectImage(imgElement, index = -1) {
             setSelectedAnnotation(null);
             if (allAnnotations.length > 0) {
                 setSelectedLabel(allAnnotations[0].label);
-                // Filter out preannotations if needed, or handle confidence
-                const preanno = loadedPreannotations[0];
-                if (preanno && preanno.confidence >= confidenceThreshold) {
-                    // Optionally suggest preannotation, but for now, use loaded annotation
-                }
             }
             else {
                 setSelectedLabel(null);

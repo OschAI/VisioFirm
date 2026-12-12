@@ -26,6 +26,16 @@ function step(name, ok, detail = '') {
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await browser.newContext()).newPage();
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+// Every PUT of an image's annotations. Edits are saved when they are
+// finished, not on every nudge or view switch, and those automatic saves are
+// drafts: only Save/Approve accepts the image's proposals.
+let saves = 0;
+const drafts = [];
+page.on('request', (r) => {
+    if (r.method() !== 'PUT' || !/\/annotations$/.test(r.url())) return;
+    saves++;
+    drafts.push(Boolean(JSON.parse(r.postData() || '{}').draft));
+});
 page.on('pageerror', (e) => pageErrors.push(
     `${e.message}\n      ${(e.stack ?? '').split('\n').slice(1, 4).join('\n      ')}`));
 
@@ -70,6 +80,23 @@ step('MoGe reported the camera it inferred',
 const depthResponse = await page.request.get(`${BASE}${depth.url}`);
 step('the depth PNG is served', depthResponse.status() === 200,
     `${depthResponse.headers()['content-type']}, ${(await depthResponse.body()).length} bytes`);
+
+// An outline -- what the one-click (SAM) tool sends -- gets a box fitted to
+// the depth inside it. The red block faces the camera square-on, so the box's
+// long side runs across the image and spans the block's 180 px.
+const fitted = await page.evaluate(async ([project, name]) => {
+    const { api } = await import('/static/js/api.js');
+    return api.depth.lift(project, name, {
+        x: 125, y: 205, width: 170, height: 120,
+        polygon: [[125, 205], [295, 205], [295, 325], [125, 325]],
+    });
+}, [PROJECT, depth.name]);
+const spanned = fitted.length * depth.camera.fx / fitted.cz;
+step('an outline lifts to a box that spans the object',
+    Math.abs(spanned - 170) < 25 && fitted.pitch === 0 && fitted.roll === 0
+    && Math.abs(Math.abs(fitted.yaw) - Math.PI / 2) < 0.15,
+    `${spanned.toFixed(0)} px across, yaw ${(fitted.yaw * 180 / Math.PI).toFixed(0)} deg, ` +
+    `${fitted.cz.toFixed(2)} m out`);
 
 // ------------------------------------------------------------------- 3D
 await page.click('.view-switch-btn[data-view="3d"]');
@@ -146,12 +173,38 @@ step('shift-click places a box and fills the panel',
     Number.isFinite(placed.cz) && placed.cz > 0 && placed.length > 0,
     `${placed.length}x${placed.width}x${placed.height} m at z=${placed.cz}`);
 
+await page.waitForTimeout(400);
+const savesAfterPlacing = saves;
+step('placing a box saves it once', savesAfterPlacing === 1, `${savesAfterPlacing} saves`);
+step('that automatic save is a draft, not an approval', drafts[0] === true, JSON.stringify(drafts));
+
 // Edit it through the panel, which is how a 3D box is adjusted.
 await page.fill('#box3d-length', '4.6');
 await page.dispatchEvent('#box3d-length', 'change');
-await page.fill('#box3d-yaw', '0.4');
+// Angles are typed in degrees and stored in radians.
+await page.fill('#box3d-yaw', '23');
 await page.dispatchEvent('#box3d-yaw', 'change');
+// Pitch and roll by their buttons: +15 then +1 pitch, -15 roll.
+await page.click('.view3d-rotate [data-rotate="pitch"][data-step="15"]');
+await page.click('.view3d-rotate [data-rotate="pitch"][data-step="1"]');
+await page.click('.view3d-rotate [data-rotate="roll"][data-step="-15"]');
 await page.waitForTimeout(300);
+const angles = await page.evaluate(() => ['yaw', 'pitch', 'roll'].map(
+    a => Number(document.getElementById(`box3d-${a}`).value)));
+step('rotation buttons and fields read in degrees', JSON.stringify(angles) === '[23,16,-15]',
+    JSON.stringify(angles));
+await page.screenshot({ path: process.env.VF_SHOT ?? '/tmp/vf-3d.png' });
+step('nudging the selected box does not save', saves === savesAfterPlacing,
+    `${saves - savesAfterPlacing} saves during edits`);
+
+// Image, Depth and 3D are one image shown three ways: switching between
+// them, mid-edit, saves nothing and loses nothing.
+await page.click('.view-switch-btn[data-view="image"]');
+await page.waitForTimeout(1500);
+await page.click('.view-switch-btn[data-view="3d"]');
+await page.waitForTimeout(2500);
+step('switching view does not save', saves === savesAfterPlacing,
+    `${saves - savesAfterPlacing} saves on switching`);
 
 await page.click('#save-btn');
 await page.waitForTimeout(1500);
@@ -165,7 +218,9 @@ step('the 3D box is persisted', stored.length === 1 && stored[0].type === 'box3d
     JSON.stringify(stored[0] ?? null));
 step('panel edits reached the server',
     Math.abs((stored[0]?.box3d?.length ?? 0) - 4.6) < 1e-6
-    && Math.abs((stored[0]?.box3d?.yaw ?? 0) - 0.4) < 1e-6);
+    && Math.abs((stored[0]?.box3d?.yaw ?? 0) - 23 * Math.PI / 180) < 1e-6
+    && Math.abs((stored[0]?.box3d?.pitch ?? 0) - 16 * Math.PI / 180) < 1e-6
+    && Math.abs((stored[0]?.box3d?.roll ?? 0) + 15 * Math.PI / 180) < 1e-6);
 
 await page.reload({ waitUntil: 'networkidle' });
 await page.locator('#grid-thumbnails .grid-card, .thumbnail-image img').first().click();

@@ -49,6 +49,7 @@ Ctrl-C and run `visiofirm setup` whenever you like.
    | Segmentation | polygons |
    | Classification | one label per image, no geometry |
    | Video Detection / Video Segmentation | the same, on video frames |
+   | 3D Bounding Box | boxes in metres, on a depth map from the photo |
 
 2. **Add classes.** Comma-separated, or search the COCO list. The order
    matters: a YOLO export numbers classes by it.

@@ -20,7 +20,7 @@ export function initSaveHandling(updateAnnotationStatus) {
         annotations.push(...kept);
         annotationCache[currentImageKey] = [...kept];
         updateAnnotationSummary();
-        updateAnnotationStatus(currentImageKey, true);
+        updateAnnotationStatus(currentImageKey, true, false);
         saveCacheToStorage();
         const config = JSON.parse(document.getElementById('app-config').textContent);
         const filename = currentImageKey.split('/').pop();

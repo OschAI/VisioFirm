@@ -17,6 +17,7 @@ import {
 } from './globals.js';
 import type { Annotation, Box3D, DepthInfo, DepthModel } from './types.js';
 import type { View3D } from './view3d.js';
+import { fieldOf, withField, type Box3DField } from './camera3d.js';
 
 export type ViewMode = 'image' | 'depth' | '3d';
 
@@ -27,7 +28,55 @@ let mode: ViewMode = 'image';
 let viewer: View3D | null = null;
 let depthByImage = new Map<string, DepthInfo>();
 let projectName = '';
-let onSave: (() => void) | null = null;
+/**
+ * Whether a 3D box changed since the image was last saved.
+ *
+ * Edits only mark the image; it is saved once, when the box is finished
+ * with: deselected or swapped for another, a box deleted, or the image
+ * changed. Switching between Image, Depth and 3D does not save: it is the
+ * same image and the same boxes, shown another way.
+ *
+ * Those saves are drafts. They used to go through Approve, which accepted
+ * every proposal on the image above the confidence slider -- nudge one box
+ * and the image's other twenty proposals became annotations. A draft keeps
+ * untouched proposals as proposals; only Approve (or Save) accepts them.
+ */
+let editedSinceSave = false;
+
+/**
+ * A proposal the annotator edits becomes theirs: it is no longer what the
+ * model said, so it is drawn solid and saved as an annotation, while the
+ * proposals around it stay proposals.
+ */
+export function adopt(annotation: Annotation | null | undefined): void {
+    if (!annotation?.isPreannotation) return;
+    annotation.isPreannotation = false;
+    delete annotation.confidence;
+}
+/** The box selected on the photograph, so a change of selection is noticed. */
+let lastSelected: Annotation | null = null;
+/** The same, by index, in the 3D viewer. */
+let lastViewerIndex = -1;
+
+/** Note that a 3D box changed; it is saved when the annotator moves on. */
+export function markBox3DEdited(): void {
+    editedSinceSave = true;
+}
+
+/** Save a draft now if a 3D box changed since the last save. */
+export function saveBox3DEdits(): void {
+    if (!editedSinceSave) return;
+    editedSinceSave = false;
+    const name = filename();
+    if (!name || !projectName) return;
+    // Copied now: on a change of image the list is replaced straight after.
+    const snapshot = (annotations as Annotation[]).map((a) => ({ ...a }));
+    api.images.saveAnnotations(projectName, name, snapshot, { draft: true }).catch((error) => {
+        // Not lost: still in the page, and the next save or Approve sends it.
+        editedSinceSave = true;
+        console.error('Could not save the 3D boxes as a draft:', error);
+    });
+}
 let redrawCanvas: (() => void) | null = null;
 /**
  * Annotations the current filters keep out of the viewer.
@@ -41,10 +90,22 @@ let withheld: Annotation[] = [];
 /** Which backend estimates depth. Empty until the catalogue has been read. */
 let depthModel = '';
 
-const FIELDS: Array<[keyof Box3D, string]> = [
+const FIELDS: Array<[Box3DField, string]> = [
     ['length', 'box3d-length'], ['width', 'box3d-width'], ['height', 'box3d-height'],
-    ['yaw', 'box3d-yaw'], ['cx', 'box3d-cx'], ['cy', 'box3d-cy'], ['cz', 'box3d-cz'],
+    ['cx', 'box3d-cx'], ['cy', 'box3d-cy'], ['cz', 'box3d-cz'],
 ];
+
+type Angle = 'yaw' | 'pitch' | 'roll';
+/** Stored in radians, shown and typed in degrees: nobody thinks in radians. */
+const ANGLES: readonly Angle[] = ['yaw', 'pitch', 'roll'];
+const toDegrees = (radians: number): number => (radians * 180) / Math.PI;
+const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
+
+/** An angle folded into (-180, 180], so ten turns read as the turn they are. */
+function wrapDegrees(degrees: number): number {
+    const folded = ((degrees + 180) % 360 + 360) % 360 - 180;
+    return folded === -180 ? 180 : folded;
+}
 
 function filename(): string {
     return (currentImageKey ?? '').split('/').pop() ?? '';
@@ -183,13 +244,26 @@ function showPanel(box: Box3D | null, label: string): void {
     for (const [field, id] of FIELDS) {
         const input = byId<HTMLInputElement>(id);
         if (!input) continue;
-        input.value = box ? String(Number(box[field].toFixed(3))) : '';
+        input.value = box ? String(Number(fieldOf(box, field).toFixed(3))) : '';
         input.disabled = box === null;
     }
-    for (const id of ['box3d-yaw-left', 'box3d-yaw-square', 'box3d-yaw-right', 'box3d-delete']) {
-        const button = byId<HTMLButtonElement>(id);
-        if (button) button.disabled = box === null;
+    for (const angle of ANGLES) {
+        const shown = box ? Number(wrapDegrees(toDegrees(box[angle] ?? 0)).toFixed(1)) : 0;
+        const input = byId<HTMLInputElement>(`box3d-${angle}`);
+        if (input) {
+            input.value = box ? String(shown) : '';
+            input.disabled = box === null;
+        }
+        for (const value of queryAll<HTMLElement>(`.box3d-rotate-value[data-angle="${angle}"]`)) {
+            value.textContent = `${shown}\u00b0`;
+        }
     }
+    for (const button of queryAll<HTMLButtonElement>('[data-rotate]')) button.disabled = box === null;
+    const remove = byId<HTMLButtonElement>('box3d-delete');
+    if (remove) remove.disabled = box === null;
+    // The photograph gets the rotation strip only: the full panel covered the
+    // box's own handles there.
+    byId('box3d-rotate-bar')?.classList.toggle('hide', mode === '3d' || box === null);
 }
 
 function is3D(): boolean {
@@ -202,17 +276,18 @@ function is3D(): boolean {
  * The viewer owns the box while it is open, because it is also drawing it;
  * on the photograph there is no viewer and the annotation is edited directly.
  */
-function applyToSelected(patch: Partial<Box3D>): void {
+function applyToSelected(edit: (box: Box3D) => Box3D): void {
     if (mode === '3d' && viewer) {
-        viewer.update(patch);
+        viewer.update(edit);
         return;
     }
     const chosen = selectedAnnotation;
     if (!chosen?.box3d) return;
-    chosen.box3d = { ...chosen.box3d, ...patch };
+    adopt(chosen);
+    chosen.box3d = edit(chosen.box3d);
     showPanel(chosen.box3d, chosen.label);
     redrawCanvas?.();
-    onSave?.();
+    markBox3DEdited();
 }
 
 let panelBound = false;
@@ -226,26 +301,43 @@ function bindPanel(): void {
         const input = byId<HTMLInputElement>(id);
         input?.addEventListener('change', () => {
             const value = Number(input.value);
-            if (Number.isFinite(value)) applyToSelected({ [field]: value } as Partial<Box3D>);
+            if (Number.isFinite(value)) applyToSelected(box => withField(box, field, value));
         });
     }
     byId('box3d-delete')?.addEventListener('click', () => {
-        if (mode === '3d' && viewer) { viewer.removeSelected(); return; }
+        if (mode === '3d' && viewer) { viewer.removeSelected(); saveBox3DEdits(); return; }
         const chosen = selectedAnnotation;
         if (!chosen) return;
         setAnnotations((annotations as Annotation[]).filter(a => a !== chosen));
         showPanel(null, '');
         redrawCanvas?.();
-        onSave?.();
+        // Deleting is an action complete in itself, so it saves straight away.
+        markBox3DEdited();
+        saveBox3DEdits();
     });
-    // Yaw by hand is the one number a single view cannot give you, so it is
-    // nudged rather than measured.
-    for (const [id, degrees] of [['box3d-yaw-left', -15], ['box3d-yaw-square', 90],
-                                 ['box3d-yaw-right', 15]] as const) {
-        byId(id)?.addEventListener('click', () => {
-            const current = mode === '3d' ? null : selectedAnnotation?.box3d ?? null;
-            if (mode === '3d') viewer?.rotateSelected(degrees);
-            else if (current) applyToSelected({ yaw: current.yaw + (degrees * Math.PI) / 180 });
+    for (const angle of ANGLES) {
+        const input = byId<HTMLInputElement>(`box3d-${angle}`);
+        input?.addEventListener('change', () => {
+            const value = Number(input.value);
+            if (input.value !== '' && Number.isFinite(value)) {
+                applyToSelected(box => withField(box, angle, toRadians(value)));
+            }
+        });
+    }
+    // Turning by hand: a single view does not measure orientation, so it is
+    // nudged until the wireframe sits on the object. Shift on the strip's
+    // buttons is the fine step.
+    for (const button of queryAll<HTMLButtonElement>('[data-rotate]')) {
+        button.addEventListener('click', (event) => {
+            const angle = button.dataset.rotate as Angle;
+            const fine = event.shiftKey && button.dataset.fine;
+            const degrees = Number(fine || button.dataset.step);
+            if (!ANGLES.includes(angle) || !Number.isFinite(degrees)) return;
+            if (mode === '3d') {
+                viewer?.rotateSelected(angle, degrees);
+                return;
+            }
+            applyToSelected(box => withField(box, angle, fieldOf(box, angle) + toRadians(degrees)));
         });
     }
 }
@@ -266,9 +358,17 @@ async function enter3D(): Promise<void> {
                 // about the visible ones, and this list replaces the image's
                 // annotations wholesale.
                 setAnnotations([...withheld, ...boxes]);
-                onSave?.();
+                markBox3DEdited();
             },
-            onSelect: (_index, box, label) => showPanel(box, label),
+            onSelect: (index, box, label) => {
+                // The viewer reports every edit through here too, with the
+                // same index; only a change of box ends an edit.
+                if (index !== lastViewerIndex) {
+                    lastViewerIndex = index;
+                    saveBox3DEdits();
+                }
+                showPanel(box, label);
+            },
             currentLabel: () => selectedClass,
         });
         bindPanel();
@@ -280,6 +380,7 @@ async function enter3D(): Promise<void> {
     await depthFor(name);
     await loadCloud(name);
     pushBoxes();
+    lastViewerIndex = -1;
     showPanel(null, '');
 }
 
@@ -315,6 +416,10 @@ export async function setViewMode(next: ViewMode, redraw: () => void): Promise<v
         }
         mode = next;
         markActive(next);
+        // The panel decides what to show from `mode`, which is only now the
+        // new one: drawn any earlier, entering 3D hid the panel it opened.
+        if (next === '3d') showPanel(null, '');
+        else showPanel(selectedAnnotation?.box3d ?? null, selectedAnnotation?.label ?? '');
     } catch (error) {
         console.error('Could not switch view:', (error as Error).message);
         alert(`Could not switch view: ${(error as Error).message}`);
@@ -343,13 +448,11 @@ export interface ViewModeOptions {
     project: string;
     setImage: (image: HTMLImageElement) => void;
     redraw: () => void;
-    save: () => void;
 }
 
 export function initViewModes(options: ViewModeOptions): void {
     projectName = options.project;
     setCurrentCanvasImage = options.setImage;
-    onSave = options.save;
     redrawCanvas = options.redraw;
 
     if (is3D()) {
@@ -358,7 +461,18 @@ export function initViewModes(options: ViewModeOptions): void {
         // on the photograph is immediately adjustable.
         onSelectionChange((chosen) => {
             if (mode === '3d') return;
+            // A drag re-selects the box it is dragging on every move; only a
+            // different box, or none, means the annotator is done with it.
+            if (chosen !== lastSelected) {
+                lastSelected = chosen;
+                saveBox3DEdits();
+            }
             showPanel(chosen?.box3d ?? null, chosen?.label ?? '');
+        });
+        // An explicit save covers whatever was pending.
+        byId('approve-btn')?.addEventListener('click', () => { editedSinceSave = false; });
+        window.addEventListener('beforeunload', (event) => {
+            if (editedSinceSave) event.preventDefault();
         });
     }
 

@@ -11,7 +11,9 @@ way, and they disagree with each other, so both conversions live here:
   ``size`` is width, length, height, and its rotation is a quaternion with the
   real part first -- the opposite of almost every library's ``x, y, z, w``.
   Its yaw also runs the other way, because the axis it turns about is the
-  camera's down axis inverted.
+  camera's down axis inverted. The quaternion carries pitch and roll too.
+* KITTI's only angle is ``rotation_y``, so a KITTI export keeps the yaw and
+  drops any pitch or roll; its README says so.
 
 Both orderings are easy to get backwards and silent when you do, which is why
 each is spelled out once here rather than inline in a writer.
@@ -70,10 +72,16 @@ def nuscenes_record(annotation: Annotation, sample_token: str) -> dict[str, obje
         raise ValidationFailed("Annotation carries no 3D box", label=annotation.label)
     # camera (x right, y down, z forward) -> global (x forward, y left, z up)
     translation = [box.cz, -box.cx, -box.cy]
-    # Yaw is about the camera's +y, which is *down*; global yaw is about +z,
-    # which is up. The axes are opposed, so the angle negates. Getting this
-    # wrong mirrors every oriented box and nothing complains.
-    half = -box.yaw / 2.0
+    # A turn about a camera axis is the same turn about wherever that axis
+    # lands globally: camera +y (down) is global -z, +x (right) is global -y,
+    # +z (forward) is global +x. So Ry(yaw) Rx(pitch) Rz(roll) becomes
+    # Rz(-yaw) Ry(-pitch) Rx(roll). The negations are what mirror every box,
+    # silently, when they are missed.
+    rotation = _multiply(_multiply(_about((0.0, 0.0, 1.0), -box.yaw),
+                                   _about((0.0, 1.0, 0.0), -box.pitch)),
+                         _about((1.0, 0.0, 0.0), box.roll))
+    if rotation[0] < 0:  # one sign per orientation, so equal boxes write equal JSON
+        rotation = tuple(-value for value in rotation)
     return {
         "sample_token": sample_token,
         "category_name": annotation.label,
@@ -81,10 +89,32 @@ def nuscenes_record(annotation: Annotation, sample_token: str) -> dict[str, obje
         # width, length, height -- nuScenes' order, different again.
         "size": [round(box.width, 4), round(box.length, 4), round(box.height, 4)],
         # Real part first.
-        "rotation": [round(math.cos(half), 6), 0.0, 0.0, round(math.sin(half), 6)],
+        "rotation": [round(value, 6) + 0.0 for value in rotation],
         "num_lidar_pts": 0,
         "num_radar_pts": 0,
     }
+
+
+Quaternion = tuple[float, float, float, float]
+
+
+def _about(axis: tuple[float, float, float], angle: float) -> Quaternion:
+    """A quaternion, real part first, turning ``angle`` radians about a unit axis."""
+    half = angle / 2.0
+    s = math.sin(half)
+    return (math.cos(half), axis[0] * s, axis[1] * s, axis[2] * s)
+
+
+def _multiply(a: Quaternion, b: Quaternion) -> Quaternion:
+    """The Hamilton product: ``b`` applied first, then ``a``."""
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (
+        aw * bw - ax * bx - ay * by - az * bz,
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+    )
 
 
 def generate_kitti_export(repo: ProjectRepository, splits: dict[str, list[str]]) -> BytesIO:
@@ -134,6 +164,8 @@ Coordinates are the camera frame: +x right, +y down, +z forward, in metres.
 `location` is the centre of the BOTTOM face, which is KITTI's convention.
 `alpha` is -10 (unset): VisioFirm does not compute the observation angle.
 The 2D bbox is the footprint drawn on the image, or zeros when none was.
+`rotation_y` is the yaw. KITTI has no field for pitch or roll, so a box
+tilted in VisioFirm is written level here; export nuScenes to keep the tilt.
 
 Depth is estimated monocularly, so these are metric but not survey-grade.
 """
@@ -146,7 +178,7 @@ calibration here to anchor one.
 
 translation is the box centre in the global frame (+x forward, +y left, +z up),
 size is [width, length, height], and rotation is a quaternion with the real
-part first.
+part first. It carries the full orientation: yaw, pitch and roll.
 
 Depth is estimated monocularly, so these are metric but not survey-grade.
 """

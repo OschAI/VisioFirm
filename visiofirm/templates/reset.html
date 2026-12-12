@@ -103,11 +103,15 @@
 </style>
 
 <div class="container">
-    <h2>Reset Password</h2>
+    <h2>Change Password</h2>
     <form method="POST" action="{{ url_for('auth.reset_password') }}">
         <div class="form-group">
             <label for="identifier">Username or Email</label>
             <input type="text" id="identifier" name="identifier" class="form-control" required>
+        </div>
+        <div class="form-group">
+            <label for="current_password">Current Password</label>
+            <input type="password" id="current_password" name="current_password" class="form-control" required autocomplete="current-password">
         </div>
         <div class="form-group">
             <label for="password">New Password</label>
@@ -117,8 +121,9 @@
             <label for="password_confirm">Confirm New Password</label>
             <input type="password" id="password_confirm" name="password_confirm" class="form-control" required>
         </div>
-        <button type="submit" class="btn btn-primary">Reset</button>
+        <button type="submit" class="btn btn-primary">Change password</button>
     </form>
+    <p>Forgotten it? An administrator can set a new one with <code>visiofirm users passwd &lt;username&gt;</code>.</p>
     <p>Remember your password? <a href="{{ url_for('auth.login') }}">Login</a></p>
 </div>
 {% endblock %}

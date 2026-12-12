@@ -87,9 +87,9 @@ Pre-annotation, tracking and bulk acceptance return a job rather than
 blocking:
 
 ```bash
-JOB=$(curl -sX POST "$BASE/projects/Harbour/preannotations" \
+JOB=$(curl -sX POST "$BASE/projects/Harbour/predictions" \
       -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-      -d '{"mode":"custom-model","model":"yolo26m.pt","confidence":0.35}' | jq -r .id)
+      -d '{"mode":"custom-model","model":"yolo26m.pt","box_threshold":0.35}' | jq -r .id)
 
 until [ "$(curl -s "$BASE/jobs/$JOB" -H "Authorization: Bearer $KEY" | jq -r .state)" \
         != "running" ]; do sleep 2; done

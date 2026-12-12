@@ -40,7 +40,6 @@ export let initialCorners = [];
 export let preannotations = [];
 export let confidenceThreshold = 0.4;
 export let selectedClass = null;
-export let worker = null;
 export let selectedLabel = null;
 export let hiddenAnnotationLabels = new Set();
 export function setSelectedLabel(value) { selectedLabel = value; }
@@ -89,7 +88,6 @@ export function setClassColors(value) { classColors = value; }
 export function setSelectedClass(value) { selectedClass = value; }
 export function setPreannotations(value) { preannotations = value; }
 export function setConfidenceThreshold(value) { confidenceThreshold = value; }
-export function setWorker(value) { worker = value; }
 export function isAnnotationLabelHidden(label) {
     return hiddenAnnotationLabels.has(label);
 }

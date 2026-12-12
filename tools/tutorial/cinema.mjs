@@ -4,12 +4,15 @@
  * Playwright records the viewport as-is, which makes for a flat video: the
  * cursor is invisible, clicks are silent, and a 1440p capture shrinks UI text
  * past legibility in an embedded player. These helpers add the three things a
- * screencast needs — a visible pointer, a caption track, and a push-in on the
- * control being used — by driving CSS on the page itself, so everything lands
- * in the recording rather than needing a video editor afterwards.
+ * screencast needs — a visible pointer, chapter cards, and a push-in on the
+ * control being used — by driving CSS on the page itself, so they land in the
+ * recording rather than needing a video editor afterwards.
+ *
+ * Captions are the exception: they are written to a WebVTT file beside the
+ * video rather than burned into it, so a viewer can turn them off.
  */
 
-/** Injected once per page: the cursor, the caption bar and the zoom wrapper. */
+/** Injected once per page: the cursor, the chapter card and the zoom wrapper. */
 export async function dressStage(page, { title }) {
     await page.addStyleTag({
         content: `
@@ -48,24 +51,6 @@ export async function dressStage(page, { title }) {
                 to   { transform: scale(3.4); opacity: 0; }
             }
             #vf-ripple.vf-go { animation: vf-ripple-out 620ms ease-out; }
-
-            #vf-caption {
-                position: fixed; left: 50%; bottom: 36px; z-index: 2147483001;
-                transform: translateX(-50%) translateY(14px);
-                max-width: min(900px, 76vw);
-                padding: 13px 26px;
-                font: 500 19px/1.45 'Inter', system-ui, sans-serif;
-                color: #f8fafc; text-align: center;
-                background: rgba(15, 23, 42, .93);
-                border: 1px solid rgba(148, 163, 184, .28);
-                border-radius: 12px;
-                box-shadow: 0 18px 50px rgba(2, 6, 23, .5);
-                opacity: 0; pointer-events: none;
-                transition: opacity 320ms ease, transform 320ms ease;
-                backdrop-filter: blur(6px);
-            }
-            #vf-caption.vf-on { opacity: 1; transform: translateX(-50%) translateY(0); }
-            #vf-caption b { color: #93c5fd; font-weight: 600; }
 
             #vf-chapter {
                 position: fixed; inset: 0; z-index: 2147483002;
@@ -131,7 +116,7 @@ export async function dressStage(page, { title }) {
     });
 
     await page.evaluate((heading) => {
-        for (const id of ['vf-cursor', 'vf-ripple', 'vf-caption', 'vf-chapter']) {
+        for (const id of ['vf-cursor', 'vf-ripple', 'vf-chapter']) {
             document.getElementById(id)?.remove();
         }
         const make = (id, html = '') => {
@@ -145,7 +130,6 @@ export async function dressStage(page, { title }) {
         const cursor = make('vf-cursor');
         cursor.style.left = '50%';
         cursor.style.top = '60%';
-        make('vf-caption');
         make('vf-spot');
         make('vf-keys');
         make('vf-chapter', `<div><div class="vf-kicker">VisioFirm</div>
@@ -155,8 +139,65 @@ export async function dressStage(page, { title }) {
 
 const wait = (page, ms) => page.waitForTimeout(ms);
 
+/**
+ * Timed text for one recording: the captions, and the chapters.
+ *
+ * Times are from when the page was opened, which is when Playwright starts
+ * its video, so they line up with the recording to within a frame or two.
+ */
+const tracks = new WeakMap();
+
+/** Start timing a page's text; call as soon as the page exists. */
+export function startTracks(page) {
+    tracks.set(page, { started: Date.now(), captions: [], chapters: [], open: null });
+}
+
+function now(page) {
+    const track = tracks.get(page);
+    return track ? (Date.now() - track.started) / 1000 : 0;
+}
+
+function closeCaption(page) {
+    const track = tracks.get(page);
+    if (!track?.open) return;
+    track.captions.push({ ...track.open, end: now(page) });
+    track.open = null;
+}
+
+const stamp = (seconds) => {
+    const ms = Math.max(0, Math.round(seconds * 1000));
+    const pad = (n, w = 2) => String(n).padStart(w, '0');
+    return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:`
+        + `${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`;
+};
+
+const vtt = (cues) => 'WEBVTT\n\n' + cues
+    .filter((cue) => cue.end > cue.start)
+    .map((cue) => `${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text}\n`)
+    .join('\n');
+
+/**
+ * The page's captions and chapters as WebVTT, and stop timing it.
+ * ``chapters`` is null for a recording with fewer than two: a list of one
+ * chapter is no help to navigate by.
+ */
+export function finishTracks(page) {
+    closeCaption(page);
+    const track = tracks.get(page);
+    tracks.delete(page);
+    if (!track) return { captions: null, chapters: null };
+    const end = (Date.now() - track.started) / 1000;
+    const chapters = track.chapters.map((cue, index) =>
+        ({ ...cue, end: track.chapters[index + 1]?.start ?? end }));
+    return {
+        captions: track.captions.length ? vtt(track.captions) : null,
+        chapters: chapters.length > 1 ? vtt(chapters) : null,
+    };
+}
+
 /** A full-frame chapter card. */
 export async function chapter(page, kicker, title, subtitle = '', hold = 2000) {
+    tracks.get(page)?.chapters.push({ start: now(page), text: title });
     await page.evaluate(([k, t, s]) => {
         const el = document.getElementById('vf-chapter');
         if (!el) return;
@@ -171,20 +212,17 @@ export async function chapter(page, kicker, title, subtitle = '', hold = 2000) {
 }
 
 /**
- * Show a caption. Pass null to clear it.
+ * Caption what happens next, until the next caption; null ends it.
  *
- * Null-safe, like every other poke at the overlay below: a navigation throws
- * the injected elements away, and a missed `dressStage` should cost the clip
- * a caption rather than abort the whole recording.
+ * Markup is for emphasis only and is dropped, apart from <b>, which WebVTT
+ * has too.
  */
 export async function say(page, text, hold = 0) {
-    await page.evaluate((value) => {
-        const el = document.getElementById('vf-caption');
-        if (!el) return;
-        if (value === null) { el.classList.remove('vf-on'); return; }
-        el.innerHTML = value;
-        el.classList.add('vf-on');
-    }, text);
+    closeCaption(page);
+    const track = tracks.get(page);
+    if (track && text !== null) {
+        track.open = { start: now(page), text: text.replace(/<(?!\/?b>)[^>]*>/g, '') };
+    }
     if (hold) await wait(page, hold);
 }
 

@@ -1,0 +1,13 @@
+WEBVTT
+
+00:00:10.892 --> 00:00:13.493
+Tracing a polygon by hand is slow and never quite right.
+
+00:00:13.493 --> 00:00:24.686
+The <b>magic wand</b> asks a segmentation model on the server.
+
+00:00:24.686 --> 00:00:40.505
+Click the thing you want. That is the whole interaction.
+
+00:00:40.505 --> 00:00:47.487
+A polygon you can still edit, point by point.

@@ -5,7 +5,9 @@ import { api } from './api.js';
 
 const SAVED_BANNER_MS = 3000;
 
-export function initSaveHandling(updateAnnotationStatus) {
+export function initSaveHandling(
+    updateAnnotationStatus: (imagePath: string, isAnnotated: boolean, isPreannotated: boolean) => void,
+): void {
     document.getElementById('approve-btn').addEventListener('click', async (event) => {
         if (event) event.preventDefault();
 
@@ -24,7 +26,7 @@ export function initSaveHandling(updateAnnotationStatus) {
         annotations.push(...kept);
         annotationCache[currentImageKey] = [...kept];
         updateAnnotationSummary();
-        updateAnnotationStatus(currentImageKey, true);
+        updateAnnotationStatus(currentImageKey, true, false);
         saveCacheToStorage();
 
         const config = JSON.parse(document.getElementById('app-config').textContent);

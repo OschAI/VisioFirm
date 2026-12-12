@@ -61,7 +61,8 @@ async def save_annotations(
     image_id = _image_id(repo, name, filename)
     annotations = [item.to_domain(repo.setup_type) for item in body.annotations]
     return SaveResult(saved=repo.replace_annotations(
-        image_id, annotations, user_id=user.id, mark_reviewed=body.mark_reviewed
+        image_id, annotations, user_id=user.id,
+        mark_reviewed=body.mark_reviewed and not body.draft, keep_predictions=body.draft,
     ))
 
 
@@ -96,7 +97,8 @@ async def save_frame_annotations(
     setup_type = repo.setup_type
     annotations = [item.to_domain(setup_type) for item in body.annotations]
     return {"saved": repo.replace_annotations(
-        image_id, annotations, user_id=user.id, mark_reviewed=body.mark_reviewed
+        image_id, annotations, user_id=user.id,
+        mark_reviewed=body.mark_reviewed and not body.draft, keep_predictions=body.draft,
     )}
 
 

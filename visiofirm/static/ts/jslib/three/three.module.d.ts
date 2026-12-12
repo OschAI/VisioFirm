@@ -86,6 +86,23 @@ export class LineBasicMaterial extends Material {
     constructor(parameters?: { color?: number | string; linewidth?: number });
     color: Color;
 }
+export class LineDashedMaterial extends Material {
+    constructor(parameters?: { color?: number | string; dashSize?: number; gapSize?: number });
+    color: Color;
+}
+export const DoubleSide: number;
+export class MeshBasicMaterial extends Material {
+    constructor(parameters?: {
+        color?: number | string; transparent?: boolean; opacity?: number;
+        depthWrite?: boolean; side?: number;
+    });
+    color: Color;
+}
+export class Mesh extends Object3D {
+    constructor(geometry: BufferGeometry, material: Material);
+    geometry: BufferGeometry;
+    material: Material;
+}
 export class Points extends Object3D {
     constructor(geometry: BufferGeometry, material: Material);
     geometry: BufferGeometry;
@@ -95,6 +112,8 @@ export class LineSegments extends Object3D {
     constructor(geometry: BufferGeometry, material: Material);
     geometry: BufferGeometry;
     material: Material;
+    /** Required before a dashed material can draw its dashes. */
+    computeLineDistances(): this;
 }
 export class GridHelper extends Object3D {
     constructor(size?: number, divisions?: number, color1?: number, color2?: number);

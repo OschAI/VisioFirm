@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import type { UploadProgress } from './types.js';
 
 /**
  * Resumable uploads.
@@ -17,14 +18,14 @@ const MAX_ATTEMPTS = 4;
 const BACKOFF_MS = 500;
 
 /** Stable across attempts and page reloads, and valid for the server's id rules. */
-function fileIdFor(file) {
+function fileIdFor(file: File): string {
     return `${file.name}-${file.size}-${file.lastModified}`
         .replace(/[^A-Za-z0-9_-]/g, '_')
         .slice(-64);
 }
 
-async function withRetry(task, describe) {
-    let lastError;
+async function withRetry<T>(task: () => Promise<T>, describe: string): Promise<T> {
+    let lastError: unknown;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         try {
             return await task();
@@ -35,17 +36,21 @@ async function withRetry(task, describe) {
             }
         }
     }
-    throw new Error(`${describe} failed after ${MAX_ATTEMPTS} attempts: ${lastError.message}`);
+    const reason = lastError instanceof Error ? lastError.message : String(lastError);
+    throw new Error(`${describe} failed after ${MAX_ATTEMPTS} attempts: ${reason}`);
 }
 
 /**
  * Upload every file and return the upload id to create or extend a project with.
  * `onProgress` receives a Map of filename to {uploaded, total}.
  */
-export async function uploadFiles(files, onProgress = (_progress) => {}) {
+export async function uploadFiles(
+    files: readonly File[],
+    onProgress: (progress: UploadProgress) => void = () => {},
+): Promise<string> {
     const { upload_id: uploadId } = await api.uploads.create();
-    const progress = new Map(
-        [...files].map((file) => [file.name, { uploaded: 0, total: file.size }]),
+    const progress: UploadProgress = new Map(
+        files.map((file) => [file.name, { uploaded: 0, total: file.size }]),
     );
 
     for (const file of files) {
@@ -53,6 +58,7 @@ export async function uploadFiles(files, onProgress = (_progress) => {}) {
 
         const fileId = fileIdFor(file);
         const totalChunks = Math.ceil(file.size / CHUNK_BYTES);
+        const fileProgress = progress.get(file.name);
 
         // Chunks already on the server from an interrupted attempt.
         let alreadySent = 0;
@@ -63,11 +69,11 @@ export async function uploadFiles(files, onProgress = (_progress) => {}) {
             // A fresh upload has no status yet; start from the beginning.
         }
         if (alreadySent) {
-            progress.get(file.name).uploaded = Math.min(alreadySent * CHUNK_BYTES, file.size);
+            fileProgress.uploaded = Math.min(alreadySent * CHUNK_BYTES, file.size);
             onProgress(progress);
         }
 
-        const pending = [];
+        const pending: Array<() => Promise<void>> = [];
         for (let index = alreadySent; index < totalChunks; index++) {
             const start = index * CHUNK_BYTES;
             const end = Math.min(start + CHUNK_BYTES, file.size);
@@ -79,7 +85,7 @@ export async function uploadFiles(files, onProgress = (_progress) => {}) {
                     }),
                     `Chunk ${index} of ${file.name}`,
                 );
-                progress.get(file.name).uploaded += end - start;
+                fileProgress.uploaded += end - start;
                 onProgress(progress);
             });
         }

@@ -9,7 +9,7 @@ It needs the model stack: `pip install 'visiofirm[inference]'`. A platform-only
 install can still list what backends exist (`GET /api/v1/models`) but cannot
 run one.
 
-Start it from *AI Pre-annotator* in the project header, or with
+Start it from *AI Pre-annotator* in the project header, which opens a dialog with a progress bar for the run, or with
 `POST /api/v1/projects/{name}/predictions`. Either way it returns a job id
 immediately and reports progress at `GET /api/v1/jobs/{id}`.
 
@@ -26,13 +26,28 @@ to open; a video project has no plain images either, which means a
 pre-annotation run on one processes nothing and returns zeros. Propagating
 labels through a video is [tracking](video.md#tracking), a different operation.
 
-## The three modes
+## Choosing a model
 
-`mode` is one of three values. Everything else about a run follows from it.
+The dialog asks first where proposals should come from:
+
+| Source | Models | Finds | Sent as |
+|---|---|---|---|
+| **Open vocabulary** | Grounding DINO, YOLOE, YOLO-World | your class names as written, including things never seen in training | `mode: "zero-shot"` |
+| **Pretrained** | YOLO26, YOLO12, YOLO11, YOLOv10 … v3, grouped by training set (COCO first, then Objects365 and Open Images V7) | the fixed classes of that set, kept when the name matches one of yours | `mode: "custom-model"` |
+| **Custom model** | your own Ultralytics `.pt` | your model's classes, kept when the name matches one of yours | `mode: "custom-model"`, `model` = the absolute path |
+
+The pretrained list follows the project: segmentation projects get `-seg`
+models, oriented-box projects the DOTA-trained `-obb` models (and is titled
+*Pretrained (DOTA)*). Under the model menu, a line says what the chosen model
+does differently -- whether it returns its own masks, what it was trained on.
+Your project's classes are shown in the dialog, since every source matches
+against them.
+
+Over the API, `mode` is one of three values:
 
 | `mode` | Model | `model` field means |
 |---|---|---|
-| `zero-shot` | Grounding DINO, or an ultralytics weight | `tiny` / `base` select Grounding DINO; anything else is treated as a YOLO weight |
+| `zero-shot` | Grounding DINO, YOLOE or YOLO-World | `tiny` / `base` select Grounding DINO; anything else is an open-vocabulary weight name |
 | `custom-model` | ultralytics YOLO | a published weight filename, or an absolute path to your own `.pt` |
 | `clip` | CLIP | ignored |
 
@@ -58,14 +73,18 @@ not anywhere else.
 
 ### `zero-shot` with an ultralytics weight
 
-The model menu also offers open-vocabulary YOLO weights — YOLO-World, the
-`-text` heads and YOLOE — because `GET /api/v1/models` lists them under
-`open_vocabulary`. Be aware of what actually happens: any `model` other than
-`tiny` or `base` falls through to the ordinary YOLO path. The weights are
-loaded as a normal ultralytics model and are **not** prompted with your class
-names; detections are matched against your classes by name afterwards, exactly
-as in `custom-model` mode. If you want your own vocabulary honoured, use
-Grounding DINO.
+The model menu also offers open-vocabulary YOLO weights — YOLO-World and
+YOLOE (YOLOE-26, YOLOE-11 and YOLOE-v8) — listed under `open_vocabulary` by
+`GET /api/v1/models`. These are prompted with your project's class names
+before they run, so they look for exactly your classes rather than a fixed
+training vocabulary. The text-prompted YOLOE `-seg` weights return their own
+masks, so a Segmentation project needs no separate segmenter; the prompt-free
+`-seg-pf` weights detect from a built-in vocabulary of thousands of classes,
+and their results are then matched against your classes by name.
+
+The YOLO26 `-text` weights are not open-vocabulary despite the name: they
+find regions of *writing* in an image, as oriented boxes, and are offered
+with the other oriented-box models.
 
 ### `custom-model` — your own or a published YOLO
 
@@ -79,8 +98,16 @@ blindly.
 The catalogue is ultralytics' own asset list, read at runtime, which is why
 new model families appear in the menu after a dependency upgrade without
 anyone editing a list. The menus filter it by task to match your setup type:
-`detect` by default, `-seg` for Segmentation, `-obb` for Oriented Bounding Box,
-`-cls` for Classification.
+`detect` by default, `-seg` for Segmentation, `-obb` (and the `-text`
+region detectors) for Oriented Bounding Box, `-cls` for Classification.
+Semantic-segmentation heads such as `yolo26n-sem-ade20k.pt` are not offered:
+they label every pixel with a scene class rather than finding objects. Nor is
+YOLO-NAS, which needs the `super-gradients` package VisioFirm does not
+install. Open-vocabulary weights appear only in their own list.
+
+**Oriented boxes keep their angle.** An `-obb` model in an Oriented Bounding
+Box project stores each box with its rotation; in a plain Bounding Box
+project it stores the axis-aligned box that encloses the oriented one.
 
 **Detections are filtered by class name.** A YOLO model predicts its own fixed
 label set; only predictions whose name matches one of your project's classes
@@ -107,7 +134,10 @@ polygons:
 
 - a `-seg` YOLO weight already returns masks and they are used directly;
 - anything else — Grounding DINO, a plain detector — has its boxes handed to
-  SAM 2.1 tiny (`sam2.1_t.pt`, through ultralytics) as box prompts.
+  a promptable segmenter as box prompts: SAM 2.1 tiny (`sam2.1_t.pt`,
+  through ultralytics) unless the request names
+  [EfficientSAM3](annotating.md#efficientsam3). It is loaded only when a
+  project needs masks.
 
 Each mask is then reduced to its largest external contour and simplified with
 `approxPolyDP` at 0.2% of the contour perimeter, but only when it has more
@@ -117,10 +147,24 @@ The reverse also holds: a `-seg` weight used in a box project has its masks
 converted to tight bounding rectangles, which are usually tighter than the
 model's own box head.
 
-The request carries a `segmenter` field (`GET /api/v1/models` lists which
-backends have their dependencies installed, currently `sam2` and the optional
-`efficientsam3`). Pre-annotation does not act on it yet — the mask step above
-always uses SAM 2.1 tiny.
+The request's `segmenter` field picks it: `auto` (the default) is SAM 2.1,
+or EfficientSAM3 if SAM 2.1's dependencies are missing; `sam2` or
+`efficientsam3` asks for one by name. `GET /api/v1/models` lists which have their
+dependencies installed. Video tracking still uses SAM 2.1's video predictor.
+
+## 3D projects
+
+A 3D Bounding Box project runs the same detectors, then turns each detection
+into a 3D box: the detection's mask (from a `-seg` model, or from the
+segmenter given its box) is lifted into a box fitted to the depth inside it,
+as the [one-click tool](annotating.md#one-click-annotation) does. The image's
+depth map is estimated on the way, once, and cached for the 3D view.
+
+What comes back is a proposal like any other, shown dashed until accepted.
+Solid objects -- people, cars, crates -- fit well. Thin or open ones -- a
+bicycle, a fence -- take in the ground seen through them, which sits at
+nearly the same depth, and come out too long; shorten them in the panel.
+A detection with no usable depth under its mask is dropped.
 
 ## The confidence threshold
 

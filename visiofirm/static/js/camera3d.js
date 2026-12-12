@@ -38,10 +38,34 @@ export function forgetCamera() {
     camera = null;
     loadedFor = '';
 }
+/**
+ * The box's own width, height and length directions, in the camera frame.
+ *
+ * The columns of `Ry(yaw) Rx(pitch) Rz(roll)` -- the same rotation as the
+ * server's `Box3D.rotation()`, and three.js's Euler order 'YXZ'. Pitch and
+ * roll default to zero, which is what a box stored before they existed means.
+ */
+export function basis(box) {
+    const cy = Math.cos(box.yaw), sy = Math.sin(box.yaw);
+    const cp = Math.cos(box.pitch ?? 0), sp = Math.sin(box.pitch ?? 0);
+    const cr = Math.cos(box.roll ?? 0), sr = Math.sin(box.roll ?? 0);
+    return {
+        width: [cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr],
+        height: [-cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr],
+        length: [sy * cp, -sp, cy * cp],
+    };
+}
+/** A point given in the box's own axes, in the camera frame. */
+function fromBox(box, dx, dy, dz) {
+    const { width: w, height: h, length: l } = basis(box);
+    return [
+        box.cx + w[0] * dx + h[0] * dy + l[0] * dz,
+        box.cy + w[1] * dx + h[1] * dy + l[1] * dz,
+        box.cz + w[2] * dx + h[2] * dy + l[2] * dz,
+    ];
+}
 /** The eight corners of a box, in metres, in the camera frame. */
 export function corners(box) {
-    const cos = Math.cos(box.yaw);
-    const sin = Math.sin(box.yaw);
     const halfW = box.width / 2;
     const halfH = box.height / 2;
     const halfL = box.length / 2;
@@ -51,11 +75,7 @@ export function corners(box) {
     for (const dy of [halfH, -halfH]) {
         for (const [dx, dz] of [[-halfW, -halfL], [halfW, -halfL],
             [halfW, halfL], [-halfW, halfL]]) {
-            points.push([
-                box.cx + dx * cos + dz * sin,
-                box.cy + dy,
-                box.cz - dx * sin + dz * cos,
-            ]);
+            points.push(fromBox(box, dx, dy, dz));
         }
     }
     return points;
@@ -115,14 +135,36 @@ function convexHull(points) {
     };
     return [...half(sorted), ...half([...sorted].reverse())];
 }
-/** The unit vector of a box axis, with yaw applied. */
-function axisDirection(box, axis) {
-    const cos = Math.cos(box.yaw);
-    const sin = Math.sin(box.yaw);
-    if (axis === 'height')
-        return [0, 1, 0];
-    // +x and +z turn with the yaw; +y is the axis it turns about.
-    return axis === 'width' ? [cos, 0, -sin] : [sin, 0, cos];
+/** One of the box's numbers; an angle an old box lacks is 0. */
+export function fieldOf(box, field) {
+    switch (field) {
+        case 'cx': return box.cx;
+        case 'cy': return box.cy;
+        case 'cz': return box.cz;
+        case 'width': return box.width;
+        case 'height': return box.height;
+        case 'length': return box.length;
+        case 'yaw': return box.yaw;
+        case 'pitch': return box.pitch ?? 0;
+        case 'roll': return box.roll ?? 0;
+    }
+}
+/** ``box`` with one of its numbers replaced. */
+export function withField(box, field, value) {
+    switch (field) {
+        case 'cx': return { ...box, cx: value };
+        case 'cy': return { ...box, cy: value };
+        case 'cz': return { ...box, cz: value };
+        case 'width': return { ...box, width: value };
+        case 'height': return { ...box, height: value };
+        case 'length': return { ...box, length: value };
+        case 'yaw': return { ...box, yaw: value };
+        case 'pitch': return { ...box, pitch: value };
+        case 'roll': return { ...box, roll: value };
+    }
+}
+export function axisDirection(box, axis) {
+    return basis(box)[axis];
 }
 const EXTENT = {
     width: (box) => box.width,
@@ -165,7 +207,9 @@ export function handles(box) {
             });
         }
     }
-    // The turn handle stands off the top face, clear of the box itself.
+    // The turn handle stands off the top face, clear of the box itself. It
+    // turns yaw, about the camera's vertical, so it stands straight up from
+    // the centre even when the box is tilted.
     const up = project([box.cx, box.cy - box.height / 2 - YAW_HANDLE_METRES, box.cz]);
     const pivot = project(centre);
     if (up && pivot) {

@@ -529,11 +529,15 @@ class ProjectRepository:
         *,
         user_id: int | None,
         mark_reviewed: bool = True,
+        keep_predictions: bool = False,
     ) -> int:
         """Replace everything on an image with what the annotator just drew.
 
         Clearing predictions as well is deliberate: accepting a frame means the
-        proposals have been adjudicated.
+        proposals have been adjudicated. With ``keep_predictions`` -- a draft
+        saved while the annotator is still working -- items that carry a
+        confidence are written back as proposals instead, so saving one edited
+        box does not accept every other proposal on the image.
         """
         unique = list(dict.fromkeys(_identity(a) for a in annotations))
         from visiofirm.db.tables import _now
@@ -553,13 +557,14 @@ class ProjectRepository:
                     [
                         {
                             "image_id": image_id,
-                            "user_id": user_id,
+                            "user_id": None if proposal else user_id,
                             "kind": str(a.kind),
                             "label": a.label,
-                            "confidence": None,
+                            "confidence": a.confidence if proposal else None,
                             **_geometry(a),
                         }
                         for a in unique
+                        for proposal in [keep_predictions and a.confidence is not None]
                     ],
                 )
             if mark_reviewed:

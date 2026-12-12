@@ -6,6 +6,11 @@ import { byId } from './dom.js';
  * The catalogue is ultralytics' own asset registry, so a new family appears
  * here the moment the dependency is upgraded. These menus used to be sixty
  * hand-written `<option>` tags that had already fallen a release behind.
+ *
+ * Two menus: open-vocabulary models (Grounding DINO, YOLOE, YOLO-World),
+ * which are prompted with the project's class names, and pretrained
+ * fixed-class models for the project's task, grouped by the dataset they
+ * were trained on. A custom weight is typed as a path, not picked.
  */
 /** Which task's weights suit a project: a segmentation project wants -seg. */
 function taskFor(setupType) {
@@ -21,21 +26,71 @@ function taskFor(setupType) {
             return 'detect';
     }
 }
-/** "yolo26n-seg.pt" -> "YOLO26 n (seg)" */
-function label(weight) {
-    const stem = weight.replace(/\.pt$/, '');
-    const match = stem.match(/^yolo(?:v)?(\d+)([nsmlx])?(?:-(.+))?$/);
+/** What a weight's suffix means, where the suffix alone would mislead. */
+const VARIANTS = {
+    'text': 'text regions', // finds writing, as oriented boxes -- not text prompts
+    'seg-pf': 'prompt-free', // YOLOE's built-in vocabulary
+    'objv1-150': '',
+    'objv1-seg': 'seg',
+    'oiv7': '',
+    'spp': 'SPP',
+    'tiny': 'tiny',
+};
+const SIZES = { n: 'nano', s: 'small', m: 'medium', l: 'large', x: 'extra large',
+    t: 'tiny', b: 'base', c: 'compact', e: 'extended' };
+/** "yolo26n-seg.pt" -> "YOLO26 nano · seg"; "yoloe-26s-seg-pf.pt" -> "YOLOE-26 small · prompt-free" */
+export function label(weight) {
+    if (weight === 'tiny')
+        return 'Grounding DINO Tiny';
+    if (weight === 'base')
+        return 'Grounding DINO Base';
+    // "u" marks ultralytics' anchor-free retrains of YOLOv3/v5, and "6" the
+    // P6 (1280 px) variants; neither is a size.
+    const stem = weight.replace(/\.pt$/, '').replace(/u(?=$|-)/, '');
+    const match = stem.match(/^yolo(e-)?(v)?(\d+)([nsmlxtbce])?(6)?(?:-(.+))?$/);
     if (!match)
         return stem;
-    const [, version, size, variant] = match;
-    return `YOLO${version}${size ? ` ${size}` : ''}${variant ? ` (${variant})` : ''}`;
+    const [, yoloe, v, version, size, p6, variant] = match;
+    const family = yoloe ? `YOLOE-${version}` : `YOLO${v && Number(version) < 11 ? 'v' : ''}${version}`;
+    const shown = variant === undefined ? '' : (VARIANTS[variant] ?? variant);
+    return [`${family}${size ? ` ${SIZES[size] ?? size}` : ''}${p6 ? ' P6' : ''}`, shown]
+        .filter(Boolean).join(' · ');
 }
-function fill(select, groups, placeholder) {
+/** Which dataset a fixed-class weight was trained on, for grouping and the hint. */
+function dataset(weight, task) {
+    if (weight.includes('-objv1'))
+        return 'Objects365 · 365 classes';
+    if (weight.includes('-oiv7'))
+        return 'Open Images V7 · 600 classes';
+    if (weight.endsWith('-text.pt'))
+        return 'Text regions · 1 class';
+    if (task === 'obb')
+        return 'DOTA aerial · 15 classes';
+    if (task === 'classify')
+        return 'ImageNet · 1000 classes';
+    return 'COCO · 80 classes';
+}
+function family(weight) {
+    if (weight === 'tiny' || weight === 'base')
+        return 'Grounding DINO';
+    const match = weight.match(/^yolo(e-)?(v)?(\d+)/);
+    if (!match)
+        return 'Other';
+    if (match[1])
+        return `YOLOE-${match[3]}`;
+    if (weight.includes('-world'))
+        return 'YOLO-World';
+    return `YOLO${match[2] && Number(match[3]) < 11 ? 'v' : ''}${match[3]}`;
+}
+/** Newest family first, then the sizes in ultralytics' order. */
+function grouped(weights, key) {
+    const groups = {};
+    for (const weight of weights)
+        (groups[key(weight)] ??= []).push(weight);
+    return groups;
+}
+function fill(select, groups) {
     select.innerHTML = '';
-    const blank = document.createElement('option');
-    blank.value = '';
-    blank.textContent = placeholder;
-    select.appendChild(blank);
     for (const [groupLabel, weights] of Object.entries(groups)) {
         if (!weights.length)
             continue;
@@ -50,43 +105,83 @@ function fill(select, groups, placeholder) {
         select.appendChild(group);
     }
 }
-/** Group weights by family so the menu stays navigable. */
-function byFamily(weights) {
-    const groups = {};
-    for (const weight of weights) {
-        const match = weight.match(/^yolo(?:e-)?(?:v)?(\d+)/);
-        const family = match ? `YOLO${match[1]}` : 'Other';
-        (groups[family] ??= []).push(weight);
+/** One line on what the selected open-vocabulary model does differently. */
+export function describeOpenVocabulary(weight) {
+    if (weight === 'tiny' || weight === 'base') {
+        return 'Best with descriptive phrases ("red car", "person wearing a helmet"). The slowest option; '
+            + 'gives boxes, and masks come from the segmenter.';
     }
-    return groups;
+    if (weight.includes('-seg-pf')) {
+        return 'Prompt-free: detects from a built-in vocabulary of thousands of classes, then keeps those '
+            + 'named like yours. Returns its own masks.';
+    }
+    if (weight.startsWith('yoloe')) {
+        return 'Real-time and prompted with your class names. Returns its own masks, so segmentation '
+            + 'projects need no extra step.';
+    }
+    if (weight.includes('-world')) {
+        return 'Real-time and prompted with your class names. Gives boxes; masks come from the segmenter.';
+    }
+    return '';
+}
+export function describePretrained(weight, setupType) {
+    if (!weight)
+        return '';
+    const task = taskFor(setupType);
+    if (weight.endsWith('-text.pt')) {
+        return 'Finds regions of written text as rotated boxes, under the class name "text".';
+    }
+    return `Trained on ${dataset(weight, task).replace(' · ', ' (')}). Name your classes as that dataset does `
+        + '("person", "car") for them to be found.';
+}
+/** The headline for the pretrained card, which depends on what the project's task offers. */
+export function pretrainedTitle(setupType) {
+    const task = taskFor(setupType);
+    if (task === 'obb')
+        return 'Pretrained (DOTA)';
+    if (task === 'classify')
+        return 'Pretrained (ImageNet)';
+    return 'Pretrained (COCO)';
+}
+/** The preferred first choice: the small model of the newest family. */
+function preferred(weights, pattern) {
+    return weights.find((w) => pattern.test(w)) ?? weights[0] ?? '';
 }
 export async function populateModelMenus(setupType) {
-    const custom = byId('custom-model-select');
-    const zeroShot = byId('dino-model');
-    if (!custom && !zeroShot)
+    const pretrained = byId('custom-model-select');
+    const open = byId('dino-model');
+    if (!pretrained && !open)
         return;
     try {
         const catalog = await api.models();
-        if (custom) {
-            const task = taskFor(setupType);
-            fill(custom, byFamily(catalog.detectors[task] ?? []), 'Select Preset Model');
-        }
-        if (zeroShot) {
-            const [tiny, base, ...weights] = catalog.open_vocabulary;
-            fill(zeroShot, { 'Grounding DINO': [tiny, base], ...byFamily(weights) }, 'Select Open Vocabulary Model');
-            // Grounding DINO is named by size, not by a weight file.
-            for (const option of Array.from(zeroShot.options)) {
-                if (option.value === 'tiny')
-                    option.textContent = 'Grounding DINO Tiny';
-                if (option.value === 'base')
-                    option.textContent = 'Grounding DINO Base';
+        const task = taskFor(setupType);
+        if (pretrained) {
+            const weights = catalog.detectors[task] ?? [];
+            const previous = pretrained.value;
+            // Grouped by training set first (COCO, then Objects365 …), then
+            // by family, so the COCO models the card promises come first.
+            const groups = {};
+            for (const [set, inSet] of Object.entries(grouped(weights, (w) => dataset(w, task)))) {
+                for (const [fam, list] of Object.entries(grouped(inSet, family))) {
+                    groups[`${fam} — ${set}`] = list;
+                }
             }
-            zeroShot.value = 'tiny';
+            fill(pretrained, groups);
+            pretrained.value = weights.includes(previous)
+                ? previous : preferred(weights.filter((w) => dataset(w, task).startsWith('COCO')
+                || task === 'obb' || task === 'classify'), /^yolo26s/);
+        }
+        if (open) {
+            const previous = open.value;
+            const [tiny, base, ...weights] = catalog.open_vocabulary;
+            const groups = { 'Grounding DINO': [tiny, base], ...grouped(weights, family) };
+            fill(open, groups);
+            open.value = catalog.open_vocabulary.includes(previous) ? previous : 'tiny';
         }
     }
     catch (error) {
         const message = `Could not load models: ${error.message}`;
-        for (const select of [custom, zeroShot]) {
+        for (const select of [pretrained, open]) {
             if (select)
                 select.innerHTML = `<option value="">${message}</option>`;
         }

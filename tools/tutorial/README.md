@@ -15,7 +15,7 @@ python tools/tutorial/seed.py http://127.0.0.1:8951 "$KEY" cocosample /tmp/targe
 
 # 3. Record. One .webm per chapter; omit the names to record all of them.
 VF_BASE=http://127.0.0.1:8951 VF_TARGETS=/tmp/targets.json \
-    node tools/tutorial/record.mjs /tmp/vf-raw create annotate assist segment video
+    node tools/tutorial/record.mjs /tmp/vf-raw create annotate assist segment threeD video
 
 # 4. Compress and write posters into docs/videos/
 tools/tutorial/encode.sh /tmp/vf-raw docs/videos
@@ -38,10 +38,14 @@ around empty road. A demo that annotates nothing is worse than no demo.
 ## cinema.mjs
 
 What makes the result watchable rather than a raw capture: a visible cursor,
-click ripples, a caption track, chapter cards, a spotlight ring, the
-keyboard reference card, and the push-in on whatever control is being used.
-It drives CSS on the page itself, so everything lands in the recording and no
-video editor is involved.
+click ripples, chapter cards, a spotlight ring, the keyboard reference card,
+and the push-in on whatever control is being used. It drives CSS on the page
+itself, so all of that lands in the recording and no video editor is involved.
+
+Captions are not drawn on the page. `say()` times them, and `record.mjs`
+writes them beside each video as `<name>.vtt` (plus `<name>.chapters.vtt`
+for a recording with several chapters), which `encode.sh` copies along. A
+player shows them as a text track, so a viewer can turn them off.
 
 Two things to know about it:
 
@@ -52,5 +56,5 @@ Two things to know about it:
   looks like it landed. Buttons and form controls are fine. Zoom *after* the
   click, to show the result.
 * **A navigation throws the injected overlay away.** Call `dressStage` again
-  after one. The helpers are null-safe, so a missed re-dress costs the clip a
-  caption rather than aborting the recording.
+  after one. The helpers are null-safe, so a missed re-dress costs the clip
+  its cursor rather than aborting the recording.

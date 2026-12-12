@@ -24,7 +24,7 @@ import {
 } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { selectImage } from './imageHandling.js';
-import { pushToUndoStack, clampToImageBounds } from './annotationCore.js';
+import { pushToUndoStack, scaleAnnotation, duplicateAnnotation } from './annotationCore.js';
 
 export function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
@@ -66,10 +66,7 @@ export function initKeyboardShortcuts() {
                     if (pastedAnnotation && pastedAnnotation.type) {
                         pushToUndoStack();
                         const scaledAnnotation = scaleAnnotation(
-                            pastedAnnotation,
-                            clipboardImageResolution.width, clipboardImageResolution.height,
-                            currentImage.width, currentImage.height
-                        );
+                            pastedAnnotation, clipboardImageResolution, currentImage);
                         scaledAnnotation.x += 10;
                         scaledAnnotation.y += 10;
                         setAnnotations([...annotations, scaledAnnotation]);
@@ -87,19 +84,7 @@ export function initKeyboardShortcuts() {
             e.preventDefault();
             if (selectedAnnotation) {
                 pushToUndoStack();
-                const duplicate = scaleAnnotation(
-                    selectedAnnotation,
-                    currentImage.width, currentImage.height,
-                    currentImage.width, currentImage.height
-                );
-                duplicate.x += 0.3 * duplicate.x;
-                duplicate.y += 0.3 * duplicate.y;
-                if (duplicate.type === 'rect' || duplicate.type === 'obbox') {
-                    duplicate.x = Math.max(0, Math.min(duplicate.x, currentImage.width - duplicate.width));
-                    duplicate.y = Math.max(0, Math.min(duplicate.y, currentImage.height - duplicate.height));
-                } else if (duplicate.type === 'polygon') {
-                    duplicate.points = duplicate.points.map(p => clampToImageBounds(p));
-                }
+                const duplicate = duplicateAnnotation(selectedAnnotation);
                 setAnnotations([...annotations, duplicate]);
                 setSelectedAnnotation(duplicate);
                 drawImage();
@@ -224,22 +209,4 @@ export function initKeyboardShortcuts() {
             drawImage();
         }
     });
-}
-
-function scaleAnnotation(annotation, sourceWidth, sourceHeight, targetWidth, targetHeight) {
-    const scaleX = targetWidth / sourceWidth;
-    const scaleY = targetHeight / sourceHeight;
-    const scaled = JSON.parse(JSON.stringify(annotation));
-    if (scaled.type === 'rect' || scaled.type === 'obbox') {
-        scaled.x *= scaleX;
-        scaled.y *= scaleY;
-        scaled.width *= scaleX;
-        scaled.height *= scaleY;
-    } else if (scaled.type === 'polygon') {
-        scaled.points = scaled.points.map(p => ({
-            x: p.x * scaleX,
-            y: p.y * scaleY
-        }));
-    }
-    return scaled;
 }

@@ -41,7 +41,6 @@ export function getRotatedCorners(annotation) {
     });
 }
 // Clamp annotation to image bounds considering rotation
-// In annotationCore.js
 export function clampAnnotationToBounds(annotation) {
     if (!currentImage)
         return;
@@ -133,5 +132,33 @@ export function pushToUndoStack() {
     if (stack.length >= 50)
         stack.shift();
     stack.push(JSON.parse(JSON.stringify(annotations)));
+}
+/** A copy of ``annotation`` sized for another image: the pasted end of copy-paste. */
+export function scaleAnnotation(annotation, from, to) {
+    const sx = to.width / from.width;
+    const sy = to.height / from.height;
+    const scaled = structuredClone(annotation);
+    if (scaled.type === 'rect' || scaled.type === 'obbox') {
+        scaled.x *= sx;
+        scaled.y *= sy;
+        scaled.width *= sx;
+        scaled.height *= sy;
+    }
+    else if (scaled.type === 'polygon') {
+        scaled.points = scaled.points.map(p => ({ x: p.x * sx, y: p.y * sy }));
+    }
+    return scaled;
+}
+/** A copy of ``annotation`` offset from it and kept on the image. */
+export function duplicateAnnotation(annotation) {
+    const duplicate = structuredClone(annotation);
+    if (duplicate.type === 'rect' || duplicate.type === 'obbox') {
+        duplicate.x = Math.max(0, Math.min(1.3 * duplicate.x, currentImage.width - duplicate.width));
+        duplicate.y = Math.max(0, Math.min(1.3 * duplicate.y, currentImage.height - duplicate.height));
+    }
+    else if (duplicate.type === 'polygon') {
+        duplicate.points = duplicate.points.map(clampToImageBounds);
+    }
+    return duplicate;
 }
 //# sourceMappingURL=annotationCore.js.map

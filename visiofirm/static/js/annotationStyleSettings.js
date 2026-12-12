@@ -1,29 +1,30 @@
 import { byId, requireId } from './dom.js';
 import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
-import { getCurrentStyleConfig, getDefaultStyleConfig, getResolvedClassStyle, normalizeStyleConfig, setCurrentStyleConfig, } from './annotationStyles.js';
-function clone(value) {
-    return typeof structuredClone === 'function'
-        ? structuredClone(value)
-        : JSON.parse(JSON.stringify(value));
-}
-function hexToRgba(hex, opacity) {
-    const safeHex = `${hex}`.slice(0, 7);
-    const r = parseInt(safeHex.slice(1, 3), 16);
-    const g = parseInt(safeHex.slice(3, 5), 16);
-    const b = parseInt(safeHex.slice(5, 7), 16);
-    return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+import { hexToRgba } from './color.js';
+import { getCurrentStyleConfig, getDefaultStyleConfig, getResolvedClassStyle, isRenderMode, normalizeStyleConfig, setCurrentStyleConfig, } from './annotationStyles.js';
+/** The per-class inputs, by the setting each one writes. */
+const CLASS_FIELDS = ['stroke_color', 'fill_color', 'stroke_width', 'fill_opacity', 'render_mode'];
+/** ``style`` with the setting an input names set from that input's value. */
+function withField(style, field, value) {
+    switch (field) {
+        case 'stroke_color': return { ...style, stroke_color: value };
+        case 'fill_color': return { ...style, fill_color: value };
+        case 'stroke_width': return { ...style, stroke_width: Number(value) };
+        case 'fill_opacity': return { ...style, fill_opacity: Number(value) };
+        case 'render_mode': return isRenderMode(value) ? { ...style, render_mode: value } : style;
+    }
 }
 export function initAnnotationStyleSettings(config) {
     const openBtn = document.getElementById('annotation-style-settings-btn');
     const modal = document.getElementById('annotation-style-modal');
     if (!openBtn || !modal)
         return;
-    const classes = Array.isArray(config.classes) ? config.classes : [];
+    const classes = config.classes ?? [];
     let draftConfig = normalizeStyleConfig(config.annotationStyleConfig, classes);
     setCurrentStyleConfig(draftConfig, classes);
     const closeBtn = document.getElementById('annotation-style-close-btn');
-    const saveBtn = document.getElementById('annotation-style-save-btn');
+    const saveBtn = requireId('annotation-style-save-btn');
     const resetBtn = document.getElementById('annotation-style-reset-btn');
     const errorBox = document.getElementById('annotation-style-error');
     const jsonEditor = byId('annotation-style-json-editor');
@@ -75,45 +76,23 @@ export function initAnnotationStyleSettings(config) {
     }
     function syncGlobalInputs() {
         defaultRenderMode.value = draftConfig.defaults.render_mode;
-        defaultStrokeWidth.value = draftConfig.defaults.stroke_width;
-        defaultFillOpacity.value = draftConfig.defaults.fill_opacity;
-        selectedStrokeWidth.value = draftConfig.selected.stroke_width;
+        defaultStrokeWidth.value = String(draftConfig.defaults.stroke_width);
+        defaultFillOpacity.value = String(draftConfig.defaults.fill_opacity);
+        selectedStrokeWidth.value = String(draftConfig.selected.stroke_width);
         selectedStrokeColor.value = draftConfig.selected.stroke_color;
-        preannotationFillOpacity.value = draftConfig.preannotation.fill_opacity;
+        preannotationFillOpacity.value = String(draftConfig.preannotation.fill_opacity);
     }
     function attachRowHandlers(row, cls) {
-        requireField(row, '[data-field="stroke_color"]').addEventListener('input', e => {
-            draftConfig.classes[cls] = draftConfig.classes[cls] || {};
-            draftConfig.classes[cls].stroke_color = e.target.value;
-            updateColorFieldPreview(e.target);
-            refreshResolvedStyles();
-            updateJsonEditor();
-        });
-        requireField(row, '[data-field="fill_color"]').addEventListener('input', e => {
-            draftConfig.classes[cls] = draftConfig.classes[cls] || {};
-            draftConfig.classes[cls].fill_color = e.target.value;
-            updateColorFieldPreview(e.target);
-            refreshResolvedStyles();
-            updateJsonEditor();
-        });
-        requireField(row, '[data-field="stroke_width"]').addEventListener('input', e => {
-            draftConfig.classes[cls] = draftConfig.classes[cls] || {};
-            draftConfig.classes[cls].stroke_width = Number(e.target.value);
-            refreshResolvedStyles();
-            updateJsonEditor();
-        });
-        requireField(row, '[data-field="fill_opacity"]').addEventListener('input', e => {
-            draftConfig.classes[cls] = draftConfig.classes[cls] || {};
-            draftConfig.classes[cls].fill_opacity = Number(e.target.value);
-            refreshResolvedStyles();
-            updateJsonEditor();
-        });
-        requireField(row, '[data-field="render_mode"]').addEventListener('change', e => {
-            draftConfig.classes[cls] = draftConfig.classes[cls] || {};
-            draftConfig.classes[cls].render_mode = e.target.value;
-            refreshResolvedStyles();
-            updateJsonEditor();
-        });
+        for (const field of CLASS_FIELDS) {
+            const input = requireField(row, `[data-field="${field}"]`);
+            input.addEventListener(field === 'render_mode' ? 'change' : 'input', () => {
+                draftConfig.classes[cls] = withField(draftConfig.classes[cls] ?? {}, field, input.value);
+                if (input instanceof HTMLInputElement && input.type === 'color')
+                    updateColorFieldPreview(input);
+                refreshResolvedStyles();
+                updateJsonEditor();
+            });
+        }
     }
     function renderClassRows() {
         classRows.innerHTML = '';
@@ -170,7 +149,7 @@ export function initAnnotationStyleSettings(config) {
             return true;
         }
         catch (error) {
-            setError(`Invalid JSON: ${error.message}`);
+            setError(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
             return false;
         }
     }
@@ -182,8 +161,9 @@ export function initAnnotationStyleSettings(config) {
         tabButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.styleTab === tabName));
         tabPanels.forEach(panel => panel.classList.toggle('active', panel.dataset.stylePanel === tabName));
     }
-    defaultRenderMode.addEventListener('change', e => {
-        draftConfig.defaults.render_mode = e.target.value;
+    defaultRenderMode.addEventListener('change', () => {
+        if (isRenderMode(defaultRenderMode.value))
+            draftConfig.defaults.render_mode = defaultRenderMode.value;
         renderVisualEditor();
     });
     defaultStrokeWidth.addEventListener('input', e => {
@@ -213,7 +193,7 @@ export function initAnnotationStyleSettings(config) {
         renderVisualEditor();
     });
     openBtn.addEventListener('click', () => {
-        draftConfig = normalizeStyleConfig(config.annotationStyleConfig || getCurrentStyleConfig(), classes);
+        draftConfig = normalizeStyleConfig(config.annotationStyleConfig ?? getCurrentStyleConfig(), classes);
         renderVisualEditor();
         setError('');
         switchTab('visual');
@@ -237,13 +217,13 @@ export function initAnnotationStyleSettings(config) {
         setError('');
         try {
             await api.projects.setStyle(config.projectName, draftConfig);
-            config.annotationStyleConfig = clone(draftConfig);
+            config.annotationStyleConfig = structuredClone(draftConfig);
             setCurrentStyleConfig(draftConfig, classes);
             drawImage();
             closeModal();
         }
         catch (error) {
-            setError(error.message);
+            setError(error instanceof Error ? error.message : String(error));
         }
         finally {
             saveBtn.disabled = false;

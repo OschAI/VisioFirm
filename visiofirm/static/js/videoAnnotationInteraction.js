@@ -1,20 +1,15 @@
 import { globals } from './video_globals.js';
-import { toImageCoords, clampToImageBounds, findAnnotationByPoint, resizeAnnotation, clampAnnotationToBounds, clampPosition, toCanvasCoords } from './video_utils.js';
+import { toImageCoords, clampToImageBounds, findAnnotationByPoint, resizeAnnotation, clampAnnotationToBounds, clampPosition, toCanvasCoords, deepCopy, } from './video_utils.js';
 import { drawTimeline } from './timeline_helpers.js';
-export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelectedAnnotation, clampView) {
+export function setupAnnotationInteractions(drawImage, pushToUndoStack, clampView) {
     const canvas = globals.canvas;
     if (!canvas) {
         console.warn('Canvas not found for annotation interactions');
         return;
     }
-    // Ensure previewPoint is initialized
-    if (globals.previewPoint === undefined) {
-        globals.previewPoint = null;
-    }
+    /** Store the frame's annotations back into the map and give new labels a timeline row. */
     function syncCurrentFrameAnnotations() {
-        if (globals.currentFrameIndex !== undefined) {
-            globals.annotationMap[globals.currentFrameIndex] = JSON.parse(JSON.stringify(globals.annotations));
-        }
+        globals.annotationMap[globals.currentFrameIndex] = deepCopy(globals.annotations);
         globals.annotations.forEach(anno => {
             if (anno.label && !(anno.label in globals.classToRow)) {
                 globals.classToRow[anno.label] = globals.nextRow++;
@@ -47,7 +42,7 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
         let closestDist = Infinity;
         let closestAnn = null;
         let closestIndex = -1;
-        const threshold = 20; // Increased pixels in canvas space for larger uncertainty area
+        const threshold = 20; // Pixels in canvas space
         // Check finished annotations
         annotations.forEach(ann => {
             let handles = [];
@@ -91,24 +86,13 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
         return null;
     }
     canvas.addEventListener('mousedown', e => {
-        console.log('=== Mousedown fired ===', {
-            button: e.button,
-            target: e.target.id || e.target.tagName, // Confirm it's the canvas
-            clientX: e.clientX,
-            clientY: e.clientY,
-            mode: globals.mode,
-            selectedClass: globals.selectedClass,
-            currentAnnotationExists: !!globals.currentAnnotation
-        });
         const rect = canvas.getBoundingClientRect();
         const canvasX = e.clientX - rect.left;
         const canvasY = e.clientY - rect.top;
         let imgPoint = toImageCoords(canvasX, canvasY, globals.viewport);
         imgPoint = clampToImageBounds(imgPoint, globals.currentVideo);
-        console.log('Computed image point:', { x: imgPoint.x.toFixed(1), y: imgPoint.y.toFixed(1) });
         // Handle right-click for translation in any mode
         if (e.button === 2) {
-            console.log('Right-click detected - skipping draw');
             const ann = findAnnotationByPoint(imgPoint, globals.annotations);
             if (ann) {
                 pushToUndoStack();
@@ -124,7 +108,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
         // Handle left-click logic: prioritize existing annotation modification in any mode
         if (e.button === 0) {
             if (globals.mode === 'polygon' && isClickNearPolygonStart(canvasX, canvasY)) {
-                console.log('Closing current polygon from first-point click');
                 closeCurrentPolygon();
                 drawImage();
                 return;
@@ -132,7 +115,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
             const closestHandle = findClosestHandle(canvasX, canvasY, globals.annotations, globals.viewport);
             if (closestHandle) {
                 const { ann, index } = closestHandle;
-                console.log('Hit closest handle, enabling point drag');
                 pushToUndoStack();
                 globals.selectedAnnotation = ann;
                 globals.selectedPointIndex = index;
@@ -144,7 +126,6 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
             }
             const ann = findAnnotationByPoint(imgPoint, globals.annotations);
             if (ann) {
-                console.log('Hit existing annotation (no handle), enabling translation');
                 pushToUndoStack();
                 globals.selectedAnnotation = ann;
                 globals.isTranslating = true;
@@ -155,11 +136,9 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
             }
             // No hit: handle mode-specific actions or deselection
             if (globals.mode === 'select') {
-                console.log('In select mode - no hit, deselecting');
                 globals.selectedAnnotation = null;
             }
             else if (globals.mode === 'rect') {
-                console.log('In rect mode - starting rect');
                 if (!globals.selectedClass) {
                     console.warn('Cannot start rect: No class selected');
                     return;
@@ -179,14 +158,12 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                 globals.lastY = canvasY;
             }
             else if (globals.mode === 'polygon') {
-                console.log('In polygon mode - adding point');
                 if (!globals.selectedClass) {
                     console.warn('Cannot add polygon point: No class selected');
                     return;
                 }
                 const isNewAnnotation = !globals.currentAnnotation;
                 if (isNewAnnotation) {
-                    console.log('Creating new polygon annotation');
                     pushToUndoStack(); // Only on first point
                     globals.selectedAnnotation = null; // Deselect any previous
                     globals.currentAnnotation = {
@@ -195,17 +172,12 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                     };
                 }
                 globals.currentAnnotation.points.push(imgPoint);
-                console.log('Added point to polygon (total points now:', globals.currentAnnotation.points.length, '):', { x: imgPoint.x.toFixed(1), y: imgPoint.y.toFixed(1) });
                 globals.lastX = canvasX;
                 globals.lastY = canvasY;
                 globals.previewPoint = null;
             }
-            else {
-                console.log('Unhandled mode in mousedown:', globals.mode);
-            }
         }
         drawImage();
-        console.log('=== Mousedown end ===');
     });
     canvas.addEventListener('mousemove', e => {
         const rect = canvas.getBoundingClientRect();
@@ -320,19 +292,8 @@ export function setupAnnotationInteractions(drawImage, pushToUndoStack, setSelec
                     pushToUndoStack();
                 }
                 // Update map and timeline after completion
-                if (globals.currentFrameIndex !== undefined) {
-                    globals.annotationMap[globals.currentFrameIndex] = JSON.parse(JSON.stringify(globals.annotations));
-                }
-                globals.annotations.forEach(anno => {
-                    if (anno.label && !(anno.label in globals.classToRow)) {
-                        globals.classToRow[anno.label] = globals.nextRow++;
-                    }
-                });
-                drawTimeline();
+                syncCurrentFrameAnnotations();
             }
-            // Clean up start vars
-            globals.startImgX = null;
-            globals.startImgY = null;
             globals.currentAnnotation = null;
             globals.isDrawing = false;
             drawImage();

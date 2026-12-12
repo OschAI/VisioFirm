@@ -1,16 +1,16 @@
-import { byId, isTypingTarget, queryAll, requireId } from './dom.js';
-import type { Annotation, Point, TrackRequest } from './types.js';
+import { byId, isTypingTarget, queryAll, readConfig, requireId } from './dom.js';
+import type { Annotation, AppConfig, FrameSummary, Point, TrackRequest } from './types.js';
 import { api, waitForJob, downloadResponse } from './api.js';
 import { globals } from './video_globals.js';
 import {
     getTextColor,
     darkenColor,
     toCanvasCoords,
+    deepCopy,
 } from './video_utils.js';
 import {
     resizeTimelineCanvas,
     drawTimeline,
-    updateFrameFromMouse,
     updatePlayhead,
     updateTimeDisplay,
     goToFirstFrame,
@@ -21,8 +21,30 @@ import {
 } from './timeline_helpers.js';
 import { setupAnnotationInteractions } from './videoAnnotationInteraction.js';
 
+type ToastType = 'info' | 'success' | 'warning' | 'error';
+type TrackMethod = TrackRequest['method'];
+type EditorMode = 'rect' | 'polygon' | 'select';
+
+/**
+ * One seed box for the tracker, as `POST .../tracking` reads it: the box,
+ * the frame it was drawn on, and a polygon's outline when there is one.
+ */
+interface TrackSeed {
+    bbox: number[];
+    label: string;
+    keyframe_frame: number;
+    segmentation?: number[][];
+}
+
+/** The tracking request as this page builds it: seeds rather than annotations. */
+type TrackPayload = Omit<TrackRequest, 'annotations'> & { annotations: TrackSeed[] };
+
+function isTrackMethod(value: string | undefined): value is TrackMethod {
+    return value === 'cv2' || value === 'interpolate' || value === 'sam2';
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
-    const config = JSON.parse(document.getElementById('app-config').textContent);
+    const config = readConfig<AppConfig>();
     const setupType = config.setupType;
     const projectName = config.projectName;
     const classes = config.classes;
@@ -60,8 +82,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     // FIXED: Use correct IDs from HTML (e.g., rect-mode, polygon-mode)
     globals.rectBtn = byId<HTMLButtonElement>('rect-mode');
     globals.polygonBtn = byId<HTMLButtonElement>('polygon-mode');
-    // Add handlers for other new buttons
-    // globals.magicBtn = document.getElementById('magic-mode');
     globals.selectBtn = byId<HTMLButtonElement>('select-mode');
     globals.undoBtn = byId<HTMLButtonElement>('undo-btn');
     globals.deleteBtn = byId<HTMLButtonElement>('delete-btn');
@@ -77,13 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     globals.exportBtn = byId<HTMLButtonElement>('export-btn');
     globals.classCells = queryAll('.classes-bottom td');
 
-    // Set currentVideo
     globals.currentVideo = globals.hiddenVideo;
-    globals.mousedownX = 0; // For drag detection
-    globals.lastRightClickTime = 0;
-    globals.lastRightClickX = 0;
-    globals.isPanning = false;
-    globals.panStart = { x: 0, y: 0 };
     // Destructure only non-mutable DOM elements (after setting them)
     const {
         canvas,
@@ -112,13 +126,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         saveBtn,
         prevVideoBtn,
         nextVideoBtn,
-        exportBtn
+        exportBtn,
+        trackerBtn,
     } = globals;
 
-    globals.copyBuffer = null;
-    globals.animationInterval = null;
-
-    function showToast(message, type = 'info') {
+    function showToast(message: string, type: ToastType = 'info'): void {
         if (type === 'error') {
             alert(message);
             return;
@@ -140,7 +152,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         icon.style.flexShrink = '0';
         icon.style.verticalAlign = 'middle';
 
-        let path;
+        let path: SVGPathElement | undefined;
         if (type === 'success') {
             path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             path.setAttribute('d', 'M20 6L9 17l-5-5');
@@ -173,7 +185,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const confirmModal = document.getElementById('confirm-modal');
 
-    function showConfirm(button, message, onConfirm) {
+    function showConfirm(message: string, onConfirm: () => void): void {
         if (!confirmModal) return;
         
         const msgEl = document.getElementById('confirm-message');
@@ -196,7 +208,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         const yesHandler = () => {
             hide();
-            if (onConfirm) onConfirm();
+            onConfirm();
         };
         
         if (yesBtn) yesBtn.onclick = yesHandler;
@@ -254,94 +266,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     /**
-     * One annotation as the tracker reports it.
-     *
-     * The job returns either a pipe-delimited line or an already-decoded
-     * object, and the two carry slightly different shapes -- `segmentation`
-     * arrives as JSON text in the first and as numbers in the second. The
-     * caller normalises both into `Annotation` after parsing.
-     */
-    interface ParsedAnnotation {
-        id: number;
-        frame_id: number;
-        type: string;
-        class_name: string;
-        label: string;
-        x?: number;
-        y?: number;
-        width?: number;
-        height?: number;
-        rotation?: number;
-        confidence?: number;
-        score?: number;
-        segmentation?: string | number[] | number[][];
-        bbox?: number[];
-        points?: Point[];
-    }
-
-    function parseAnnotationLine(line: string | ParsedAnnotation): ParsedAnnotation | null {
-        if (typeof line !== 'string') {
-            // Handle JSON object: ensure bbox is array if present
-            if (line && line.bbox && !Array.isArray(line.bbox)) {
-                console.warn('bbox is not an array:', line.bbox);
-                line.bbox = [];
-            }
-            return line; 
-        }
-        const fields = line.split('|');
-        if (fields.length < 4) {
-            console.warn('Invalid annotation line (too few fields):', line);
-            return null;
-        }
-        const id = parseInt(fields[0], 10);
-        const frame_id = parseInt(fields[1], 10);
-        const type = fields[2];
-        const class_name = fields[3];
-        const anno: ParsedAnnotation = { id, frame_id, type, class_name, label: class_name };
-
-        let seg_index = -1;
-        for (let i = 4; i < fields.length; i++) {
-            const field = fields[i];
-            if (field.startsWith('[') && field.endsWith(']')) {
-                seg_index = i;
-                break;
-            }
-        }
-
-        if (type === 'segmentation') {
-            if (seg_index === -1) {
-                console.warn('No segmentation field found in line:', line);
-                return null;
-            }
-            // Confidence is the previous field
-            const conf_index = seg_index - 1;
-            anno.confidence = parseFloat(fields[conf_index]) || 0.0;
-            // Score is the next field if it exists
-            if (seg_index + 1 < fields.length) {
-                anno.score = parseFloat(fields[seg_index + 1]) || 1.0;
-            }
-            anno.segmentation = fields[seg_index];
-        } else {
-            // For bbox/rect/obbox: 
-            if (fields.length < 10) {
-                console.warn('Too few fields for non-segmentation annotation:', line);
-                return null;
-            }
-            anno.x = parseFloat(fields[4]) || 0;
-            anno.y = parseFloat(fields[5]) || 0;
-            anno.width = parseFloat(fields[6]) || 0;
-            anno.height = parseFloat(fields[7]) || 0;
-            anno.rotation = parseFloat(fields[8]) || 0;
-            anno.confidence = parseFloat(fields[9]) || 0.0;
-            if (fields.length > 10) anno.score = parseFloat(fields[10]) || 1.0;
-            if (anno.width > 0 && anno.height > 0) {
-                anno.bbox = [anno.x, anno.y, anno.width, anno.height];
-            }
-        }
-        return anno;
-    }
-
-    /**
      * Normalise one frame's annotations into what the canvas draws.
      *
      * The wire is not uniform: a polygon's `segmentation` arrives as JSON
@@ -350,7 +274,7 @@ document.addEventListener('DOMContentLoaded', async () => {
      * copies of this normalisation had drifted apart; this is the only one.
      */
     function flatCoordinates(raw: unknown, id?: number): number[] {
-        let value = raw;
+        let value: unknown = raw;
         if (typeof value === 'string') {
             try {
                 value = JSON.parse(value || '[]');
@@ -364,8 +288,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             return [];
         }
         // A single nested ring is the common COCO shape; take it as the ring.
-        if (value.length === 1 && Array.isArray(value[0])) value = value[0];
-        return (value as unknown[]).filter((n): n is number => typeof n === 'number');
+        const ring: unknown[] = value.length === 1 && Array.isArray(value[0]) ? value[0] : value;
+        return ring.filter((n): n is number => typeof n === 'number');
     }
 
     function toPoints(flat: number[], id?: number): Point[] {
@@ -377,15 +301,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         return points;
     }
 
-    function toEditorAnnotation(
-        raw: string | ParsedAnnotation | Annotation,
-        isPreannotation: boolean,
-    ): Annotation | null {
-        const a = (typeof raw === 'string' ? parseAnnotationLine(raw) : raw) as
-            (ParsedAnnotation & Annotation) | null;
-        if (!a) return null;
-
-        const label = a.label || (a as ParsedAnnotation).class_name || '';
+    function toEditorAnnotation(a: Annotation, isPreannotation: boolean): Annotation | null {
+        const label = a.label || '';
         const kind: string = a.type;
         // 'segmentation' is the tracker's spelling of 'polygon'.
         if (kind === 'polygon' || kind === 'segmentation') {
@@ -405,7 +322,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return {
             // Keep the kind: an oriented box flattened to 'rect' loses its
             // rotation handle in the editor.
-            type: (a.type as Annotation['type']) || 'rect',
+            type: a.type || 'rect',
             x: a.x ?? bbox[0] ?? 0,
             y: a.y ?? bbox[1] ?? 0,
             width: a.width ?? bbox[2] ?? 0,
@@ -420,7 +337,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function mapFrameAnnotations(
-        source: (string | ParsedAnnotation | Annotation)[] | undefined,
+        source: Annotation[] | undefined,
         isPreannotation: boolean,
         frame: number,
     ): Annotation[] {
@@ -434,9 +351,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    function updateMapAndTimeline() {
-        if (globals.currentFrameIndex === undefined) return;
-        globals.annotationMap[globals.currentFrameIndex] = JSON.parse(JSON.stringify(globals.annotations));
+    function updateMapAndTimeline(): void {
+        globals.annotationMap[globals.currentFrameIndex] = deepCopy(globals.annotations);
         globals.classToRow = {};
         globals.nextRow = 0;
         for (let j = 0; j < globals.frames.length; j++) {
@@ -455,9 +371,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (polygonBtn) {
         polygonBtn.addEventListener('click', () => setMode('polygon'));
     }
-    // if (magicBtn) {
-    //     magicBtn.addEventListener('click', () => setMode('magic'));
-    // }
     if (selectBtn) {
         selectBtn.addEventListener('click', () => setMode('select'));
     }
@@ -485,8 +398,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (duplicateBtn) {
         duplicateBtn.addEventListener('click', () => {
             if (globals.selectedAnnotation) {
-                const duplicate = JSON.parse(JSON.stringify(globals.selectedAnnotation));
-                globals.annotations.push(duplicate);
+                globals.annotations.push(deepCopy(globals.selectedAnnotation));
                 drawImage();
                 updateMapAndTimeline();
             }
@@ -525,7 +437,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                     min_confidence: 0, video_id: globals.currentVideoId,
                 });
                 await reloadAnnotations();
-                console.log('Committed all preannotations for video');
                 showToast('All preannotations transferred to annotations for this video.', 'success');
             } catch (e) {
                 console.error('Commit error:', e);
@@ -547,7 +458,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const exportCancel = document.getElementById('export-cancel');
     const exportStart = document.getElementById('export-start');
 
-    let selectedFormat = null;
+    let selectedFormat: string | null = null;
 
     function resetExportModal() {
         videosCheckboxes.innerHTML = '';
@@ -564,25 +475,24 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         });
         // Populate videos checkboxes
-        Array.from(videoItems).forEach(item => {
+        videoItems.forEach(item => {
             const checkbox = document.createElement('div');
             checkbox.className = 'video-checkbox-item';
-            const videoId = item.dataset.videoPath || item.dataset.videoId || item.dataset.url.split('/').pop();  // Fallback to filename if needed
             checkbox.innerHTML = `
-                <input type="checkbox" value="${videoId}" id="video-${item.dataset.videoId}">
+                <input type="checkbox" value="${item.dataset.filename}" id="video-${item.dataset.videoId}">
                 <label for="video-${item.dataset.videoId}">${item.querySelector<HTMLElement>('p').textContent}</label>
             `;
             videosCheckboxes.appendChild(checkbox);
-            const input = checkbox.querySelector<HTMLElement>('input');
-            if (input) (input as HTMLInputElement).checked = true;
+            const input = checkbox.querySelector<HTMLInputElement>('input');
+            if (input) input.checked = true;
         });
         // Reset path input and checkboxes
-        const exportPathInput = document.getElementById('export-path');
-        if (exportPathInput) (exportPathInput as HTMLInputElement).value = '';
-        const localExportCheckbox = document.getElementById('local-export');
-        if (localExportCheckbox) (localExportCheckbox as HTMLInputElement).checked = false;
-        const extractFramesCheckbox = document.getElementById('extract-frames');
-        if (extractFramesCheckbox) (extractFramesCheckbox as HTMLInputElement).checked = false;
+        const exportPathInput = byId<HTMLInputElement>('export-path');
+        if (exportPathInput) exportPathInput.value = '';
+        const localExportCheckbox = byId<HTMLInputElement>('local-export');
+        if (localExportCheckbox) localExportCheckbox.checked = false;
+        const extractFramesCheckbox = byId<HTMLInputElement>('extract-frames');
+        if (extractFramesCheckbox) extractFramesCheckbox.checked = false;
     }
 
     if (exportBtn) {
@@ -609,8 +519,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 showToast('No videos available to export.', 'warning');
                 return;
             }
-            const selectedVideos = Array.from(videosCheckboxes.querySelectorAll<HTMLElement>('input:checked'))
-                .map(cb => (cb as HTMLInputElement).value.trim())
+            const selectedVideos = queryAll<HTMLInputElement>('input:checked', videosCheckboxes)
+                .map(cb => cb.value.trim())
                 .filter(v => v);
             if (selectedVideos.length === 0) {
                 showToast('Please select at least one video.', 'warning');
@@ -621,21 +531,18 @@ document.addEventListener('DOMContentLoaded', async () => {
             const semantic = byId<HTMLInputElement>('semantic-mask')?.checked || false;
             const localExport = byId<HTMLInputElement>('local-export')?.checked || false;
 
-            // FIXED: Only set exportPath if localExport=true; omit otherwise
-            let exportPath;
+            // The path is only validated: the export always streams to the browser.
             if (localExport) {
-                const pathInput = document.getElementById('export-path');
-                if (!pathInput || !(pathInput as HTMLInputElement).value.trim()) {
+                const exportPath = byId<HTMLInputElement>('export-path')?.value.trim();
+                if (!exportPath) {
                     showToast('Please enter a local path for export.', 'warning');
                     return;
                 }
-                exportPath = (pathInput as HTMLInputElement).value.trim();
                 // Basic client-side heuristic to avoid obvious client-side paths
                 if (exportPath.startsWith('C:\\') || exportPath.startsWith('/Users/') || exportPath.includes('Downloads')) {
                     showToast('Path appears to be client-side; use a server-accessible directory (e.g., /home/user/exports).', 'warning');
                     return;
                 }
-                console.log(`Sending local path ${exportPath} to backend`);
             }
 
             try {
@@ -659,7 +566,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
     
-    function handleSegmentRemoval(button, predictionsOnly, action, confirmMsg) {
+    function handleSegmentRemoval(predictionsOnly: boolean, action: string, confirmMsg: string): void {
         if (!globals.selectedRange) {
             showToast('Please select a range on the timeline first.', 'warning');
             return;
@@ -667,7 +574,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const start_frame = globals.frames[globals.selectedRange.start].frame_number;
         const end_frame = globals.frames[globals.selectedRange.end].frame_number;
         const successMsg = `Removed ${action} from frames ${start_frame}-${end_frame}`;
-        showConfirm(button, confirmMsg, async () => {
+        showConfirm(confirmMsg, async () => {
             const videoId = globals.currentVideoId;
             try {
                 await api.annotations.deleteRange(projectName, {
@@ -684,18 +591,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (removeSegmentAnnotationsBtn) {
         removeSegmentAnnotationsBtn.addEventListener('click', () => {
-            handleSegmentRemoval(removeSegmentAnnotationsBtn, false, 'annotations', 'Are you sure you want to remove annotations from the selected segment?');
+            handleSegmentRemoval(false, 'annotations', 'Are you sure you want to remove annotations from the selected segment?');
         });
     }
     if (removeSegmentPreannotationsBtn) {
         removeSegmentPreannotationsBtn.addEventListener('click', () => {
-            handleSegmentRemoval(removeSegmentPreannotationsBtn, true, 'preannotations', 'Are you sure you want to remove preannotations from the selected segment?');
+            handleSegmentRemoval(true, 'preannotations', 'Are you sure you want to remove preannotations from the selected segment?');
         });
     }
 
-    function navigateVideo(direction) {
+    function navigateVideo(direction: number): void {
         if (!videoItems || videoItems.length === 0) return;
-        const currentIndex = Array.from(videoItems).indexOf(globals.currentItem);
+        const currentIndex = videoItems.indexOf(globals.currentItem);
         const newIndex = (currentIndex + direction + videoItems.length) % videoItems.length;
         videoItems[newIndex].click();
     }
@@ -708,21 +615,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const startBtn = document.getElementById('start-tracking');
     const cancelBtn = document.getElementById('cancel-tracking');
 
-    let selectedMethod = null;
+    let selectedMethod: TrackMethod | null = null;
 
-    if (document.querySelectorAll<HTMLElement>('.method-option').length > 0) {
-        document.querySelectorAll<HTMLElement>('.method-option').forEach(option => {
-            option.addEventListener('click', () => {
-                document.querySelectorAll<HTMLElement>('.method-option').forEach(opt => {
-                    opt.style.border = '2px solid #ccc';
-                    opt.classList.remove('selected');
-                });
-                option.style.border = '2px solid #007bff';
-                option.classList.add('selected');
-                selectedMethod = option.dataset.method;
+    document.querySelectorAll<HTMLElement>('.method-option').forEach(option => {
+        option.addEventListener('click', () => {
+            document.querySelectorAll<HTMLElement>('.method-option').forEach(opt => {
+                opt.style.border = '2px solid #ccc';
+                opt.classList.remove('selected');
             });
+            option.style.border = '2px solid #007bff';
+            option.classList.add('selected');
+            const method = option.dataset.method;
+            selectedMethod = isTrackMethod(method) ? method : null;
         });
-    }
+    });
 
     // Cancel button
     if (cancelBtn) {
@@ -749,7 +655,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
     // Function to add option button listeners
-    function addOptionListeners(containerId, className = 'option-btn') {
+    function addOptionListeners(containerId: string, className = 'option-btn'): void {
         const container = document.getElementById(containerId);
         if (!container) return;
         container.querySelectorAll<HTMLElement>(`.${className}`).forEach(btn => {
@@ -846,15 +752,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             const start_frame = globals.frames[globals.selectedRange.start].frame_number;
             const end_frame = globals.frames[globals.selectedRange.end].frame_number;
 
-            const annotatedFrames = [];
+            const annotatedFrames: Array<{ frame_number: number; annos: Annotation[] }> = [];
             for (let i = globals.selectedRange.start; i <= globals.selectedRange.end; i++) {
                 const annos = globals.annotationMap[i] || [];
                 if (annos.length > 0) {
-                    annotatedFrames.push({ 
-                        index: i, 
-                        frame_number: globals.frames[i].frame_number, 
-                        annos 
-                    });
+                    annotatedFrames.push({ frame_number: globals.frames[i].frame_number, annos });
                 }
             }
 
@@ -864,13 +766,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             let useKeyframes = false;
-            const payload: TrackRequest = { method, start_frame, end_frame };
+            const payload: TrackPayload = { method, start_frame, end_frame, annotations: [] };
 
             if (method === 'cv2') {
                 const selectedTrackerTypeBtn = document.querySelector<HTMLElement>('#tracker-types .option-btn.selected');
                 if (selectedTrackerTypeBtn) payload.tracker_type = selectedTrackerTypeBtn.dataset.value;
                 const useKeyframesEl = document.getElementById('use-keyframes');
-                useKeyframes = useKeyframesEl ? (useKeyframesEl as HTMLInputElement).checked : false;
+                useKeyframes = useKeyframesEl instanceof HTMLInputElement ? useKeyframesEl.checked : false;
                 payload.use_keyframes = useKeyframes;
             } else if (method === 'sam2') {
                 payload.output_type = setupType === 'Video Segmentation' ? 'mask' : 'bbox';
@@ -881,51 +783,34 @@ document.addEventListener('DOMContentLoaded', async () => {
                 useKeyframes = false;  // Disable keyframes for SAM2
             } else if (method === 'interpolate') {
                 if (annotatedFrames.length < 2) {
-                    const annotatedFramesDebug = [];
-                    for (let i = globals.selectedRange.start; i <= globals.selectedRange.end; i++) {
-                        const annos = globals.annotationMap[i] || [];
-                        if (annos.length > 0) annotatedFramesDebug.push(i);
-                    }
-                    console.log('selectedRange', globals.selectedRange, 'annotated frames in range:', annotatedFramesDebug);
                     showToast('Interpolation requires at least 2 annotated frames in the range.', 'warning');
                     return;
                 }
-                // REMOVED: Strict start/end check; backend handles any keyframes
                 useKeyframes = true;
                 payload.use_keyframes = true;
             }
 
-            // Collect initial_annotations
-            let initial_annotations = [];
-            const collectInitAnno = (anno, frame_number) => { 
-                let initAnno;
-                // If polygon -> compute bbox (x,y,w,h) and keep segmentation if you want
+            // Collect the seeds: a polygon is tracked by its bounding box.
+            const seeds = payload.annotations;
+            const collectInitAnno = (anno: Annotation, frame_number: number) => {
                 if (anno.type === 'polygon') {
                     const xs = anno.points.map(p => p.x);
                     const ys = anno.points.map(p => p.y);
                     const minX = Math.min(...xs);
                     const minY = Math.min(...ys);
-                    const maxX = Math.max(...xs);
-                    const maxY = Math.max(...ys);
-                    const bbox = [minX, minY, maxX - minX, maxY - minY];
-
-                    initAnno = {
-                        bbox,
+                    seeds.push({
+                        bbox: [minX, minY, Math.max(...xs) - minX, Math.max(...ys) - minY],
                         label: anno.label,
-                        keyframe_frame: frame_number, 
-                        // optional: include segmentation (list of [x,y]) for debugging/audit; backend will prefer bbox
-                        segmentation: anno.points.map(p => [p.x, p.y])
-                    };
+                        keyframe_frame: frame_number,
+                        segmentation: anno.points.map(p => [p.x, p.y]),
+                    });
                 } else {
-                    // rect / bbox annotation already available
-                    const bbox = [anno.x, anno.y, anno.width, anno.height];
-                    initAnno = {
-                        bbox,
+                    seeds.push({
+                        bbox: [anno.x, anno.y, anno.width, anno.height],
                         label: anno.label,
-                        keyframe_frame: frame_number 
-                    };
+                        keyframe_frame: frame_number,
+                    });
                 }
-                initial_annotations.push(initAnno);
             };
 
             if (useKeyframes) {
@@ -940,16 +825,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
                 firstAnnotated.annos.forEach(anno => collectInitAnno(anno, firstAnnotated.frame_number));
             }
-            payload.initial_annotations = initial_annotations;
 
             if (trackerModal) trackerModal.style.display = 'none';
             resetModal();
 
             try {
-                const job = await api.videos.track(projectName, Number(videoId), {
-                    ...payload,
-                    annotations: initial_annotations,
-                });
+                const job = await api.videos.track(projectName, Number(videoId), payload);
                 const final = await waitForJob(job.id);
                 if (final.state === 'completed') {
                     await reloadFrames();
@@ -964,7 +845,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    const trackerBtn = byId<HTMLButtonElement>('vf-tracker-btn');
     if (trackerBtn) {
         trackerBtn.addEventListener('click', () => {
             if (!globals.currentItem) {
@@ -994,26 +874,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     // =========================
     // STATE HELPERS
     // =========================
-    function setMode(newMode) { 
+    function setMode(newMode: EditorMode): void {
         if (globals.mode === 'polygon' && globals.currentAnnotation && !globals.currentAnnotation.closed) {
             // Discard unfinished polygon
             globals.currentAnnotation = null;
             globals.previewPoint = null;
             updateMapAndTimeline();
         }
-        globals.mode = newMode; 
-        updateButtonStates(); 
-        console.log('Mode set to:', newMode); 
+        globals.mode = newMode;
+        updateButtonStates();
     }
-    function setGridEnabled(val) { 
-        globals.gridEnabled = val; 
+    function setGridEnabled(val: boolean): void {
+        globals.gridEnabled = val;
         if (gridBtn) gridBtn.classList.toggle('active', val);
-        drawImage(); 
+        drawImage();
     }
-    function setSelectedAnnotation(val) { globals.selectedAnnotation = val; drawImage(); }
-    function pushToUndoStack() {
+    function setSelectedAnnotation(val: Annotation | null): void { globals.selectedAnnotation = val; drawImage(); }
+    function pushToUndoStack(): void {
         if (!globals.undoStack[globals.currentFrameIndex]) globals.undoStack[globals.currentFrameIndex] = [];
-        globals.undoStack[globals.currentFrameIndex].push(JSON.parse(JSON.stringify(globals.annotations)));
+        globals.undoStack[globals.currentFrameIndex].push(deepCopy(globals.annotations));
     }
     function closeCurrentPolygon() {
         if (!globals.currentAnnotation || globals.currentAnnotation.type !== 'polygon') return false;
@@ -1029,10 +908,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function updateButtonStates() {
-        // FIXED: Use correct button refs
         if (rectBtn) rectBtn.classList.toggle('active', globals.mode === 'rect');
         if (polygonBtn) polygonBtn.classList.toggle('active', globals.mode === 'polygon');
-        // if (magicBtn) magicBtn.classList.toggle('active', globals.mode === 'magic');
         if (selectBtn) selectBtn.classList.toggle('active', globals.mode === 'select');
     }
 
@@ -1103,7 +980,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    function drawSelectionHandles(anno) {
+    function drawSelectionHandles(anno: Annotation): void {
         if (!anno || !ctx) return;
         if (anno.type === 'rect') {
             const x = globals.viewport.x + anno.x * globals.viewport.zoom;
@@ -1195,8 +1072,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             ctx.strokeStyle = color;
             ctx.lineWidth = 2;
             const hasPoints = a.points.length > 0;
-            let first = null;
-            let last = null;
+            let first: Point | null = null;
+            let last: Point | null = null;
             if (hasPoints) {
                 first = toCanvasCoords(a.points[0].x, a.points[0].y, globals.viewport);
                 ctx.beginPath();
@@ -1249,7 +1126,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    setupAnnotationInteractions(drawImage, pushToUndoStack, setSelectedAnnotation, clampView);
+    setupAnnotationInteractions(drawImage, pushToUndoStack, clampView);
     if (canvas) {
         canvas.addEventListener('mousedown', (e) => {
             if (e.shiftKey && !globals.isPanning) {
@@ -1279,7 +1156,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         });
 
-        canvas.addEventListener('mouseleave', (e) => {
+        canvas.addEventListener('mouseleave', () => {
             if (globals.isPanning) {
                 globals.isPanning = false;
             }
@@ -1291,7 +1168,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // =========================
     // Load thumbnails in parallel
     if (videoItems && videoItems.length > 0) {
-        const thumbPromises = Array.from(videoItems).map(async item => {
+        const thumbPromises = videoItems.map(async item => {
             const img = item.querySelector<HTMLImageElement>('img');
             if (!img) return;
             const videoUrl = img.dataset.videoUrl; // FIXED: Use videoUrl consistently
@@ -1363,7 +1240,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     globals.hiddenVideo.style.display = 'none';
     document.body.appendChild(globals.hiddenVideo);
 
-    async function loadVideo(url, videoId) {
+    async function loadVideo(url: string, videoId: string): Promise<void> {
         // Safeguard: Check for required params
         if (!url) {
             console.error('Missing video URL');
@@ -1375,7 +1252,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        globals.currentVideoId = videoId;
+        globals.currentVideoId = Number(videoId);
 
         // Reset state
         if (globals.currentVideo) globals.currentVideo.pause();
@@ -1439,7 +1316,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         try {
             const rawFrames = await api.videos.frames(projectName, Number(videoId));
-            globals.fps = globals.fps || 30.0;
             const normalized = rawFrames.map(f => ({
                 frame_number: f.frame_number,
                 subsampled: f.subsampled,
@@ -1451,8 +1327,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             globals.frames = [];
         }
 
-        globals.annotationMap = Array.from({ length: globals.frames.length }, () => []);
-        globals.undoStack = Array.from({ length: globals.frames.length }, () => []);
+        globals.annotationMap = Array.from({ length: globals.frames.length }, (): Annotation[] => []);
+        globals.undoStack = Array.from({ length: globals.frames.length }, (): Annotation[][] => []);
         globals.classToRow = {};
         globals.nextRow = 0;
 
@@ -1484,12 +1360,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         resizeTimelineCanvas();
         drawTimeline();
 
-        // Make sure listeners aren’t duplicated
         globals.currentVideo.onended = handleVideoEnd;
-        globals.currentVideo.ontimeupdate = () => {
-            updatePlayhead();
-            updateTimeDisplay();
-        };
 
         function handleSeeked() {
             if (!globals.currentVideo || globals.frames.length === 0) return;
@@ -1521,16 +1392,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
         // Setup timeline events after load (pass playFrame)
-        setupTimelineEventListeners(updateFrameFromMouse, drawTimeline, playFrame);
+        setupTimelineEventListeners(playFrame);
     }
 
 
-    async function saveAllModifiedFrames() {
+    async function saveAllModifiedFrames(): Promise<{ saved: number; total: number }> {
         if (!globals.currentVideoId || globals.frames.length === 0) {
             showToast('No video or frames loaded.', 'warning');
             return { saved: 0, total: 0 };
         }
-        const modifiedFrames = [];
+        const modifiedFrames: number[] = [];
         for (let i = 0; i < globals.frames.length; i++) {
             if (globals.annotationMap[i] && globals.annotationMap[i].length > 0) {
                 modifiedFrames.push(i);
@@ -1540,19 +1411,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             showToast('No modified frames to save.', 'info');
             return { saved: 0, total: 0 };
         }
-        console.log(`Saving ${modifiedFrames.length} modified frames...`);
         showToast(`Saving ${modifiedFrames.length} frames...`, 'info');
         let savedCount = 0;
         let failedCount = 0;
-        for (let i of modifiedFrames) {
+        for (const i of modifiedFrames) {
             const frameNum = globals.frames[i].frame_number;
-            const payload = {
-                frame_number: frameNum,
-                annotations: globals.annotationMap[i].map(anno => ({ ...anno }))
-            };
             try {
                 const result = await api.videos.saveFrameAnnotations(
-                    projectName, globals.currentVideoId, frameNum, payload.annotations);
+                    projectName, globals.currentVideoId, frameNum, globals.annotationMap[i]);
                 savedCount += result.saved || globals.annotationMap[i].length;
             } catch (e) {
                 console.error(`Save error for frame ${frameNum}:`, e);
@@ -1569,26 +1435,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         return { saved: savedCount, total };
     }
 
-    async function saveAllFrames() {
+    async function saveAllFrames(): Promise<{ saved: number; total: number }> {
         if (!globals.currentVideoId || globals.frames.length === 0) {
             showToast('No video or frames loaded.', 'warning');
             return { saved: 0, total: 0 };
         }
         const totalFrames = globals.frames.length;
-        console.log(`Saving all ${totalFrames} frames...`);
         showToast(`Saving ${totalFrames} frames...`, 'info');
         let savedCount = 0;
         let failedCount = 0;
         for (let i = 0; i < totalFrames; i++) {
             const frameNum = globals.frames[i].frame_number;
             const annotations = globals.annotationMap[i] || [];  // Always send, even empty
-            const payload = {
-                frame_number: frameNum,
-                annotations: annotations.map(anno => ({ ...anno }))
-            };
             try {
                 const result = await api.videos.saveFrameAnnotations(
-                    projectName, globals.currentVideoId, frameNum, payload.annotations);
+                    projectName, globals.currentVideoId, frameNum, annotations);
                 savedCount += result.saved || annotations.length;
             } catch (e) {
                 console.error(`Save error for frame ${frameNum}:`, e);
@@ -1640,8 +1501,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!videoId) return;
         const rawFrames = await api.videos.frames(projectName, Number(videoId));
         
-        const normalized = [];
-        for (let f of rawFrames) {
+        const normalized: FrameSummary[] = [];
+        for (const f of rawFrames) {
             const ts = Number(f.timestamp);
             if (Number.isFinite(ts) && ts >= 0 && ts <= globals.currentVideo.duration) {
                 normalized.push({ ...f, timestamp: ts });
@@ -1650,8 +1511,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
         globals.frames = normalized.sort((a, b) => a.frame_number - b.frame_number);
-        globals.annotationMap = Array.from({ length: globals.frames.length }, () => []);
-        globals.undoStack = Array.from({ length: globals.frames.length }, () => []);
+        globals.annotationMap = Array.from({ length: globals.frames.length }, (): Annotation[] => []);
+        globals.undoStack = Array.from({ length: globals.frames.length }, (): Annotation[][] => []);
         resizeTimelineCanvas();
         drawTimeline();
     }
@@ -1668,7 +1529,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    async function playFrame(frameNumOrIndex) {
+    async function playFrame(frameNumOrIndex: number): Promise<void> {
         if (!globals.currentVideo) return;
         let num = Number(frameNumOrIndex);
         if (!Number.isFinite(num)) num = 0;
@@ -1716,10 +1577,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Navigation button listeners
-    if (firstFrameBtn) firstFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToFirstFrame(playFrame, drawTimeline); });
-    if (lastFrameBtn) lastFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToLastFrame(playFrame, drawTimeline); });
-    if (prevFrameBtn) prevFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToPrevFrame(playFrame, drawTimeline); });
-    if (nextFrameBtn) nextFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToNextFrame(playFrame, drawTimeline); });
+    if (firstFrameBtn) firstFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToFirstFrame(playFrame); });
+    if (lastFrameBtn) lastFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToLastFrame(playFrame); });
+    if (prevFrameBtn) prevFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToPrevFrame(playFrame); });
+    if (nextFrameBtn) nextFrameBtn.addEventListener('click', () => { if (!globals.currentVideo) return; goToNextFrame(playFrame); });
 
     // Play/pause and Loop toggle
     if (playPauseBtn) {
@@ -1754,6 +1615,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    /** What Ctrl+C took; Ctrl+V pastes a fresh copy of it each time. */
+    let copyBuffer: Annotation | null = null;
+
     document.addEventListener('keydown', (e) => {
         if (isTypingTarget(e.target)) return;  // don't intercept form fields
 
@@ -1771,25 +1635,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         // Ctrl+C: copy selected annotation
-        if (e.ctrlKey && e.key && e.key.toLowerCase() === 'c' && globals?.selectedAnnotation) {
+        if (e.ctrlKey && e.key && e.key.toLowerCase() === 'c' && globals.selectedAnnotation) {
             e.preventDefault();
-            globals.copyBuffer = (typeof structuredClone === 'function') ? structuredClone(globals.selectedAnnotation) : JSON.parse(JSON.stringify(globals.selectedAnnotation));
-            console.log('Annotation copied to buffer');
+            copyBuffer = structuredClone(globals.selectedAnnotation);
         }
 
         // Ctrl+V: paste annotation
-        if (e.ctrlKey && e.key && e.key.toLowerCase() === 'v' && globals?.copyBuffer) {
+        if (e.ctrlKey && e.key && e.key.toLowerCase() === 'v' && copyBuffer) {
             e.preventDefault();
-            const paste = (typeof structuredClone === 'function') ? structuredClone(globals.copyBuffer) : JSON.parse(JSON.stringify(globals.copyBuffer));
-            globals.annotations.push(paste);
+            globals.annotations.push(structuredClone(copyBuffer));
             pushToUndoStack();
             drawImage();
             updateMapAndTimeline();
-            console.log('Annotation pasted');
         }
 
         // Delete: delete selected annotation
-        if (e.key === 'Delete' && globals?.selectedAnnotation) {
+        if (e.key === 'Delete' && globals.selectedAnnotation) {
             e.preventDefault();
             const index = globals.annotations.indexOf(globals.selectedAnnotation);
             if (index > -1) {

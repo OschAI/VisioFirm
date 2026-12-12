@@ -154,7 +154,12 @@ export const api = {
                 reviewed: body.reviewed,
             };
         },
-        saveAnnotations: (name, filename, annotations) => request('PUT', `${project(name)}/images/${encodeURIComponent(filename)}/annotations`, { json: { annotations: annotations.map(toServer) } }),
+        /**
+         * Replace an image's annotations. A plain save is an approval: every
+         * item becomes the annotator's. `draft` keeps work in progress
+         * instead -- proposals stay proposals and the image stays unreviewed.
+         */
+        saveAnnotations: (name, filename, annotations, { draft = false } = {}) => request('PUT', `${project(name)}/images/${encodeURIComponent(filename)}/annotations`, { json: { annotations: annotations.map(toServer), draft } }),
     },
     videos: {
         list: (name) => request('GET', `${project(name)}/videos`),
@@ -179,7 +184,7 @@ export const api = {
         get: (name, filename) => request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/depth`),
         /** Omit `hfov` to get the camera the depth backend inferred. */
         camera: (name, filename, hfov) => request('GET', `${project(name)}/images/${encodeURIComponent(filename)}/camera`, hfov === undefined ? {} : { query: { hfov } }),
-        /** Stand a 3D box in a rectangle drawn on the photograph. */
+        /** Stand a 3D box in a rectangle drawn on the photograph, or fit one to an outline. */
         lift: (name, filename, rect) => request('POST', `${project(name)}/images/${encodeURIComponent(filename)}/box3d`, { json: rect }),
         /** The packed point cloud. Binary, so it bypasses `request`'s JSON path. */
         cloud: async (name, filename, query) => {
@@ -189,6 +194,14 @@ export const api = {
             return response.arrayBuffer();
         },
         estimateAll: (name, body = {}) => request('POST', `${project(name)}/depth`, { json: body }),
+    },
+    /** One-click segmentation, answered by the server's SAM 2.1. */
+    segment: {
+        click: (name, filename, body) => request('POST', `${project(name)}/images/${encodeURIComponent(filename)}/segment`, { json: body }),
+        prepare: (name, filename, client) => request('POST', `${project(name)}/images/${encodeURIComponent(filename)}/segment/prepare`, { json: { client } }),
+        heartbeat: (client) => request('POST', '/segment/heartbeat', { json: { client } }),
+        /** For pagehide: a beacon still goes out while the page is being torn down. */
+        releaseUrl: () => `${BASE}/segment/release`,
     },
     annotations: {
         /** Delete by any combination of scope: image, video, frame range, predictions-only. */

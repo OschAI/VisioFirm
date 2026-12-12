@@ -7,8 +7,8 @@ import { initKeyboardShortcuts } from './keyboardShortcuts.js';
 import { initShortcutsSidebar, updateShortcutsNotice } from './shortcutsHelp.js';
 import { initSaveHandling } from './saveHandling.js';
 import { selectImage, resizeCanvas, observeCanvasContainer, updateAnnotationSummary } from './imageHandling.js';
-import { api, waitForJob, downloadResponse } from './api.js';
-import { populateModelMenus } from './modelPicker.js';
+import { api, downloadResponse } from './api.js';
+import { initPreannotationDialog } from './preannotationDialog.js';
 import { drawImage } from './annotationDrawing.js';
 import { initViewModes, refreshBoxFilters, resetViewMode } from './viewModes.js';
 import { pushToUndoStack } from './annotationCore.js';
@@ -17,6 +17,7 @@ import { initImportModal } from './importHandler.js';
 import { showLoadingOverlay, hideLoadingOverlay } from './spinnerLoader.js';
 import { initializeSegmentor } from './sam.js';
 import { initAnnotationStyleSettings } from './annotationStyleSettings.js';
+import { hslToHex } from './color.js';
 function hideLoadingAnimation() {
     const loadingOverlay = document.getElementById('loading-overlay');
     const vfLoader = document.getElementById('vf-loader');
@@ -25,7 +26,6 @@ function hideLoadingAnimation() {
         vfLoader.classList.remove('active');
     }
 }
-// In main.js
 export function updateAnnotationStatus(imagePath, isAnnotated, isPreannotated) {
     const filename = imagePath.split('/').pop();
     const gridCard = document.querySelector(`#grid-thumbnails .image-checkbox[data-path="${imagePath}"]`)?.closest('.grid-card');
@@ -53,7 +53,7 @@ export function updateAnnotationStatus(imagePath, isAnnotated, isPreannotated) {
     }
     const listRow = document.querySelector(`#list-table .image-checkbox[data-path="${imagePath}"]`)?.closest('tr');
     if (listRow) {
-        listRow.dataset.annotated = isAnnotated;
+        listRow.dataset.annotated = isAnnotated ? 'true' : 'false';
         listRow.dataset.preannotated = isPreannotated ? 'true' : 'false';
         const statusCell = listRow.cells[4];
         const annotatorCell = listRow.cells[5];
@@ -75,7 +75,7 @@ export function updateAnnotationStatus(imagePath, isAnnotated, isPreannotated) {
     }
     const thumbnailRow = document.querySelector(`.thumbnail-row[data-id="${filename}"]`);
     if (thumbnailRow) {
-        thumbnailRow.dataset.annotated = isAnnotated;
+        thumbnailRow.dataset.annotated = isAnnotated ? 'true' : 'false';
         thumbnailRow.dataset.preannotated = isPreannotated ? 'true' : 'false';
     }
 }
@@ -182,48 +182,10 @@ function generateClassTags() {
 }
 function generateClassColors(classes) {
     const goldenAngle = 180 * (3 - Math.sqrt(5));
-    let hue = 0;
     classes.forEach((cls, index) => {
-        hue = (hue + goldenAngle) % 360;
-        const saturation = 80 + Math.random() * 10;
-        const lightness = 50 + Math.random() * 5;
-        const color = hslToHex(hue, saturation, lightness);
-        classColors[cls] = color + 'FF';
+        const hue = ((index + 1) * goldenAngle) % 360;
+        classColors[cls] = hslToHex(hue, 80 + Math.random() * 10, 50 + Math.random() * 5) + 'FF';
     });
-}
-function hslToHex(h, s, l) {
-    h /= 360;
-    s /= 100;
-    l /= 100;
-    let r, g, b;
-    if (s === 0) {
-        r = g = b = l;
-    }
-    else {
-        const hue2rgb = (p, q, t) => {
-            if (t < 0)
-                t += 1;
-            if (t > 1)
-                t -= 1;
-            if (t < 1 / 6)
-                return p + (q - p) * 6 * t;
-            if (t < 1 / 2)
-                return q;
-            if (t < 2 / 3)
-                return p + (q - p) * (2 / 3 - t) * 6;
-            return p;
-        };
-        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-        const p = 2 * l - q;
-        r = hue2rgb(p, q, h + 1 / 3);
-        g = hue2rgb(p, q, h);
-        b = hue2rgb(p, q, h - 1 / 3);
-    }
-    const toHex = x => {
-        const hex = Math.round(x * 255).toString(16);
-        return hex.length === 1 ? '0' + hex : hex;
-    };
-    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 function showSuccessModal(message) {
     const modal = document.getElementById('save-modal');
@@ -250,7 +212,6 @@ document.addEventListener('DOMContentLoaded', function () {
         project: projectName,
         setImage: setCurrentImage,
         redraw: drawImage,
-        save: () => document.getElementById('save-btn')?.dispatchEvent(new Event('click')),
     });
     generateClassTags();
     initializeGridView();
@@ -416,23 +377,58 @@ document.addEventListener('DOMContentLoaded', function () {
         const confidenceSlider = document.getElementById('confidence-slider');
         const confidenceValue = document.getElementById('confidence-value');
         const hidePredictionBtn = document.getElementById('hide-prediction-btn');
+        const menuToggle = document.getElementById('ai-menu-toggle');
+        const menuPanel = document.getElementById('ai-menu-panel');
+        const menuBadge = document.getElementById('ai-menu-badge');
         let lastConfidenceValue = 0.4;
-        if (hidePredictionBtn) {
+        // The badge on the closed menu says what is being filtered, so the
+        // threshold does not have to be opened to be read.
+        const showThreshold = (hidden) => {
+            if (confidenceValue)
+                confidenceValue.textContent = lastConfidenceValue.toFixed(2);
+            if (menuBadge) {
+                menuBadge.textContent = hidden ? 'hidden' : `\u2265 ${lastConfidenceValue.toFixed(2)}`;
+                menuBadge.classList.toggle('is-off', hidden);
+            }
+        };
+        showThreshold(false);
+        const setMenuOpen = (open) => {
+            if (!menuToggle || !menuPanel)
+                return;
+            menuPanel.hidden = !open;
+            menuToggle.setAttribute('aria-expanded', String(open));
+        };
+        menuToggle?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            setMenuOpen(menuPanel?.hidden ?? false);
+        });
+        // Closes on a click anywhere else, or Escape -- but a drag on the
+        // slider that ends outside the panel is still the slider's.
+        document.addEventListener('pointerdown', (event) => {
+            const inside = document.getElementById('ai-menu')?.contains(event.target);
+            if (menuPanel && !menuPanel.hidden && !inside)
+                setMenuOpen(false);
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && menuPanel && !menuPanel.hidden) {
+                setMenuOpen(false);
+                menuToggle?.focus();
+            }
+        });
+        if (hidePredictionBtn && confidenceSlider) {
             hidePredictionBtn.addEventListener('click', () => {
-                const slider = document.getElementById('confidence-slider');
-                const confidenceValueSpan = document.getElementById('confidence-value');
-                if (slider.classList.contains('disabled')) {
-                    slider.classList.remove('disabled');
+                if (confidenceSlider.classList.contains('disabled')) {
+                    confidenceSlider.classList.remove('disabled');
                     setConfidenceThreshold(lastConfidenceValue);
-                    confidenceValueSpan.textContent = lastConfidenceValue.toFixed(2);
                     hidePredictionBtn.textContent = 'Hide Pred.';
+                    showThreshold(false);
                 }
                 else {
-                    lastConfidenceValue = parseFloat(slider.value);
-                    slider.classList.add('disabled');
+                    lastConfidenceValue = parseFloat(confidenceSlider.value);
+                    confidenceSlider.classList.add('disabled');
                     setConfidenceThreshold(1.01);
-                    confidenceValueSpan.textContent = '1.01';
                     hidePredictionBtn.textContent = 'Show Pred.';
+                    showThreshold(true);
                 }
                 updateAnnotationSummary();
                 drawImage();
@@ -444,7 +440,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 const value = parseFloat(confidenceSlider.value);
                 lastConfidenceValue = value;
                 setConfidenceThreshold(value);
-                confidenceValue.textContent = value.toFixed(2);
+                showThreshold(false);
                 updateAnnotationSummary();
                 drawImage();
                 refreshBoxFilters();
@@ -548,7 +544,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         const total = selectedSplits.reduce((sum, split) => sum + ratios[split], 0);
-        ratioTotal.textContent = total;
+        ratioTotal.textContent = String(total);
         if (total !== 100) {
             ratioError.style.display = 'flex';
             document.getElementById('confirm-export').disabled = true;
@@ -560,15 +556,11 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     function updateRatioInputs() {
         for (const split in ratios) {
-            document.getElementById(`${split}-ratio`).value = ratios[split];
-            document.getElementById(`${split}-ratio-value`).value = ratios[split];
+            requireId(`${split}-ratio`).value = String(ratios[split]);
+            requireId(`${split}-ratio-value`).value = String(ratios[split]);
         }
     }
-    let ratios = {
-        train: 70,
-        test: 15,
-        val: 15
-    };
+    let ratios = { train: 70, test: 15, val: 15 };
     selectAllBtn.addEventListener('click', () => {
         const allChecked = document.querySelectorAll('.image-checkbox:checked').length === document.querySelectorAll('.image-checkbox').length;
         document.querySelectorAll('.image-checkbox').forEach(checkbox => {
@@ -782,7 +774,7 @@ document.addEventListener('DOMContentLoaded', function () {
             exportModal.style.display = 'none';
         }
         catch (error) {
-            alert(`Export failed: ${error.message}`);
+            alert(`Export failed: ${error instanceof Error ? error.message : String(error)}`);
         }
         finally {
             hideLoadingOverlay();
@@ -808,146 +800,7 @@ document.addEventListener('DOMContentLoaded', function () {
             resetViewMode(drawImage);
         });
     });
-    const aiPreannotatorBtn = document.getElementById('ai-preannotator-btn');
-    const aiPreannotatorModal = document.getElementById('ai-preannotator-modal');
-    const aiPreannotatorForm = document.getElementById('ai-preannotator-form');
-    const closeBtn = aiPreannotatorModal.querySelector('.close-btn');
-    const modeButtons = document.querySelectorAll('.mode-btn');
-    const modeInput = document.getElementById('mode');
-    const modelPathInput = document.getElementById('model-path-input');
-    const customModelSelect = document.getElementById('custom-model-select');
-    let statusInterval;
-    if (customModelSelect && modelPathInput) {
-        customModelSelect.addEventListener('change', () => {
-            if (customModelSelect.value) {
-                modelPathInput.value = customModelSelect.value;
-            }
-        });
-    }
-    function updateUI(status) {
-        const applyButton = aiPreannotatorForm.querySelector('.create-btn');
-        if (status === 'running') {
-            applyButton.disabled = true;
-            applyButton.textContent = 'Processing...';
-        }
-        else {
-            applyButton.disabled = false;
-            applyButton.textContent = 'Apply';
-            if (statusInterval) {
-                clearInterval(statusInterval);
-                statusInterval = null;
-            }
-        }
-    }
-    aiPreannotatorBtn.addEventListener('click', async () => {
-        aiPreannotatorModal.style.display = 'flex';
-        populateModelMenus(config.setupType);
-        try {
-            // A run started before this modal was opened is still a job on the
-            // server, so pick it back up instead of showing an idle form.
-            const running = (await api.jobs.list())
-                .find((job) => job.kind === 'preannotate');
-            if (running) {
-                updateUI('running');
-                waitForJob(running.id, (job) => updateUI(job.state)).then((final) => {
-                    if (final.state === 'completed') {
-                        showSuccessModal('Pre-annotation completed successfully');
-                        setTimeout(() => location.reload(), 3000);
-                    }
-                    else {
-                        alert(`Pre-annotation ${final.state}: ${final.detail || 'no detail'}`);
-                    }
-                });
-            }
-            const data = await api.devices();
-            const processingUnitSelect = document.getElementById('processing-unit');
-            const cpuWarning = document.getElementById('cpu-warning');
-            if (data.cuda_available) {
-                processingUnitSelect.value = 'cuda';
-                processingUnitSelect.disabled = false;
-                cpuWarning.style.display = 'none';
-            }
-            else {
-                processingUnitSelect.value = 'cpu';
-                processingUnitSelect.disabled = true;
-                cpuWarning.style.display = 'block';
-            }
-        }
-        catch (error) {
-            console.error('Error checking status or GPU:', error);
-        }
-    });
-    closeBtn.addEventListener('click', () => {
-        aiPreannotatorModal.style.display = 'none';
-        if (statusInterval) {
-            clearInterval(statusInterval);
-            statusInterval = null;
-        }
-    });
-    modeButtons.forEach(button => {
-        button.addEventListener('click', () => {
-            modeButtons.forEach(btn => btn.classList.remove('active'));
-            button.classList.add('active');
-            const mode = button.dataset.mode;
-            modeInput.value = mode;
-            if (mode === 'custom-model') {
-                document.getElementById('custom-model-path').style.display = 'block';
-                document.getElementById('zero-shot-options').style.display = 'none';
-            }
-            else {
-                document.getElementById('custom-model-path').style.display = 'none';
-                document.getElementById('zero-shot-options').style.display = 'block';
-            }
-        });
-    });
-    aiPreannotatorForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const applyButton = aiPreannotatorForm.querySelector('.create-btn');
-        applyButton.disabled = true;
-        applyButton.textContent = 'Processing...';
-        const formData = new FormData();
-        const mode = modeInput.value;
-        formData.append('mode', mode);
-        formData.append('project_name', projectName);
-        if (mode === 'zero-shot') {
-            const dinoModel = document.getElementById('dino-model').value;
-            formData.append('dino_model', dinoModel);
-            formData.append('open_vocab_model', dinoModel);
-        }
-        else if (mode === 'custom-model') {
-            const modelPath = modelPathInput ? modelPathInput.value.trim() : '';
-            const presetModel = customModelSelect ? customModelSelect.value.trim() : '';
-            formData.append('model_path', modelPath || presetModel || 'yolov10x.pt');
-        }
-        const device = document.getElementById('processing-unit').value;
-        const boxThreshold = Number(document.getElementById('box-threshold').value);
-        const model = mode === 'zero-shot'
-            ? document.getElementById('dino-model').value
-            : (modelPathInput?.value.trim()
-                || customModelSelect?.value.trim()
-                || 'yolov10x.pt');
-        try {
-            // The server returns a job id; progress is polled on /jobs rather
-            // than through a per-feature status endpoint.
-            const job = await api.predictions.start(projectName, {
-                mode, model, device, box_threshold: boxThreshold,
-            });
-            const final = await waitForJob(job.id, (status) => updateUI(status.state));
-            updateUI(final.state);
-            if (final.state === 'completed') {
-                showSuccessModal('Pre-annotation completed successfully');
-                aiPreannotatorModal.style.display = 'none';
-                setTimeout(() => location.reload(), 3000);
-            }
-            else {
-                alert(`Pre-annotation ${final.state}: ${final.detail || 'no detail'}`);
-            }
-        }
-        catch (error) {
-            alert(`Error running pre-annotation: ${error.message}`);
-            updateUI('not_started');
-        }
-    });
+    initPreannotationDialog(projectName, config.setupType, classes ?? [], showSuccessModal);
     const blindTrustBtn = document.getElementById('ai-blind-trust');
     const blindTrustModal = document.getElementById('blind-trust-modal');
     const blindTrustForm = document.getElementById('blind-trust-form');
@@ -1010,7 +863,7 @@ document.addEventListener('DOMContentLoaded', function () {
         sparkle.className = 'sparkle';
         sparkle.style.left = `${Math.random() * 100}%`;
         sparkle.style.animationDelay = `${Math.random() * 1}s`;
-        aiPreannotatorBtn.appendChild(sparkle);
+        document.getElementById('ai-preannotator-btn')?.appendChild(sparkle);
         setTimeout(() => sparkle.remove(), 2000);
     }
     setInterval(addSparkles, 500);

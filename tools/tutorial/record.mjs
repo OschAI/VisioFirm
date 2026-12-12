@@ -12,16 +12,18 @@
  * find what it expects.
  *
  * Playwright names its recordings after an internal id, so each chapter runs
- * in its own context and the file is renamed on close.
+ * in its own context and the file is renamed on close. Its captions are
+ * written beside it as <name>.vtt (and <name>.chapters.vtt when it has
+ * several chapters), so players can show or hide them.
  */
 
 import { chromium } from 'playwright';
-import { mkdir, readdir, readFile, rename, rm } from 'fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 import {
-    chapter, click, clickZoomed, drag, drawBox, dressStage, imagePoint, moveTo,
-    say, shortcutsCard, spotlight, type, wait, zoomOut, zoomTo,
+    chapter, click, clickZoomed, drag, drawBox, dressStage, finishTracks, imagePoint, moveTo,
+    say, shortcutsCard, spotlight, startTracks, type, wait, zoomOut, zoomTo,
 } from './cinema.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8951';
@@ -53,15 +55,23 @@ async function record(browser, name, body) {
         deviceScaleFactor: 1,
     });
     const page = await context.newPage();
+    startTracks(page);
     const problems = [];
     page.on('pageerror', (e) => problems.push(e.message));
 
     const started = Date.now();
+    let text;
     try {
         await body(page);
     } finally {
+        text = finishTracks(page);
         await page.close();
         await context.close();
+    }
+    for (const [suffix, content] of [['vtt', text.captions], ['chapters.vtt', text.chapters]]) {
+        const path = join(OUT, `${name}.${suffix}`);
+        await rm(path, { force: true });
+        if (content) await writeFile(path, content);
     }
 
     const [file] = (await readdir(raw)).filter((f) => f.endsWith('.webm'));
@@ -95,8 +105,15 @@ async function openProject(page, folder) {
 }
 
 /** Open an image from the grid and wait for the canvas to settle. */
-async function openImage(page, index = 0) {
-    await click(page, page.locator('#grid-thumbnails .grid-card').nth(index), { settle: 2200 });
+/**
+ * Open an image from the grid: the first one, or the one named. By name, not
+ * by position -- the grid's order is not the upload order.
+ */
+async function openImage(page, name = null) {
+    const card = name ? page.locator(`#grid-thumbnails .grid-card[data-id="${name}"]`)
+                      : page.locator('#grid-thumbnails .grid-card').first();
+    // The picture, not the card: the card's centre can fall on its caption.
+    await click(page, card.locator('img'), { settle: 2200 });
     return page.evaluate(async () => {
         const g = await import('/static/js/globals.js');
         return (g.currentImageKey ?? '').split('/').pop();
@@ -114,11 +131,10 @@ function targetsFor(name) {
  * One-click segmentation is only convincing on a subject the model can
  * actually separate: an earlier take clicked the middle of a ground-truth box
  * around a small bird, and SAM quite reasonably returned the field behind it.
- * `names` is in upload order, which is the order the grid shows.
  */
 function biggestSubject(names) {
     return names
-        .map((name, index) => ({ index, name, target: (manifest.targets[name] ?? [])[0] }))
+        .map((name) => ({ name, target: (manifest.targets[name] ?? [])[0] }))
         .filter((entry) => entry.target)
         .sort((a, b) => b.target.width * b.target.height - a.target.width * a.target.height)[0];
 }
@@ -127,6 +143,19 @@ function biggestSubject(names) {
 async function chooseClass(page, label) {
     const chip = page.locator('.class-tag').filter({ hasText: new RegExp(`^${label}$`) }).first();
     if (await chip.count()) await click(page, chip, { settle: 300 });
+}
+
+/**
+ * Pick the class the next new annotation gets. A chip relabels whatever is
+ * selected, and a one-click result arrives selected: let go of it first, or
+ * the chip renames it.
+ */
+async function classForNext(page, label) {
+    await page.evaluate(async () => {
+        (await import('/static/js/globals.js')).setSelectedAnnotation(null);
+        (await import('/static/js/annotationDrawing.js')).drawImage();
+    });
+    await chooseClass(page, label);
 }
 
 // ---------------------------------------------------------------- chapters
@@ -198,7 +227,7 @@ const CHAPTERS = {
         await dressStage(page, { title: 'VisioFirm' });
         await wait(page, 800);
 
-        const name = await openImage(page, 0);
+        const name = await openImage(page);
         const targets = targetsFor(name);
         await say(page, 'The toolbar picks the tool; the row underneath picks the class.', 2400);
         await spotlight(page, '.canvas-controls');
@@ -256,12 +285,11 @@ const CHAPTERS = {
         await say(page, 'Drawing every box by hand is the slow way. Let a model go first.', 2600);
         await clickZoomed(page, '#ai-preannotator-btn', { scale: 1.4, settle: 1200 });
 
-        await say(page, 'Zero-shot takes any words you like. A trained model is faster.', 2600);
-        await click(page, '#ai-preannotator-modal .mode-btn[data-mode="custom-model"]', { settle: 1200 });
-        await page.selectOption('#custom-model-select', 'yolo11m.pt');
+        await say(page, 'Open-vocabulary models take any words you like. A pretrained one is faster.', 2600);
+        await click(page, '#ai-preannotator-modal .pa-source[data-source="pretrained"]', { settle: 1200 });
+        await page.selectOption('#custom-model-select', 'yolo26n.pt');
         await wait(page, 900);
-        await page.selectOption('#processing-unit', 'cuda').catch(() => {});
-        await wait(page, 700);
+        await click(page, '#pa-device [data-device="cuda"]', { settle: 700 });
         await say(page, 'Run it across the whole project.', 1700);
         await click(page, '#ai-preannotator-form button[type="submit"]', { settle: 1500 });
 
@@ -280,24 +308,25 @@ const CHAPTERS = {
         }
         await wait(page, 1500);
 
-        const image = await openImage(page, 0);
+        const image = await openImage(page);
         await say(page, 'Predictions come back as proposals, not as finished work.', 2400);
         await spotlight(page, '#annotation-summary');
         await wait(page, 1500);
         await spotlight(page, null);
 
-        await say(page, 'The confidence slider decides how much of it you even see.', 2400);
-        await spotlight(page, '.confidence-slider');
+        await say(page, 'The confidence threshold decides how much of it you even see.', 2400);
+        await click(page, '#ai-menu-toggle', { settle: 700 });
+        await spotlight(page, '#ai-menu-panel');
         const slider = await page.locator('#confidence-slider').boundingBox();
         for (const fraction of [0.15, 0.75, 0.4]) {
-            await moveTo(page, slider.x + slider.width / 2, slider.y + slider.height * fraction);
-            await page.mouse.down();
-            await page.mouse.move(slider.x + slider.width / 2, slider.y + slider.height * fraction,
-                                  { steps: 6 });
-            await page.mouse.up();
+            const x = slider.x + slider.width * fraction;
+            const y = slider.y + slider.height / 2;
+            await moveTo(page, x, y);
+            await page.mouse.click(x, y);
             await wait(page, 1100);
         }
         await spotlight(page, null);
+        await page.keyboard.press('Escape');
 
         await say(page, 'Happy with them? <b>Blind Trust</b> accepts everything above a threshold.', 2800);
         await click(page, '#viewport-btn-annotation', { settle: 1600 });
@@ -306,7 +335,7 @@ const CHAPTERS = {
         await click(page, '#blind-trust-form button[type="submit"]', { settle: 2600 });
         await say(page, 'Accepted. What is left is correcting, not drawing.', 2400);
 
-        await openImage(page, 0);
+        await openImage(page);
         await say(page, 'Select a box, pick the right class — the same as by hand.', 2600);
         await click(page, '#select-mode', { settle: 500 });
         const targets = targetsFor(image);
@@ -332,13 +361,13 @@ const CHAPTERS = {
 
         await openProject(page, 'Animal_Shapes');
         const subject = biggestSubject(manifest.pets);
-        await openImage(page, subject.index);
+        await openImage(page, subject.name);
         await say(page, 'Tracing a polygon by hand is slow and never quite right.', 2600);
 
-        await say(page, 'The <b>magic wand</b> loads a segmenter into the browser.', 2400);
+        await say(page, 'The <b>magic wand</b> asks a segmentation model on the server.', 2400);
         await clickZoomed(page, '#magic-mode', { scale: 1.4, settle: 1500 });
-        // The model is fetched and run client-side the first time it is used.
-        await wait(page, 9000);
+        // Picking the tool loads the model; the first click waits for it.
+        await wait(page, 4000);
 
         const targets = targetsFor(subject.name)
             .slice()
@@ -346,9 +375,8 @@ const CHAPTERS = {
             .slice(0, 2);
         await say(page, 'Click the thing you want. That is the whole interaction.', 2600);
         for (const target of targets) {
-            await chooseClass(page, target.label);
-            const point = await imagePoint(page, target.x + target.width / 2,
-                                           target.y + target.height / 2);
+            await classForNext(page, target.label);
+            const point = await imagePoint(page, ...target.click);
             await moveTo(page, point.x, point.y);
             // Click at native scale -- see the warning on zoomTo. The push-in
             // comes after, to show the mask the click produced.
@@ -377,20 +405,23 @@ const CHAPTERS = {
                       'A metric box, from an ordinary photograph');
 
         await openProject(page, 'Street_Depth');
+        // The biggest vehicle clear of the frame's edges (seed.py gives this
+        // project the images that have one). COCO images are at most 640 px.
+        const subject = manifest.depth
+            .flatMap((name) => targetsFor(name).map((target) => ({ name, target })))
+            .filter(({ target: t }) => t.label === 'car' || t.label === 'bus')
+            .filter(({ target: t }) => t.x > 12 && t.y > 12 && t.x + t.width < 628)
+            .sort((a, b) => b.target.width * b.target.height - a.target.width * a.target.height)[0];
+        const photo = subject?.name
+            ?? await page.locator('#grid-thumbnails .grid-card').first().getAttribute('data-id');
         // Warm the depth cache before the camera reaches it. The first estimate
         // on a cold install loads a 326M-parameter model and takes a couple of
         // minutes; the clip should show the interaction, not the wait. Every
         // estimate after the first is a few hundred milliseconds, which is what
         // a viewer will actually experience.
-        const first = await page.locator('#grid-thumbnails .grid-card').first()
-            .getAttribute('data-filename').catch(() => null);
-        if (first) {
-            await page.request.post(
-                `${BASE}/api/v1/projects/Street Depth/images/${first}/depth`,
-                { data: {}, timeout: 600000 },
-            ).catch(() => {});
-        }
-        await openImage(page, 0);
+        await page.request.post(`${BASE}/api/v1/projects/Street Depth/images/${photo}/depth`,
+                                { data: {}, timeout: 600000 }).catch(() => {});
+        await openImage(page, photo);
         await say(page, 'A 3D project shows the same photograph three ways.', 2600);
         await spotlight(page, '.view-switch');
         await wait(page, 1300);
@@ -403,6 +434,35 @@ const CHAPTERS = {
             null, { timeout: 240000 },
         ).catch(() => {});
         await wait(page, 2600);
+
+        // One click on the photograph: a mask, lifted into a box by the depth.
+        const car = subject?.target;
+        if (car) {
+            await click(page, '.view-switch-btn[data-view="image"]', { settle: 1200 });
+            await say(page, 'Pick the <b>magic wand</b> and click an object.', 2400);
+            await classForNext(page, car.label);
+            await clickZoomed(page, '#magic-mode', { scale: 1.4, settle: 1500 });
+            const point = await imagePoint(page, ...car.click);
+            await moveTo(page, point.x, point.y);
+            await page.mouse.click(point.x, point.y);
+            await page.waitForFunction(
+                () => import('/static/js/globals.js')
+                    .then((g) => g.annotations.some((a) => a.type === 'box3d')),
+                null, { timeout: 120000 },
+            ).catch(() => {});
+            await say(page, 'One click: the outline, lifted by the depth into a box in metres.', 2800);
+            await zoomTo(page, point.x, point.y, 1.35);
+            await wait(page, 1800);
+            await zoomOut(page);
+            await say(page, 'Turn it to sit on the object: yaw, pitch and roll.', 2400);
+            await spotlight(page, '#box3d-rotate-bar');
+            for (const step of ['15', '15', '-15']) {
+                await click(page, `#box3d-rotate-bar [data-rotate="yaw"][data-step="${step}"]`,
+                            { settle: 600 }).catch(() => {});
+            }
+            await spotlight(page, null);
+            await wait(page, 800);
+        }
 
         await say(page, 'And that depth lifts the image into a cloud you can orbit.', 2800);
         await click(page, '.view-switch-btn[data-view="3d"]', { settle: 1200 });
@@ -422,7 +482,7 @@ const CHAPTERS = {
             await wait(page, 1200);
 
             await say(page, '<b>Shift</b>+click the cloud to stand a box in it.', 2600);
-            await chooseClass(page, 'car');
+            await classForNext(page, 'car');
             const spot = { x: stage.x + stage.width * 0.46, y: stage.y + stage.height * 0.56 };
             await moveTo(page, spot.x, spot.y);
             await page.keyboard.down('Shift');

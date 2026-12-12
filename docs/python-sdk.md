@@ -16,7 +16,7 @@ from visiofirm import Client
 vf = Client("http://localhost:8000", api_key="...")
 
 project = vf.create_project("Cars", setup_type="Bounding Box", classes=["car", "truck"])
-project.upload("./dataset")              # a directory, an archive, or a list of files
+project.upload("./dataset")              # one image, or every image in a directory tree
 
 job = project.preannotate(mode="zero-shot", model="tiny")
 job.wait()                               # blocks until the job finishes
@@ -55,8 +55,8 @@ except NotFound:
 | `images(annotated=…, limit=…, offset=…)` · `videos()` | |
 | `annotations(filename)` | annotations and predictions for one image |
 | `save_annotations(filename, annotations)` | replaces everything on it |
-| `upload(path)` | a file, a directory or an archive |
-| `preannotate(mode=…, model=…, confidence=…)` → `Job` | |
+| `upload(path)` | one image, or every image in a directory tree |
+| `preannotate(mode=…, model=…, box_threshold=…)` → `Job` | |
 | `accept_predictions(min_confidence=…)` · `discard_predictions()` | |
 | `delete_annotations(…)` · `delete()` | |
 

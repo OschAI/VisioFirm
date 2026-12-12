@@ -855,34 +855,6 @@ label .req { color: var(--vf-danger); font-weight: 600; }
 }
 .class-visibility-btn:hover { color: var(--vf-ink-2) !important; background: var(--vf-surface-3) !important; }
 
-/* ------------------------------------------------------ AI options strip */
-.ai-options {
-    display: flex !important;
-    align-items: center;
-    gap: 14px !important;
-    padding: 8px 12px !important;
-    background: var(--vf-surface) !important;
-    border: 1px solid var(--vf-line) !important;
-    border-radius: var(--vf-r-lg) !important;
-    box-shadow: var(--vf-shadow-sm);
-}
-#hide-prediction-btn {
-    padding: 6px 12px !important;
-    font-family: inherit;
-    font-size: 12.5px !important;
-    font-weight: 500;
-    white-space: nowrap;
-    color: var(--vf-ink-2) !important;
-    background: var(--vf-surface) !important;
-    border: 1px solid var(--vf-line-strong) !important;
-    border-radius: var(--vf-r) !important;
-    cursor: pointer;
-}
-#hide-prediction-btn:hover { background: var(--vf-surface-3) !important; }
-.confidence-slider { display: flex !important; align-items: center; gap: 8px; }
-.confidence-slider label { font-size: 12px !important; color: var(--vf-ink-3) !important; white-space: nowrap; }
-#confidence-value { font-weight: 600; color: var(--vf-ink); font-variant-numeric: tabular-nums; }
-
 /* -------------------------------------------------------------- shortcuts */
 .shortcuts-toggle {
     padding: 6px 12px !important;
@@ -1035,67 +1007,92 @@ label .req { color: var(--vf-danger); font-weight: 600; }
 .thumbnail-row:hover .thumbnail-image img { border-color: var(--vf-line-strong) !important; }
 .thumbnail-row.selected .thumbnail-image img { border-color: var(--vf-accent) !important; }
 
-/* ----------------------------------------------- confidence, right column */
-/* Was a slider running the full height of the window. */
-.ai-options {
+/* ------------------------------------------------- AI pre-annotation menu */
+/* One button in the canvas's top-right corner, clear of the tool rail pinned
+   to the right edge. The threshold rides on it as a badge, so what is being
+   filtered stays visible with the menu closed. */
+.ai-menu {
     position: absolute;
     top: 52px;
-    /* Clear of the tool rail, which is pinned to the right edge. */
     right: 72px;
-    z-index: 6;
-    flex-direction: column !important;
-    align-items: center !important;
-    /* setup.css gives this height:100%, which stretched an empty card down
-       the whole canvas. It should be as tall as the two controls in it. */
-    height: auto !important;
-    width: auto !important;
-    min-width: 92px;
-    padding: 12px 10px !important;
-    gap: 12px !important;
-    background: var(--vf-surface) !important;
+    z-index: 8;
+}
+.ai-menu-toggle {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 12px;
+    font: inherit; font-size: 12.5px; font-weight: 500;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line-strong);
+    border-radius: var(--vf-r);
+    box-shadow: var(--vf-shadow-sm);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.ai-menu-toggle:hover { background: var(--vf-surface-3); }
+.ai-menu-toggle[aria-expanded="true"] { border-color: var(--vf-accent); color: var(--vf-ink); }
+.ai-menu-toggle[aria-expanded="true"] .ai-menu-caret { transform: rotate(180deg); }
+.ai-menu-caret { font-size: 10px; color: var(--vf-ink-3); transition: transform .15s; }
+.ai-menu-badge {
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    padding: 1px 7px;
+    border-radius: var(--vf-r-pill);
+    color: var(--vf-accent);
+    background: var(--vf-accent-soft);
+}
+.ai-menu-badge.is-off { color: var(--vf-ink-3); background: var(--vf-surface-3); }
+.ai-menu-panel {
+    position: absolute; top: calc(100% + 6px); right: 0;
+    width: 240px;
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px 14px;
+    background: var(--vf-surface);
     border: 1px solid var(--vf-line);
-    border-radius: var(--vf-r-lg) !important;
-    box-shadow: var(--vf-shadow-md) !important;
+    border-radius: var(--vf-r-lg);
+    box-shadow: var(--vf-shadow-md);
 }
-/* The confidence control is vertical: it reads as a level, and a tall thin
-   track costs the canvas far less width than a full-width horizontal one.
-   Built with `writing-mode`, not `-webkit-appearance: slider-vertical` --
-   Chrome removed that in 121, which is what had been rendering it flat. */
-.confidence-slider {
-    flex-direction: column !important;
-    align-items: center !important;
-    gap: 8px !important;
-}
-.confidence-slider label {
-    display: flex; gap: 6px; align-items: baseline;
-    font-variant-numeric: tabular-nums;
-}
+.ai-menu-panel[hidden] { display: none; }
+.ai-menu-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ai-menu-row label { font-size: 12px; color: var(--vf-ink-3); }
+#confidence-value { font-weight: 600; color: var(--vf-ink); font-variant-numeric: tabular-nums; }
+.ai-menu-help { margin: 0; font-size: 11.5px; color: var(--vf-ink-4); }
+/* Horizontal inside the menu. setup.css still carries the old full-height
+   vertical slider for this id, hence the overrides. */
 #confidence-slider {
     -webkit-appearance: none !important;
     appearance: none !important;
-    /* rtl puts the low end at the bottom, which is the way a level reads. */
-    writing-mode: vertical-lr !important;
-    direction: rtl !important;
-    width: 6px !important;
-    height: 136px !important;
+    writing-mode: horizontal-tb !important;
+    direction: ltr !important;
+    width: 100% !important;
+    height: 6px !important;
+    margin: 4px 0 !important;
     padding: 0 !important;
-    background: var(--vf-line-strong);
-    border-radius: var(--vf-r-pill);
-    cursor: pointer;
+    background: var(--vf-line-strong) !important;
+    border-radius: var(--vf-r-pill) !important;
+    cursor: pointer !important;
 }
 #confidence-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--vf-accent);
-    border: 2px solid #fff;
-    box-shadow: var(--vf-shadow);
+    width: 14px !important; height: 14px !important; border-radius: 50%;
+    background: var(--vf-accent) !important;
+    border: 2px solid #fff; box-shadow: var(--vf-shadow);
 }
 #confidence-slider::-moz-range-thumb {
     width: 14px; height: 14px; border-radius: 50%;
     background: var(--vf-accent); border: 2px solid #fff; box-shadow: var(--vf-shadow);
 }
+#confidence-slider.disabled { opacity: .45; pointer-events: none; }
+#hide-prediction-btn {
+    margin: 0 !important;
+    padding: 6px 12px !important;
+    font: inherit; font-size: 12.5px !important; font-weight: 500;
+    color: var(--vf-ink-2) !important;
+    background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line-strong) !important;
+    border-radius: var(--vf-r) !important;
+    cursor: pointer;
+}
+#hide-prediction-btn:hover { background: var(--vf-surface-3) !important; }
 
 /* ------------------------------------------------------ canvas overlays */
 .shortcuts-sidebar { position: absolute; top: 52px; left: 14px; z-index: 6; }
@@ -1190,5 +1187,5 @@ label .req { color: var(--vf-danger); font-weight: 600; }
 .image-info .annotation-summary { margin-left: auto; }
 
 /* In the 3D view the canvas overlays are about the 2D image, so they go. */
-body:has(#view3d-stage:not(.hide)) .ai-options,
+body:has(#view3d-stage:not(.hide)) .ai-menu,
 body:has(#view3d-stage:not(.hide)) .shortcuts-sidebar { display: none !important; }

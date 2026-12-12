@@ -10,15 +10,23 @@
  * three.js is vendored under static/js/jslib rather than loaded from a CDN —
  * `pip install visiofirm` has to work offline.
  */
-import { AxesHelper, BoxGeometry, BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, GridHelper, LineBasicMaterial, LineSegments, MOUSE, Object3D, PerspectiveCamera, Plane, Points, PointsMaterial, Raycaster, Scene, Vector3, WebGLRenderer, } from './jslib/three/three.module.js';
+import { AxesHelper, BoxGeometry, BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, GridHelper, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, DoubleSide, LineSegments, MOUSE, Object3D, PerspectiveCamera, Plane, Points, PointsMaterial, Raycaster, Scene, Vector3, WebGLRenderer, } from './jslib/three/three.module.js';
+import { getResolvedClassStyle } from './annotationStyles.js';
 import { OrbitControls } from './jslib/three/OrbitControls.js';
+import { fieldOf, withField } from './camera3d.js';
 /** How close the ray must pass to a point to count as hitting it, in metres. */
 const PICK_THRESHOLDS = [0.05, 0.2, 0.6, 1.5];
 /** What a freshly placed box measures, before the annotator adjusts it. */
 const DEFAULT_EXTENT = { length: 4.0, width: 1.8, height: 1.5 };
-const HUMAN_COLOUR = 0x22c55e;
-const PREDICTION_COLOUR = 0xf59e0b;
-const SELECTED_COLOUR = 0x3b82f6;
+/**
+ * A box is drawn in its class's colour, the same one the class list and the
+ * photograph use, so a car is the same colour in every view. What a colour
+ * cannot say is carried by the line instead: predictions are dashed, as on
+ * the photograph, and the selected box gets a white outline just outside it.
+ */
+const SELECTED_OUTLINE = 0xffffff;
+/** How much larger the selection outline is than the box, as a fraction. */
+const OUTLINE_GROWTH = 0.04;
 /**
  * Decode the server's packed cloud: a 32-byte header, then `count` XYZ
  * triples as float32, then `count` RGB triples as bytes.
@@ -52,11 +60,38 @@ function toFloatColours(bytes) {
         floats[i] = bytes[i] / 255;
     return floats;
 }
-function boxWireframe(box, colour) {
-    const geometry = new EdgesGeometry(new BoxGeometry(box.width, box.height, box.length));
-    const mesh = new LineSegments(geometry, new LineBasicMaterial({ color: colour }));
+function boxWireframe(box, colour, dashed = false, grow = 0) {
+    const scale = 1 + grow;
+    const geometry = new EdgesGeometry(new BoxGeometry(box.width * scale, box.height * scale, box.length * scale));
+    // A dash's length is in metres; a tenth of the box's smallest side keeps
+    // a few dashes on every edge however large or small the box is.
+    const dash = Math.max(0.03, Math.min(box.width, box.height, box.length) / 10);
+    const material = dashed
+        ? new LineDashedMaterial({ color: colour, dashSize: dash, gapSize: dash * 0.7 })
+        : new LineBasicMaterial({ color: colour });
+    const mesh = new LineSegments(geometry, material);
+    if (dashed)
+        mesh.computeLineDistances();
     mesh.position.set(box.cx, box.cy, box.cz);
-    mesh.quaternion.setFromEuler(new Euler(0, box.yaw, 0, 'XYZ'));
+    // 'YXZ' is Ry(yaw) Rx(pitch) Rz(roll), the order the server stores.
+    mesh.quaternion.setFromEuler(new Euler(box.pitch ?? 0, box.yaw, box.roll ?? 0, 'YXZ'));
+    return mesh;
+}
+/**
+ * The box's faces, tinted in its class colour.
+ *
+ * Seen from either side, and not written to the depth buffer: the cloud
+ * behind it stays visible through it, and two boxes overlapping do not cut
+ * holes in each other. It is also a hit target, so a click anywhere inside a
+ * box selects it rather than only a click on a one-pixel edge.
+ */
+function boxFill(box, colour, opacity) {
+    const mesh = new Mesh(new BoxGeometry(box.width, box.height, box.length), new MeshBasicMaterial({
+        color: colour, transparent: true, opacity: Math.min(1, opacity * 1.5),
+        depthWrite: false, side: DoubleSide,
+    }));
+    mesh.position.set(box.cx, box.cy, box.cz);
+    mesh.quaternion.setFromEuler(new Euler(box.pitch ?? 0, box.yaw, box.roll ?? 0, 'YXZ'));
     return mesh;
 }
 /**
@@ -184,16 +219,21 @@ export class View3D {
         const chosen = this.selected >= 0 ? this.boxes[this.selected] : null;
         this.options.onSelect(this.selected, chosen?.box3d ?? null, chosen?.label ?? '');
     }
-    /** Apply a change from the numeric panel to the selected box. */
-    update(values) {
+    /** Apply a change to the selected box: from the panel, a button or a drag. */
+    update(edit) {
         const current = this.selected >= 0 ? this.boxes[this.selected] : undefined;
         if (!current?.box3d)
             return;
+        // Edited, it is no longer the model's proposal but the annotator's.
+        const { confidence: _dropped, ...owned } = current;
         this.boxes[this.selected] = {
-            ...current,
-            box3d: { ...current.box3d, ...values },
+            ...owned,
+            isPreannotation: false,
+            box3d: edit(current.box3d),
         };
         this.redrawBoxes();
+        // The panel shows the box's numbers; a button or a drag changed them.
+        this.options.onSelect(this.selected, this.boxes[this.selected].box3d ?? null, current.label);
         this.options.onChange(this.boxes);
     }
     removeSelected() {
@@ -246,7 +286,10 @@ export class View3D {
         if (event.button !== 0 || event.ctrlKey || event.metaKey)
             return;
         this.aim(event);
-        const onBox = this.raycaster.intersectObjects(this.boxLayer.children, false);
+        // Shift means "place a box here", even on top of an existing one --
+        // now that a box's inside is a hit target it would otherwise always win.
+        const onBox = event.shiftKey ? []
+            : this.raycaster.intersectObjects(this.boxLayer.children, false);
         if (onBox.length > 0) {
             this.select(Number(onBox[0].object.userData.index));
             const box = this.boxes[this.selected].box3d;
@@ -302,7 +345,7 @@ export class View3D {
         if (!at)
             return;
         const moved = at.add(this.dragging.offset);
-        this.update({ cx: moved.x, cy: moved.y, cz: Math.max(0.05, moved.z) });
+        this.update(box => ({ ...box, cx: moved.x, cy: moved.y, cz: Math.max(0.05, moved.z) }));
     };
     onPointerUp = (event) => {
         if (!this.dragging)
@@ -310,12 +353,12 @@ export class View3D {
         this.renderer.domElement.releasePointerCapture(event.pointerId);
         this.dragging = null;
     };
-    /** Turn the selected box, in degrees. */
-    rotateSelected(degrees) {
+    /** Turn the selected box about one of its axes, in degrees. */
+    rotateSelected(axis, degrees) {
         const current = this.selected >= 0 ? this.boxes[this.selected]?.box3d : undefined;
         if (!current)
             return;
-        this.update({ yaw: current.yaw + (degrees * Math.PI) / 180 });
+        this.update(box => withField(box, axis, fieldOf(box, axis) + (degrees * Math.PI) / 180));
     }
     /** Put a new box where the annotator shift-clicked the cloud. */
     place(at) {
@@ -327,10 +370,12 @@ export class View3D {
                 type: 'box3d',
                 rotation: 0,
                 isPreannotation: false,
-                box3d: { cx: at.x, cy: at.y, cz: at.z, yaw: 0, ...DEFAULT_EXTENT },
+                box3d: { cx: at.x, cy: at.y, cz: at.z, yaw: 0, pitch: 0, roll: 0, ...DEFAULT_EXTENT },
             }];
-        this.select(this.boxes.length - 1);
+        // Reported before it is selected: selecting a different box is what
+        // saves, and placing one is a finished piece of drawing.
         this.options.onChange(this.boxes);
+        this.select(this.boxes.length - 1);
     }
     redrawBoxes() {
         for (const child of [...this.boxLayer.children]) {
@@ -339,12 +384,23 @@ export class View3D {
         }
         this.boxLayer.clear();
         this.boxes.forEach((annotation, index) => {
-            const colour = index === this.selected
-                ? SELECTED_COLOUR
-                : (annotation.isPreannotation ? PREDICTION_COLOUR : HUMAN_COLOUR);
-            const mesh = boxWireframe(annotation.box3d, colour);
+            const box = annotation.box3d;
+            const style = getResolvedClassStyle(annotation.label);
+            if (style.renderMode !== 'outline') {
+                // Predictions at half strength, as on the photograph.
+                const opacity = style.fillOpacity * (annotation.isPreannotation ? 0.5 : 1);
+                const fill = boxFill(box, style.fillColor, opacity);
+                fill.userData.index = index;
+                this.boxLayer.add(fill);
+            }
+            const mesh = boxWireframe(box, style.strokeColor, annotation.isPreannotation);
             mesh.userData.index = index;
             this.boxLayer.add(mesh);
+            if (index === this.selected) {
+                const outline = boxWireframe(box, SELECTED_OUTLINE, false, OUTLINE_GROWTH);
+                outline.userData.index = index;
+                this.boxLayer.add(outline);
+            }
         });
     }
     fit() {

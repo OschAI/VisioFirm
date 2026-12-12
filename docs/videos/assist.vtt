@@ -1,0 +1,28 @@
+WEBVTT
+
+00:00:07.749 --> 00:00:14.848
+Drawing every box by hand is the slow way. Let a model go first.
+
+00:00:14.848 --> 00:00:21.849
+Open-vocabulary models take any words you like. A pretrained one is faster.
+
+00:00:21.849 --> 00:00:25.862
+Run it across the whole project.
+
+00:00:25.862 --> 00:00:31.899
+It works through every image.
+
+00:00:31.899 --> 00:00:36.316
+Predictions come back as proposals, not as finished work.
+
+00:00:36.316 --> 00:00:45.933
+The confidence threshold decides how much of it you even see.
+
+00:00:45.933 --> 00:01:00.719
+Happy with them? <b>Blind Trust</b> accepts everything above a threshold.
+
+00:01:00.719 --> 00:01:06.147
+Accepted. What is left is correcting, not drawing.
+
+00:01:06.147 --> 00:01:18.622
+Select a box, pick the right class — the same as by hand.

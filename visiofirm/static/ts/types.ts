@@ -38,7 +38,12 @@ export interface Box3D {
     length: number;
     width: number;
     height: number;
+    /** Radians about the camera's down axis. */
     yaw: number;
+    /** Radians about the box's own width axis, after yaw. Absent on old boxes. */
+    pitch?: number;
+    /** Radians about the box's own length axis, after pitch. Absent on old boxes. */
+    roll?: number;
 }
 
 /** Where an image's depth map is, and what range its 16-bit values span. */
@@ -129,7 +134,6 @@ export interface TrackRequest {
     start_frame: number;
     end_frame: number;
     annotations?: Annotation[];
-    initial_annotations?: Annotation[];
     tracker_type?: string;
     use_keyframes?: boolean;
     output_type?: 'bbox' | 'mask';
@@ -279,7 +283,8 @@ export interface AppConfig {
     projectName: string;
     setupType?: SetupType;
     classes?: string[];
-    annotationStyleConfig?: Record<string, unknown> | null;
+    /** Saved display settings, as stored; read through ``normalizeStyleConfig``. */
+    annotationStyleConfig?: unknown;
 }
 
 /** Progress of one in-flight upload, keyed by filename. */

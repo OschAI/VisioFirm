@@ -134,11 +134,12 @@ it in the style settings.
 ## Proposals and the confidence slider
 
 Model output arrives as **predictions** (proposals), drawn dashed and with a
-lighter fill than annotations a person drew. The strip under the canvas
-controls them:
+lighter fill than annotations a person drew. The **AI pre-annotation** menu
+in the canvas's top-right corner controls them; its badge shows the current
+threshold (`≥ 0.40`, or `hidden`) while it is closed:
 
-- **Conf.** — a vertical slider, 0 to 1, default 0.40. Proposals scoring below
-  it are hidden.
+- **Confidence threshold** — a slider, 0 to 1, default 0.40. Proposals scoring
+  below it are hidden.
 - **Hide Pred.** — sets the threshold to 1.01, which hides every proposal at
   once; the button becomes *Show Pred.* and restores the slider's last value.
 
@@ -149,20 +150,50 @@ The slider is not only a display filter. See [Saving](#saving-and-the-reviewed-s
 
 ## One-click annotation
 
-The *One Click Annotation* tool segments whatever you click. It runs
-**in your browser**, not on the server: a SlimSAM model
-(`Xenova/slimsam-77-uniform`) loaded through transformers.js in a web worker,
-using WebGPU where the browser offers it and WASM otherwise. Image embeddings
-are computed once per image and cached, so the first click on an image is slow
-and the rest are not.
+The *One Click Annotation* tool segments whatever you click. The click is
+answered **by the server**, with SAM 2.1 tiny, on the same GPU the other
+models use.
+
+Picking the tool loads the model, which takes about half a second; the very
+first use also downloads the 78 MB checkpoint into the weights folder. A click
+then takes about 25 ms on an RTX 2080 Ti, and around a second on a CPU.
+
+The model is kept in memory only while it is used. Every open editor tells the
+server it is still there, and closing the tab releases it; the server drops
+the model when the last editor has gone, when no editor has called in for 90
+seconds, and when VisioFirm stops.
 
 What it produces follows the setup type: a polygon (contour-traced from the
 mask and simplified) in a Segmentation project, otherwise a rectangle — or an
 oriented box with zero rotation — around the mask. The result takes the
 currently selected class.
 
-This is separate from server-side [pre-annotation](pre-annotation.md), which
-runs over a whole project at once and needs the model stack installed.
+In a 3D project the click becomes a 3D box, fitted to the depth inside the
+mask. Click the middle of the object: a click on a part (a window, a wheel)
+can return just that part. See
+[3D bounding boxes](three-d.md#drawing-one).
+
+One-click needs the model stack (`pip install "visiofirm[inference]"`), like
+[pre-annotation](pre-annotation.md), which runs over a whole project at once.
+
+### EfficientSAM3
+
+EfficientSAM3, a distilled SAM3, is available as a second segmenter for
+pre-annotation (`"segmenter": "efficientsam3"`). It is not the default: on 80
+COCO objects its point-and-box checkpoint gave a mask overlapping the truth by
+more than 0.7 for 39% of single clicks and 66% of boxes, against 57% and 86%
+for SAM 2.1 tiny, and it needs a 1.6 GB checkpoint and 2.4 GB of GPU memory.
+
+It has no PyPI release, and PyPI refuses packages that depend on a git URL,
+so it cannot come with `visiofirm` itself. Install it next to it:
+
+```bash
+pip install "git+https://github.com/SimonZeng7108/efficientsam3.git" einops
+```
+
+(`einops` is imported by its model code but missing from its requirements.)
+Its weights are under Meta's SAM License, which allows commercial use with
+restrictions (trade controls; no military, weapons or ITAR uses).
 
 ## Annotation style settings
 

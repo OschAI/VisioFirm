@@ -1,4 +1,4 @@
-import type { Annotation } from './types.js';
+import type { Annotation, Box3D, Point } from './types.js';
 import { 
     canvas,
     viewport,
@@ -35,7 +35,9 @@ import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation } from './annotationDrawing.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds } from './annotationCore.js';
 import { segmentArea } from './sam.js';
-import { handles, project, silhouetteContains } from './camera3d.js';
+import { axisDirection, handles, project, silhouetteContains, withField, type Handle } from './camera3d.js';
+import { adopt, markBox3DEdited } from './viewModes.js';
+import { liftToBox3D, type LiftRegion } from './box3dLift.js';
 
 /**
  * A drag on one of a 3D box's handles.
@@ -43,13 +45,23 @@ import { handles, project, silhouetteContains } from './camera3d.js';
  * Held here rather than in globals because it lives for exactly one gesture
  * and nothing outside this module has any business reading it.
  */
-let box3dDrag = null;
+interface Box3DDrag {
+    annotation: Annotation;
+    handle: Handle;
+    /** Where the pointer went down, in image pixels. */
+    start: Point;
+    /** The box as it was then; every move is applied to this, not compounded. */
+    box: Box3D;
+    moved: boolean;
+}
+
+let box3dDrag: Box3DDrag | null = null;
 
 /** How close to a handle a click counts, in image pixels. */
 const HANDLE_GRAB = 9;
 
 /** The handle under an image-space point, if any. */
-function handleAt(annotation, point) {
+function handleAt(annotation: Annotation | null, point: Point): Handle | null {
     if (annotation?.type !== 'box3d' || !annotation.box3d) return null;
     const reach = HANDLE_GRAB / Math.max(viewport.zoom, 0.01);
     for (const handle of handles(annotation.box3d)) {
@@ -68,14 +80,14 @@ function handleAt(annotation, point) {
  * so the opposite face stays put -- push the top down and the bottom does
  * not rise to meet it.
  */
-function dragBox3DHandle(point) {
+function dragBox3DHandle(point: Point): void {
     const { annotation, handle, start, box } = box3dDrag;
     const travel = { x: point.x - start.x, y: point.y - start.y };
 
     if (handle.axis === 'yaw') {
         const pivot = project([box.cx, box.cy, box.cz]);
         if (!pivot) return;
-        const angleOf = (p) => Math.atan2(p.y - pivot.y, p.x - pivot.x);
+        const angleOf = (p: Point) => Math.atan2(p.y - pivot.y, p.x - pivot.x);
         annotation.box3d = { ...box, yaw: box.yaw + (angleOf(point) - angleOf(start)) };
         return;
     }
@@ -86,26 +98,21 @@ function dragBox3DHandle(point) {
 
     const extent = Math.max(0.05, box[handle.axis] + metres);
     const shift = (extent - box[handle.axis]) / 2 * handle.side;
-    const unit = {
-        width: [Math.cos(box.yaw), 0, -Math.sin(box.yaw)],
-        height: [0, 1, 0],
-        length: [Math.sin(box.yaw), 0, Math.cos(box.yaw)],
-    }[handle.axis];
+    const unit = axisDirection(box, handle.axis);
     annotation.box3d = {
-        ...box,
-        [handle.axis]: extent,
+        ...withField(box, handle.axis, extent),
         cx: box.cx + unit[0] * shift,
         cy: box.cy + unit[1] * shift,
         cz: Math.max(0.05, box.cz + unit[2] * shift),
     };
 }
 
-export function getMousePos(canvas, e) {
+export function getMousePos(canvas: HTMLCanvasElement, e: MouseEvent): Point {
     const rect = canvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
 
-export function isPointInAnnotation(point, annotation) {
+export function isPointInAnnotation(point: Point, annotation: Annotation): boolean {
     const imgPoint = toImageCoords(point.x, point.y);
     if (annotation.type === 'rect' || annotation.type === 'obbox') {
         const centerX = annotation.x + annotation.width / 2;
@@ -138,14 +145,14 @@ export function isPointInAnnotation(point, annotation) {
     return false;
 }
 
-function isAnnotationVisible(anno) {
+function isAnnotationVisible(anno: Annotation): boolean {
     return (
         (!anno.isPreannotation || anno.confidence >= confidenceThreshold) &&
         !isAnnotationLabelHidden(anno.label)
     );
 }
 
-export function findSelectedAnnotation(point) {
+export function findSelectedAnnotation(point: Point): Annotation | null {
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
         if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
@@ -239,7 +246,7 @@ export function findSelectedAnnotation(point) {
     return null;
 }
 
-function findHoveredAnnotation(point) {
+function findHoveredAnnotation(point: Point): Annotation | null {
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
         if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
@@ -250,7 +257,7 @@ function findHoveredAnnotation(point) {
     return null;
 }
 
-function findClosestPolygonSegment(polygon, point) {
+function findClosestPolygonSegment(polygon: Annotation, point: Point) {
     let minDist = Infinity;
     let closestSegment = -1;
     for (let i = 0; i < polygon.points.length - 1; i++) {
@@ -272,7 +279,7 @@ function findClosestPolygonSegment(polygon, point) {
     return closestSegment;
 }
 
-function pointLineDistance(point, lineStart, lineEnd) {
+function pointLineDistance(point: Point, lineStart: Point, lineEnd: Point): number {
     const dx = lineEnd.x - lineStart.x;
     const dy = lineEnd.y - lineStart.y;
     const lenSquared = dx * dx + dy * dy;
@@ -284,7 +291,7 @@ function pointLineDistance(point, lineStart, lineEnd) {
     return Math.sqrt(Math.pow(point.x - nearestX, 2) + Math.pow(point.y - nearestY, 2));
 }
 
-function handleMouseDown(e) {
+function handleMouseDown(e: MouseEvent): void {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
 
@@ -300,6 +307,7 @@ function handleMouseDown(e) {
                 handle: grabbed,
                 start: imgPos,
                 box: { ...selectedAnnotation.box3d },
+                moved: false,
             };
             return;
         }
@@ -456,11 +464,16 @@ function handleMouseDown(e) {
     }
 }
 
-function handleMouseMove(e) {
+function handleMouseMove(e: MouseEvent): void {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
 
     if (box3dDrag) {
+        if (!box3dDrag.moved) {
+            // The first move is when a press on a handle becomes an edit.
+            box3dDrag.moved = true;
+            adopt(box3dDrag.annotation);
+        }
         dragBox3DHandle(imgPos);
         // Re-announce the selection so the panel's numbers follow the drag.
         setSelectedAnnotation(box3dDrag.annotation);
@@ -797,61 +810,18 @@ function handleMouseMove(e) {
     }
 }
 
-/**
- * Turn the rectangle just dragged into a 3D box.
- *
- * A 3D project is annotated on the photograph, not only in the point cloud:
- * draw the object's rectangle and the depth behind those pixels decides how
- * far away it is and how big it has to be to subtend that rectangle. The
- * server does the measuring, because it already holds the depth map and the
- * camera and a 16-bit depth PNG loses precision going through a canvas.
- */
-async function liftToBox3D(rect) {
-    const { api } = await import('./api.js');
-    const { loadCamera } = await import('./camera3d.js');
-    const { currentImageKey } = await import('./globals.js');
-    const filename = (currentImageKey ?? '').split('/').pop();
-    // The folder name, which is what the API routes on -- #app-config carries
-    // it already, and the URL's last segment is the same thing.
-    const project = JSON.parse(
-        document.getElementById('app-config')?.textContent ?? '{}').projectName
-        ?? window.location.pathname.split('/').filter(Boolean).pop();
-    try {
-        const box3d = await api.depth.lift(project, filename, {
-            x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-        });
-        await loadCamera(project, filename);
-        pushToUndoStack();
-        const placed = {
-            type: 'box3d',
-            label: rect.label,
-            rotation: 0,
-            box3d,
-            isPreannotation: false,
-            confidence: null,
-        } as Annotation;
-        annotations.push(placed);
-        // Selected on arrival, so the panel's numbers and the rotate buttons
-        // are live on the box just drawn rather than needing a second click.
-        setSelectedAnnotation(placed);
-        updateTagHighlights();
-    } catch (error) {
-        // Almost always "no depth map yet": say so rather than leaving the
-        // annotator wondering why the drag did nothing.
-        alert(`Could not place a 3D box: ${(error).message}`);
-    }
-    drawImage();
-}
-
-function handleMouseUp(e) {
+function handleMouseUp(e: MouseEvent): void {
     if (box3dDrag) {
+        // A press and release with no movement in between changed nothing.
+        // Kept selected, so not saved yet: it is when the annotator moves on.
+        if (box3dDrag.moved) markBox3DEdited();
         box3dDrag = null;
         drawImage();
     }
     if ((mode === 'rect' || mode === 'box3d') && isDrawing && currentAnnotation) {
         const big = Math.abs(currentAnnotation.width) > 5 && Math.abs(currentAnnotation.height) > 5;
         if (big && mode === 'box3d') {
-            void liftToBox3D(currentAnnotation);
+            void liftToBox3D(currentAnnotation as LiftRegion, currentAnnotation.label);
         } else if (big) {
             pushToUndoStack();
             annotations.push(currentAnnotation);
@@ -866,7 +836,7 @@ function handleMouseUp(e) {
     setIsRotating(false);
 }
 
-function handleWheel(e) {
+function handleWheel(e: WheelEvent): void {
     e.preventDefault();
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);

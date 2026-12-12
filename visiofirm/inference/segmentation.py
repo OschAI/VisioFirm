@@ -75,6 +75,41 @@ class UltralyticsSAMSegmenter(Segmenter):
             return np.zeros((len(prompts), height, width), dtype=np.float32)
         return results[0].masks.data.cpu().numpy().astype(np.float32)
 
+    def encode(self, image: Image.Image) -> object:
+        # Ultralytics re-encodes on every predict, so there is nothing to keep
+        # but the image: slower per click than EfficientSAM3, but it answers.
+        return image.convert("RGB")
+
+    def prompt(
+        self,
+        encoded: object,
+        points: Sequence[tuple[float, float]] = (),
+        labels: Sequence[int] = (),
+        box: tuple[float, float, float, float] | None = None,
+        *,
+        multimask: bool = True,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        if not isinstance(encoded, Image.Image):
+            raise InferenceFailed("SAM 2.1 was given an encoding it did not make")
+        try:
+            with self.policy.inference():
+                results = self._model.predict(
+                    encoded, device=self.policy.device, verbose=self.verbose,
+                    # Nested once: every point belongs to the one object.
+                    points=[[[float(x), float(y)] for x, y in points]] if points else None,
+                    labels=[[int(label) for label in labels]] if points else None,
+                    bboxes=[[float(v) for v in box]] if box is not None else None,
+                )
+        except Exception as exc:  # noqa: BLE001
+            raise InferenceFailed("SAM inference failed", cause=str(exc)) from exc
+        width, height = encoded.size
+        if not results or results[0].masks is None or len(results[0].masks.data) == 0:
+            return np.zeros((0, height, width), dtype=bool), np.zeros(0, dtype=np.float32)
+        masks = results[0].masks.data.cpu().numpy() > 0.5
+        scores = (results[0].boxes.conf.cpu().numpy() if results[0].boxes is not None
+                  else np.ones(len(masks)))
+        return masks, np.asarray(scores, dtype=np.float32).reshape(-1)
+
     def close(self) -> None:
         self._model = None
         self.policy.release()

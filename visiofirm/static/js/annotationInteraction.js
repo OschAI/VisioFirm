@@ -3,13 +3,9 @@ import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation } from './annotationDrawing.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds } from './annotationCore.js';
 import { segmentArea } from './sam.js';
-import { handles, project, silhouetteContains } from './camera3d.js';
-/**
- * A drag on one of a 3D box's handles.
- *
- * Held here rather than in globals because it lives for exactly one gesture
- * and nothing outside this module has any business reading it.
- */
+import { axisDirection, handles, project, silhouetteContains, withField } from './camera3d.js';
+import { adopt, markBox3DEdited } from './viewModes.js';
+import { liftToBox3D } from './box3dLift.js';
 let box3dDrag = null;
 /** How close to a handle a click counts, in image pixels. */
 const HANDLE_GRAB = 9;
@@ -51,14 +47,9 @@ function dragBox3DHandle(point) {
     const metres = (travel.x * handle.perMetre.x + travel.y * handle.perMetre.y) / (scale * scale);
     const extent = Math.max(0.05, box[handle.axis] + metres);
     const shift = (extent - box[handle.axis]) / 2 * handle.side;
-    const unit = {
-        width: [Math.cos(box.yaw), 0, -Math.sin(box.yaw)],
-        height: [0, 1, 0],
-        length: [Math.sin(box.yaw), 0, Math.cos(box.yaw)],
-    }[handle.axis];
+    const unit = axisDirection(box, handle.axis);
     annotation.box3d = {
-        ...box,
-        [handle.axis]: extent,
+        ...withField(box, handle.axis, extent),
         cx: box.cx + unit[0] * shift,
         cy: box.cy + unit[1] * shift,
         cz: Math.max(0.05, box.cz + unit[2] * shift),
@@ -262,6 +253,7 @@ function handleMouseDown(e) {
                 handle: grabbed,
                 start: imgPos,
                 box: { ...selectedAnnotation.box3d },
+                moved: false,
             };
             return;
         }
@@ -422,6 +414,11 @@ function handleMouseMove(e) {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
     if (box3dDrag) {
+        if (!box3dDrag.moved) {
+            // The first move is when a press on a handle becomes an edit.
+            box3dDrag.moved = true;
+            adopt(box3dDrag.annotation);
+        }
         dragBox3DHandle(imgPos);
         // Re-announce the selection so the panel's numbers follow the drag.
         setSelectedAnnotation(box3dDrag.annotation);
@@ -745,60 +742,19 @@ function handleMouseMove(e) {
         }
     }
 }
-/**
- * Turn the rectangle just dragged into a 3D box.
- *
- * A 3D project is annotated on the photograph, not only in the point cloud:
- * draw the object's rectangle and the depth behind those pixels decides how
- * far away it is and how big it has to be to subtend that rectangle. The
- * server does the measuring, because it already holds the depth map and the
- * camera and a 16-bit depth PNG loses precision going through a canvas.
- */
-async function liftToBox3D(rect) {
-    const { api } = await import('./api.js');
-    const { loadCamera } = await import('./camera3d.js');
-    const { currentImageKey } = await import('./globals.js');
-    const filename = (currentImageKey ?? '').split('/').pop();
-    // The folder name, which is what the API routes on -- #app-config carries
-    // it already, and the URL's last segment is the same thing.
-    const project = JSON.parse(document.getElementById('app-config')?.textContent ?? '{}').projectName
-        ?? window.location.pathname.split('/').filter(Boolean).pop();
-    try {
-        const box3d = await api.depth.lift(project, filename, {
-            x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-        });
-        await loadCamera(project, filename);
-        pushToUndoStack();
-        const placed = {
-            type: 'box3d',
-            label: rect.label,
-            rotation: 0,
-            box3d,
-            isPreannotation: false,
-            confidence: null,
-        };
-        annotations.push(placed);
-        // Selected on arrival, so the panel's numbers and the rotate buttons
-        // are live on the box just drawn rather than needing a second click.
-        setSelectedAnnotation(placed);
-        updateTagHighlights();
-    }
-    catch (error) {
-        // Almost always "no depth map yet": say so rather than leaving the
-        // annotator wondering why the drag did nothing.
-        alert(`Could not place a 3D box: ${(error).message}`);
-    }
-    drawImage();
-}
 function handleMouseUp(e) {
     if (box3dDrag) {
+        // A press and release with no movement in between changed nothing.
+        // Kept selected, so not saved yet: it is when the annotator moves on.
+        if (box3dDrag.moved)
+            markBox3DEdited();
         box3dDrag = null;
         drawImage();
     }
     if ((mode === 'rect' || mode === 'box3d') && isDrawing && currentAnnotation) {
         const big = Math.abs(currentAnnotation.width) > 5 && Math.abs(currentAnnotation.height) > 5;
         if (big && mode === 'box3d') {
-            void liftToBox3D(currentAnnotation);
+            void liftToBox3D(currentAnnotation, currentAnnotation.label);
         }
         else if (big) {
             pushToUndoStack();

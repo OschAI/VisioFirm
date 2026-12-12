@@ -38,10 +38,11 @@ def catalogue(task: str = "detect") -> list[str]:
     """
     if task == "open_vocabulary":
         # Detectors prompted with class names rather than a fixed label set:
-        # YOLO-World, the YOLO26 text heads, and YOLOE.
+        # YOLO-World and YOLOE. (The YOLO26 ``-text`` heads are not among
+        # them: they find regions of *text* in an image, as oriented boxes.)
         return sorted(
             (n for n in known_models()
-             if n.endswith(".pt") and ("-world" in n or n.endswith("-text.pt") or n.startswith("yoloe"))),
+             if n.endswith(".pt") and ("-world" in n or n.startswith("yoloe"))),
             key=_ordering,
         )
 
@@ -58,11 +59,25 @@ def catalogue(task: str = "detect") -> list[str]:
         if not name.endswith(".pt") or not name.startswith("yolo"):
             continue
         stem = name[: -len(".pt")]
+        # Semantic-segmentation heads (``yolo26n-sem-ade20k``) label every
+        # pixel with a scene class; nothing here consumes that, and as a
+        # "detector" they returned no boxes at all.
+        if "-sem" in stem:
+            continue
+        # Open-vocabulary weights have their own list: they are prompted with
+        # the project's class names, the fixed-class ones here are not.
+        if "-world" in stem or stem.startswith("yoloe"):
+            continue
+        # YOLO-NAS needs super-gradients, which VisioFirm does not install:
+        # offered, it failed every run.
+        if stem.startswith("yolo_nas"):
+            continue
         if suffix:
-            if stem.endswith(suffix):
+            # The YOLO26 text-region detectors are oriented-box models.
+            if stem.endswith(suffix) or (task == "obb" and stem.endswith("-text")):
                 names.append(name)
         elif not any(stem.endswith(s) for s in ("-seg", "-obb", "-cls", "-pose", "-depth",
-                                                "-sem", "-text", "-distill", "-reid")):
+                                                "-text", "-distill", "-reid", "-seg-pf")):
             names.append(name)
 
     return sorted(names, key=_ordering)

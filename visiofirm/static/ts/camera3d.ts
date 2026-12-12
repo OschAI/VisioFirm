@@ -11,7 +11,7 @@
  */
 
 import { api } from './api.js';
-import type { Box3D, Camera } from './types.js';
+import type { Box3D, Camera, Point } from './types.js';
 
 let camera: Camera | null = null;
 let loadedFor = '';
@@ -43,10 +43,38 @@ export function forgetCamera(): void {
     loadedFor = '';
 }
 
+type Vec3 = [number, number, number];
+
+/**
+ * The box's own width, height and length directions, in the camera frame.
+ *
+ * The columns of `Ry(yaw) Rx(pitch) Rz(roll)` -- the same rotation as the
+ * server's `Box3D.rotation()`, and three.js's Euler order 'YXZ'. Pitch and
+ * roll default to zero, which is what a box stored before they existed means.
+ */
+export function basis(box: Box3D): { width: Vec3; height: Vec3; length: Vec3 } {
+    const cy = Math.cos(box.yaw), sy = Math.sin(box.yaw);
+    const cp = Math.cos(box.pitch ?? 0), sp = Math.sin(box.pitch ?? 0);
+    const cr = Math.cos(box.roll ?? 0), sr = Math.sin(box.roll ?? 0);
+    return {
+        width: [cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr],
+        height: [-cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr],
+        length: [sy * cp, -sp, cy * cp],
+    };
+}
+
+/** A point given in the box's own axes, in the camera frame. */
+function fromBox(box: Box3D, dx: number, dy: number, dz: number): Vec3 {
+    const { width: w, height: h, length: l } = basis(box);
+    return [
+        box.cx + w[0] * dx + h[0] * dy + l[0] * dz,
+        box.cy + w[1] * dx + h[1] * dy + l[1] * dz,
+        box.cz + w[2] * dx + h[2] * dy + l[2] * dz,
+    ];
+}
+
 /** The eight corners of a box, in metres, in the camera frame. */
 export function corners(box: Box3D): Array<[number, number, number]> {
-    const cos = Math.cos(box.yaw);
-    const sin = Math.sin(box.yaw);
     const halfW = box.width / 2;
     const halfH = box.height / 2;
     const halfL = box.length / 2;
@@ -56,11 +84,7 @@ export function corners(box: Box3D): Array<[number, number, number]> {
     for (const dy of [halfH, -halfH]) {
         for (const [dx, dz] of [[-halfW, -halfL], [halfW, -halfL],
                                 [halfW, halfL], [-halfW, halfL]] as const) {
-            points.push([
-                box.cx + dx * cos + dz * sin,
-                box.cy + dy,
-                box.cz - dx * sin + dz * cos,
-            ]);
+            points.push(fromBox(box, dx, dy, dz));
         }
     }
     return points;
@@ -109,7 +133,7 @@ export function silhouetteContains(box: Box3D, x: number, y: number): boolean {
 /** Andrew's monotone chain, over at most eight points. */
 function convexHull(points: Array<{ x: number; y: number }>): Array<{ x: number; y: number }> {
     const sorted = [...points].sort((a, b) => (a.x - b.x) || (a.y - b.y));
-    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
     const half = (source: Array<{ x: number; y: number }>) => {
         const out: Array<{ x: number; y: number }> = [];
         for (const point of source) {
@@ -142,13 +166,42 @@ export interface Handle {
     readonly perMetre: { x: number; y: number };
 }
 
-/** The unit vector of a box axis, with yaw applied. */
-function axisDirection(box: Box3D, axis: HandleAxis): [number, number, number] {
-    const cos = Math.cos(box.yaw);
-    const sin = Math.sin(box.yaw);
-    if (axis === 'height') return [0, 1, 0];
-    // +x and +z turn with the yaw; +y is the axis it turns about.
-    return axis === 'width' ? [cos, 0, -sin] : [sin, 0, cos];
+/** The unit vector of a box axis, with its rotation applied. */
+/** A number a box is made of: its centre, its extents, its angles. */
+export type Box3DField = 'cx' | 'cy' | 'cz' | HandleAxis | 'yaw' | 'pitch' | 'roll';
+
+/** One of the box's numbers; an angle an old box lacks is 0. */
+export function fieldOf(box: Box3D, field: Box3DField): number {
+    switch (field) {
+        case 'cx': return box.cx;
+        case 'cy': return box.cy;
+        case 'cz': return box.cz;
+        case 'width': return box.width;
+        case 'height': return box.height;
+        case 'length': return box.length;
+        case 'yaw': return box.yaw;
+        case 'pitch': return box.pitch ?? 0;
+        case 'roll': return box.roll ?? 0;
+    }
+}
+
+/** ``box`` with one of its numbers replaced. */
+export function withField(box: Box3D, field: Box3DField, value: number): Box3D {
+    switch (field) {
+        case 'cx': return { ...box, cx: value };
+        case 'cy': return { ...box, cy: value };
+        case 'cz': return { ...box, cz: value };
+        case 'width': return { ...box, width: value };
+        case 'height': return { ...box, height: value };
+        case 'length': return { ...box, length: value };
+        case 'yaw': return { ...box, yaw: value };
+        case 'pitch': return { ...box, pitch: value };
+        case 'roll': return { ...box, roll: value };
+    }
+}
+
+export function axisDirection(box: Box3D, axis: HandleAxis): Vec3 {
+    return basis(box)[axis];
 }
 
 const EXTENT: Record<HandleAxis, (box: Box3D) => number> = {
@@ -194,7 +247,9 @@ export function handles(box: Box3D): Handle[] {
         }
     }
 
-    // The turn handle stands off the top face, clear of the box itself.
+    // The turn handle stands off the top face, clear of the box itself. It
+    // turns yaw, about the camera's vertical, so it stands straight up from
+    // the centre even when the box is tilted.
     const up = project([box.cx, box.cy - box.height / 2 - YAW_HANDLE_METRES, box.cz]);
     const pivot = project(centre);
     if (up && pivot) {

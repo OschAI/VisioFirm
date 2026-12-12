@@ -5,6 +5,7 @@ import type {
     Organisation, ProjectDetail,
     ProjectStatistics, ProjectSummary, Role, UploadStatus, VideoSummary, WireAnnotation,
 } from './types.js';
+import type { StyleConfig } from './annotationStyles.js';
 
 /**
  * The only module that talks to the server.
@@ -17,6 +18,17 @@ import type {
  */
 
 const BASE = '/api/v1';
+
+export interface SegmentResult {
+    polygon: Array<[number, number]>;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    score: number;
+    backend: string;
+    box3d: Box3D | null;
+}
 
 interface RequestOptions {
     json?: unknown;
@@ -158,7 +170,7 @@ export const api = {
         classes: (name: string) => request<string[]>('GET', `${project(name)}/classes`),
         addClasses: (name: string, classes: string[]) =>
             request<{ added: number; classes: string[] }>('POST', `${project(name)}/classes`, { json: { classes } }),
-        setStyle: (name: string, style: Record<string, unknown>) =>
+        setStyle: (name: string, style: StyleConfig) =>
             request<{ saved: boolean }>('PUT', `${project(name)}/style`, { json: { style } }),
         importUpload: (name: string, body: { upload_id: string; target_fps?: number }) =>
             request<ImportResult>('POST', `${project(name)}/imports`, { json: body }),
@@ -183,10 +195,16 @@ export const api = {
                 reviewed: body.reviewed,
             };
         },
-        saveAnnotations: (name: string, filename: string, annotations: Annotation[]) =>
+        /**
+         * Replace an image's annotations. A plain save is an approval: every
+         * item becomes the annotator's. `draft` keeps work in progress
+         * instead -- proposals stay proposals and the image stays unreviewed.
+         */
+        saveAnnotations: (name: string, filename: string, annotations: Annotation[],
+                          { draft = false }: { draft?: boolean } = {}) =>
             request<{ saved: number }>(
                 'PUT', `${project(name)}/images/${encodeURIComponent(filename)}/annotations`,
-                { json: { annotations: annotations.map(toServer) } },
+                { json: { annotations: annotations.map(toServer), draft } },
             ),
     },
 
@@ -227,8 +245,8 @@ export const api = {
         camera: (name: string, filename: string, hfov?: number) =>
             request<Camera>('GET', `${project(name)}/images/${encodeURIComponent(filename)}/camera`,
                             hfov === undefined ? {} : { query: { hfov } }),
-        /** Stand a 3D box in a rectangle drawn on the photograph. */
-        lift: (name: string, filename: string, rect: Record<string, number>) =>
+        /** Stand a 3D box in a rectangle drawn on the photograph, or fit one to an outline. */
+        lift: (name: string, filename: string, rect: Record<string, unknown>) =>
             request<Box3D>('POST', `${project(name)}/images/${encodeURIComponent(filename)}/box3d`,
                            { json: rect }),
         /** The packed point cloud. Binary, so it bypasses `request`'s JSON path. */
@@ -244,6 +262,19 @@ export const api = {
         },
         estimateAll: (name: string, body: Record<string, unknown> = {}) =>
             request<JobStatus>('POST', `${project(name)}/depth`, { json: body }),
+    },
+
+    /** One-click segmentation, answered by the server's SAM 2.1. */
+    segment: {
+        click: (name: string, filename: string, body: Record<string, unknown>) =>
+            request<SegmentResult>('POST', `${project(name)}/images/${encodeURIComponent(filename)}/segment`,
+                                   { json: body }),
+        prepare: (name: string, filename: string, client: string) =>
+            request<null>('POST', `${project(name)}/images/${encodeURIComponent(filename)}/segment/prepare`,
+                          { json: { client } }),
+        heartbeat: (client: string) => request<null>('POST', '/segment/heartbeat', { json: { client } }),
+        /** For pagehide: a beacon still goes out while the page is being torn down. */
+        releaseUrl: () => `${BASE}/segment/release`,
     },
 
     annotations: {

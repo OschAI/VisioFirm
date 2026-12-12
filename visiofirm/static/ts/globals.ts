@@ -61,7 +61,6 @@ export let initialCorners: Point[] = [];
 export let preannotations: Annotation[] = [];
 export let confidenceThreshold = 0.4;
 export let selectedClass: string | null = null;
-export let worker: Worker | null = null;
 export let selectedLabel: string | null = null;
 export let hiddenAnnotationLabels = new Set<string>();
 
@@ -113,7 +112,6 @@ export function setClassColors(value: Record<string, string>) { classColors = va
 export function setSelectedClass(value: string | null) { selectedClass = value; }
 export function setPreannotations(value: Annotation[]) { preannotations = value; }
 export function setConfidenceThreshold(value: number) { confidenceThreshold = value; }
-export function setWorker(value: Worker | null) { worker = value; }
 
 export function isAnnotationLabelHidden(label: string): boolean {
     return hiddenAnnotationLabels.has(label);

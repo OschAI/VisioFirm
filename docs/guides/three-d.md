@@ -14,9 +14,10 @@ faster than drawing boxes from scratch; it is not a replacement for lidar.
 
 Pick **3D Bounding Box** as the setup type. Classes work as they always do.
 
-The editor's only drawing tool is the 3D box — a flat rectangle or polygon
+The editor draws 3D boxes and nothing else — a flat rectangle or polygon
 cannot be exported to KITTI or nuScenes, so offering them would only produce
-annotations the project cannot use.
+annotations the project cannot use. There are two tools for it: the 3D box
+and the one-click (SAM) tool.
 
 It then offers three views of every image:
 
@@ -58,12 +59,16 @@ cx, cy, cz         the centre, in metres
 length             along the view direction
 width, height      across and down
 yaw                radians about the camera's down axis
+pitch              radians about the box's own width axis, after yaw
+roll               radians about the box's own length axis, after pitch
 ```
 
 The frame is OpenCV's — **+x right, +y down, +z forward** — which is also
 KITTI's camera frame, so exporting is a relabelling rather than a rotation.
-Only yaw is stored: a single view does not constrain roll or pitch, and both
-KITTI and nuScenes are effectively yaw-only for the same reason.
+The rotation is `Ry(yaw) · Rx(pitch) · Rz(roll)`. A box from before pitch and
+roll existed reads back with both at zero. nuScenes' quaternion carries all
+three; KITTI's only angle is `rotation_y`, so a KITTI export keeps the yaw and
+writes a tilted box level.
 
 The Depth view is colour-mapped rather than shown as raw greys, and scaled by
 *inverse* depth: a street scene runs from a few metres to the horizon, so a
@@ -74,16 +79,37 @@ so a mask reads as a mask rather than as a distance.
 
 ## Drawing one
 
-Two ways, and they produce the same thing:
+Three ways, and they produce the same thing:
 
-* **On the photograph.** Draw the object's rectangle with the 3D box tool.
-  The depth behind those pixels decides how far away the object is, and how
-  big it has to be to subtend that rectangle. The box then appears on the
-  image as a wireframe, drawn through the same camera.
+* **One click on the photograph.** With the one-click (SAM) tool, click the
+  object. SAM outlines it, and the box is fitted to the depth inside the
+  outline: as tall and as wide as the surface the camera sees, and turned to
+  face the way the object does. A box seen corner-on gets its heading and
+  both sides from the two faces in view. One seen square-on shows a single
+  face, so nothing in the photograph says how deep it is: the box gets a depth
+  of 0.4 times that face, extending *behind* it, which you adjust. Boxes stand
+  level with the camera; give them pitch or roll if the camera was tilted.
+  The click is answered on the server (see
+  [One-click annotation](annotating.md#one-click-annotation)): picking the
+  tool loads the model, and a click then takes tens of milliseconds on a GPU.
+* **A rectangle on the photograph.** Draw the object's rectangle with the 3D
+  box tool. The depth behind those pixels decides how far away the object is,
+  and how big it has to be to subtend that rectangle. Its depth and heading
+  are a guess, so this suits objects the one-click tool cannot outline.
 * **In the point cloud.** Open the 3D view and shift-click where the object
   stands.
 
-Either way the box is then adjusted where you drew it. Selecting one on the
+Drawn on the photograph, by one click or a rectangle, a box is held to the object: its
+outline may stand off the object's own outline by about a quarter, and never
+crosses the image's edge. One photograph measures an object's extent across
+the image well and its depth along the line of sight badly, so a box that
+comes out too deep -- a far-off person tens of metres long -- is cut back on
+that side first (to at most three times its other ground side, or one and a
+half times its height). A box beside the object, as an object cut off by the
+image's edge gives, is slid back over it before anything is shrunk.
+
+Whichever way, the box appears on the image as a wireframe drawn through the
+same camera, and is then adjusted where you drew it. Selecting one on the
 photograph marks its eight corners and puts a grip on the centre of each
 face: drag a face and it moves along its own axis, growing that extent while
 the opposite face stays put. The ring above the box turns it.
@@ -95,10 +121,29 @@ wrong about half the time. A face has one meaning.
 In the 3D view the mouse belongs to the boxes too: click one to select it,
 drag to move it. **Ctrl**-drag turns the camera, and the scroll wheel zooms.
 
-Only **yaw** can be edited, by the ring or by the panel's 15° and 90° steps.
-Pitch and roll are not offered because they are not stored: a single view
-does not constrain them, and neither KITTI nor nuScenes can carry them, so a
-box tilted here would silently lose the tilt on export.
+**Yaw, pitch and roll** are all editable, in degrees. In the 3D view the
+panel has a row per axis: ±1° and ±15° buttons around a field you can type
+into. On the photograph a strip docks under the image while a 3D box is
+selected, with ↺/↻ per axis — 15° a click, 1° with **Shift** — and the ring
+above the box still turns its yaw. A single view does not measure tilt, so
+pitch and roll are nudged until the wireframe sits on the object; remember a
+KITTI export drops them.
+
+Edits are saved once you are done with a box, not on every nudge: when you
+select another box or none, delete one or move to another image. Switching
+between *Image*, *Depth* and *3D* saves nothing: it is the same image and the
+same boxes. Placing a new box saves it. The page asks before closing with a
+box edit unsaved.
+
+Those automatic saves are **drafts**. A proposal you edit becomes yours
+(drawn solid); every proposal you have not touched stays a proposal, and the
+image is not marked reviewed. Only **Approve** (or **Save**, Ctrl+S) accepts
+the image's proposals.
+
+Boxes are drawn in their class's colour in every view, the same colour as
+the class list, edges solid and faces washed in it at the style's fill
+opacity (the *outline* render mode leaves them unfilled). Predictions are dashed, and the selected box in the 3D view
+carries a white outline.
 
 Either way the extent *along the view direction* is a guess rather than a
 measurement — a single photograph only ever shows the front surface — so it

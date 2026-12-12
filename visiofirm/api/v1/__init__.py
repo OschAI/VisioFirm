@@ -11,7 +11,7 @@ or the catch-all swallows it.
 
 from fastapi import APIRouter
 
-from visiofirm.api.v1 import annotations, depth, media, meta, orgs, projects, uploads
+from visiofirm.api.v1 import annotations, depth, media, meta, orgs, projects, segment, uploads
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(meta.router)
@@ -21,5 +21,6 @@ router.include_router(projects.router)
 router.include_router(media.router)
 router.include_router(annotations.router)
 router.include_router(depth.router)
+router.include_router(segment.router)
 
 __all__ = ["router"]

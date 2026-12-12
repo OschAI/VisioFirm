@@ -1,0 +1,31 @@
+WEBVTT
+
+00:00:14.725 --> 00:00:19.057
+A 3D project shows the same photograph three ways.
+
+00:00:19.057 --> 00:00:28.247
+A model estimates depth for every pixel — in <b>metres</b>.
+
+00:00:28.247 --> 00:00:37.114
+Pick the <b>magic wand</b> and click an object.
+
+00:00:37.114 --> 00:00:43.620
+One click: the outline, lifted by the depth into a box in metres.
+
+00:00:43.620 --> 00:00:51.450
+Turn it to sit on the object: yaw, pitch and roll.
+
+00:00:51.450 --> 00:00:59.012
+And that depth lifts the image into a cloud you can orbit.
+
+00:00:59.012 --> 00:01:07.135
+Drag to orbit — the parallax is the depth.
+
+00:01:07.135 --> 00:01:13.358
+<b>Shift</b>+click the cloud to stand a box in it.
+
+00:01:13.358 --> 00:01:19.644
+Its size and position are real metres, and editable.
+
+00:01:19.644 --> 00:01:27.569
+Export it as KITTI or nuScenes, in their own conventions.

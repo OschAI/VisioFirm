@@ -361,284 +361,119 @@
         font-size: 0.875rem;
     }
 
-    /* AI Preannotator Modal Styles */
-    #ai-preannotator-modal .modal-content.ai-modal-content {
-        max-width: 600px;
-        width: 90%;
-        background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-        border-radius: 20px;
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-        padding: 40px;
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255, 255, 255, 0.2);
+    /* -------------------------------------------- AI pre-annotation dialog */
+    .pa-modal { backdrop-filter: blur(3px); background: rgba(15, 23, 42, .45); }
+    .pa-modal .pa-card {
+        width: min(640px, 94vw); max-height: 92vh; padding: 0; overflow: hidden auto;
+        border: 1px solid var(--vf-line); border-radius: var(--vf-r-xl);
+        box-shadow: var(--vf-shadow-lg); background: var(--vf-surface);
+        font-family: var(--vf-font); color: var(--vf-ink-2);
+        animation: pa-in var(--vf-slow);
     }
-
-    #ai-preannotator-modal h2 {
-        color: #2c3e50;
-        font-size: 1.8rem;
-        font-weight: 600;
-        margin-bottom: 30px;
-        text-align: center;
-        letter-spacing: -0.5px;
+    @keyframes pa-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+    .pa-head {
+        display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: start;
+        padding: 20px 22px 16px; border-bottom: 1px solid var(--vf-line);
+        background: linear-gradient(180deg, var(--vf-accent-soft), var(--vf-surface));
     }
-
-    #ai-preannotator-modal .form-group {
-        margin-bottom: 25px;
+    .pa-head-icon {
+        display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--vf-r-lg);
+        background: var(--vf-accent); color: #fff; font-size: 17px; box-shadow: var(--vf-shadow-md);
     }
-
-    #ai-preannotator-modal .form-group label {
-        display: block;
-        color: #34495e;
-        font-weight: 500;
-        margin-bottom: 8px;
-        font-size: 0.95rem;
+    .pa-head h2 { margin: 0 0 3px; font-size: 17px; font-weight: 650; color: var(--vf-ink); }
+    .pa-head p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--vf-ink-3); }
+    .pa-modal .pa-close {
+        position: static; width: 30px; height: 30px; border-radius: var(--vf-r); font-size: 20px;
+        line-height: 1; color: var(--vf-ink-3); background: transparent; border: 0; cursor: pointer;
     }
-
-    #ai-preannotator-modal .mode-buttons {
-        display: flex;
-        gap: 10px;
-        margin-bottom: 10px;
+    .pa-modal .pa-close:hover { background: var(--vf-surface-3); color: var(--vf-ink); }
+    #ai-preannotator-form { padding: 6px 22px 0; }
+    .pa-section { padding: 14px 0 4px; }
+    .pa-section[hidden] { display: none; }
+    .pa-section h3 {
+        display: flex; justify-content: space-between; align-items: baseline;
+        margin: 0 0 8px; font-size: 11px; font-weight: 650; letter-spacing: .07em;
+        text-transform: uppercase; color: var(--vf-ink-3);
     }
-
-    #ai-preannotator-modal .mode-option {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
+    .pa-section h3 output { font-size: 13px; letter-spacing: 0; color: var(--vf-accent); font-variant-numeric: tabular-nums; }
+    .pa-sources { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .pa-sources-one { grid-template-columns: 1fr; }
+    .pa-source {
+        display: flex; flex-direction: column; gap: 5px; text-align: left; cursor: pointer;
+        padding: 13px 13px 12px; border-radius: var(--vf-r-lg);
+        border: 1.5px solid var(--vf-line); background: var(--vf-surface);
+        font: inherit; color: inherit;
+        transition: border-color var(--vf-fast), box-shadow var(--vf-fast), background var(--vf-fast);
     }
-
-    #ai-preannotator-modal .mode-option .mode-btn {
-        width: 100%;
+    .pa-source:hover { border-color: var(--vf-accent-border); box-shadow: var(--vf-shadow); }
+    .pa-source:focus-visible { outline: none; box-shadow: var(--vf-ring); }
+    .pa-source.active { border-color: var(--vf-accent); background: var(--vf-accent-soft); box-shadow: var(--vf-ring); }
+    .pa-source i {
+        width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--vf-r);
+        background: var(--vf-surface-3); color: var(--vf-ink-3); font-size: 13px; margin-bottom: 2px;
     }
-
-    #ai-preannotator-modal .mode-btn {
-        flex: 1;
-        padding: 12px 20px;
-        background: white;
-        border: 2px solid #e0e6ed;
-        border-radius: 12px;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        font-weight: 500;
-        color: #5a6c7d;
+    .pa-source.active i { background: var(--vf-accent); color: #fff; }
+    .pa-source strong { font-size: 13.5px; font-weight: 650; color: var(--vf-ink); }
+    .pa-source span { font-size: 12px; line-height: 1.4; color: var(--vf-ink-3); }
+    .pa-source em { margin-top: auto; padding-top: 4px; font-style: normal; font-size: 11px; font-weight: 600; color: var(--vf-accent); }
+    .pa-source code { font-size: 11px; background: var(--vf-surface-3); padding: 0 4px; border-radius: 4px; }
+    .pa-select, .pa-input {
+        width: 100%; box-sizing: border-box; height: 40px; padding: 0 12px;
+        border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r);
+        background: var(--vf-surface); font: inherit; font-size: 13.5px; color: var(--vf-ink);
+        transition: border-color var(--vf-fast), box-shadow var(--vf-fast);
     }
-
-    #ai-preannotator-modal .mode-btn.active,
-    #ai-preannotator-modal .mode-btn:hover {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
-        border-color: #667eea;
-        transform: translateY(-2px);
-        box-shadow: 0 8px 20px rgba(102, 126, 234, 0.3);
+    .pa-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+    .pa-select:focus, .pa-input:focus { outline: none; border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
+    .pa-hint { margin: 7px 0 0; font-size: 12px; line-height: 1.45; color: var(--vf-ink-3); min-height: 1em; }
+    .pa-hint:empty { display: none; }
+    .pa-warn { color: var(--vf-warning); }
+    .pa-classes { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pa-class {
+        display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px;
+        border-radius: var(--vf-r-pill); background: var(--vf-surface-2); border: 1px solid var(--vf-line);
+        font-size: 12px; color: var(--vf-ink-2);
     }
-
-    #ai-preannotator-modal select,
-    #ai-preannotator-modal input[type="number"],
-    #ai-preannotator-modal input[type="text"] {
-        width: 100%;
-        padding: 12px 16px;
-        border: 2px solid #e0e6ed;
-        border-radius: 12px;
-        font-size: 1rem;
-        transition: all 0.3s ease;
-        background: white;
+    .pa-class::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--vf-ink-4)); }
+    .pa-empty { font-size: 12px; color: var(--vf-danger); }
+    .pa-settings { display: grid; grid-template-columns: auto 1fr; gap: 26px; }
+    .pa-segmented {
+        display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--vf-r);
+        background: var(--vf-surface-3); border: 1px solid var(--vf-line);
     }
-
-    #ai-preannotator-modal select:focus,
-    #ai-preannotator-modal input[type="number"]:focus,
-    #ai-preannotator-modal input[type="text"]:focus {
-        outline: none;
-        border-color: #667eea;
-        box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+    .pa-segmented button {
+        border: 0; background: transparent; padding: 6px 16px; border-radius: var(--vf-r-sm);
+        font: inherit; font-size: 12.5px; font-weight: 600; color: var(--vf-ink-3); cursor: pointer;
     }
-
-    #ai-preannotator-modal p {
-        color: #7f8c8d;
-        font-size: 0.9rem;
-        margin-top: 6px;
-        line-height: 1.4;
+    .pa-segmented button.active { background: var(--vf-surface); color: var(--vf-ink); box-shadow: var(--vf-shadow-sm); }
+    .pa-segmented button:disabled { opacity: .45; cursor: not-allowed; }
+    .pa-range { width: 100%; margin: 9px 0 0; accent-color: var(--vf-accent); }
+    .pa-progress { margin: 14px 0 0; padding: 12px 14px; border-radius: var(--vf-r-lg); background: var(--vf-surface-2); border: 1px solid var(--vf-line); }
+    .pa-progress[hidden] { display: none; }
+    .pa-progress-bar { height: 6px; border-radius: var(--vf-r-pill); background: var(--vf-line); overflow: hidden; }
+    .pa-progress-bar span {
+        display: block; height: 100%; width: 0; border-radius: inherit;
+        background: linear-gradient(90deg, var(--vf-accent), #60a5fa); transition: width 400ms ease;
     }
-
-    #ai-preannotator-modal .create-btn {
-        width: 100%;
-        padding: 14px;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
-        border: none;
-        border-radius: 12px;
-        font-size: 1.1rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        margin-top: 10px;
+    .pa-progress p { margin: 7px 0 0; font-size: 12px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
+    .pa-foot {
+        position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px;
+        margin: 18px -22px 0; padding: 14px 22px; border-top: 1px solid var(--vf-line);
+        background: var(--vf-surface-2);
     }
-
-    #ai-preannotator-modal .create-btn:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
+    .pa-btn {
+        display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px;
+        border-radius: var(--vf-r); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+        transition: background var(--vf-fast), box-shadow var(--vf-fast), opacity var(--vf-fast);
     }
-
-    /* Custom Model Input with Dropdown */
-    #custom-model-input-container {
-        display: flex;
-        gap: 10px;
-        align-items: end;
-    }
-
-    #model-path-input {
-        flex: 1;
-    }
-
-    #custom-model-dropdown {
-        position: relative;
-        min-width: 200px;
-    }
-
-    #custom-model-select {
-        width: 100%;
-        padding: 12px 40px 12px 16px;
-        border: 2px solid #e0e6ed;
-        border-radius: 12px;
-        background: white url('data:image/svg+xml;charset=UTF-8,%3csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"%3e%3cpolyline points="6,9 12,15 18,9"%3e%3c/polyline%3e%3c/svg%3e') no-repeat right 12px center;
-        background-size: 16px;
-        cursor: pointer;
-        font-size: 1rem;
-        appearance: none;
-        transition: all 0.3s ease;
-    }
-
-    #custom-model-select:focus {
-        outline: none;
-        border-color: #667eea;
-        box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
-    }
-
-    #custom-model-select option {
-        padding: 10px;
-        background: white;
-        color: #34495e;
-    }
-
-    #custom-model-select option:hover {
-        background: #f8f9fa;
-    }
-
-    /* Grouped optgroups for better UX */
-    #custom-model-select optgroup {
-        font-weight: 600;
-        color: #5a6c7d;
-        background: #f8f9fa;
-    }
-
-    #custom-model-select optgroup label {
-        display: block;
-        padding: 8px 10px;
-        font-style: italic;
-    }
-
-    #ai-preannotator-modal .label-with-info {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    #ai-preannotator-modal .info-tooltip {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 20px;
-        height: 20px;
-        border-radius: 50%;
-        background: #27ae60;
-        color: #ffffff;
-        font-size: 12px;
-        font-weight: 700;
-        box-shadow: 0 0 0 0 rgba(39, 174, 96, 0.35);
-        cursor: help;
-        user-select: none;
-        animation: infoPulse 2s ease-in-out infinite;
-    }
-
-    @keyframes infoPulse {
-        0% {
-            background: #2ecc71;
-            box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.25);
-        }
-        50% {
-            background: #27ae60;
-            box-shadow: 0 0 0 6px rgba(39, 174, 96, 0.08);
-        }
-        100% {
-            background: #2ecc71;
-            box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.25);
-        }
-    }
-
-    #ai-preannotator-modal .info-tooltip::after {
-        content: attr(data-tooltip);
-        position: absolute;
-        left: 24px;
-        top: 50%;
-        transform: translateY(-50%);
-        min-width: 320px;
-        max-width: 420px;
-        background: #1f2937;
-        color: #ffffff;
-        padding: 10px 12px;
-        border-radius: 8px;
-        font-size: 0.82rem;
-        line-height: 1.35;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-        opacity: 0;
-        visibility: hidden;
-        transition: opacity 0.15s ease;
-        z-index: 20;
-        pointer-events: none;
-        white-space: normal;
-    }
-
-    #ai-preannotator-modal .info-tooltip:hover::after {
-        opacity: 1;
-        visibility: visible;
-    }
-
-    #ai-preannotator-modal .mode-info-item {
-        display: flex;
-        justify-content: center;
-    }
-
-    #ai-preannotator-modal .info-tooltip-danger {
-        background: #e74c3c;
-        box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.35);
-        animation: infoPulseDanger 2s ease-in-out infinite;
-    }
-
-    @keyframes infoPulseDanger {
-        0% {
-            background: #ff6b5d;
-            box-shadow: 0 0 0 0 rgba(255, 107, 93, 0.25);
-        }
-        50% {
-            background: #e74c3c;
-            box-shadow: 0 0 0 6px rgba(231, 76, 60, 0.10);
-        }
-        100% {
-            background: #ff6b5d;
-            box-shadow: 0 0 0 0 rgba(255, 107, 93, 0.25);
-        }
-    }
-
-    #ai-preannotator-modal .info-tooltip-danger::after {
-        position: fixed;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
-        min-width: 280px;
-        width: min(25%, 760px);
-        max-width: min(30%, 760px);
+    .pa-btn-ghost { border: 1px solid var(--vf-line-strong); background: var(--vf-surface); color: var(--vf-ink-2); }
+    .pa-btn-ghost:hover { background: var(--vf-surface-3); }
+    .pa-btn-primary { border: 0; background: var(--vf-accent); color: #fff; box-shadow: var(--vf-shadow); }
+    .pa-btn-primary:hover { background: var(--vf-accent-hover); }
+    .pa-btn-primary:disabled { opacity: .6; cursor: progress; }
+    @media (max-width: 620px) {
+        .pa-sources { grid-template-columns: 1fr; }
+        .pa-settings { grid-template-columns: 1fr; gap: 10px; }
     }
 
 /* ----------------------------------------------------------- 3D view --- */
@@ -653,24 +488,15 @@
 .view3d-stage.hide, .view3d-panel.hide { display: none; }
 
 .view3d-panel {
-    /* Clear of the two control columns on the right: the tool rail occupies
-       the first 56px and the confidence slider the next 100. Overlapping them
-       put the panel's controls under theirs and clipped its right edge. */
-    position: absolute; top: 48px; right: 170px; z-index: 6; width: 268px;
+    /* Clear of the tool rail pinned to the right edge (56px plus a gap). The
+       AI menu that also lives in that corner is hidden in the 3D view. */
+    position: absolute; top: 48px; right: 72px; z-index: 6; width: 268px;
     max-height: calc(100% - 72px); overflow-y: auto;
-}
-/* On the photograph the panel takes room from the canvas rather than floating
-   over it. The box's own grab handles are small targets drawn on the image,
-   and a panel on top of them swallowed the clicks meant for the box. */
-.image-container.has-3d-panel {
-    padding-right: 448px;
-    display: flex; flex-direction: column;
     background: var(--vf-surface, #fff);
     border: 1px solid var(--vf-line, #e2e8f0);
     border-radius: var(--vf-r-lg, 12px);
     box-shadow: var(--vf-shadow-lg, 0 16px 48px rgba(15, 23, 42, .16));
     font-size: 12px; color: var(--vf-ink-2, #334155);
-    overflow: hidden;
 }
 .view3d-panel-head {
     display: flex; justify-content: space-between; align-items: center;
@@ -753,7 +579,36 @@
 .view3d-btn--danger:hover:not(:disabled) {
     background: var(--vf-danger-soft, #fef2f2); border-color: var(--vf-danger, #dc2626);
 }
-.view3d-rotate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 9px; }
+.view3d-rotate { display: flex; flex-direction: column; gap: 6px; margin-top: 9px; }
+.view3d-rotate-row {
+    display: grid; grid-template-columns: 38px 34px 30px 1fr 30px 34px;
+    gap: 4px; align-items: center;
+}
+.view3d-rotate-axis { font-weight: 600; color: var(--vf-ink-2, #334155); }
+.view3d-rotate-row input {
+    width: 100%; min-width: 0; padding: 5px 4px; text-align: center;
+    font: inherit; font-variant-numeric: tabular-nums;
+    border: 1px solid var(--vf-line-strong, #cbd5e1); border-radius: var(--vf-r-sm, 6px);
+}
+.view3d-rotate-row input:disabled { background: var(--vf-surface-3, #f1f5f9); color: var(--vf-ink-4, #94a3b8); }
+/* The photograph's rotation strip: docked at the bottom centre of the image,
+   one row, small enough to stay off the box it is turning. */
+.box3d-rotate-bar {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    z-index: 6; display: flex; gap: 12px; align-items: center;
+    padding: 6px 10px;
+    background: var(--vf-surface, #fff);
+    border: 1px solid var(--vf-line, #e2e8f0);
+    border-radius: var(--vf-r-lg, 12px);
+    box-shadow: var(--vf-shadow-md, 0 8px 24px rgba(15, 23, 42, .12));
+    font-size: 12px; color: var(--vf-ink-2, #334155);
+}
+.box3d-rotate-bar.hide { display: none; }
+.box3d-rotate-group { display: inline-flex; align-items: center; gap: 4px; }
+.box3d-rotate-group + .box3d-rotate-group { padding-left: 12px; border-left: 1px solid var(--vf-line, #e2e8f0); }
+.box3d-rotate-name { font-weight: 600; margin-right: 2px; }
+.box3d-rotate-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.box3d-rotate-bar .view3d-step { width: 28px; font-size: 14px; padding: 3px 0; line-height: 1; }
 .view3d-step {
     padding: 6px 4px; font: inherit; font-weight: 600; font-size: 11px;
     color: var(--vf-ink-2, #334155); background: var(--vf-surface, #fff);
@@ -1005,15 +860,38 @@
                                 <label>Length <input type="number" id="box3d-length" step="0.05" min="0.05"></label>
                                 <label>Width <input type="number" id="box3d-width" step="0.05" min="0.05"></label>
                                 <label>Height <input type="number" id="box3d-height" step="0.05" min="0.05"></label>
-                                <label>Yaw <input type="number" id="box3d-yaw" step="0.05"></label>
                                 <label>Centre X <input type="number" id="box3d-cx" step="0.05"></label>
                                 <label>Centre Y <input type="number" id="box3d-cy" step="0.05"></label>
                                 <label>Depth Z <input type="number" id="box3d-cz" step="0.05" min="0.05"></label>
                             </div>
+                        </div>
+                        <div class="view3d-section">
+                            <span class="view3d-legend">Rotation (degrees)</span>
                             <div class="view3d-rotate">
-                                <button type="button" id="box3d-yaw-left" class="view3d-step" title="Turn 15 degrees left">&#8634; 15&deg;</button>
-                                <button type="button" id="box3d-yaw-square" class="view3d-step" title="Turn a quarter turn">90&deg;</button>
-                                <button type="button" id="box3d-yaw-right" class="view3d-step" title="Turn 15 degrees right">15&deg; &#8635;</button>
+                                <div class="view3d-rotate-row">
+                                    <span class="view3d-rotate-axis" title="Yaw: about the vertical">Yaw</span>
+                                    <button type="button" class="view3d-step" data-rotate="yaw" data-step="-15" title="Yaw -15&deg;">&minus;15</button>
+                                    <button type="button" class="view3d-step" data-rotate="yaw" data-step="-1" title="Yaw -1&deg;">&minus;1</button>
+                                    <input type="number" id="box3d-yaw" step="1" aria-label="Yaw in degrees">
+                                    <button type="button" class="view3d-step" data-rotate="yaw" data-step="1" title="Yaw +1&deg;">+1</button>
+                                    <button type="button" class="view3d-step" data-rotate="yaw" data-step="15" title="Yaw +15&deg;">+15</button>
+                                </div>
+                                <div class="view3d-rotate-row">
+                                    <span class="view3d-rotate-axis" title="Pitch: nose up or down">Pitch</span>
+                                    <button type="button" class="view3d-step" data-rotate="pitch" data-step="-15" title="Pitch -15&deg;">&minus;15</button>
+                                    <button type="button" class="view3d-step" data-rotate="pitch" data-step="-1" title="Pitch -1&deg;">&minus;1</button>
+                                    <input type="number" id="box3d-pitch" step="1" aria-label="Pitch in degrees">
+                                    <button type="button" class="view3d-step" data-rotate="pitch" data-step="1" title="Pitch +1&deg;">+1</button>
+                                    <button type="button" class="view3d-step" data-rotate="pitch" data-step="15" title="Pitch +15&deg;">+15</button>
+                                </div>
+                                <div class="view3d-rotate-row">
+                                    <span class="view3d-rotate-axis" title="Roll: side over">Roll</span>
+                                    <button type="button" class="view3d-step" data-rotate="roll" data-step="-15" title="Roll -15&deg;">&minus;15</button>
+                                    <button type="button" class="view3d-step" data-rotate="roll" data-step="-1" title="Roll -1&deg;">&minus;1</button>
+                                    <input type="number" id="box3d-roll" step="1" aria-label="Roll in degrees">
+                                    <button type="button" class="view3d-step" data-rotate="roll" data-step="1" title="Roll +1&deg;">+1</button>
+                                    <button type="button" class="view3d-step" data-rotate="roll" data-step="15" title="Roll +15&deg;">+15</button>
+                                </div>
                             </div>
                             <div class="view3d-actions">
                                 <button type="button" id="box3d-delete" class="view3d-btn view3d-btn--danger">Delete box</button>
@@ -1022,6 +900,30 @@
                         <p class="view3d-hint">Click a box to select it, drag to move it.
                             <kbd>Shift</kbd>+click the cloud to place a new one.
                             <kbd>Ctrl</kbd>+drag orbits the scene; scroll zooms.</p>
+                    </div>
+                    <!-- On the photograph the panel stays away (it swallowed clicks
+                         meant for the box's handles); this strip is the rotation
+                         part of it, docked under the image and only while a box
+                         is selected. Shift turns by 1 degree instead of 15. -->
+                    <div id="box3d-rotate-bar" class="box3d-rotate-bar hide" role="toolbar" aria-label="Rotate the selected 3D box">
+                        <span class="box3d-rotate-group" title="Yaw">
+                            <span class="box3d-rotate-name">Yaw</span>
+                            <button type="button" class="view3d-step" data-rotate="yaw" data-step="-15" data-fine="-1" title="Yaw -15&deg; (Shift: -1&deg;)">&#8634;</button>
+                            <span class="box3d-rotate-value" data-angle="yaw">0&deg;</span>
+                            <button type="button" class="view3d-step" data-rotate="yaw" data-step="15" data-fine="1" title="Yaw +15&deg; (Shift: +1&deg;)">&#8635;</button>
+                        </span>
+                        <span class="box3d-rotate-group" title="Pitch">
+                            <span class="box3d-rotate-name">Pitch</span>
+                            <button type="button" class="view3d-step" data-rotate="pitch" data-step="-15" data-fine="-1" title="Pitch -15&deg; (Shift: -1&deg;)">&#8634;</button>
+                            <span class="box3d-rotate-value" data-angle="pitch">0&deg;</span>
+                            <button type="button" class="view3d-step" data-rotate="pitch" data-step="15" data-fine="1" title="Pitch +15&deg; (Shift: +1&deg;)">&#8635;</button>
+                        </span>
+                        <span class="box3d-rotate-group" title="Roll">
+                            <span class="box3d-rotate-name">Roll</span>
+                            <button type="button" class="view3d-step" data-rotate="roll" data-step="-15" data-fine="-1" title="Roll -15&deg; (Shift: -1&deg;)">&#8634;</button>
+                            <span class="box3d-rotate-value" data-angle="roll">0&deg;</span>
+                            <button type="button" class="view3d-step" data-rotate="roll" data-step="15" data-fine="1" title="Roll +15&deg; (Shift: +1&deg;)">&#8635;</button>
+                        </span>
                     </div>
                     {% endif %}
                     <div class="shortcuts-sidebar">
@@ -1040,6 +942,8 @@
                            polygon cannot be exported to KITTI or nuScenes, so offering them
                            here only produces annotations the project cannot use. #}
                         <button class="control-btn" id="box3d-mode" data-vf-tip="3D box" title="Draw 3D Box"><img src="/static/img/logos/box3d-mode.svg" alt="Draw 3D Box"></button>
+                        {# One click: SAM outlines the object, and the box is fitted to the depth inside it. #}
+                        <button class="control-btn" id="magic-mode" data-vf-tip="One-click 3D box (SAM)" title="One Click 3D Box"><img src="/static/img/logos/magic-mode.svg" alt="One Click 3D Box"></button>
                         {% else %}
                         <button class="control-btn" id="rect-mode" data-vf-tip="Rectangle" title="Draw Rectangle"><img src="/static/img/logos/rect-mode.svg" alt="Draw Rectangle"></button>
                         <button class="control-btn" id="polygon-mode" data-vf-tip="Polygon" title="Draw Polygon"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
@@ -1060,12 +964,26 @@
                     </div>
                 </div>
                 {% if setup_type != 'Classification' %}
-                <div class="ai-options">
-                    <button id="hide-prediction-btn">Hide Pred.</button>
-                    <div class="confidence-slider">
-                        <label for="confidence-slider">Conf.: <span id="confidence-value">0.4</span></label>
+                {# The prediction controls fold into one menu: they are set once per
+                   session, and as an always-open column they cost the canvas its
+                   top-right corner for good. #}
+                <div class="ai-menu" id="ai-menu">
+                    <button type="button" id="ai-menu-toggle" class="ai-menu-toggle"
+                            aria-haspopup="true" aria-expanded="false" aria-controls="ai-menu-panel">
+                        <i class="fas fa-robot" aria-hidden="true"></i>
+                        <span>AI pre-annotation</span>
+                        <span id="ai-menu-badge" class="ai-menu-badge">&ge; 0.40</span>
+                        <i class="fas fa-chevron-down ai-menu-caret" aria-hidden="true"></i>
+                    </button>
+                    <div id="ai-menu-panel" class="ai-menu-panel" hidden>
+                        <div class="ai-menu-row">
+                            <label for="confidence-slider">Confidence threshold</label>
+                            <span id="confidence-value">0.40</span>
+                        </div>
                         <input type="range" id="confidence-slider" min="0" max="1" step="0.01" value="0.4"
                                aria-label="Confidence threshold">
+                        <p class="ai-menu-help">Predictions below this score are hidden.</p>
+                        <button type="button" id="hide-prediction-btn">Hide Pred.</button>
                     </div>
                 </div>
                 {% endif %}
@@ -1301,79 +1219,98 @@
             </div>
         </div>
     </div>
-    <div class="modal" id="ai-preannotator-modal">
-        <div class="modal-content ai-modal-content">
-            <button class="close-btn">×</button>
-            <h2>AI Pre-annotator Configuration</h2>
+    <div class="modal pa-modal" id="ai-preannotator-modal" role="dialog" aria-modal="true" aria-labelledby="pa-title">
+        <div class="modal-content pa-card">
+            <header class="pa-head">
+                <span class="pa-head-icon"><i class="fas fa-magic"></i></span>
+                <div>
+                    <h2 id="pa-title">AI pre-annotation</h2>
+                    <p>Proposes labels for every image that has none yet. They stay dashed proposals until you accept them.</p>
+                </div>
+                <button type="button" class="close-btn pa-close" aria-label="Close">×</button>
+            </header>
             <form id="ai-preannotator-form">
-                <div class="form-group">
-                    <label>Annotation Mode</label>
-                    <div class="mode-buttons">
-                        {% if setup_type == 'Classification' %}
-                        <button type="button" class="mode-btn active" data-mode="clip">CLIP Zero-shot Classification</button>
-                        {% else %}
-                        <div class="mode-option">
-                            <button type="button" class="mode-btn active" data-mode="zero-shot">Zero-shot Detection</button>
-                            <div class="mode-info-item">
-                                <span class="info-tooltip info-tooltip-danger" data-tooltip="Zero-shot Detection uses open-vocabulary models to detect and localize objects beyond fixed COCO classes, from an almost unlimited user-defined vocabulary, including classes never seen during training. Preferred for specific prompts such as 'Red car', 'tiny dog', 'Vintage glass Coca-Cola bottle', or 'Person wearing a virtual reality headset'.">
-                                    i
-                                </span>
-                            </div>
-                        </div>
-                        <div class="mode-option">
-                            <button type="button" class="mode-btn" data-mode="custom-model">Ultralytics Model</button>
-                            <div class="mode-info-item">
-                                <span class="info-tooltip info-tooltip-danger" data-tooltip="Ultralytics Model mode is generally trained on COCO-like datasets with fixed classes such as dog, car, bottle, apple, person, orange, umbrella, skateboard, and similar common objects.">
-                                    i
-                                </span>
-                            </div>
-                        </div>
-                        {% endif %}
+                <input type="hidden" id="mode" name="mode" value="{% if setup_type == 'Classification' %}clip{% else %}zero-shot{% endif %}">
+                {% if setup_type == 'Classification' %}
+                <section class="pa-section">
+                    <h3>Model</h3>
+                    <div class="pa-sources pa-sources-one">
+                        <button type="button" class="pa-source active" data-source="clip" data-mode="clip">
+                            <i class="fas fa-tags"></i>
+                            <strong>CLIP zero-shot</strong>
+                            <span>Scores each image against your class names and keeps the best one.</span>
+                        </button>
                     </div>
-                    <input type="hidden" id="mode" name="mode" value="{% if setup_type == 'Classification' %}clip{% else %}zero-shot{% endif %}">
-                </div>
-                {% if setup_type != 'Classification' %}
-                <div id="zero-shot-options" class="form-group">
-                    <label>Select Open Vocabulary Model</label>
-                    <select id="dino-model">
-                        <option value="">Loading models...</option>
-                    </select>
-                </div>
+                </section>
+                {% else %}
+                <section class="pa-section">
+                    <h3>Where proposals come from</h3>
+                    <div class="pa-sources" role="radiogroup">
+                        <button type="button" class="pa-source active" role="radio" aria-checked="true" data-source="open" data-mode="zero-shot">
+                            <i class="fas fa-comment-dots"></i>
+                            <strong>Open vocabulary</strong>
+                            <span>Looks for your class names as written, including things it never saw in training.</span>
+                            <em>Grounding DINO · YOLOE · YOLO-World</em>
+                        </button>
+                        <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="pretrained" data-mode="custom-model">
+                            <i class="fas fa-layer-group"></i>
+                            <strong id="pa-pretrained-title">Pretrained (COCO)</strong>
+                            <span>Fast fixed-class detectors. Only detections whose name matches one of your classes are kept.</span>
+                            <em id="pa-pretrained-families">YOLO26 · YOLO11 · YOLOv8 …</em>
+                        </button>
+                        <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="custom" data-mode="custom-model">
+                            <i class="fas fa-file-import"></i>
+                            <strong>Custom model</strong>
+                            <span>An Ultralytics <code>.pt</code> you trained, on this machine.</span>
+                            <em>Any YOLO task head</em>
+                        </button>
+                    </div>
+                </section>
+                <section class="pa-section" data-pane="open">
+                    <h3>Model</h3>
+                    <select id="dino-model" class="pa-select"><option value="">Loading models…</option></select>
+                    <p class="pa-hint" id="pa-open-hint"></p>
+                </section>
+                <section class="pa-section" data-pane="pretrained" hidden>
+                    <h3>Model</h3>
+                    <select id="custom-model-select" class="pa-select"><option value="">Loading models…</option></select>
+                    <p class="pa-hint" id="pa-pretrained-hint"></p>
+                </section>
+                <section class="pa-section" data-pane="custom" hidden>
+                    <h3>Weights file</h3>
+                    <input type="text" id="model-path-input" class="pa-input" name="model_path"
+                           placeholder="/home/you/runs/train/weights/best.pt" autocomplete="off" spellcheck="false">
+                    <p class="pa-hint">The absolute path of the file on the machine running VisioFirm. Its class names are matched to yours by name.</p>
+                </section>
                 {% endif %}
-                <div id="custom-model-path" class="form-group" style="display: none;">
-                    <label class="label-with-info">
-                        Model Path
-                        <span class="info-tooltip" data-tooltip="Use either: (1) an absolute local path to your custom .pt model, or (2) Select Preset Model from the dropdown.">
-                            i
-                        </span>
-                    </label>
-                    <div id="custom-model-input-container">
-                        <input type="text" id="model-path-input" name="model_path" placeholder="Enter absolute path to .pt model">
-                        <div id="custom-model-dropdown">
-                            <!-- Populated from /api/v1/models: the catalogue comes from
-                                 ultralytics' own asset registry, so new families (YOLO26
-                                 and whatever follows) appear without editing this file. -->
-                            <select id="custom-model-select">
-                                <option value="">Loading models...</option>
-                            </select>
+                <section class="pa-section">
+                    <h3>Your classes</h3>
+                    <div class="pa-classes" id="pa-classes"></div>
+                </section>
+                <section class="pa-section pa-settings">
+                    <div>
+                        <h3>Run on</h3>
+                        <div class="pa-segmented" id="pa-device">
+                            <button type="button" data-device="cuda">GPU</button>
+                            <button type="button" data-device="cpu">CPU</button>
                         </div>
+                        <input type="hidden" id="processing-unit" value="cpu">
+                        <p class="pa-hint pa-warn" id="cpu-warning" hidden>No GPU found: this will be slower.</p>
                     </div>
-                    <p>Leave empty to use default YOLOv10x. Select a preset to auto-fill the path.</p>
+                    <div>
+                        <h3>Minimum confidence <output id="pa-threshold-value">0.20</output></h3>
+                        <input type="range" id="box-threshold" name="box_threshold" min="0.05" max="0.95" step="0.01" value="0.2" class="pa-range">
+                        <p class="pa-hint">Lower finds more, with more mistakes to reject.</p>
+                    </div>
+                </section>
+                <div class="pa-progress" id="pa-progress" hidden>
+                    <div class="pa-progress-bar"><span id="pa-progress-fill"></span></div>
+                    <p id="pa-progress-text">Starting…</p>
                 </div>
-                <div class="form-group">
-                    <label>Processing Unit</label>
-                    <select id="processing-unit">
-                        <option value="cpu">CPU</option>
-                        <option value="cuda">GPU</option>
-                    </select>
-                    <p id="cpu-warning" style="display: none; color: orange;">Warning: CPU processing may take longer.</p>
-                </div>
-                <div class="form-group">
-                    <label>Box Threshold</label>
-                    <input type="number" id="box-threshold" name="box_threshold" min="0" max="1" step="0.01" value="0.2">
-                    <p>Adjust detection sensitivity (0 to 1)</p>
-                </div>
-                <button type="submit" class="create-btn">Apply</button>
+                <footer class="pa-foot">
+                    <button type="button" class="pa-btn pa-btn-ghost pa-cancel">Cancel</button>
+                    <button type="submit" class="pa-btn pa-btn-primary create-btn"><i class="fas fa-play"></i> <span>Run pre-annotation</span></button>
+                </footer>
             </form>
         </div>
     </div>

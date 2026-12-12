@@ -11,7 +11,7 @@
     "rootDir": "visiofirm/static/ts",
     "outDir": "visiofirm/static/js",
     "strict": false,
-    "noImplicitAny": false,
+    "noImplicitAny": true,
     "strictNullChecks": false,
     "alwaysStrict": true,
     "noImplicitThis": true,

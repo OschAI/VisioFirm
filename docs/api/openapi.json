@@ -414,6 +414,12 @@
             "title": "Annotations",
             "type": "array"
           },
+          "draft": {
+            "default": false,
+            "description": "Keep work in progress without accepting anything: items sent with a confidence stay model proposals, and the image is not marked reviewed. Without it, a save is an approval and every item becomes the annotator's.",
+            "title": "Draft",
+            "type": "boolean"
+          },
           "mark_reviewed": {
             "default": true,
             "title": "Mark Reviewed",
@@ -718,6 +724,10 @@
       },
       "Body_auth_reset_password_post_auth_reset_password_post": {
         "properties": {
+          "current_password": {
+            "title": "Current Password",
+            "type": "string"
+          },
           "identifier": {
             "title": "Identifier",
             "type": "string"
@@ -733,6 +743,7 @@
         },
         "required": [
           "identifier",
+          "current_password",
           "password",
           "password_confirm"
         ],
@@ -812,6 +823,18 @@
             "description": "Extent along the view direction.",
             "exclusiveMinimum": 0.0,
             "title": "Length",
+            "type": "number"
+          },
+          "pitch": {
+            "default": 0.0,
+            "description": "Radians about the box's width axis, after yaw.",
+            "title": "Pitch",
+            "type": "number"
+          },
+          "roll": {
+            "default": 0.0,
+            "description": "Radians about the box's length axis, after pitch.",
+            "title": "Roll",
             "type": "number"
           },
           "width": {
@@ -1287,6 +1310,7 @@
                 "type": "null"
               }
             ],
+            "description": "Video filenames (or server paths) to export; all when omitted.",
             "title": "Videos"
           }
         },
@@ -1565,7 +1589,7 @@
       },
       "LiftRequest": {
         "additionalProperties": false,
-        "description": "A 2D rectangle to stand a 3D box in.",
+        "description": "A 2D rectangle to stand a 3D box in, or an object's outline to fit one to.",
         "properties": {
           "device": {
             "default": "auto",
@@ -1594,6 +1618,32 @@
             ],
             "description": "Depth model; the cached one by default.",
             "title": "Model"
+          },
+          "polygon": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object's outline in image pixels, as a one-click segmentation gives it. When present the box is fitted to the depth inside it, turned to face the way the object does; the rectangle is then only its bounds.",
+            "title": "Polygon"
           },
           "width": {
             "exclusiveMinimum": 0.0,
@@ -1800,8 +1850,8 @@
             "type": "string"
           },
           "segmenter": {
-            "default": "sam2",
-            "description": "Segmentation backend; see GET /api/v1/models.",
+            "default": "auto",
+            "description": "Segmentation backend; see GET /api/v1/models. 'auto' is SAM 2.1 tiny.",
             "title": "Segmenter",
             "type": "string"
           }
@@ -2060,6 +2110,190 @@
           }
         },
         "title": "Saved",
+        "type": "object"
+      },
+      "SegmentClient": {
+        "additionalProperties": false,
+        "description": "Which open editor is asking; the click model stays loaded while any is.",
+        "properties": {
+          "client": {
+            "description": "A random id the editor makes once per tab.",
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Client",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client"
+        ],
+        "title": "SegmentClient",
+        "type": "object"
+      },
+      "SegmentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "backend": {
+            "description": "The segmentation model that answered.",
+            "title": "Backend",
+            "type": "string"
+          },
+          "box3d": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box3DIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "height": {
+            "title": "Height",
+            "type": "number"
+          },
+          "polygon": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Polygon",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "width": {
+            "title": "Width",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "polygon",
+          "x",
+          "y",
+          "width",
+          "height",
+          "score",
+          "backend"
+        ],
+        "title": "SegmentOut",
+        "type": "object"
+      },
+      "SegmentRequest": {
+        "additionalProperties": false,
+        "description": "One click (or several, or a box) on an image, to segment the object there.",
+        "properties": {
+          "box": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An optional box prompt, x1 y1 x2 y2 in image pixels.",
+            "title": "Box"
+          },
+          "box3d": {
+            "default": false,
+            "description": "Also fit a 3D box to the mask, from the image's depth map.",
+            "title": "Box3D",
+            "type": "boolean"
+          },
+          "client": {
+            "description": "A random id the editor makes once per tab.",
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Client",
+            "type": "string"
+          },
+          "labels": {
+            "description": "One per point: 1 keeps what is under it, 0 excludes it.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 64,
+            "title": "Labels",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Depth model for box3d; the cached one by default.",
+            "title": "Model"
+          },
+          "points": {
+            "description": "Clicks in image pixels.",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 64,
+            "title": "Points",
+            "type": "array"
+          },
+          "whole_object": {
+            "default": false,
+            "description": "Prefer the whole object over SAM's best-scored part -- a person rather than their jacket. 3D projects always do.",
+            "title": "Whole Object",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "client"
+        ],
+        "title": "SegmentRequest",
         "type": "object"
       },
       "SetupType": {
@@ -2345,7 +2579,7 @@
   "info": {
     "description": "Fast AI-powered image annotation tool",
     "title": "VisioFirm",
-    "version": "1.3.2"
+    "version": "1.3.3.dev17+g3ff39b654.d20261211"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4779,6 +5013,155 @@
         ]
       }
     },
+    "/api/v1/projects/{name}/images/{filename}/segment": {
+      "post": {
+        "description": "The object at the clicked points, as an outline and its bounds.\n\nThe first click on an image encodes it (tens of milliseconds on a GPU,\nabout a second on a CPU); later clicks on the same image reuse that.\nWith ``box3d`` the mask is also lifted into a metric 3D box, using the\nimage's depth map.\n\nSynchronous and ``def``: the work is GPU-bound, and Starlette runs a sync\nhandler in its threadpool rather than stalling the event loop.",
+        "operationId": "segment_api_v1_projects__name__images__filename__segment_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Segment the object under a click",
+        "tags": [
+          "segment"
+        ]
+      }
+    },
+    "/api/v1/projects/{name}/images/{filename}/segment/prepare": {
+      "post": {
+        "description": "Sent when the annotator picks the one-click tool or moves to another\nimage with it, so the first click does not also pay for loading the model.",
+        "operationId": "prepare_api_v1_projects__name__images__filename__segment_prepare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentClient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Load the click model and encode an image ahead of a click",
+        "tags": [
+          "segment"
+        ]
+      }
+    },
     "/api/v1/projects/{name}/imports": {
       "post": {
         "description": "Add an upload's images, videos and annotations to an existing project.",
@@ -5534,6 +5917,110 @@
         ]
       }
     },
+    "/api/v1/segment/heartbeat": {
+      "post": {
+        "operationId": "heartbeat_api_v1_segment_heartbeat_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentClient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep the click model loaded while an editor is open",
+        "tags": [
+          "segment"
+        ]
+      }
+    },
+    "/api/v1/segment/release": {
+      "post": {
+        "operationId": "release_api_v1_segment_release_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentClient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "An editor closed; drop the click model if no other is open",
+        "tags": [
+          "segment"
+        ]
+      }
+    },
     "/api/v1/uploads": {
       "post": {
         "operationId": "start_upload_api_v1_uploads_post",
@@ -6085,6 +6572,7 @@
         "summary": "Auth.Reset Password"
       },
       "post": {
+        "description": "Change a password, given the current one.\n\nIt used to set any account's password from its name alone, so anyone who\ncould reach the server could take over any account. A forgotten password\nis now reset by an administrator: ``visiofirm users passwd <user>``.",
         "operationId": "auth_reset_password_post_auth_reset_password_post",
         "requestBody": {
           "content": {

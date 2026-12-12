@@ -1,6 +1,8 @@
 import { api } from './api.js';
+import type { Annotation } from './types.js';
 import {
     currentImageKey,
+    mode,
     currentImage,
     annotations,
     annotationCache,
@@ -23,6 +25,7 @@ import {
     isAnnotationLabelHidden
 } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
+import { saveBox3DEdits } from './viewModes.js';
 import { updateAnnotationStatus, updateClassTags } from './main.js';
 
 export function updateAnnotationSummary() {
@@ -49,14 +52,14 @@ export function updateAnnotationSummary() {
     summary.textContent = parts.join(' | ');
 }
 
-function isAnnotationCurrentlyVisible(anno) {
+function isAnnotationCurrentlyVisible(anno: Annotation): boolean {
     return (
         !isAnnotationLabelHidden(anno.label) &&
         (!anno.isPreannotation || anno.confidence >= confidenceThreshold)
     );
 }
 
-export async function selectImage(imgElement, index = -1) {
+export async function selectImage(imgElement: HTMLImageElement, index = -1): Promise<void> {
     if (!imgElement || !imgElement.getAttribute('src')) {
         console.error('Invalid image element provided to selectImage');
         return;
@@ -70,6 +73,9 @@ export async function selectImage(imgElement, index = -1) {
     }
     console.log('Selecting Image:', imageKey);
 
+    // Moving on ends any 3D box edit: save it while the current image is
+    // still the one being saved.
+    saveBox3DEdits();
     if (currentImageKey) {
         setAnnotationCache({
             ...annotationCache,
@@ -79,6 +85,10 @@ export async function selectImage(imgElement, index = -1) {
 
     img.onload = async () => {
         setCurrentImageKey(imageKey);
+        if (mode === 'magic') {
+            // The one-click tool is in hand: have the server encode this image.
+            void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
+        }
         setCurrentImageIndex(index >= 0 ? index : Array.from(thumbnailImages).indexOf(imgElement));
         setCurrentImage(img);
         if (setupType === '3D Bounding Box') {
@@ -92,8 +102,8 @@ export async function selectImage(imgElement, index = -1) {
             void loadCamera(project, imageKey.split('/').pop()).then(() => drawImage());
         }
 
-        let loadedAnnotations = [];
-        let loadedPreannotations = [];
+        let loadedAnnotations: Annotation[] = [];
+        let loadedPreannotations: Annotation[] = [];
         let isReviewed = false;
         try {
             const projectName = JSON.parse(document.getElementById('app-config').textContent).projectName;
@@ -116,11 +126,6 @@ export async function selectImage(imgElement, index = -1) {
             setSelectedAnnotation(null);
             if (allAnnotations.length > 0) {
                 setSelectedLabel(allAnnotations[0].label);
-                // Filter out preannotations if needed, or handle confidence
-                const preanno = loadedPreannotations[0];
-                if (preanno && preanno.confidence >= confidenceThreshold) {
-                    // Optionally suggest preannotation, but for now, use loaded annotation
-                }
             } else {
                 setSelectedLabel(null);
             }
@@ -239,7 +244,7 @@ export function resizeCanvas() {
 
 // Track the container itself, not just the window: the sidebar and the
 // thumbnail strip collapse without a window resize ever firing.
-let canvasResizeObserver = null;
+let canvasResizeObserver: ResizeObserver | null = null;
 export function observeCanvasContainer() {
     const container = document.querySelector<HTMLElement>('.image-container');
     if (!container || canvasResizeObserver) return;

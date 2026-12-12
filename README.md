@@ -1,147 +1,155 @@
-![VisioFirm](examples/visiofirm-logo.gif)
+![VisioFirm](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/examples/visiofirm-logo.gif)
 
-# VisioFirm: Fast Almost fully-Automated Image Annotation for Computer Vision
+# VisioFirm: fast, mostly automated annotation for computer vision
 
 [![GitHub Stars](https://img.shields.io/github/stars/OschAI/VisioFirm?style=social)](https://github.com/OschAI/VisioFirm/stargazers)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/OschAI/VisioFirm/blob/main/LICENSE)
-[![PyPI](https://img.shields.io/pypi/v/visiofirm.svg)](https://pypi.org/project/visiofirm/) 
-[![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+[![PyPI](https://img.shields.io/pypi/v/visiofirm.svg)](https://pypi.org/project/visiofirm/)
+[![Python Version](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
+[![arXiv](https://img.shields.io/badge/arXiv-2509.04180-b31b1b.svg)](https://arxiv.org/abs/2509.04180)
 
--------
-> [!NOTE]
-> VisioFirm v1.3.1 enhances the user experience by adding some visual features and solves some errors for video segmentation.
-> You can now configure the colors and annotation style for you images via `Settings`  menu in the grid/list view.
-> v1.3 can now support RT-DETR from `ultralytics`.
-> We corrected some related to YOLOv5 pre-annotation as well as Windows OS related custom path for those using custom models.
-> For Unsual Object beyong COCO dataset, you can now select YOLO World or GroundingDino to pre-label images. 
-> We added tips for the right selection between zero shot and ultralytics models as well as how to load your own model.
-> If you have issues with ground dino model, downgrade `transformers` to 4.41.2
+**VisioFirm** is an open-source annotation tool for computer vision datasets.
+A model makes the first pass; you review and correct instead of drawing from
+scratch. It runs on a laptop with one command, or as a multi-user server behind
+nginx and PostgreSQL, from the same codebase.
 
-> [!IMPORTANT]
-> VisioFirm v1 is now available. VisioFirm has now much more support for computer vision annotation, pushing further the boundaries of efficient, fast, and accurate annotation. Here's  what’s New in v1 ✨
-> * **class adding**: you can now add classes to your project in case you forgot any or you have new images with new classes.
-> * **Video annotation bug**: The previous version had a bug in saving modified annotations within frames. Now the save button by default saved the state of all current frames annotation for the video.
-> * **Classification and Preannotation**: Predict and pre-suggest image classes using **OpenAI CLIP pretrained model**, enabling near-automatic labeling.
-> * **Video Support & Label Propagation**: New **VFTracker** auto-labeling with frame-to-frame propagation: choose between: (1) **SmartPropagator** – Leverages **SAM2 + pre/post processing** for accurate, cumulative tracking. Annotate the first frame, propagate across the sequence. (2) **OpenCV Trackers** – Full support (CSRT, KCF, Boosting, MIL, TLD, MedianFlow, MOSSE, GOTURN) and (3) **Interpolation** – Classic propagation between `[labeled_start]` and `[labeled_end]`.
-> * **Ultralytics Model Support**: Works with **YOLOv12 → YOLOv5**, including **YOLOv8-world** for open-vocab pre-annotation.
-> * **Cross-domain annotation**: use detection models to pre-generate segmentation masks, or segmentation models to pre-label bounding boxes.
-> * **Memory Management Improvements**: Optimized GPU usage with better model load/unload behavior for large-scale pre-annotation and tracking.
-> * **Backend Migration to FastAPI**: Faster performance, async support, and smoother UI interactions.
-> * **Python API**: Integrate VisioFirm seamlessly into pipelines with the new `visiofirm` Python API.
--------
-
-**VisioFirm** is an open-source, AI-powered image annotation tool designed to accelerate labeling for computer vision tasks like classification, object detection, oriented bounding boxes (OBB), segmentation and video annotation. Built for speed and simplicity, it leverages state-of-the-art models for semi-automated pre-annotations, allowing you to focus on refining rather than starting from scratch. Whether you're preparing datasets for YOLO, SAM, or custom models, VisioFirm streamlines your workflow with a intuitive web interface and powerful backend.
-
-Perfect for researchers, data scientists, and ML engineers handling large image datasets—get high-quality annotations in minutes, not hours!
-
-## Why VisioFirm?
-
-VisioFirm is majoraly focused on AI-model integration easiness for fast CV tasks annotation.
-
-- **AI-Driven Pre-Annotation**: Automatically detect and segment objects using YOLO, SAM2, and Grounding DINO—saving up to 80% of manual effort.
-- **Multi-Task Support**: Handles classification, bounding boxes, oriented bounding boxes, and polygon segmentation and now even videos in one tool.
-- **Browser-Based Editing**: Interactive canvas for precise adjustments, with real-time SAM-powered segmentation in the browser.
-- **Offline-Friendly**: Models download automatically (or pre-fetch for offline use), with SQLite backend for local projects.
-- **Extensible & Open-Source**: Customize with your own ultralytics models or integrate into pipelines—contributions welcome!
-- **SAM2-base webgpu**: Insta-drawing of annotations via SAM2 with worker offloading and auto-annotation for faster computing!
-
-![Annotation Editing Demo](examples/visiofirmv1.gif) 
-
-## Features
-
-* **Semi-Automated Labeling**
-  Kickstart annotations with AI models like **YOLO (v5–v12)** for detection, **SAM2** for segmentation, **Grounding DINO** for zero-shot object grounding, and **CLIP** for automated classification.
-
-* **Flexible Annotation Types**
-
-  * Axis-aligned bounding boxes for standard detection.
-  * Oriented bounding boxes for rotated objects (e.g., aerial imagery).
-  * Polygon segmentation for precise boundaries.
-  * Image classification with automatic label suggestions.
-
-* **Video Annotation & Label Propagation**
-  Annotate videos with frame-to-frame consistency:
-
-  * **SmartPropagator** (SAM2-powered accurate propagation).
-  * **OpenCV trackers** (CSRT, KCF, Boosting, MIL, TLD, MedianFlow, MOSSE, GOTURN).
-  * **Interpolation** between annotated start/end frames.
-
-* **Cross-Domain Annotation**
-
-  * Use detection models to auto-generate segmentation masks.
-  * Use segmentation models to pre-label bounding boxes.
-
-* **Ultralytics Model Support**
-  Full support for **YOLOv12, v11, v10, v9, v8, v5**, plus **YOLOv8-world** for open-vocab pre-annotations (no GPU required).
-
-* **Interactive Frontend**
-  Draw, edit, and refine labels on a responsive canvas.
-
-  * **Click-to-segment** with browser-based SAM2.
-  * Hotkeys, undo/redo, and zoom for efficient annotation.
-
-* **Project Management**
-  Organize datasets with SQLite-backed projects.
-
-  * Multi-class support.
-  * Import/export with minimal setup.
-
-* **Export Formats**
-  Export annotations to **YOLO, COCO, or custom formats** for seamless training.
-
-* **Performance Optimizations**
-
-  * GPU memory management for efficient model loading/unloading.
-  * Cluster overlapping detections, simplify contours, and filter by confidence.
-  * Multi-threaded uploading and optimized image import.
-
-* **Cloud/SSH Integration**
-  Download images from cloud storage or SSH servers, save annotations remotely, and manage large-scale projects.
-
-* **Backend Migration to FastAPI**
-  Faster response times, async support, and smoother UI performance.
-
-* **VisioFirm Python API**
-  Integrate annotation workflows into custom scripts and ML pipelines.
-
-## DEMOs
-
-Detection based on pre-trained/zeroshot models:
-
-![Annotation Editing Demo](examples/AIpreannotator-demo.gif)
-
-Video Segmentation using Smart Propagator:
-
-https://github.com/user-attachments/assets/c5caa227-a9bb-4ff3-a11a-688067fb58ae
-
-## Installation
-
-VisioFirm was tested with `Python 3.10+`.
+![VisioFirm in 25 seconds: drawing a box, AI proposals, one-click segmentation, and a 3D box from a single photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/overview.webp)
 
 > [!NOTE]
-> VisioFirm 1.4 keeps everything in **one database** instead of a file per
-> project. The first start after upgrading imports your existing projects and
-> accounts automatically — annotations, reviews and API keys come across, and
-> the old files are kept alongside as `*.imported` rather than deleted. Nothing
-> to delete or rename by hand.
+> **New in 1.4**
+> * **3D bounding boxes from ordinary photos.** MoGe-2 estimates metric depth,
+>   one click fits a box in metres, and the point cloud can be orbited and
+>   annotated. Boxes turn on all three axes and export to KITTI and nuScenes.
+> * **One-click segmentation on the server** with SAM 2.1: better outlines than
+>   the old in-browser model, with no download in the browser. The model is
+>   unloaded when no editor is open.
+> * **A wider model catalogue**: every YOLO26 variant, YOLOE and YOLO-World for
+>   open-vocabulary prompts, Grounding DINO, and your own Ultralytics weights.
+>   Oriented-box models keep their angles.
+> * **One database instead of a file per project.** The first start after
+>   upgrading imports existing projects and accounts automatically (annotations,
+>   reviews and API keys included) and keeps the old files as `*.imported`.
+> * **Workspaces** for teams, a REST API with an OpenAPI schema, and a Python SDK.
+
+## What it does
+
+- **Every common annotation type**: bounding boxes, oriented boxes, polygons and
+  classification, on images and on video, in one editor.
+- **AI pre-annotation**: run a detector over the whole project and get
+  proposals, not finished work. A confidence slider decides what you see, and
+  *Blind Trust* accepts everything above a threshold in one go.
+- **One-click segmentation**: click an object and SAM 2.1 returns its outline as
+  an editable polygon.
+- **3D bounding boxes from a single photograph**: depth per pixel in metres, a
+  box fitted from one click, a point cloud to check it in.
+- **Video**: annotate one frame and let a tracker carry the boxes through the
+  clip (OpenCV trackers, interpolation between keyframes, or SAM 2 propagation).
+- **Exports** to COCO, YOLO, Pascal VOC, CSV, masks, MOT, KITTI and nuScenes,
+  with train / validation / test splits.
+- **Built for teams too**: workspaces with owner, editor and viewer roles,
+  SQLite or PostgreSQL, and a job queue for separate model workers.
+
+## See it work
+
+**AI pre-annotation**: open-vocabulary or pretrained models propose, you decide.
+
+![AI pre-annotation: running a model across the project, filtering by confidence, and accepting with Blind Trust](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/pre-annotation.webp)
+
+**One-click segmentation**: one click, an editable polygon.
+
+![One-click segmentation: clicking an object returns its outline as a polygon](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/one-click.webp)
+
+**3D bounding boxes**: depth from a single photo, a metric box from one click,
+and a point cloud to orbit.
+
+![3D annotation: depth estimation, one click to a 3D box, rotating it, and the point cloud](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/three-d.webp)
+
+**Video tracking**: annotate one frame, track the rest.
+
+![Video annotation: drawing on one frame and letting a tracker label the rest of the clip](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/tracking.webp)
+
+The full-length tutorials, with captions you can switch off, are in
+[docs/videos.md](docs/videos.md).
+
+## Install
+
+VisioFirm needs Python 3.11 or newer.
 
 ```bash
-pip install -U visiofirm
+pip install -U 'visiofirm[all]'   # the app plus the model stack (torch, ultralytics, transformers)
+pip install -U visiofirm          # the app alone: API, UI and storage, no models
 ```
 
-For development or editable install (from a cloned repo):
+The app alone is about 120 MB of dependencies; the model stack about 1.9 GB.
+Install the light one on a server that only serves annotation work, and
+`visiofirm[inference]` wherever models run.
+
+| Extra | Adds | For |
+|---|---|---|
+| `inference` | torch, ultralytics, transformers | pre-annotation, segmentation, tracking, depth |
+| `postgres` | psycopg | PostgreSQL instead of the default SQLite file |
+| `queue` | redis | spreading jobs across `visiofirm worker` processes |
+| `plots` | matplotlib | the plotting helpers in the Python SDK |
+| `all` | all of the above | a workstation |
+
+From a clone, for development:
 
 ```bash
 git clone https://github.com/OschAI/VisioFirm.git
 cd VisioFirm
-pip install -e .
+pip install -e '.[all,dev]'
 ```
- 
-### Running on PostgreSQL
 
-A laptop install needs nothing: VisioFirm keeps one SQLite file in its cache
-directory. Point it at PostgreSQL once more than one instance shares the data,
-since SQLite's file locking does not survive that:
+## Quick start
+
+```bash
+visiofirm
+```
+
+The first run asks where to listen, where to keep data and which device to run
+models on, and offers to create your first account. Then it opens
+`http://localhost:8000`.
+
+1. **Create a project**: pick its type (box, oriented box, polygon,
+   classification, video or 3D) and its classes.
+2. **Upload** images, a folder, a video, or an archive. COCO or YOLO labels in
+   an archive are imported with the images.
+3. **Pre-annotate**: choose an open-vocabulary, pretrained or custom model and
+   run it across the project.
+4. **Correct** in the editor. Press <kbd>?</kbd> for the keyboard map.
+5. **Export** the dataset in the format your training code expects.
+
+## Command line
+
+```bash
+visiofirm                         # start the server (same as `visiofirm serve`)
+visiofirm doctor                  # what is installed, which device, what is reachable
+visiofirm users list|add|passwd|api-key
+visiofirm workspaces ...          # shared workspaces and their members
+visiofirm worker                  # run queued model jobs in a separate process
+```
+
+Passwords are stored as bcrypt hashes and cannot be recovered;
+`visiofirm users passwd <user>` sets a new one. See [docs/cli.md](docs/cli.md).
+
+## Python SDK and REST API
+
+```python
+from visiofirm import Client
+
+vf = Client("http://localhost:8000", api_key="...")   # key from your profile page
+```
+
+The client covers projects, uploads, annotations and pre-annotation jobs, and
+`VFExporter` writes any export format from a script; see
+[docs/python-sdk.md](docs/python-sdk.md). Every endpoint is in the OpenAPI
+schema, browsable at `/api/v1/docs` on a running server, and in
+[docs/api/](docs/api/index.md).
+
+## Running it for a team
+
+A laptop install needs nothing more. When several instances share the data,
+use PostgreSQL:
 
 ```bash
 pip install -U 'visiofirm[postgres]'
@@ -149,83 +157,53 @@ export VISIOFIRM_DATABASE_URL='postgresql+psycopg://visiofirm:secret@localhost/v
 visiofirm serve
 ```
 
-The schema is created and upgraded on startup; there is no migration command to
-run. `docker compose --profile postgres up` brings up a server configured this
-way.
+The schema is created and upgraded on startup. `docker compose --profile
+postgres up` brings up a server configured this way. Deployment behind nginx,
+scaling workers and upgrading are covered in [docs/deployment/](docs/deployment/index.md).
 
-## Quick Start
+## Documentation
 
-Launch VisioFirm with a single command—it auto-starts a local web server and opens in your browser.
+| You want to | Read |
+|---|---|
+| Watch rather than read | [Video tutorials](docs/videos.md) |
+| Annotate something today | [Getting started](docs/getting-started.md) |
+| Let a model do the first pass | [AI pre-annotation](docs/guides/pre-annotation.md) |
+| Annotate video | [Video](docs/guides/video.md) |
+| Annotate in 3D from a single photo | [3D bounding boxes](docs/guides/three-d.md) |
+| Get the data out | [Exporting](docs/guides/exporting.md) |
+| Drive it from a script | [Python SDK](docs/python-sdk.md) · [REST API](docs/api/index.md) |
+| Run it for a team | [Deployment](docs/deployment/index.md) |
+| Change the code | [Architecture](docs/architecture.md) · [Contributing](docs/contributing.md) |
 
-```bash
-visiofirm
-```
+## Community and support
 
-1. Create a new project and upload images.
-2. Define classes (e.g., "car", "person").
-3. For easy-to-detect object run AI pre-annotation (select model: YOLO, Grounding DINO).
-4. Refine labels in the interactive editor.
-5. Export your annotated dataset.
+- **Issues**: report bugs or request features [here](https://github.com/OschAI/VisioFirm/issues).
+- **Security**: see [SECURITY.md](SECURITY.md).
 
-The VisioFirm app uses cache directories to store settings locally.
+## Roadmap
 
-### User administration CLI
-
-A small command-line tool for managing local users:
-
-```bash
-visiofirm users                            # list all users
-visiofirm <username|email> set-pswd <pw>   # reset a user's password
-```
-
-Projects belong to a **workspace**. Signing in creates your own private one, so
-a single annotator never meets the concept; to work with other people on the
-same server, create a shared workspace from your profile page and invite them
-as `owner`, `editor` or `viewer`. `SECURITY.md` has the full permission table.
-
-Passwords are stored as bcrypt hashes, so they cannot be recovered in plaintext — `set-pswd` is the way to restore access.
-
-## Usage
-
-### Pre-Annotation with AI
-
-VisioFirm uses advanced models for initial labels:
-
-- **YOLO**: All ultralytics based YOLO model are now compatible and can be used.
-- **SAM2**: Precise segmentation use in image annotation and video propagation
-- **Grounding DINO**: Zero-shot detection via text prompts.
-
-## Community & Support
-
-- **Issues**: Report bugs or request features [here](https://github.com/OschAI/VisioFirm/issues).
-- **Discord**: Coming soon—star the repo for updates!
-- **Roadmap**: Multi-user support, custom model integration.
+- Object storage for media, so replicas need no shared volume.
+- More ML frameworks for pre-annotation (mmdetection, detectron2).
+- 3D boxes from lidar or stereo, alongside the single-photo depth model.
 
 ## License
 
-Apache 2.0 - See [LICENSE](LICENSE) for details.
+Apache 2.0. See [LICENSE](LICENSE).
 
-This project uses third-party software and models:
+VisioFirm uses third-party software and models under their own licences:
 
-- Ultralytics YOLO  
-  https://github.com/ultralytics/ultralytics  
-  License: AGPL-3.0  
-
-- SAM2 (Segment Anything Model v2)  
-  https://github.com/facebookresearch/sam2  
-  Licenses: Apache 2.0 and BSD 3-Clause  
-
-- GroundingDINO  
-  https://github.com/IDEA-Research/GroundingDINO  
-  License: Apache 2.0
-
----
-
-Built by [Safouane El Ghazouali](https://github.com/safouaneelg) for the research community. Star the repo if it helps your workflow! 🚀
+| Project | Used for | Licence |
+|---|---|---|
+| [Ultralytics](https://github.com/ultralytics/ultralytics) | YOLO, YOLOE, YOLO-World, SAM 2.1 runtime | AGPL-3.0 |
+| [SAM 2](https://github.com/facebookresearch/sam2) | one-click segmentation, video propagation | Apache 2.0 and BSD 3-Clause |
+| [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO) | open-vocabulary detection | Apache 2.0 |
+| [OpenAI CLIP](https://github.com/openai/CLIP) | classification proposals | MIT |
+| [MoGe](https://github.com/microsoft/MoGe) | monocular depth for 3D (vendored code) | MIT; weights per their model card |
+| [EfficientSAM3](https://github.com/SimonZeng7108/efficientsam3) (optional) | alternative segmenter | SAM License |
 
 ## Citation
 
-```
+```bibtex
 @misc{ghazouali2025visiofirm,
     title={VisioFirm: Cross-Platform AI-assisted Annotation Tool for Computer Vision},
     author={Safouane El Ghazouali and Umberto Michelucci},
@@ -236,19 +214,5 @@ Built by [Safouane El Ghazouali](https://github.com/safouaneelg) for the researc
 }
 ```
 
-## Roadmap
-
-**Next**:
-
-- Discord community
-- Paper detailing the implementation and the AI pre-annotation pipeline
-- Object-storage backend for media, so replicas need no shared volume
-
-**Later**:
-
-- Support for more ML frameworks (mmdetection, detectron2)
-- 6-DoF 3D annotation from lidar or stereo, rather than yaw-only monocular
-
-Shipped since this list was written: documentation (see [docs/](docs/)),
-classification projects, video annotation and tracking, 3D bounding boxes,
-PostgreSQL, and shared workspaces.
+Built by [Safouane El Ghazouali](https://github.com/safouaneelg). If it helps
+your workflow, a star helps others find it.

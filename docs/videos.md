@@ -1,8 +1,9 @@
 # Video tutorials
 
-Five short screencasts covering a dataset from nothing to labelled. They are
-webm, a minute or so each, and have no soundtrack — the captions carry the
-narration, so they work with the sound off. Watched in order they are a
+Six short screencasts covering a dataset from nothing to labelled. They are
+webm, a minute or so each, and have no soundtrack. The narration is in
+captions, a separate WebVTT file beside each video (`<name>.vtt`), so it can be
+turned off rather than being burned into the picture. Watched in order they are a
 single tutorial; the last one ends on the keyboard and mouse reference.
 
 They are produced by a script rather than recorded by hand
@@ -10,7 +11,7 @@ They are produced by a script rather than recorded by hand
 so they can be regenerated whenever the interface changes instead of slowly
 going stale. The boxes drawn in them are not placed by eye either: the images
 come from a COCO sample, and the recorder drives the mouse from COCO's own
-ground-truth boxes, so every annotation lands on a real object.
+ground-truth boxes and outlines, so every annotation lands on a real object.
 
 ## 1. Creating a project
 
@@ -20,7 +21,8 @@ afterwards, which is the one decision worth slowing down for; see
 [Concepts](concepts.md#projects).
 
 <video src="videos/create.webm" poster="videos/create.jpg" controls
-       width="100%" playsinline preload="none"></video>
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="videos/create.vtt" srclang="en" label="English" default></video>
 
 ## 2. Annotating by hand
 
@@ -29,7 +31,8 @@ undoing, saving, and moving through the set. Covered in writing in
 [Annotating](guides/annotating.md).
 
 <video src="videos/annotate.webm" poster="videos/annotate.jpg" controls
-       width="100%" playsinline preload="none"></video>
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="videos/annotate.vtt" srclang="en" label="English" default></video>
 
 ## 3. Annotating with AI
 
@@ -39,23 +42,36 @@ in one go with Blind Trust, and correct what is left. Covered in writing in
 [Pre-annotation](guides/pre-annotation.md).
 
 <video src="videos/assist.webm" poster="videos/assist.jpg" controls
-       width="100%" playsinline preload="none"></video>
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="videos/assist.vtt" srclang="en" label="English" default></video>
 
 ## 4. One-click segmentation
 
-A polygon from a single click, with the segmenter running in your browser
-rather than on the server.
+A polygon from a single click, segmented on the server. Covered in writing in
+[Annotating](guides/annotating.md#one-click-annotation).
 
 <video src="videos/segment.webm" poster="videos/segment.jpg" controls
-       width="100%" playsinline preload="none"></video>
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="videos/segment.vtt" srclang="en" label="English" default></video>
 
-## 5. Video and tracking
+## 5. Annotating in 3D
+
+Depth from one photograph, a one-click 3D box in metres, turning it, and the
+point cloud you can orbit. Covered in writing in
+[3D bounding boxes](guides/three-d.md).
+
+<video src="videos/threeD.webm" poster="videos/threeD.jpg" controls
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="videos/threeD.vtt" srclang="en" label="English" default></video>
+
+## 6. Video and tracking
 
 Clips come in as frames with a timeline. Annotate one, then let a tracker
 carry the boxes through the rest. Ends with the shortcut reference.
 
 <video src="videos/video.webm" poster="videos/video.jpg" controls
-       width="100%" playsinline preload="none"></video>
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="videos/video.vtt" srclang="en" label="English" default></video>
 
 ## Re-recording them
 

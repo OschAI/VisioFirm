@@ -15,19 +15,23 @@ import {
 } from './globals.js';
 import { toCanvasCoords } from './annotationCore.js';
 import { getResolvedAnnotationStyle } from './annotationStyles.js';
+import { hexToRgb, hexToRgba } from './color.js';
+import type { Annotation, Point } from './types.js';
+
+type AnnotationStyle = ReturnType<typeof getResolvedAnnotationStyle>;
 import { EDGES, corners, handles, project } from './camera3d.js';
 
-let hoveredAnnotation = null;
+let hoveredAnnotation: Annotation | null = null;
 let dashOffset = 0;
 let neonOffset = 0;
 let lastTimestamp = 0;
 let neonPhase = 0;
 
-export function setHoveredAnnotation(annotation) {
+export function setHoveredAnnotation(annotation: Annotation | null): void {
     hoveredAnnotation = annotation;
 }
 
-function animateCanvasEffects(timestamp) {
+function animateCanvasEffects(timestamp: number): void {
     if (!lastTimestamp) lastTimestamp = timestamp;
     const delta = timestamp - lastTimestamp;
     dashOffset = (dashOffset + delta * 0.05) % 40;
@@ -122,7 +126,7 @@ function drawAnnotations() {
  * camera has arrived -- without it there is no way to know where the corners
  * land, and guessing would put the box somewhere confidently wrong.
  */
-function drawBox3DAnnotation(anno) {
+function drawBox3DAnnotation(anno: Annotation): void {
     const flat = corners(anno.box3d).map(project);
     if (flat.some(point => point === null)) return;
 
@@ -154,17 +158,37 @@ function drawBox3DAnnotation(anno) {
     }
     ctx.stroke();
 
-    if (style.renderMode === 'fill' || style.renderMode === 'outline_fill') {
-        ctx.globalAlpha = 0.18;
-        ctx.fillStyle = style.fillColor;
+    if (style.renderMode !== 'outline') fillBox3DFaces(screen, style.fillColor);
+
+    if (anno === selectedAnnotation) drawBox3DHandles(anno, screen, style);
+    ctx.restore();
+}
+
+/** The six faces, as corner indices into `corners()`: bottom, top, then sides. */
+const FACES: ReadonlyArray<readonly number[]> = [
+    [0, 1, 2, 3], [4, 5, 6, 7],
+    [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7],
+];
+
+/**
+ * Wash every face in the class's fill colour, under the edges.
+ *
+ * Each face at a fraction of the fill opacity, so where faces overlap the
+ * box reads deeper, the way a tinted glass box would -- one flat hull would
+ * look like a 2D patch. The colour already carries the style's opacity.
+ */
+function fillBox3DFaces(screen: Point[], fillColor: string): void {
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = fillColor;
+    for (const face of FACES) {
         ctx.beginPath();
-        ctx.moveTo(screen[0].x, screen[0].y);
-        for (const index of [1, 2, 3]) ctx.lineTo(screen[index].x, screen[index].y);
+        ctx.moveTo(screen[face[0]].x, screen[face[0]].y);
+        for (const index of face.slice(1)) ctx.lineTo(screen[index].x, screen[index].y);
         ctx.closePath();
         ctx.fill();
     }
-
-    if (anno === selectedAnnotation) drawBox3DHandles(anno, screen, style);
     ctx.restore();
 }
 
@@ -182,7 +206,7 @@ const HANDLE_TURN_COLOUR = '#f59e0b';
  * along any of three axes, so a drag on it has no single meaning. The face
  * handles each move along one axis, and the ring above turns it.
  */
-function drawBox3DHandles(anno, screen, style) {
+function drawBox3DHandles(anno: Annotation, screen: Point[], style: AnnotationStyle): void {
     // Marching ants round the near face -- the same animation the predictions
     // use, so "this one is live" reads the same way everywhere.
     ctx.save();
@@ -233,35 +257,18 @@ function drawBox3DHandles(anno, screen, style) {
     ctx.restore();
 }
 
-function hexToRgb(hex) {
-    const safeHex = `${hex}`.trim().slice(0, 7);
-    const normalized = safeHex.startsWith('#') ? safeHex.slice(1) : safeHex;
-    if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
-        return { r: 37, g: 99, b: 235 };
-    }
-    return {
-        r: parseInt(normalized.slice(0, 2), 16),
-        g: parseInt(normalized.slice(2, 4), 16),
-        b: parseInt(normalized.slice(4, 6), 16),
-    };
-}
-
-function mixWithWhite(hex, ratio = 0.5) {
+/** ``hex`` blended ``ratio`` of the way to white. */
+function mixWithWhite(hex: string, ratio: number, alpha = 1): string {
     const { r, g, b } = hexToRgb(hex);
-    const blend = value => Math.round(value + (255 - value) * ratio);
-    return `rgb(${blend(r)}, ${blend(g)}, ${blend(b)})`;
+    const blend = (value: number) => Math.round(value + (255 - value) * ratio);
+    return `rgba(${blend(r)}, ${blend(g)}, ${blend(b)}, ${alpha})`;
 }
 
-function alphaColor(hex, alpha = 1) {
-    const { r, g, b } = hexToRgb(hex);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function clamp(value, min, max) {
+function clamp(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value));
 }
 
-function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
+function strokeCurrentPath(style: AnnotationStyle, { selected = false, perimeter = 0 } = {}): void {
     const baseWidth = style.strokeWidth;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -273,15 +280,16 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
     if (!selected) return;
 
     const glowStrength = 0.55 + 0.45 * Math.sin(neonPhase);
-    const haloColor = alphaColor(style.strokeColor, 0.3 + glowStrength * 0.2);
-    const neonColor = mixWithWhite(style.strokeColor, 0.58 + glowStrength * 0.12);
+    const haloColor = hexToRgba(style.strokeColor, 0.3 + glowStrength * 0.2);
+    const neonRatio = 0.58 + glowStrength * 0.12;
+    const neonColor = mixWithWhite(style.strokeColor, neonRatio);
     const neonCore = mixWithWhite(style.strokeColor, 0.82);
 
     ctx.save();
     ctx.shadowColor = haloColor;
     ctx.shadowBlur = 10 + glowStrength * 18;
     ctx.lineWidth = baseWidth + 1.5 + glowStrength * 2;
-    ctx.strokeStyle = alphaColor(style.strokeColor, 0.75);
+    ctx.strokeStyle = hexToRgba(style.strokeColor, 0.75);
     ctx.stroke();
     ctx.restore();
 
@@ -297,10 +305,10 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.setLineDash([segmentLength, gapLength]);
         ctx.lineDashOffset = offset;
-        ctx.shadowColor = alphaColor(neonColor, 1);
+        ctx.shadowColor = neonColor;
         ctx.shadowBlur = 24 + glowStrength * 22;
         ctx.lineWidth = baseWidth + 4 + glowStrength * 2;
-        ctx.strokeStyle = alphaColor(neonColor, 0.98);
+        ctx.strokeStyle = mixWithWhite(style.strokeColor, neonRatio, 0.98);
         ctx.stroke();
         ctx.restore();
 
@@ -308,10 +316,10 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.setLineDash([segmentLength * 0.72, Math.max(1, perimeter - segmentLength * 0.72)]);
         ctx.lineDashOffset = offset - segmentLength * 0.08;
-        ctx.shadowColor = alphaColor(neonCore, 1);
+        ctx.shadowColor = neonCore;
         ctx.shadowBlur = 14 + glowStrength * 14;
         ctx.lineWidth = baseWidth + 2 + glowStrength;
-        ctx.strokeStyle = alphaColor(neonCore, 1);
+        ctx.strokeStyle = neonCore;
         ctx.stroke();
         ctx.restore();
 
@@ -328,7 +336,7 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
     });
 }
 
-function drawRectAnnotation(anno) {
+function drawRectAnnotation(anno: Annotation): void {
     ctx.save();
     const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
     const centerX = anno.x + anno.width / 2;
@@ -356,7 +364,7 @@ function drawRectAnnotation(anno) {
     ctx.restore();
 }
 
-function drawPolygonAnnotation(anno) {
+function drawPolygonAnnotation(anno: Annotation): void {
     if (!anno.points || anno.points.length < 1) return;
     ctx.save();
     const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
@@ -401,7 +409,7 @@ function drawPolygonAnnotation(anno) {
     ctx.restore();
 }
 
-function drawTooltip(anno) {
+function drawTooltip(anno: Annotation): void {
     ctx.save();
     let x, y;
     if (anno.type === 'rect' || anno.type === 'obbox') {
@@ -435,7 +443,7 @@ function drawTooltip(anno) {
     ctx.restore();
 }
 
-function drawSelectionHandles(anno) {
+function drawSelectionHandles(anno: Annotation): void {
     const shakerRadius = 2;
     const selectedHandleRadius = 14;
     if (anno.type === 'rect' || anno.type === 'obbox') {

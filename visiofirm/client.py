@@ -217,7 +217,7 @@ class Project:
         model: str = "tiny",
         device: str = "auto",
         box_threshold: float = 0.2,
-        segmenter: str = "sam2",
+        segmenter: str = "auto",
     ) -> Job:
         """Queue AI pre-annotation and return the job handle."""
         started = self.client.request(

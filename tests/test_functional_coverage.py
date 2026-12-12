@@ -323,3 +323,24 @@ def test_accept_predictions(api, project):
 
 def test_project_can_be_deleted(api, project):
     assert api.delete(f"/projects/{project}").status_code == 204
+
+
+def test_a_password_cannot_be_changed_without_the_current_one(pages):
+    """The form once set any account's password from its name alone."""
+    from visiofirm.models.user import create_user, get_user_by_username
+    from visiofirm.passwords import verify_password
+
+    create_user("Reset", "Target", "resettarget", "resettarget@test.local", "original-pw", "acme")
+
+    def change(current: str):
+        return pages.post("/auth/reset_password", follow_redirects=False, data={
+            "identifier": "resettarget", "current_password": current,
+            "password": "taken-over", "password_confirm": "taken-over"})
+
+    refused = change("a guess")
+    assert refused.status_code == 303 and "flash=error" in refused.headers["location"]
+    assert verify_password("original-pw", get_user_by_username("resettarget").password_hash)
+
+    accepted = change("original-pw")
+    assert "flash=success" in accepted.headers["location"]
+    assert verify_password("taken-over", get_user_by_username("resettarget").password_hash)

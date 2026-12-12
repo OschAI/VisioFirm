@@ -33,22 +33,13 @@ export function switchToAnnotationView(imgElement = null) {
             index = 0; // Fallback to first
         }
     }
-    const allThumbnails = document.querySelectorAll('#annotation-view .thumbnail-row img'); // Fresh query for current order
-    const targetImg = allThumbnails[index];
-    if (targetImg) {
-        // Ensure src is set (redundant after force-load, but safe)
-        if (!targetImg.src) {
-            targetImg.src = targetImg.dataset.src;
-        }
-        selectImage(targetImg, index);
-    }
-    else if (allThumbnails.length > 0) {
-        // Fallback for button click or invalid index
-        const firstImg = allThumbnails[0];
-        if (!firstImg.src) {
-            firstImg.src = firstImg.dataset.src;
-        }
-        selectImage(firstImg, 0);
+    const allThumbnails = document.querySelectorAll('#annotation-view .thumbnail-row img');
+    const position = allThumbnails[index] ? index : 0;
+    const target = allThumbnails[position];
+    if (target) {
+        if (!target.src)
+            target.src = target.dataset.src;
+        selectImage(target, position);
     }
     else {
         console.error('No thumbnails available in annotation view');

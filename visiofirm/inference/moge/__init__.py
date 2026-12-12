@@ -31,10 +31,20 @@ logger = logging.getLogger(__name__)
 # The checkpoint each catalogue entry resolves to. MoGe publishes the small and
 # base sizes only in their "-normal" form; the extra normal head is a few
 # megabytes and VisioFirm simply does not read it.
+#
+# Microsoft moved the checkpoints from the author's account to its own in
+# December 2026 and emptied the old repos, which broke every fresh install.
+# The files are byte-identical (same LFS sha256), so a copy downloaded from
+# the old repo is still good: LEGACY_REPOSITORIES is where to look for one.
 REPOSITORIES = {
-    "moge-2-vits": "Ruicheng/moge-2-vits-normal",
-    "moge-2-vitb": "Ruicheng/moge-2-vitb-normal",
-    "moge-2-vitl": "Ruicheng/moge-2-vitl",
+    "moge-2-vits": "microsoft/moge-2-vits-normal",
+    "moge-2-vitb": "microsoft/moge-2-vitb-normal",
+    "moge-2-vitl": "microsoft/moge-2-vitl",
+}
+LEGACY_REPOSITORIES = {
+    "microsoft/moge-2-vits-normal": "Ruicheng/moge-2-vits-normal",
+    "microsoft/moge-2-vitb-normal": "Ruicheng/moge-2-vitb-normal",
+    "microsoft/moge-2-vitl": "Ruicheng/moge-2-vitl",
 }
 
 
@@ -65,7 +75,32 @@ def _load(repo: str, device: str) -> MoGeModel:
     from visiofirm.inference.moge.vendor.model.v2 import MoGeModel
 
     logger.info("Loading %s onto %s", repo, device)
-    return MoGeModel.from_pretrained(repo, cache_dir=str(_cache_dir())).to(device).eval()
+    return _from_hub(MoGeModel, repo).to(device).eval()
+
+
+def _from_hub(model_class: type[MoGeModel], repo: str) -> MoGeModel:
+    """Load a checkpoint from disk if it is there, and download it if not.
+
+    The disk first, under the current name or the one it was published under
+    before: the weights did not change when the repos moved from ``Ruicheng``
+    to ``microsoft`` (same file, same sha256), so a copy fetched under the old
+    name is the model. Asking the Hub first would re-download 1.3 GB under the
+    new name, and the Hub checks the remote before it looks locally, so a
+    weight file sitting on disk would not help when it is unreachable either.
+    """
+    cache = str(_cache_dir())
+    for candidate in (repo, LEGACY_REPOSITORIES.get(repo)):
+        if candidate is None:
+            continue
+        try:
+            model = model_class.from_pretrained(candidate, cache_dir=cache, local_files_only=True)
+        except Exception:
+            continue
+        if candidate != repo:
+            logger.info("Using %s, the same weights as %s, already on disk", candidate, repo)
+        return model
+    logger.info("Downloading %s", repo)
+    return model_class.from_pretrained(repo, cache_dir=cache)
 
 
 def estimate(image: np.ndarray, *, name: str, device: str) -> Prediction:

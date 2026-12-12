@@ -1,16 +1,29 @@
 import { uploadFiles } from './chunkedUpload.js';
 import { api } from './api.js';
+import type { UploadProgress } from './types.js';
 
-// Store upload state
-let storedUploadId = null;
+/** The upload the dialog last completed, to create or extend a project with. */
+let storedUploadId: string | null = null;
 
-// Helper to read all directory entries, handling pagination
-async function readAllDirectoryEntries(directoryReader) {
-    const entries = [];
+function isFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
+    return entry.isFile;
+}
+
+function isDirectoryEntry(entry: FileSystemEntry): entry is FileSystemDirectoryEntry {
+    return entry.isDirectory;
+}
+
+function readFile(entry: FileSystemFileEntry): Promise<File> {
+    return new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+}
+
+/** Every entry of a directory: `readEntries` answers in batches until it answers empty. */
+async function readAllDirectoryEntries(directoryReader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
+    const entries: FileSystemEntry[] = [];
     try {
-        while (true) {
-            const batch: unknown[] = await new Promise<unknown[]>((resolve, reject) => 
-                directoryReader.readEntries(resolve as (entries: unknown[]) => void, reject)
+        for (;;) {
+            const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+                directoryReader.readEntries(resolve, reject)
             );
             if (batch.length === 0) break;
             entries.push(...batch);
@@ -21,23 +34,24 @@ async function readAllDirectoryEntries(directoryReader) {
     return entries;
 }
 
-// Process directory recursively, preserving full path
-async function processDirectoryEntry(directoryEntry, basePath = '', fileList = []) {
+/** Walk a dropped entry recursively, keeping each file's path inside the drop. */
+async function processDirectoryEntry(
+    directoryEntry: FileSystemEntry,
+    basePath = '',
+    fileList: File[] = [],
+): Promise<File[]> {
     const currentPath = basePath ? `${basePath}/${directoryEntry.name}` : directoryEntry.name;
     try {
-        if (directoryEntry.isFile) {
-            const file = await new Promise((resolve, reject) => 
-                directoryEntry.file(resolve, reject)
-            );
+        if (isFileEntry(directoryEntry)) {
+            const file = await readFile(directoryEntry);
             // Assign webkitRelativePath to preserve folder structure
             Object.defineProperty(file, 'webkitRelativePath', {
                 value: currentPath,
                 writable: false
             });
             fileList.push(file);
-        } else if (directoryEntry.isDirectory) {
-            const directoryReader = directoryEntry.createReader();
-            const entries = await readAllDirectoryEntries(directoryReader);
+        } else if (isDirectoryEntry(directoryEntry)) {
+            const entries = await readAllDirectoryEntries(directoryEntry.createReader());
             for (const entry of entries) {
                 await processDirectoryEntry(entry, currentPath, fileList);
             }
@@ -55,6 +69,12 @@ function requireIcon(dropZone: HTMLElement): HTMLElement {
     return icon;
 }
 
+/** The dialog's file picker. Callers look it up by id, which only promises an HTMLElement. */
+function requireFileInput(element: HTMLElement): HTMLInputElement {
+    if (!(element instanceof HTMLInputElement)) throw new Error('Expected the file <input>');
+    return element;
+}
+
 // Collect all files from DataTransfer, handling files and directories
 async function getAllFilesFromTransfer(dataTransfer: DataTransfer): Promise<File[]> {
     const files: File[] = [];
@@ -64,14 +84,10 @@ async function getAllFilesFromTransfer(dataTransfer: DataTransfer): Promise<File
         if (item.kind !== 'file') return;
         const entry = item.webkitGetAsEntry?.();
         try {
-            if (entry?.isFile) {
-                const file = await new Promise<File>((resolve, reject) =>
-                    (entry as FileSystemFileEntry).file(resolve, reject)
-                );
-                files.push(file);
-            } else if (entry?.isDirectory) {
-                const dirFiles = await processDirectoryEntry(entry as FileSystemDirectoryEntry);
-                files.push(...dirFiles);
+            if (entry && isFileEntry(entry)) {
+                files.push(await readFile(entry));
+            } else if (entry && isDirectoryEntry(entry)) {
+                files.push(...await processDirectoryEntry(entry));
             } else {
                 const file = item.getAsFile();
                 if (file) files.push(file);
@@ -90,13 +106,18 @@ async function getAllFilesFromTransfer(dataTransfer: DataTransfer): Promise<File
 }
 
 // Display file list, including images, archives, and annotations
-export function showFileList(files, listElement, dropIcon, compressMsg) {
+export function showFileList(
+    files: File[],
+    listElement: HTMLElement,
+    dropIcon: HTMLElement | null,
+    compressMsg: HTMLElement,
+): void {
     const VALID_EXT = ['.webp', '.jpg', '.jpeg', '.png', '.avif'];
     const COMPRESSED_EXT = ['.zip', '.tar', '.rar'];
     const ANNOTATION_EXT = ['.txt', '.json', '.yaml'];
 
     listElement.innerHTML = '';
-    const hasCompressed = files.some(file => 
+    const hasCompressed = files.some(file =>
         COMPRESSED_EXT.some(ext => file.name.toLowerCase().endsWith(ext))
     );
 
@@ -122,8 +143,18 @@ export function showFileList(files, listElement, dropIcon, compressMsg) {
 }
 
 // Initialize drop zone with comprehensive file handling
-export function initDropZone(dropZone, fileInput, fileList, dropIcon, compressMsg, progressContainer, submitBtn, isImportModal = false) {
-    const handleFiles = async (files) => {
+export function initDropZone(
+    dropZone: HTMLElement,
+    fileInputElement: HTMLElement,
+    fileList: HTMLElement,
+    dropIcon: HTMLElement | null,
+    compressMsg: HTMLElement,
+    progressContainer: HTMLElement,
+    submitBtn: HTMLElement | null,
+): void {
+    const fileInput = requireFileInput(fileInputElement);
+
+    const handleFiles = async (files: File[]) => {
         if (files.length === 0) {
             progressContainer.innerHTML = '<p class="error">No files selected</p>';
             return;
@@ -142,8 +173,6 @@ export function initDropZone(dropZone, fileInput, fileList, dropIcon, compressMs
         );
         showFileList(files, fileList, dropIcon, compressMsg);
     };
-
-    //dropZone.addEventListener('click', () => fileInput.click());
 
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
@@ -176,11 +205,22 @@ export function initDropZone(dropZone, fileInput, fileList, dropIcon, compressMs
 }
 
 // Initialize import modal with consistent behavior
-export function initImportModal(modal, form, dropZone, fileInput, fileList, closeBtn, compressMsg, progressContainer, submitBtn, enableDragDetection = false) {
-    const modalState = {
+export function initImportModal(
+    modal: HTMLElement,
+    _form: HTMLElement,
+    dropZone: HTMLElement,
+    fileInputElement: HTMLElement,
+    fileList: HTMLElement,
+    closeBtn: HTMLElement,
+    compressMsg: HTMLElement,
+    progressContainer: HTMLElement,
+    submitBtn: HTMLElement,
+    enableDragDetection = false,
+): { reset: () => void; getStoredUploadId: () => string | null } {
+    const fileInput = requireFileInput(fileInputElement);
+    const modalState: { openedByDrag: boolean; hasDroppedFiles: boolean; dragTimer?: number } = {
         openedByDrag: false,
         hasDroppedFiles: false,
-        dragTimer: null
     };
 
     initDropZone(
@@ -191,7 +231,6 @@ export function initImportModal(modal, form, dropZone, fileInput, fileList, clos
         compressMsg,
         progressContainer,
         submitBtn,
-        true
     );
 
     closeBtn.addEventListener('click', () => {
@@ -209,14 +248,14 @@ export function initImportModal(modal, form, dropZone, fileInput, fileList, clos
                     dropZone.classList.add('dragover');
                     modalState.openedByDrag = true;
                     modalState.hasDroppedFiles = false;
-                    submitBtn.disabled = true;
+                    submitBtn.toggleAttribute('disabled', true);
                 }
             }
         });
 
         document.addEventListener('dragleave', (e) => {
             if (e.relatedTarget === null && modalState.openedByDrag && !modalState.hasDroppedFiles) {
-                modalState.dragTimer = setTimeout(() => {
+                modalState.dragTimer = window.setTimeout(() => {
                     modal.style.display = 'none';
                     resetModalState();
                 }, 100);
@@ -236,7 +275,7 @@ export function initImportModal(modal, form, dropZone, fileInput, fileList, clos
         requireIcon(dropZone).classList.remove('loaded');
         compressMsg.style.display = 'none';
         progressContainer.innerHTML = '';
-        submitBtn.disabled = true;
+        submitBtn.toggleAttribute('disabled', true);
         modalState.openedByDrag = false;
         modalState.hasDroppedFiles = false;
         dropZone.classList.remove('dragover');
@@ -249,48 +288,51 @@ export function initImportModal(modal, form, dropZone, fileInput, fileList, clos
 }
 
 // Handle file uploads with progress tracking
-async function uploadFilesForProject(files, fileList, dropIcon, compressMsg, progressContainer, submitBtn) {
+async function uploadFilesForProject(
+    files: File[],
+    fileList: HTMLElement,
+    dropIcon: HTMLElement | null,
+    compressMsg: HTMLElement,
+    progressContainer: HTMLElement,
+    submitBtn: HTMLElement | null,
+): Promise<void> {
     if (files.length === 0) return;
 
     submitBtn?.setAttribute('disabled', 'true');
     createProgressBars(files, progressContainer);
 
-    try {
-        storedUploadId = await uploadFiles(files, updateProgress);
-
+    const hideFileList = () => {
         fileList.innerHTML = '';
         fileList.style.display = 'none';
         dropIcon?.classList.remove('loaded');
         compressMsg.style.display = 'none';
+    };
+
+    try {
+        storedUploadId = await uploadFiles(files, updateProgress);
+        hideFileList();
         progressContainer.innerHTML = '<p class="upload-success">Upload complete!</p>';
         submitBtn?.removeAttribute('disabled');
     } catch (error) {
         console.error('Upload failed:', error);
         progressContainer.innerHTML = '<p class="error">Upload failed. Please try again.</p>';
-        resetUploadState();
-    }
-
-    function updateProgress(fileProgress) {
-        fileProgress.forEach(({ uploaded, total }, fileName) => {
-            const progressElement = document.getElementById(`progress-${fileName.replace(/\W/g, '_')}`);
-            if (progressElement) {
-                progressElement.style.width = `${(uploaded / total) * 100}%`;
-            }
-        });
-    }
-
-    function resetUploadState() {
-        fileList.innerHTML = '';
-        fileList.style.display = 'none';
-        dropIcon?.classList.remove('loaded');
-        compressMsg.style.display = 'none';
+        hideFileList();
         storedUploadId = null;
         submitBtn?.setAttribute('disabled', 'true');
     }
 }
 
+function updateProgress(fileProgress: UploadProgress): void {
+    fileProgress.forEach(({ uploaded, total }, fileName) => {
+        const progressElement = document.getElementById(`progress-${fileName.replace(/\W/g, '_')}`);
+        if (progressElement) {
+            progressElement.style.width = `${(uploaded / total) * 100}%`;
+        }
+    });
+}
+
 // Create progress bars for uploaded files
-function createProgressBars(files, container) {
+function createProgressBars(files: File[], container: HTMLElement): void {
     container.innerHTML = files.map(file => `
         <div class="progress-container">
             <div class="file-progress">${file.webkitRelativePath || file.name}</div>
@@ -301,10 +343,10 @@ function createProgressBars(files, container) {
     `).join('');
 }
 
-export function getStoredUploadId() {
+export function getStoredUploadId(): string | null {
     return storedUploadId;
 }
 
-export function clearStoredData() {
+export function clearStoredData(): void {
     storedUploadId = null;
 }

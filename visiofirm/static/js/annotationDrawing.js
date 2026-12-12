@@ -1,6 +1,7 @@
 import { ctx, setupType, currentImage, viewport, annotations, confidenceThreshold, selectedAnnotation, selectedPointIndex, gridEnabled, gridSize, currentAnnotation, isDrawing, isAnnotationLabelHidden } from './globals.js';
 import { toCanvasCoords } from './annotationCore.js';
 import { getResolvedAnnotationStyle } from './annotationStyles.js';
+import { hexToRgb, hexToRgba } from './color.js';
 import { EDGES, corners, handles, project } from './camera3d.js';
 let hoveredAnnotation = null;
 let dashOffset = 0;
@@ -134,18 +135,37 @@ function drawBox3DAnnotation(anno) {
         ctx.lineTo(screen[to].x, screen[to].y);
     }
     ctx.stroke();
-    if (style.renderMode === 'fill' || style.renderMode === 'outline_fill') {
-        ctx.globalAlpha = 0.18;
-        ctx.fillStyle = style.fillColor;
+    if (style.renderMode !== 'outline')
+        fillBox3DFaces(screen, style.fillColor);
+    if (anno === selectedAnnotation)
+        drawBox3DHandles(anno, screen, style);
+    ctx.restore();
+}
+/** The six faces, as corner indices into `corners()`: bottom, top, then sides. */
+const FACES = [
+    [0, 1, 2, 3], [4, 5, 6, 7],
+    [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7],
+];
+/**
+ * Wash every face in the class's fill colour, under the edges.
+ *
+ * Each face at a fraction of the fill opacity, so where faces overlap the
+ * box reads deeper, the way a tinted glass box would -- one flat hull would
+ * look like a 2D patch. The colour already carries the style's opacity.
+ */
+function fillBox3DFaces(screen, fillColor) {
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = fillColor;
+    for (const face of FACES) {
         ctx.beginPath();
-        ctx.moveTo(screen[0].x, screen[0].y);
-        for (const index of [1, 2, 3])
+        ctx.moveTo(screen[face[0]].x, screen[face[0]].y);
+        for (const index of face.slice(1))
             ctx.lineTo(screen[index].x, screen[index].y);
         ctx.closePath();
         ctx.fill();
     }
-    if (anno === selectedAnnotation)
-        drawBox3DHandles(anno, screen, style);
     ctx.restore();
 }
 /** Radius of a face grab point, and of the corner markers, in canvas pixels. */
@@ -210,26 +230,11 @@ function drawBox3DHandles(anno, screen, style) {
     }
     ctx.restore();
 }
-function hexToRgb(hex) {
-    const safeHex = `${hex}`.trim().slice(0, 7);
-    const normalized = safeHex.startsWith('#') ? safeHex.slice(1) : safeHex;
-    if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
-        return { r: 37, g: 99, b: 235 };
-    }
-    return {
-        r: parseInt(normalized.slice(0, 2), 16),
-        g: parseInt(normalized.slice(2, 4), 16),
-        b: parseInt(normalized.slice(4, 6), 16),
-    };
-}
-function mixWithWhite(hex, ratio = 0.5) {
+/** ``hex`` blended ``ratio`` of the way to white. */
+function mixWithWhite(hex, ratio, alpha = 1) {
     const { r, g, b } = hexToRgb(hex);
-    const blend = value => Math.round(value + (255 - value) * ratio);
-    return `rgb(${blend(r)}, ${blend(g)}, ${blend(b)})`;
-}
-function alphaColor(hex, alpha = 1) {
-    const { r, g, b } = hexToRgb(hex);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    const blend = (value) => Math.round(value + (255 - value) * ratio);
+    return `rgba(${blend(r)}, ${blend(g)}, ${blend(b)}, ${alpha})`;
 }
 function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
@@ -245,14 +250,15 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
     if (!selected)
         return;
     const glowStrength = 0.55 + 0.45 * Math.sin(neonPhase);
-    const haloColor = alphaColor(style.strokeColor, 0.3 + glowStrength * 0.2);
-    const neonColor = mixWithWhite(style.strokeColor, 0.58 + glowStrength * 0.12);
+    const haloColor = hexToRgba(style.strokeColor, 0.3 + glowStrength * 0.2);
+    const neonRatio = 0.58 + glowStrength * 0.12;
+    const neonColor = mixWithWhite(style.strokeColor, neonRatio);
     const neonCore = mixWithWhite(style.strokeColor, 0.82);
     ctx.save();
     ctx.shadowColor = haloColor;
     ctx.shadowBlur = 10 + glowStrength * 18;
     ctx.lineWidth = baseWidth + 1.5 + glowStrength * 2;
-    ctx.strokeStyle = alphaColor(style.strokeColor, 0.75);
+    ctx.strokeStyle = hexToRgba(style.strokeColor, 0.75);
     ctx.stroke();
     ctx.restore();
     if (perimeter <= 0)
@@ -266,20 +272,20 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.setLineDash([segmentLength, gapLength]);
         ctx.lineDashOffset = offset;
-        ctx.shadowColor = alphaColor(neonColor, 1);
+        ctx.shadowColor = neonColor;
         ctx.shadowBlur = 24 + glowStrength * 22;
         ctx.lineWidth = baseWidth + 4 + glowStrength * 2;
-        ctx.strokeStyle = alphaColor(neonColor, 0.98);
+        ctx.strokeStyle = mixWithWhite(style.strokeColor, neonRatio, 0.98);
         ctx.stroke();
         ctx.restore();
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.setLineDash([segmentLength * 0.72, Math.max(1, perimeter - segmentLength * 0.72)]);
         ctx.lineDashOffset = offset - segmentLength * 0.08;
-        ctx.shadowColor = alphaColor(neonCore, 1);
+        ctx.shadowColor = neonCore;
         ctx.shadowBlur = 14 + glowStrength * 14;
         ctx.lineWidth = baseWidth + 2 + glowStrength;
-        ctx.strokeStyle = alphaColor(neonCore, 1);
+        ctx.strokeStyle = neonCore;
         ctx.stroke();
         ctx.restore();
         ctx.save();

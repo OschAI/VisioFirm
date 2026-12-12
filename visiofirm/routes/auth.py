@@ -118,22 +118,30 @@ async def reset_password_get(request: Request):
 
 @router.post("/reset_password", name="auth.reset_password_post")
 async def reset_password_post(
-    response: Response,
     identifier: str = Form(...),
+    current_password: str = Form(...),
     password: str = Form(...),
-    password_confirm: str = Form(...)
+    password_confirm: str = Form(...),
 ):
+    """Change a password, given the current one.
+
+    It used to set any account's password from its name alone, so anyone who
+    could reach the server could take over any account. A forgotten password
+    is now reset by an administrator: ``visiofirm users passwd <user>``.
+    """
+    def back(message: str) -> RedirectResponse:
+        return RedirectResponse(url=f"/auth/reset_password?flash=error&message={message}", status_code=303)
+
     if not password:
-        return RedirectResponse(url="/auth/reset_password?flash=error&message=Password cannot be empty", status_code=303)
+        return back("Password cannot be empty")
     if password != password_confirm:
-        return RedirectResponse(url="/auth/reset_password?flash=error&message=Passwords do not match", status_code=303)
-    
+        return back("Passwords do not match")
     account = get_user_by_username(identifier) or get_user_by_email(identifier)
-    if account:
-        success = update_user(account.id, UserUpdate(password=password))
-        if success:
-            return RedirectResponse(url="/auth/login?flash=success&message=Password reset successful. Please log in.", status_code=303)
-        else:
-            return RedirectResponse(url="/auth/reset_password?flash=error&message=Error resetting password", status_code=303)
-    else:
-        return RedirectResponse(url="/auth/reset_password?flash=error&message=Invalid username or email", status_code=303)
+    # One answer for an unknown account and a wrong password: the form must
+    # not tell a stranger which accounts exist.
+    if account is None or not verify_password(current_password, account.password_hash):
+        return back("Invalid username/email or current password")
+    if not update_user(account.id, UserUpdate(password=password)):
+        return back("Error changing the password")
+    return RedirectResponse(url="/auth/login?flash=success&message=Password changed. Please log in.",
+                            status_code=303)
