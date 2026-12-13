@@ -24,6 +24,15 @@ Install `visiofirm` on a server that only serves annotation work, and
 | `plots` | matplotlib | the plotting helpers in the Python SDK |
 | `all` | all of the above | a workstation |
 
+Or run the published image, with nothing to install but Docker:
+
+```bash
+docker run -d -p 8000:8000 -v visiofirm-data:/data ghcr.io/oschai/visiofirm:latest
+```
+
+See [Docker](deployment/docker.md) for the model-stack image and for keeping the
+data in a folder of your own.
+
 ## First run
 
 ```bash

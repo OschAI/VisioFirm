@@ -65,9 +65,15 @@ RUN mkdir -p visiofirm && printf "__version__ = '0'\n" > visiofirm/__init__.py
 RUN --mount=type=cache,target=/root/.cache/pip pip install ".[queue,postgres]"
 
 WORKDIR /src
-COPY setup.py README.md MANIFEST.in ./
+COPY pyproject.toml setup.py README.md MANIFEST.in ./
 # static/js is committed, built from static/ts; the image needs no Node.
 COPY visiofirm ./visiofirm
+# .git stays out of the build context, so setuptools_scm cannot read the tag:
+# the release workflow passes it in. A local build reports 0.0.0+unknown.
+# ENV, not a per-command variable: build-inference reinstalls the package too.
+# Only build stages see it; the runtime stages start from base.
+ARG VISIOFIRM_VERSION=0.0.0+unknown
+ENV SETUPTOOLS_SCM_PRETEND_VERSION=${VISIOFIRM_VERSION}
 RUN pip install --no-deps --force-reinstall --no-cache-dir .
 
 # ------------------------------------------------- platform, pip removed

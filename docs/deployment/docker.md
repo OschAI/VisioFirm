@@ -2,6 +2,38 @@
 
 One `Dockerfile`, two runtime targets, three compose arrangements.
 
+## Published images
+
+Every release is published to GitHub Container Registry:
+
+| Image | Carries | Architectures |
+|---|---|---|
+| `ghcr.io/oschai/visiofirm:latest` | the platform: API, UI, storage | amd64, arm64 |
+| `ghcr.io/oschai/visiofirm:latest-inference` | the platform plus the CPU model stack | amd64 |
+
+`latest` follows the newest release; pin `1.5.0`, or `1.5` for its patch
+releases, and the same with `-inference`.
+
+```bash
+docker pull ghcr.io/oschai/visiofirm:latest
+docker run -d --name visiofirm -p 8000:8000 -v visiofirm-data:/data ghcr.io/oschai/visiofirm:latest
+```
+
+Open http://localhost:8000. Everything VisioFirm keeps is in the `visiofirm-data`
+volume, so the container can be replaced with a newer image without losing data.
+
+To keep the data in a folder you can see instead, run the container as your own
+user, so it can write there:
+
+```bash
+mkdir -p mydata
+docker run -d --name visiofirm -p 8000:8000 --user "$(id -u):$(id -g)" \
+  -v "$(pwd)/mydata:/data" ghcr.io/oschai/visiofirm:latest
+```
+
+Without `--user` the container runs as uid `10001`, which cannot write to a
+folder you own, and stops with a permission error.
+
 ## The two build targets
 
 | Target | Build | Carries | For |

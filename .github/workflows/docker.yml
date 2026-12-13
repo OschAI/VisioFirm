@@ -1,0 +1,71 @@
+name: Publish Docker images
+
+# A version tag (v1.5.0) publishes two images to GitHub Container Registry:
+#   ghcr.io/oschai/visiofirm:1.5.0            platform only (amd64, arm64)
+#   ghcr.io/oschai/visiofirm:1.5.0-inference  with the CPU model stack (amd64)
+# plus the moving tags 1.5, latest and their -inference twins.
+# Run by hand, it builds the chosen branch and labels it with the version given
+# (for a branch whose code is that release, e.g. main right after tagging).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to label the images with, e.g. v1.5.0
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: platform
+            suffix: ''
+            platforms: linux/amd64,linux/arm64
+          - target: inference
+            suffix: -inference
+            platforms: linux/amd64
+    env:
+      TAG: ${{ inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/visiofirm
+          flavor: |
+            latest=auto
+            suffix=${{ matrix.suffix }},onlatest=true
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: ${{ matrix.platforms }}
+          build-args: VISIOFIRM_VERSION=${{ env.TAG }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}

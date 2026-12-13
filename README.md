@@ -120,6 +120,17 @@ Install the light one on a server that only serves annotation work, and
 | `plots` | matplotlib | the plotting helpers in the Python SDK |
 | `all` | everything except `ultralytics` | a workstation |
 
+With Docker, nothing to install but Docker itself:
+
+```bash
+docker run -d -p 8000:8000 -v visiofirm-data:/data ghcr.io/oschai/visiofirm:latest
+```
+
+Then open http://localhost:8000. Projects, accounts and weights live in the
+`visiofirm-data` volume. Use `ghcr.io/oschai/visiofirm:latest-inference` for the
+model stack, and see [Docker](docs/deployment/docker.md) to keep the data in a
+folder of your own.
+
 From a clone, for development:
 
 ```bash
