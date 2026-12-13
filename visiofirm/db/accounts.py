@@ -428,8 +428,13 @@ class AccountStore:
             return result.rowcount > 0
 
     def rotate_api_key(self, user_id: int) -> str:
-        """A new key, returned once: only its hash is stored."""
-        key = secrets.token_urlsafe(32)
+        """A new key, returned once: only its hash is stored.
+
+        Prefixed like access tokens: a bare token_urlsafe starts with "-" one
+        time in 64, and ``visiofirm login --token`` then read it as an option.
+        Keys issued before keep working; the hash covers the whole key.
+        """
+        key = "vfk_" + secrets.token_urlsafe(32)
         with transaction() as conn:
             conn.execute(update(users).where(users.c.id == user_id).values(api_key=_key_hash(key)))
         return key

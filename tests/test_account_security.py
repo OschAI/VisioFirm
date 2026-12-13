@@ -381,3 +381,16 @@ def test_fine_grained_tokens(app):
     assert next(t for t in listed if t["id"] == made["id"])["last_used_at"] is not None
     assert "token" not in next(t for t in listed if t["id"] == made["id"])
     assert browser.post("/api/v1/me/tokens", json={"name": "bad", "scopes": ["root"]}).status_code == 422
+
+
+def test_an_account_api_key_never_reads_as_a_command_line_option():
+    """A bare token_urlsafe starts with "-" one time in 64, and
+    ``visiofirm login --token <key>`` then took it for an option."""
+    from visiofirm.db.accounts import get_account_store
+    from visiofirm.models.user import create_user, get_user_by_api_key, get_user_by_username
+
+    assert create_user("Key", "Prefix", "keyprefix", "keyprefix@example.com", "a long enough password 1!")
+    user_id = get_user_by_username("keyprefix").id
+    keys = [get_account_store().rotate_api_key(user_id) for _ in range(3)]
+    assert all(key.startswith("vfk_") for key in keys)
+    assert get_user_by_api_key(keys[-1]) is not None
