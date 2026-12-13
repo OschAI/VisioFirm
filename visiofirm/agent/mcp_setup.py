@@ -78,12 +78,14 @@ def require_switched_on(user_id: int, client_id: str | None) -> None:
         raise AuthorizationFailed("MCP is turned off in your VisioFirm settings", setting=ENABLED)
 
 
-def _revoke_tokens(user_id: int, client_id: str | None = None) -> int:
-    """Revoke the user's live MCP tokens: one client's, or every client's; returns how many."""
+def _revoke_tokens(user_id: int, client_id: str | None = None, keep: int | None = None) -> int:
+    """Revoke the user's live MCP tokens: one client's, or every client's, except
+    ``keep``; returns how many."""
     live = [
         token
         for token in tokens.of_user(user_id, "pat")
         if token.revoked_at is None
+        and token.id != keep
         and (
             token.client_id == f"mcp:{client_id}" if client_id else (token.client_id or "").startswith("mcp:")
         )
@@ -190,7 +192,11 @@ def connect(
             outcome = json.loads(done.stdout)[0]
         except (ValueError, IndexError):
             outcome = {"client": client_id, "ok": False, "message": (done.stderr or done.stdout)[-500:]}
-        if not outcome.get("ok"):
+        if outcome.get("ok"):
+            # The agent now holds the new token: a reconnect must not leave the
+            # one it replaced still working.
+            _revoke_tokens(user_id, client_id, keep=token.id)
+        else:
             tokens.revoke(token.id)
         outcome["token_id"] = token.id
         results.append(outcome)

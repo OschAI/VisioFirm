@@ -344,6 +344,14 @@ def test_mcp_setup_flow(client, browser, project, tmp_path, monkeypatch):
     assert client.get("/agent/tools", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     connected = client.get("/agent/mcp").json()["connected"]
     assert {t["client_id"] for t in connected} >= {"mcp:qwen-code", "mcp:hermes"}
+    # Reconnecting hands the agent a new token and retires the one it replaced.
+    browser.post("/agent/mcp/clients", json={"clients": ["qwen-code"], "project": project})
+    old_token = token
+    entry = json.loads((tmp_path / ".qwen/settings.json").read_text())["mcpServers"]["visiofirm"]
+    token = entry["env"]["VISIOFIRM_API_KEY"]
+    assert token != old_token
+    assert client.get("/agent/tools", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
+    assert client.get("/agent/tools", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     # Disconnect removes the entry and revokes the token.
     gone = client.delete("/agent/mcp/clients/qwen-code").json()
     assert gone["revoked_tokens"] == 1
