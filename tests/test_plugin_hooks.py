@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 from pathlib import Path
 
@@ -93,6 +94,7 @@ def test_media_writes_and_deletes_reach_the_storage_backend(site, monkeypatch):
     assert backend.deleted == backend.uploaded
 
 
+@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
 def test_pre_annotation_fetches_images_from_the_storage_backend(site, monkeypatch, tmp_path):
     """The batch opened the local path directly, so with object storage every image was skipped."""
     from visiofirm.api.deps import project_root

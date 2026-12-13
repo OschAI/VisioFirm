@@ -136,6 +136,7 @@ def test_health_and_capabilities(api):
     assert any(s["name"] == "sam2" for s in api.get("/models").json()["segmenters"])
 
 
+@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
 def test_visiofirm_device_places_every_model(api, monkeypatch):
     """It used to reach depth only: detection, segmentation and tracking asked the hardware."""
     from visiofirm.config import get_settings
@@ -150,6 +151,7 @@ def test_visiofirm_device_places_every_model(api, monkeypatch):
     assert DevicePolicy.resolve("cpu").device == "cpu"  # an explicit choice still wins
 
 
+@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
 def test_visiofirm_torch_threads_is_applied(monkeypatch):
     """The documented setting was read by nothing."""
     import torch
