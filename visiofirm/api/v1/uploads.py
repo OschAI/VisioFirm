@@ -231,12 +231,12 @@ async def inspect_annotations(
                     summary.class_mapping[name] = matcher.match(name)
         elif path.suffix.lower() in {".yaml", ".yml"}:
             try:
-                parser = YoloAnnotationParser(str(path), str(area.path))
+                parser = YoloAnnotationParser(str(path))
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Skipping unreadable YOLO config %s: %s", path.name, exc)
                 continue
             summary.yolo_files.append(path.name)
-            for name in parser.classes:
+            for name in parser.classes.values():
                 summary.class_mapping[name] = matcher.match(name)
     return summary
 

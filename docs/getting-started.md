@@ -56,7 +56,8 @@ Ctrl-C and run `visiofirm setup` whenever you like.
 
 3. **Upload.** Drag in images, a folder, or a zip/tar/rar archive. An archive
    that also contains COCO or YOLO annotation files has them imported and
-   matched to the images automatically.
+   matched to the images automatically. YOLO class ids are read with the names
+   in `data.yaml`; without that file they follow the order of your classes.
 
 4. **Let a model have the first pass.** *Pre-annotate*, pick a model, and
    review what it proposes. See [AI pre-annotation](guides/pre-annotation.md).

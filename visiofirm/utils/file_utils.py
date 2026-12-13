@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 
 import yaml
 from PIL import Image
@@ -58,71 +57,16 @@ class CocoAnnotationParser:
 
 
 class YoloAnnotationParser:
-    def __init__(self, yaml_path, images_dir=None):
-        with open(yaml_path) as f:
+    """The class names in a YOLO ``data.yaml``, by the id the label files use."""
+
+    def __init__(self, yaml_path):
+        with open(yaml_path, encoding="utf-8") as f:
             self.yaml_data = yaml.safe_load(f)
-        self.classes = self.yaml_data.get("names", [])
-        self.images_dir = images_dir
-        logger.info(
-            f"Initialized YOLO parser for {yaml_path}"
-            + (f" with images_dir={images_dir}" if images_dir else "")
-        )
-
-    def get_annotations_for_image(self, image_file_name):
-        txt_base = os.path.splitext(image_file_name)[0] + ".txt"
-        if self.images_dir:
-            txt_file = os.path.join(self.images_dir, txt_base)
-        else:
-            # For existing project: Assumes txt in annotation dir; but since parse_and_add_annotations walks temp_dir, it can pass full txt paths if needed.
-            # For simplicity: Return empty if no dir (handled in parse_and_add_annotations by checking existence)
-            logger.warning(f"No images_dir provided for YOLO; cannot locate {txt_base} without path")
-            return []
-
-        if os.path.exists(txt_file):
-            annotations = []
-            with open(txt_file) as f:
-                for line in f:
-                    parts = line.strip().split()
-                    if len(parts) < 5:
-                        logger.warning(f"Invalid YOLO annotation line in {txt_file}: {line.strip()}")
-                        continue
-                    class_id = int(parts[0])
-                    if 0 <= class_id < len(self.classes):
-                        class_name = self.classes[class_id]
-                        if len(parts) == 5:
-                            x_center, y_center, w, h = map(float, parts[1:5])
-                            annotations.append(
-                                {
-                                    "category_name": class_name,
-                                    "bbox_norm": [x_center, y_center, w, h],
-                                    "obbox": None,
-                                    "segmentation": None,
-                                }
-                            )
-                        elif len(parts) == 9:
-                            points = list(map(float, parts[1:9]))
-                            annotations.append(
-                                {
-                                    "category_name": class_name,
-                                    "bbox_norm": None,
-                                    "obbox": points,
-                                    "segmentation": None,
-                                }
-                            )
-                        elif len(parts) > 5 and (len(parts) - 1) % 2 == 0:
-                            points = list(map(float, parts[1:]))
-                            annotations.append(
-                                {
-                                    "category_name": class_name,
-                                    "bbox_norm": None,
-                                    "obbox": None,
-                                    "segmentation": points,
-                                }
-                            )
-            # logger.info(f"Retrieved {len(annotations)} YOLO annotations for {image_file_name}")
-            return annotations
-        logger.info(f"No YOLO annotations found for {image_file_name}")
-        return []
+        names = self.yaml_data.get("names") or []
+        # Both forms are in use: a list, and an ``{id: name}`` mapping.
+        pairs = names.items() if isinstance(names, dict) else enumerate(names)
+        self.classes = {int(index): str(name) for index, name in pairs}
+        logger.info(f"Initialized YOLO parser for {yaml_path}")
 
 
 class NameMatcher:
