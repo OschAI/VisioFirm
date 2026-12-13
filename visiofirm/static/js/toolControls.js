@@ -1,28 +1,23 @@
-import { mode, gridEnabled, selectedAnnotation, annotations, undoStack, viewport, currentImageIndex, thumbnailImages, setupType, currentImageKey, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation, setAnnotations } from './globals.js';
+import { mode, gridEnabled, viewport, setupType, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
-import { selectImage } from './imageHandling.js';
-import { pushToUndoStack, duplicateAnnotation } from './annotationCore.js';
+import { stepImage } from './imageBrowser.js';
+import { deleteSelected, duplicateSelected, undo } from './annotationCore.js';
+import { requireId } from './dom.js';
 export function initToolControls() {
-    const rectBtn = document.getElementById('rect-mode');
-    if (rectBtn) {
-        rectBtn.addEventListener('click', () => {
-            if (setupType === "Segmentation")
-                return;
-            setMode('rect'); // Use setter
-            updateButtonStates();
-        });
-    }
-    const polygonBtn = document.getElementById('polygon-mode');
-    if (polygonBtn) {
-        polygonBtn.addEventListener('click', () => {
-            if (setupType !== "Segmentation")
-                return;
-            setMode('polygon'); // Use setter
-            setSelectedAnnotation(null); // Use setter
-            setCurrentAnnotation(null); // Use setter
-            updateButtonStates();
-        });
-    }
+    // The page renders only the drawing tools the project's type uses.
+    document.getElementById('rect-mode')?.addEventListener('click', () => {
+        setMode('rect');
+        setCurrentAnnotation(null);
+        updateButtonStates();
+        drawImage();
+    });
+    document.getElementById('polygon-mode')?.addEventListener('click', () => {
+        setMode('polygon');
+        setSelectedAnnotation(null);
+        setCurrentAnnotation(null);
+        updateButtonStates();
+        drawImage();
+    });
     const box3dBtn = document.getElementById('box3d-mode');
     if (box3dBtn) {
         box3dBtn.addEventListener('click', () => {
@@ -40,7 +35,7 @@ export function initToolControls() {
     const selectBtn = document.getElementById('select-mode');
     if (selectBtn) {
         selectBtn.addEventListener('click', () => {
-            setMode('select'); // Use setter
+            setMode('select');
             updateButtonStates();
         });
     }
@@ -48,27 +43,8 @@ export function initToolControls() {
     if (resetBtn) {
         resetBtn.addEventListener('click', resetView);
     }
-    const undoBtn = document.getElementById('undo-btn');
-    if (undoBtn) {
-        undoBtn.addEventListener('click', () => {
-            if (undoStack[currentImageKey] && undoStack[currentImageKey].length > 0) { // Now defined
-                setAnnotations(undoStack[currentImageKey].pop()); // Use setter
-                setSelectedAnnotation(annotations.length > 0 ? annotations[annotations.length - 1] : null); // Use setter
-                drawImage();
-            }
-        });
-    }
-    const deleteBtn = document.getElementById('delete-btn');
-    if (deleteBtn) {
-        deleteBtn.addEventListener('click', () => {
-            if (selectedAnnotation) {
-                pushToUndoStack();
-                setAnnotations(annotations.filter(a => a !== selectedAnnotation)); // Use setter
-                setSelectedAnnotation(null); // Use setter
-                drawImage();
-            }
-        });
-    }
+    document.getElementById('undo-btn')?.addEventListener('click', undo);
+    document.getElementById('delete-btn')?.addEventListener('click', deleteSelected);
     const zoomInBtn = document.getElementById('zoom-in-btn');
     if (zoomInBtn) {
         zoomInBtn.addEventListener('click', () => {
@@ -83,48 +59,18 @@ export function initToolControls() {
             drawImage();
         });
     }
-    const duplicateBtn = document.getElementById('duplicate-btn');
-    if (duplicateBtn) {
-        duplicateBtn.addEventListener('click', () => {
-            if (selectedAnnotation) {
-                pushToUndoStack();
-                const duplicate = duplicateAnnotation(selectedAnnotation);
-                setAnnotations([...annotations, duplicate]);
-                setSelectedAnnotation(duplicate);
-                drawImage();
-            }
-        });
-    }
-    const saveBtn = document.getElementById('save-btn');
-    if (saveBtn) {
-        saveBtn.addEventListener('click', () => {
-            document.getElementById('approve-btn').click();
-        });
-    }
+    document.getElementById('duplicate-btn')?.addEventListener('click', duplicateSelected);
+    document.getElementById('save-btn')?.addEventListener('click', () => requireId('approve-btn').click());
     const gridBtn = document.getElementById('grid-btn');
     if (gridBtn) {
         gridBtn.addEventListener('click', () => {
-            setGridEnabled(!gridEnabled); // Use setter
+            setGridEnabled(!gridEnabled);
             gridBtn.classList.toggle('active', gridEnabled);
             drawImage();
         });
     }
-    const prevBtn = document.getElementById('prev-image-btn');
-    if (prevBtn) {
-        prevBtn.addEventListener('click', () => {
-            if (currentImageIndex > 0) {
-                selectImage(thumbnailImages[currentImageIndex - 1], currentImageIndex - 1);
-            }
-        });
-    }
-    const nextBtn = document.getElementById('next-image-btn');
-    if (nextBtn) {
-        nextBtn.addEventListener('click', () => {
-            if (currentImageIndex < thumbnailImages.length - 1) {
-                selectImage(thumbnailImages[currentImageIndex + 1], currentImageIndex + 1);
-            }
-        });
-    }
+    document.getElementById('prev-image-btn')?.addEventListener('click', () => stepImage(-1));
+    document.getElementById('next-image-btn')?.addEventListener('click', () => stepImage(1));
     // Optional buttons
     const magicModeBtn = document.getElementById('magic-mode');
     if (magicModeBtn) {
@@ -135,17 +81,6 @@ export function initToolControls() {
             // first click does not wait for both.
             void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
         });
-    }
-    // Hide buttons based on setupType
-    const polygonModeBtn = document.getElementById('polygon-mode');
-    const rectModeBtn = document.getElementById('rect-mode');
-    if (setupType === "Bounding Box" || setupType === "Oriented Bounding Box") {
-        if (polygonModeBtn)
-            polygonModeBtn.style.display = 'none';
-    }
-    else if (setupType === "Segmentation") {
-        if (rectModeBtn)
-            rectModeBtn.style.display = 'none';
     }
     updateButtonStates();
 }

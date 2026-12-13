@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# One card on a soft backdrop: sign-in, registration, password change and the second step. #}
+{% block content %}
+<link rel="stylesheet" href="/static/css/auth.css">
+<div class="auth-backdrop"></div>
+<section class="auth-card">
+    <h1>{% block heading %}{% endblock %}</h1>
+    {% block card %}{% endblock %}
+    <div class="auth-links">{% block links %}{% endblock %}</div>
+</section>
+{% block scripts %}{% endblock %}
+{% endblock %}

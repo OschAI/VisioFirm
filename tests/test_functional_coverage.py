@@ -136,6 +136,38 @@ def test_health_and_capabilities(api):
     assert any(s["name"] == "sam2" for s in api.get("/models").json()["segmenters"])
 
 
+@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
+def test_visiofirm_device_places_every_model(api, monkeypatch):
+    """It used to reach depth only: detection, segmentation and tracking asked the hardware."""
+    from visiofirm.config import get_settings
+    from visiofirm.inference.device import DevicePolicy
+
+    monkeypatch.setattr(get_settings(), "device", "cpu")
+    # Every model resolves its device through "auto" unless a request names one.
+    assert DevicePolicy.resolve("auto").device == "cpu"
+    assert DevicePolicy.resolve().device == "cpu"
+    assert api.get("/devices").json()["device"].startswith("cpu/")
+    monkeypatch.setattr(get_settings(), "device", "mps")
+    assert DevicePolicy.resolve("cpu").device == "cpu"  # an explicit choice still wins
+
+
+@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
+def test_visiofirm_torch_threads_is_applied(monkeypatch):
+    """The documented setting was read by nothing."""
+    import torch
+
+    from visiofirm.config import get_settings
+    from visiofirm.inference.device import DevicePolicy
+
+    before = torch.get_num_threads()
+    monkeypatch.setattr(get_settings(), "torch_threads", 1 if before != 1 else 2)
+    try:
+        DevicePolicy.resolve("cpu")
+        assert torch.get_num_threads() == get_settings().torch_threads
+    finally:
+        torch.set_num_threads(before)
+
+
 def test_account(api):
     assert api.get("/me").json()["username"] == "testuser"
 
@@ -179,6 +211,76 @@ def test_upload_reports_which_chunks_are_missing(api):
 
 def test_upload_id_cannot_escape_its_directory(api):
     assert api.get("/uploads/..%2F..%2Fetc").status_code in (400, 404)
+
+
+def _batch(api, upload_id: str, files: list[tuple[str, bytes]]) -> dict:
+    response = api.post(f"/uploads/{upload_id}/batch", files=[("files", f) for f in files])
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_batch_upload_stores_good_files_and_explains_the_rest(api):
+    upload_id = api.post("/uploads").json()["upload_id"]
+    body = _batch(
+        api,
+        upload_id,
+        [("a.png", _png(1)), ("labels.json", b"{}"), ("notes.exe", b"MZ"), ("..", b"x")],
+    )
+    assert [f["filename"] for f in body["stored"]] == ["a.png", "labels.json"]
+    assert {r["filename"]: r["reason"] for r in body["rejected"]} == {
+        "notes.exe": "unsupported file type",
+        "..": "unsupported file type",
+    }
+    assert api.get(f"/uploads/{upload_id}").json()["files"] == {"a.png": len(_png(1)), "labels.json": 2}
+
+
+def test_batch_upload_refuses_an_oversized_batch(api):
+    upload_id = api.post("/uploads").json()["upload_id"]
+    response = api.post(
+        f"/uploads/{upload_id}/batch", files=[("files", (f"{i}.png", b"x")) for i in range(201)]
+    )
+    assert response.status_code == 400
+
+
+def test_hundreds_of_images_import_in_batches(api):
+    """The browser's path for a large folder: many small batches, then one import."""
+    upload_id = api.post("/uploads").json()["upload_id"]
+    images = [(f"many{i:03d}.png", _png(i, (24, 32))) for i in range(300)]
+    for start in range(0, len(images), 50):
+        assert not _batch(api, upload_id, images[start : start + 50])["rejected"]
+    response = api.post(
+        "/projects",
+        json={"name": "Many", "setup_type": "Bounding Box", "classes": ["car"], "upload_id": upload_id},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["image_count"] == 300
+    assert response.json()["rejected"] == []
+
+
+def test_import_reports_files_it_could_not_use(api):
+    import zipfile
+
+    project = api.post(
+        "/projects", json={"name": "Rejects", "setup_type": "Bounding Box", "classes": ["car"]}
+    ).json()["name"]
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("set/zipped.png", _png(7))
+        bundle.writestr("../escape.png", _png(8))
+    upload_id = api.post("/uploads").json()["upload_id"]
+    _batch(
+        api,
+        upload_id,
+        [("broken.png", b"not an image"), ("clip.mp4", b"\x00"), ("bundle.zip", archive.getvalue())],
+    )
+    result = api.post(f"/projects/{project}/imports", json={"upload_id": upload_id}).json()
+    assert result["new_images"] == 1
+    assert {r["filename"]: r["reason"] for r in result["rejected"]} == {
+        "broken.png": "not a readable image",
+        "clip.mp4": "not a supported image format",
+    }
+    names = [i["filename"] for i in api.get(f"/projects/{project}/images").json()]
+    assert "zipped.png" in names and "escape.png" not in names
 
 
 # ------------------------------------------------------------------ projects
@@ -227,13 +329,14 @@ def test_annotations_round_trip(api, project):
     assert body["annotations"][0]["bbox"] == [4.0, 4.0, 30.0, 20.0]
 
 
-def test_annotator_attribution_reaches_the_page(api, project, pages):
+def test_annotator_attribution_reaches_the_browser(api, project):
     """Initials beside a thumbnail come from the reviewer recorded on save."""
     api.put(
         f"/projects/{project}/images/img0.png/annotations",
         json={"annotations": [{"label": "car", "bbox": [4, 4, 30, 20]}]},
     )
-    assert "T.U" in pages.get(f"/annotation/{project}").text
+    items = api.get(f"/projects/{project}/images/page", params={"search": "img0"}).json()["items"]
+    assert items[0]["annotator"] == "T.U"
 
 
 def test_statistics_follow_annotations(api, project):
@@ -245,6 +348,84 @@ def test_statistics_follow_annotations(api, project):
 def test_images_can_be_filtered_by_annotation_state(api, project):
     annotated = api.get(f"/projects/{project}/images", params={"annotated": "true"}).json()
     assert [i["filename"] for i in annotated] == ["img0.png"]
+
+
+def _walk(api, project: str, **params) -> list[str]:
+    """Every filename, following the cursor two at a time."""
+    names, cursor = [], None
+    while True:
+        page = api.get(
+            f"/projects/{project}/images/page",
+            params={**params, "limit": 2, **({"after": cursor} if cursor else {})},
+        ).json()
+        names += [item["filename"] for item in page["items"]]
+        if not (cursor := page["next_cursor"]):
+            return names
+
+
+@pytest.mark.parametrize("order", ["id", "-id", "name", "-name"])
+def test_image_pages_cover_the_project_once_in_order(api, project, order):
+    everything = [i["filename"] for i in api.get(f"/projects/{project}/images", params={"limit": 0}).json()]
+    walked = _walk(api, project, order=order)
+    assert sorted(walked) == sorted(everything) and len(set(walked)) == len(walked)
+    if order.lstrip("-") == "name":
+        assert walked == sorted(everything, reverse=order.startswith("-"))
+    # A jump by offset lands where walking does.
+    jumped = api.get(
+        f"/projects/{project}/images/page", params={"order": order, "offset": 2, "limit": 2}
+    ).json()
+    assert [i["filename"] for i in jumped["items"]] == walked[2:4]
+
+
+def test_image_counts_and_status_filter_agree(api, project):
+    counts = api.get(f"/projects/{project}/images/counts").json()
+    assert (
+        counts["total"]
+        == counts["done"] + counts["pre_annotated"] + counts["unannotated"]
+        == counts["matching"]
+    )
+    for status in ("done", "pre_annotated", "unannotated"):
+        names = _walk(api, project, status=status)
+        assert len(names) == counts[status]
+        matching = api.get(f"/projects/{project}/images/counts", params={"status": status}).json()["matching"]
+        assert matching == counts[status]
+    assert "img0.png" in _walk(api, project, status="done")
+    assert _walk(api, project, search="img0") == ["img0.png"]
+
+
+def test_image_position_matches_the_walk(api, project):
+    for order in ("id", "-name"):
+        walked = _walk(api, project, order=order)
+        for index, name in enumerate(walked):
+            position = api.get(
+                f"/projects/{project}/images/position", params={"filename": name, "order": order}
+            )
+            assert position.json()["index"] == index
+    missing = api.get(f"/projects/{project}/images/position", params={"filename": "nope.png"}).json()
+    assert missing["index"] is None
+
+
+def test_thumbnails_are_small_cached_webp(api, project):
+    url = api.get(f"/projects/{project}/images/page").json()["items"][0]["thumbnail"]
+    assert "?v=" in url, "the URL must change when the image does"
+    response = api.get(url.removeprefix("/api/v1"))
+    assert response.status_code == 200 and response.headers["content-type"] == "image/webp"
+    assert "immutable" in response.headers["cache-control"]
+    assert max(Image.open(io.BytesIO(response.content)).size) <= 256
+    again = api.get(url.removeprefix("/api/v1"), headers={"If-None-Match": response.headers["etag"]})
+    assert again.status_code == 304
+    assert api.get(f"/projects/{project}/images/nope.png/thumbnail").status_code == 404
+
+
+def test_the_browser_never_lists_a_whole_project(api, project, pages):
+    """The UI path is paged: the page carries no image list, pages are capped."""
+    html = pages.get(f"/annotation/{project}").text
+    assert "img1.png" not in html
+    assert len(api.get(f"/projects/{project}/images/page", params={"limit": 1}).json()["items"]) == 1
+    assert api.get(f"/projects/{project}/images/page", params={"limit": 501}).status_code == 422
+    spec = api.get("/openapi.json").json()["paths"]["/api/v1/projects/{name}/images/page"]["get"]
+    limit = next(p for p in spec["parameters"] if p["name"] == "limit")["schema"]
+    assert limit["default"] == 100 and limit["maximum"] == 500
 
 
 @pytest.mark.parametrize(
@@ -292,6 +473,15 @@ def test_export_formats(api, project, fmt):
         json={"format": fmt, "split_choices": ["train"], "split_ratios": {"train": 100}},
     )
     assert response.status_code == 200 and len(response.content) > 0
+
+
+@pytest.mark.parametrize("fmt", ["KITTI_3D", "NUSCENES"])
+def test_a_box_project_refuses_3d_export_formats(api, project, fmt):
+    """A 2D box has no depth: these used to come back as an archive with no boxes in it."""
+    response = api.post(f"/projects/{project}/exports", json={"format": fmt})
+    assert response.status_code == 400
+    assert response.json()["detail"] == f"Bounding Box projects cannot export as {fmt}"
+    assert fmt not in response.json()["context"]["supported"]
 
 
 def test_archive_and_delete_images(api, project):
@@ -351,6 +541,59 @@ def test_video_frame_annotations_round_trip(api, video_project):
     assert body["2"]["annotations"][0]["label"] == "car"
 
 
+def test_deleting_by_video_stays_inside_the_project(api, project, video_project):
+    """video_id was trusted as given, so another project's video lost its annotations."""
+    video_id = api.get(f"/projects/{video_project}/videos").json()[0]["id"]
+    api.put(
+        f"/projects/{video_project}/videos/{video_id}/frames/2/annotations",
+        json={"annotations": [{"label": "car", "bbox": [3, 3, 20, 15]}]},
+    )
+    params = {"video_id": video_id}
+    dry = api.request("DELETE", f"/projects/{project}/annotations", params={**params, "dry_run": True}).json()
+    assert dry["would_delete"] == 0
+    assert api.request("DELETE", f"/projects/{project}/annotations", params=params).json()["deleted"] == 0
+    body = api.get(f"/projects/{video_project}/videos/{video_id}/annotations").json()
+    assert body["2"]["annotations"][0]["label"] == "car"
+
+
+@pytest.mark.skipif(importlib.util.find_spec("transformers") is None, reason="needs the inference extra")
+def test_sam2_tracking_follows_the_object(api, cache_dir):
+    """SAM 2's video model, seeded with one box, follows a square across the frames."""
+    import cv2
+
+    path = cache_dir / "square.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))
+    for frame in range(10):
+        image = np.full((240, 320, 3), 30, dtype=np.uint8)
+        cv2.rectangle(image, (40 + 15 * frame, 80), (100 + 15 * frame, 140), (240, 240, 240), -1)
+        writer.write(image)
+    writer.release()
+    upload_id = _upload(api, [("square.mp4", path.read_bytes())])
+    created = api.post(
+        "/projects",
+        json={"name": "Square", "setup_type": "Video Detection", "classes": ["box"], "upload_id": upload_id},
+    )
+    assert created.status_code == 201, created.text
+    video_id = api.get("/projects/Square/videos").json()[0]["id"]
+    job = api.post(
+        f"/projects/Square/videos/{video_id}/tracking",
+        json={
+            "method": "sam2",
+            "start_frame": 0,
+            "end_frame": 9,
+            "device": "cpu",
+            "annotations": [{"label": "box", "bbox": [40, 80, 60, 60]}],
+        },
+    ).json()
+    state = _finished(api, job)
+    assert state["state"] == "completed", state
+    frames = api.get(f"/projects/Square/videos/{video_id}/annotations").json()
+    # Stored at the frames the project samples; the last one is the furthest along.
+    frame, tracked = max(((int(n), f["predictions"]) for n, f in frames.items() if f["predictions"]))
+    x, _, width, _ = tracked[0]["bbox"]
+    assert abs(x - (40 + 15 * frame)) <= 6 and abs(width - 60) <= 8, (frame, tracked[0])
+
+
 def test_video_export(api, video_project):
     assert (
         api.post(
@@ -373,24 +616,35 @@ def test_public_pages_render(pages, path):
 def test_private_pages_render(pages, project):
     assert pages.get("/dashboard/").status_code == 200
     page = pages.get(f"/annotation/{project}")
-    assert page.status_code == 200 and "img0.png" in page.text
+    assert page.status_code == 200 and project in page.text
 
 
 # ------------------------------------------------------------------- jobs
 
 
-@pytest.mark.skipif(importlib.util.find_spec("ultralytics") is None, reason="needs the inference extra")
-def test_preannotation_runs_as_a_job(api, project):
-    job = api.post(
-        f"/projects/{project}/predictions",
-        json={"mode": "custom-model", "model": "yolov8n.pt", "device": "cpu", "box_threshold": 0.3},
-    ).json()
-    for _ in range(180):
+def _finished(api, job: dict, seconds: int = 300) -> dict:
+    for _ in range(seconds):
         state = api.get(f"/jobs/{job['id']}").json()
         if state["state"] in ("completed", "failed"):
-            break
+            return state
         time.sleep(1)
+    return state
+
+
+@pytest.mark.skipif(importlib.util.find_spec("transformers") is None, reason="needs the inference extra")
+def test_preannotation_runs_as_a_job(api, project):
+    """RT-DETRv2 is the closed-set detector that needs no Ultralytics."""
+    assert "rtdetr-v2-r18" in api.get("/models").json()["detectors"]["detect"]
+    job = api.post(
+        f"/projects/{project}/predictions",
+        json={"mode": "custom-model", "model": "rtdetr-v2-r18", "device": "cpu", "box_threshold": 0.3},
+    ).json()
+    state = _finished(api, job)
     assert state["state"] == "completed", state
+    # Counted per class, so a caller can report the run without reading
+    # every image back.
+    result = state["result"]
+    assert sum(result["by_class"].values()) == result["predictions"], result
 
 
 def test_accept_predictions(api, project):

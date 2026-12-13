@@ -134,6 +134,8 @@ jobs:
       - run: pip install build twine
       - run: python -m build
       - run: twine check --strict dist/*
+      - name: Ultralytics (AGPL) is only ever an opt-in extra
+        run: python tools/check_licences.py dist/*.whl
       - name: The wheel installs and runs with its UI
         run: |
           python -m venv "${RUNNER_TEMP}/wheel"
@@ -193,7 +195,7 @@ jobs:
         # The 3D suite uses SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
         run: |
           failed=""
-          for suite in e2e e2e:video e2e:3d e2e:sharing; do
+          for suite in e2e e2e:video e2e:3d e2e:sharing e2e:assistant e2e:security e2e:ui e2e:settings; do
             echo "::group::$suite"
             npm run "$suite" 2>&1 | tee "$RUNNER_TEMP/$suite.log" || failed="$failed $suite"
             echo "::endgroup::"

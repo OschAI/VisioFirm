@@ -12,10 +12,6 @@
 import { api } from './api.js';
 let camera = null;
 let loadedFor = '';
-/** The camera for the image on the canvas, or null before it has arrived. */
-export function currentCamera() {
-    return camera;
-}
 /**
  * Fetch the camera for one image. Cheap and idempotent: the server reads it
  * from the depth record rather than re-estimating anything.
@@ -45,7 +41,7 @@ export function forgetCamera() {
  * server's `Box3D.rotation()`, and three.js's Euler order 'YXZ'. Pitch and
  * roll default to zero, which is what a box stored before they existed means.
  */
-export function basis(box) {
+function basis(box) {
     const cy = Math.cos(box.yaw), sy = Math.sin(box.yaw);
     const cp = Math.cos(box.pitch ?? 0), sp = Math.sin(box.pitch ?? 0);
     const cr = Math.cos(box.roll ?? 0), sr = Math.sin(box.roll ?? 0);

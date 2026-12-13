@@ -12,3 +12,6 @@ include visiofirm/inference/moge/vendor/LICENSE
 prune visiofirm/static/ts
 global-exclude *.ts
 global-exclude *.js.map
+# Bytecode from a local run is never part of a release.
+global-exclude *.py[cod]
+prune **/__pycache__

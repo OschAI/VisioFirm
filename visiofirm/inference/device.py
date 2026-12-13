@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import torch
 
-from visiofirm.config import DevicePreference
+from visiofirm.config import DevicePreference, get_settings
 
 
 def _mps_available() -> bool:
@@ -62,12 +62,20 @@ class DevicePolicy:
     reason: str
 
     @classmethod
-    def resolve(cls, preference: DevicePreference | str = "auto", *, threads: int = 0) -> DevicePolicy:
-        """Pick a device, falling back rather than failing when one is absent."""
-        if threads > 0:
-            torch.set_num_threads(threads)
+    def resolve(cls, preference: DevicePreference | str = "auto") -> DevicePolicy:
+        """Pick a device, falling back rather than failing when one is absent.
+
+        ``"auto"`` means the server's ``VISIOFIRM_DEVICE``, so that one setting
+        places every model; only when that is ``"auto"`` too is the hardware asked.
+        ``VISIOFIRM_TORCH_THREADS`` is applied here for the same reason.
+        """
+        settings = get_settings()
+        if settings.torch_threads > 0:
+            torch.set_num_threads(settings.torch_threads)
 
         wanted = (preference or "auto").lower()
+        if wanted == "auto":
+            wanted = settings.device
         if wanted == "auto":
             wanted = "cuda" if torch.cuda.is_available() else "mps" if _mps_available() else "cpu"
         if wanted == "cuda" and not torch.cuda.is_available():

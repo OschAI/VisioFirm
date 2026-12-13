@@ -146,10 +146,10 @@ export class View3D {
         // here rather than toggling `enabled` from a pointer handler is what
         // makes that reliable: OrbitControls listens on the same element and
         // its listener runs first, so by the time a pointer handler could
-        // disable it, it has already taken the drag. Zoom and the right-drag
-        // pan stay live throughout.
+        // disable it, it has already taken the drag. The wheel and middle
+        // button zoom; the right button does nothing.
         this.controls.mouseButtons = {
-            LEFT: null, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN,
+            LEFT: null, MIDDLE: MOUSE.DOLLY, RIGHT: null,
         };
         this.controls.target.set(0, 0, 6);
         this.controls.update();
@@ -275,7 +275,10 @@ export class View3D {
      */
     onModifier = (event) => {
         const held = event.ctrlKey || event.metaKey;
-        this.controls.mouseButtons.LEFT = held ? MOUSE.ROTATE : null;
+        // OrbitControls swaps rotate and pan whenever a modifier is down, and
+        // Ctrl always is here: so PAN gives Ctrl+drag an orbit, ROTATE gives
+        // Ctrl+Shift+drag a pan.
+        this.controls.mouseButtons.LEFT = held ? (event.shiftKey ? MOUSE.ROTATE : MOUSE.PAN) : null;
     };
     /** Releasing Ctrl outside the window would otherwise leave it stuck on. */
     onBlur = () => {

@@ -9,11 +9,12 @@ need to place a change correctly.
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu  # or the CUDA index
-pip install -e ".[all,dev]"
+pip install -e ".[all,ultralytics,dev]"   # drop ultralytics to test the default stack
 
 # ultralytics requires non-contrib opencv, which unpacks into the same cv2
 # directory and has no tracking module. Remove it, then reinstall the contrib
 # build: uninstalling opencv-python afterwards would delete cv2's shared files.
+# (Without the ultralytics extra these two lines are no-ops.)
 pip uninstall -y opencv-python
 pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1"
 

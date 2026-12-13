@@ -1,7 +1,7 @@
-import { annotations, currentImageKey, selectedClass, setupType, updateTagHighlights, setSelectedAnnotation } from './globals.js';
+import { annotations, currentImageKey, selectedClass, setupType, updateTagHighlights, setSelectedAnnotation, projectName } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
-import { placeBox3D, projectName } from './box3dLift.js';
+import { placeBox3D } from './box3dLift.js';
 import { api } from './api.js';
 /** This tab, to the server: a random id, made once. */
 const CLIENT = typeof crypto.randomUUID === 'function'
@@ -12,7 +12,7 @@ const HEARTBEAT_MS = 30_000;
 let heartbeat = null;
 let preparedFor = null;
 function currentFilename() {
-    return (currentImageKey ?? '').split('/').pop() ?? '';
+    return decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
 }
 /** Keep the server's model while this tab uses it; let it go when the tab closes. */
 function startHeartbeat() {
@@ -23,11 +23,6 @@ function startHeartbeat() {
         const body = new Blob([JSON.stringify({ client: CLIENT })], { type: 'application/json' });
         navigator.sendBeacon(api.segment.releaseUrl(), body);
     });
-}
-/** Called at start-up. The model itself is not loaded until the tool is used. */
-export async function initializeSegmentor() {
-    // Nothing to do until the one-click tool is picked: loading the model
-    // costs GPU memory an annotator drawing boxes by hand never needs.
 }
 /**
  * Load the model and encode the current image ahead of the first click.
@@ -40,7 +35,7 @@ export function prepareSegmentor() {
         return;
     preparedFor = filename;
     startHeartbeat();
-    void api.segment.prepare(projectName(), filename, CLIENT).catch((error) => {
+    void api.segment.prepare(projectName, filename, CLIENT).catch((error) => {
         preparedFor = null;
         console.warn('One-click model could not be prepared:', error);
     });
@@ -67,7 +62,7 @@ export async function segmentArea(point) {
     const threeD = setupType === '3D Bounding Box';
     const started = performance.now();
     try {
-        const result = await api.segment.click(projectName(), filename, {
+        const result = await api.segment.click(projectName, filename, {
             client: CLIENT,
             points: [[point.x, point.y]],
             labels: [1],

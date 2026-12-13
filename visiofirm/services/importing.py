@@ -1,9 +1,9 @@
 """Importing images, videos and third-party annotation files into a project.
 
-The file parsers (``CocoAnnotationParser``, ``YoloAnnotationParser``,
-``NameMatcher``) read formats. What lives here is the persistence half, which
-used to be ~200 lines inside ``Project.parse_and_add_annotations`` writing SQL
-directly.
+The file parsers (``CocoAnnotationParser``, ``NameMatcher``) are unchanged
+-- they read formats, which has not changed.
+What moves here is the persistence half, which used to be ~200 lines inside
+``Project.parse_and_add_annotations`` writing SQL directly.
 
 Coordinate handling is the subtle part: COCO stores absolute pixels, YOLO
 stores normalised centre-form, and both have to land as absolute ``xywh``.
@@ -14,19 +14,67 @@ from __future__ import annotations
 import logging
 import math
 import os
+import shutil
+import tarfile
+import zipfile
 from collections.abc import Iterable, Sequence
-from pathlib import Path
+from functools import partial
+from pathlib import Path, PurePosixPath
 
+import yaml
 from PIL import Image
 
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord, Polygon, SetupType
 from visiofirm.errors import ValidationFailed
-from visiofirm.utils.file_utils import CocoAnnotationParser, NameMatcher, YoloAnnotationParser
+from visiofirm.utils.file_utils import CocoAnnotationParser, NameMatcher
 
 logger = logging.getLogger(__name__)
 
 ANNOTATION_SUFFIXES = {".json", ".yaml", ".yml", ".txt"}
+ARCHIVE_SUFFIXES = {".zip", ".tar"}
+
+
+def _safe_member(name: str) -> PurePosixPath | None:
+    """An archive member's path, or ``None`` when it would land outside the folder."""
+    path = PurePosixPath(name.replace("\\", "/"))
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        return None
+    return path
+
+
+def unpack_archive(archive: Path) -> None:
+    """Extract a ``.zip`` or ``.tar`` next to itself, into a folder named after it, then delete it.
+
+    Members that would escape the folder, links and anything else that is not
+    a regular file are skipped, and the declared size is checked against the
+    free disk before a byte is written.
+    """
+    target = archive.with_suffix("")
+    bundle: zipfile.ZipFile | tarfile.TarFile
+    if archive.suffix.lower() == ".zip":
+        bundle = zipfile.ZipFile(archive)
+        members = [
+            (m.filename, m.file_size, partial(bundle.open, m)) for m in bundle.infolist() if not m.is_dir()
+        ]
+    else:
+        bundle = tarfile.open(archive)
+        members = [
+            (m.name, m.size, partial(bundle.extractfile, m)) for m in bundle.getmembers() if m.isfile()
+        ]
+    with bundle:
+        if sum(size for _, size, _ in members) > shutil.disk_usage(archive.parent).free:
+            raise ValidationFailed("Not enough disk space to extract the archive", archive=archive.name)
+        for name, _, open_member in members:
+            relative = _safe_member(name)
+            source = open_member() if relative is not None else None
+            if source is None:
+                continue
+            destination = target.joinpath(*relative.parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with source, destination.open("wb") as sink:
+                shutil.copyfileobj(source, sink)
+    archive.unlink()
 
 
 def measure(paths: Iterable[str | Path]) -> list[tuple[str, int, int]]:
@@ -107,25 +155,20 @@ def _from_yolo(
     return _build(label, setup_type, box=box, polygon=polygon, rotation=rotation)
 
 
-def _yolo_labels(files: Iterable[Path], classes: Sequence[str], matcher: NameMatcher) -> dict[int, str]:
-    """The project's label for each class id in the YOLO label files.
-
-    A ``data.yaml`` names the ids, in an order that need not be the project's.
-    Only without one do the ids follow the project's own classes.
-    """
-    for path in (f for f in files if f.suffix.lower() in {".yaml", ".yml"}):
+def _yolo_names(configs: Iterable[Path]) -> dict[int, str] | None:
+    """The class names of the first YOLO ``data.yaml`` that lists them, by index."""
+    for path in sorted(configs):
         try:
-            names = YoloAnnotationParser(str(path)).classes
-        except Exception as exc:  # noqa: BLE001
+            data = yaml.safe_load(path.read_text(errors="replace"))
+        except (OSError, yaml.YAMLError) as exc:
             logger.warning("Could not read YOLO config %s: %s", path.name, exc)
             continue
-        if not names:
-            continue
-        labels = {index: matcher.match(name) for index, name in names.items()}
-        if unknown := [names[index] for index, label in labels.items() if label is None]:
-            logger.warning("Skipping classes of %s that the project does not have: %s", path.name, unknown)
-        return {index: label for index, label in labels.items() if label is not None}
-    return dict(enumerate(classes))
+        names = data.get("names") if isinstance(data, dict) else None
+        if isinstance(names, list):
+            return {index: str(name) for index, name in enumerate(names)}
+        if isinstance(names, dict):
+            return {index: str(name) for index, name in names.items() if isinstance(index, int)}
+    return None
 
 
 def import_annotations(
@@ -179,24 +222,30 @@ def import_annotations(
                 box = BBox.from_sequence(raw["bbox"]) if raw.get("bbox") and len(raw["bbox"]) == 4 else None
                 segmentation = raw.get("segmentation")
                 polygon = None
-                if segmentation:
+                # A crowd's RLE mask (a dict) has no polygon; its bbox still serves box projects.
+                if isinstance(segmentation, list) and segmentation:
                     flat = segmentation[0] if isinstance(segmentation[0], list) else segmentation
                     if len(flat) >= 6:
                         polygon = Polygon.from_flat(flat)
                 collect(image, _build(label, setup_type, box=box, polygon=polygon))
 
-    labels = _yolo_labels(files, classes, matcher)
-    by_stem = {Path(name).stem: image for name, image in by_name.items()}
+    # A data.yaml names the label files' class indices; without one they index the project's classes.
+    names = _yolo_names(f for f in files if f.suffix.lower() in {".yaml", ".yml"})
     for path in (f for f in files if f.suffix.lower() == ".txt"):
-        image = by_stem.get(path.stem.lower())
+        stem = path.stem.lower()
+        image = next((img for name, img in by_name.items() if Path(name).stem == stem), None)
         if image is None:
             continue
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
             parts = line.split()
             if len(parts) < 5 or not parts[0].lstrip("-").isdigit():
                 continue
-            label = labels.get(int(parts[0]))
-            if label is None:
+            index = int(parts[0])
+            if names is None:
+                label = classes[index] if 0 <= index < len(classes) else None
+            else:
+                label = matcher.match(names[index]) if index in names else None
+            if not label:
                 continue
             try:
                 annotation = _from_yolo(label, [float(v) for v in parts[1:]], setup_type, image)

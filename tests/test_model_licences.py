@@ -1,0 +1,67 @@
+"""The default model stack is permissively licensed; Ultralytics stays opt-in."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+from visiofirm.inference import registry
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from check_licences import offending  # noqa: E402
+
+
+def test_the_licence_check_allows_ultralytics_only_under_its_own_extra() -> None:
+    metadata = "\n".join(
+        [
+            "Metadata-Version: 2.1",
+            "Name: visiofirm",
+            'Requires-Dist: transformers>=5; extra == "inference"',
+            'Requires-Dist: ultralytics>=8; extra == "ultralytics"',
+            'Requires-Dist: ultralytics>=8; extra == "all"',
+            "Requires-Dist: ultralytics>=8",
+        ]
+    )
+    assert offending(metadata) == ['ultralytics>=8; extra == "all"', "ultralytics>=8"]
+
+
+def test_the_default_segmenter_needs_no_ultralytics() -> None:
+    sam2 = next(spec for spec in registry.describe() if spec.name == "sam2")
+    assert "ultralytics" not in sam2.requires
+    assert all(name.startswith("rtdetr-v2-") for name in registry.DETECTORS)
+
+
+@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
+def test_legacy_sam_weight_names_map_to_hub_checkpoints() -> None:
+    from visiofirm.inference.hub import DEFAULT_SAM2, sam2_checkpoint
+
+    assert sam2_checkpoint("sam2.1_t.pt") == DEFAULT_SAM2
+    assert sam2_checkpoint("sam2_l.pt") == "facebook/sam2-hiera-large"
+    assert sam2_checkpoint("/models/my-sam") == "/models/my-sam"
+
+
+def test_yolo_depth_models_are_hidden_without_the_extra(monkeypatch) -> None:
+    from visiofirm.inference import depth
+
+    monkeypatch.setattr(registry, "ultralytics_installed", lambda: False)
+    names = [spec.name for spec in depth.available_models()]
+    assert names and all(name.startswith("moge-") for name in names)
+    assert depth.DEFAULT_MODEL in names
+
+    monkeypatch.setattr(registry, "ultralytics_installed", lambda: True)
+    assert len(depth.available_models()) == len(depth.DEPTH_MODELS)
+
+
+def test_tracking_names_only_known_sam2_checkpoints():
+    import pytest
+
+    from visiofirm.errors import ValidationFailed
+    from visiofirm.tracker import TrackSettings
+
+    assert TrackSettings(method="sam2", sam_model="sam2.1_s.pt").sam_model == "sam2.1_s.pt"
+    for unknown in ("someone/huge-model", "/srv/other/model"):
+        with pytest.raises(ValidationFailed):
+            TrackSettings(method="sam2", sam_model=unknown)

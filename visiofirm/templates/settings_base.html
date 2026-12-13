@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/settings.css">
+<div class="vf-settings-layout">
+    <nav class="vf-settings-nav" aria-label="Settings">
+        <p class="vf-settings-nav__title">Settings</p>
+        {% set sections = [
+            ('preferences', 'fa-sliders', 'Annotation display'),
+            ('account', 'fa-user', 'Account'),
+            ('organisations', 'fa-people-group', 'Organisations'),
+            ('security', 'fa-shield-halved', 'Security'),
+            ('assistant', 'fa-comments', 'Assistant & MCP'),
+        ] %}
+        {% for slug, icon, label in sections %}
+        <a href="/settings/{{ slug }}" {% if section == slug %}class="is-active" aria-current="page"{% endif %}><i class="fa-solid {{ icon }}"></i> {{ label }}</a>
+        {% endfor %}
+        {% if vf_is_admin(user) %}
+        <p class="vf-settings-nav__title">Install</p>
+        <a href="/settings/admin" {% if section == 'admin' %}class="is-active" aria-current="page"{% endif %}><i class="fa-solid fa-screwdriver-wrench"></i> Administration</a>
+        {% endif %}
+    </nav>
+    <div class="vf-settings">
+        {% block settings %}{% endblock %}
+    </div>
+</div>
+{% endblock %}

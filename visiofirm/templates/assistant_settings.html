@@ -1,0 +1,50 @@
+{% extends "settings_base.html" %}
+{% block title %}Assistant &amp; MCP{% endblock %}
+{% block settings %}
+    <h1>Assistant &amp; MCP</h1>
+    <p class="vf-muted">Let an AI label with VisioFirm's tools: in a chat right here, or from the agent you already use.
+        Everything it does lands as <strong>predictions</strong> for you to review, and anything that deletes data asks first.</p>
+
+    <div id="agents-banner" class="vf-flash vf-flash-error" hidden>
+        An administrator has turned agents off on this install: the chat panel and MCP access are unavailable.
+    </div>
+
+    <section class="vf-card" aria-labelledby="chat-title">
+        <h2 id="chat-title"><i class="fa-solid fa-comments"></i> Chat in VisioFirm</h2>
+        <p class="vf-muted">Add an OpenAI-compatible endpoint and an <strong>Assistant</strong> button appears on every page.
+            Local models (Ollama, LM Studio) keep your images on your machine.</p>
+        <div id="providers-list"></div>
+        <div id="providers-feedback"></div>
+        <form id="provider-form" class="vf-form" autocomplete="off">
+            <label>Preset <select id="provider-preset" class="vf-input"></select></label>
+            <p id="provider-hint" class="vf-muted"></p>
+            <div class="vf-form-grid">
+                <label>Name <input name="name" class="vf-input" required maxlength="120"></label>
+                <label>Model <input name="model" class="vf-input" required maxlength="255" placeholder="e.g. qwen2.5vl:7b"></label>
+                <label class="vf-span">Base URL <input name="base_url" class="vf-input vf-mono" required placeholder="http://localhost:11434/v1"></label>
+                <label class="vf-span" id="provider-key-row">API key <input name="api_key" type="password" class="vf-input" placeholder="Stored encrypted, never shown again"></label>
+                <label class="vf-check"><input type="checkbox" name="vision" checked> The model can see images</label>
+            </div>
+            <button type="submit" class="vf-btn vf-btn--primary">Add and test</button>
+        </form>
+    </section>
+
+    <section class="vf-card" aria-labelledby="mcp-title">
+        <div class="vf-card-head">
+            <h2 id="mcp-title"><i class="fa-solid fa-plug"></i> MCP: use your own agent</h2>
+            <label class="vf-switch" title="Allow MCP clients to use VisioFirm as you">
+                <input type="checkbox" id="mcp-toggle" disabled aria-label="Enable MCP">
+                <span></span>
+            </label>
+        </div>
+        <p class="vf-muted">Claude Code, Codex, Grok Build, Qwen Code, Gemini CLI, opencode, Hermes, Goose, Claude Desktop, Cursor and other MCP clients,
+            on the subscription you already have.</p>
+        <div id="mcp-body"><p class="vf-muted">Loading…</p></div>
+        <div id="mcp-feedback" aria-live="polite"></div>
+    </section>
+
+    <p class="vf-muted">Every connected agent has its own access token. See and revoke them, or make one for a script,
+        under <a href="/settings/security#tokens">Security</a>.</p>
+
+<script type="module" src="/static/js/assistantSettings.js"></script>
+{% endblock %}

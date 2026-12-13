@@ -1,211 +1,160 @@
-import { requireId } from './dom.js';
-import { classColors, currentImage, initGlobals, isAnnotationLabelHidden, selectedAnnotation, selectedLabel, setAnnotationCache, setAnnotations, setCurrentImage, setSelectedAnnotation, setSelectedClass, setSelectedLabel, setupType, toggleHiddenAnnotationLabel, updateTagHighlights, } from './globals.js';
-import { initializeGridView, switchToAnnotationView, switchToGridView, sortImages, toggleView } from './viewManagement.js';
+import { isTypingTarget, queryAll, requireId } from './dom.js';
+import { bindLabelSearch, filterLabels } from './labelSearch.js';
+import { classColors, currentImage, currentImageIndex, currentImageKey, initGlobals, projectName, isAnnotationLabelHidden, selectedAnnotation, selectedClass, selectedLabel, setAnnotations, setCurrentImage, setSelectedAnnotation, setSelectedClass, setSelectedLabel, setupType, toggleHiddenAnnotationLabel, updateTagHighlights, } from './globals.js';
+import { switchToAnnotationView, switchToGridView } from './viewManagement.js';
+import { clearSelection, imageCounts, initImageBrowser, reloadImages, selectedImageUrls } from './imageBrowser.js';
 import { initToolControls } from './toolControls.js';
 import { initAnnotationInteraction } from './annotationInteraction.js';
 import { initKeyboardShortcuts } from './keyboardShortcuts.js';
-import { initShortcutsSidebar, updateShortcutsNotice } from './shortcutsHelp.js';
-import { initSaveHandling } from './saveHandling.js';
-import { selectImage, resizeCanvas, observeCanvasContainer, updateAnnotationSummary } from './imageHandling.js';
+import { initShortcutsHelp } from './shortcutsHelp.js';
+import { initSaveHandling, showBanner } from './saveHandling.js';
+import { selectImage, resizeCanvas, observeCanvasContainer } from './imageHandling.js';
+import { initPredictionFilter, updateAnnotationSummary } from './predictionFilter.js';
 import { api, downloadResponse } from './api.js';
 import { initPreannotationDialog } from './preannotationDialog.js';
 import { drawImage } from './annotationDrawing.js';
 import { initViewModes, refreshBoxFilters, resetViewMode } from './viewModes.js';
 import { pushToUndoStack } from './annotationCore.js';
-import { setConfidenceThreshold } from './globals.js';
-import { initImportModal } from './importHandler.js';
+import { createImporter } from './importHandler.js';
 import { showLoadingOverlay, hideLoadingOverlay } from './spinnerLoader.js';
-import { initializeSegmentor } from './sam.js';
-import { initAnnotationStyleSettings } from './annotationStyleSettings.js';
-import { hslToHex } from './color.js';
-function hideLoadingAnimation() {
-    const loadingOverlay = document.getElementById('loading-overlay');
-    const vfLoader = document.getElementById('vf-loader');
-    if (loadingOverlay && vfLoader) {
-        loadingOverlay.classList.remove('active');
-        vfLoader.classList.remove('active');
-    }
-}
-export function updateAnnotationStatus(imagePath, isAnnotated, isPreannotated) {
-    const filename = imagePath.split('/').pop();
-    const gridCard = document.querySelector(`#grid-thumbnails .image-checkbox[data-path="${imagePath}"]`)?.closest('.grid-card');
-    if (gridCard) {
-        const statusSpan = gridCard.querySelector('.image-status');
-        const checkSpan = gridCard.querySelector('.annotated-check');
-        gridCard.dataset.annotated = isAnnotated ? 'true' : 'false';
-        gridCard.dataset.preannotated = isPreannotated ? 'true' : 'false';
-        if (statusSpan) {
-            statusSpan.textContent = isAnnotated ? 'Annotated' : (isPreannotated ? 'Pre-Annotated' : 'Not Annotated');
-            statusSpan.dataset.annotated = isAnnotated ? 'true' : 'false';
-            statusSpan.dataset.preannotated = isPreannotated ? 'true' : 'false';
-        }
-        if (isAnnotated) {
-            if (!checkSpan) {
-                const newCheck = document.createElement('span');
-                newCheck.className = 'annotated-check';
-                newCheck.innerHTML = '<i class="fas fa-check"></i>';
-                gridCard.querySelector('.card-image-container').appendChild(newCheck);
-            }
-        }
-        else if (checkSpan) {
-            checkSpan.remove();
-        }
-    }
-    const listRow = document.querySelector(`#list-table .image-checkbox[data-path="${imagePath}"]`)?.closest('tr');
-    if (listRow) {
-        listRow.dataset.annotated = isAnnotated ? 'true' : 'false';
-        listRow.dataset.preannotated = isPreannotated ? 'true' : 'false';
-        const statusCell = listRow.cells[4];
-        const annotatorCell = listRow.cells[5];
-        if (statusCell) {
-            statusCell.textContent = isAnnotated ? 'Annotated' : (isPreannotated ? 'Pre-Annotated' : 'Not Annotated');
-            statusCell.dataset.annotated = isAnnotated ? 'true' : 'false';
-            statusCell.dataset.preannotated = isPreannotated ? 'true' : 'false';
-        }
-        if (isAnnotated && annotatorCell) {
-            const appConfig = document.getElementById('app-config');
-            const currentUserAvatar = appConfig.dataset.currentUserAvatar || '';
-            listRow.dataset.annotator = currentUserAvatar;
-            annotatorCell.innerHTML = currentUserAvatar ? `<div class="avatar">${currentUserAvatar}</div>` : '-';
-        }
-        else if (annotatorCell) {
-            listRow.dataset.annotator = 'null';
-            annotatorCell.innerHTML = '-';
-        }
-    }
-    const thumbnailRow = document.querySelector(`.thumbnail-row[data-id="${filename}"]`);
-    if (thumbnailRow) {
-        thumbnailRow.dataset.annotated = isAnnotated ? 'true' : 'false';
-        thumbnailRow.dataset.preannotated = isPreannotated ? 'true' : 'false';
-    }
-}
-function updateBulkActionsState() {
-    const checkboxes = document.querySelectorAll('.image-checkbox:checked');
-    const hasSelections = checkboxes.length > 0;
-    document.getElementById('download-btn').disabled = !hasSelections;
-    document.getElementById('delete-images-btn').disabled = !hasSelections;
-    const totalCheckboxes = document.querySelectorAll('.image-checkbox').length;
-    const selectAllBtn = document.getElementById('select-all-btn');
-    if (checkboxes.length === totalCheckboxes && totalCheckboxes > 0) {
-        selectAllBtn.innerHTML = '<i class="fas fa-check-square"></i> Deselect All';
-    }
-    else {
-        selectAllBtn.innerHTML = '<i class="fas fa-check-square"></i> Select All';
-    }
-}
+import { mountDisplayPopover } from './preferences.js';
+import { inkOn, normalizeHex } from './color.js';
 function generateClassTags() {
     const container = document.getElementById('class-tags-container');
     container.innerHTML = '';
-    if (setupType === 'Classification') {
-        const left = document.createElement('div');
-        left.id = 'available-classes';
-        left.className = 'classes-left';
-        const right = document.createElement('div');
-        right.id = 'selected-classes';
-        right.className = 'classes-right';
-        container.appendChild(left);
-        container.appendChild(right);
-        updateClassTags(); // Initial population
-    }
-    else {
-        // Non-classification: render tags directly
-        Object.entries(classColors).forEach(([cls, color]) => {
-            const tag = document.createElement('span');
-            tag.className = 'class-tag';
-            tag.dataset.class = cls;
-            // The class colour goes on a swatch rather than flooding the chip:
-            // a row of saturated fills is unreadable, and the colour still has
-            // to be recognisable on the annotation it marks.
-            tag.style.setProperty('--class-colour', color);
-            if (isAnnotationLabelHidden(cls)) {
-                tag.classList.add('hidden-class-tag');
+    // One compact button per label, filled with the label's colour so it can
+    // be matched to the boxes at a glance. 1-9 pick the first nine.
+    const classification = setupType === 'Classification';
+    Object.entries(classColors).forEach(([cls, color], index) => {
+        const hidden = isAnnotationLabelHidden(cls);
+        const tag = document.createElement('div');
+        tag.className = 'class-tag';
+        tag.classList.toggle('hidden-class-tag', hidden);
+        tag.classList.toggle('selected', cls === (classification ? selectedLabel : selectedClass));
+        tag.dataset.class = cls;
+        tag.style.setProperty('--class-colour', normalizeHex(color));
+        tag.style.setProperty('--class-ink', inkOn(color));
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'class-tag-label';
+        pick.textContent = cls;
+        pick.title = index < 9 ? `${cls} (${index + 1})` : cls;
+        pick.addEventListener('click', () => chooseClass(cls));
+        const visibilityBtn = document.createElement('button');
+        visibilityBtn.type = 'button';
+        visibilityBtn.className = 'class-visibility-btn';
+        visibilityBtn.title = hidden ? `Show ${cls}` : `Hide ${cls}`;
+        visibilityBtn.setAttribute('aria-label', visibilityBtn.title);
+        visibilityBtn.innerHTML = `<i class="fas ${hidden ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i>`;
+        visibilityBtn.addEventListener('click', () => {
+            const isHidden = toggleHiddenAnnotationLabel(cls);
+            if (isHidden && selectedAnnotation?.label === cls) {
+                setSelectedAnnotation(null);
+                updateTagHighlights();
             }
-            const swatch = document.createElement('span');
-            swatch.className = 'class-tag-swatch';
-            const label = document.createElement('span');
-            label.className = 'class-tag-label';
-            label.textContent = cls;
-            tag.addEventListener('click', () => {
-                if (selectedAnnotation) {
-                    pushToUndoStack();
-                    selectedAnnotation.label = cls;
-                    drawImage();
-                    updateTagHighlights();
-                }
-                else {
-                    document.querySelectorAll('.class-tag')
-                        .forEach(t => t.classList.remove('selected'));
-                    tag.classList.add('selected');
-                    setSelectedClass(cls);
-                }
-            });
-            const visibilityBtn = document.createElement('button');
-            visibilityBtn.type = 'button';
-            visibilityBtn.className = 'class-visibility-btn';
-            visibilityBtn.title = isAnnotationLabelHidden(cls) ? `Show ${cls}` : `Hide ${cls}`;
-            visibilityBtn.innerHTML = `<i class="fas ${isAnnotationLabelHidden(cls) ? 'fa-eye-slash' : 'fa-eye'}"></i>`;
-            visibilityBtn.addEventListener('click', (event) => {
-                event.stopPropagation();
-                const isHidden = toggleHiddenAnnotationLabel(cls);
-                if (isHidden && selectedAnnotation?.label === cls) {
-                    setSelectedAnnotation(null);
-                    updateTagHighlights();
-                }
-                generateClassTags();
-                updateAnnotationSummary();
-                drawImage();
-                refreshBoxFilters();
-            });
-            tag.append(swatch, label, visibilityBtn);
-            container.appendChild(tag);
+            generateClassTags();
+            filterClassTags();
+            updateAnnotationSummary();
+            drawImage();
+            refreshBoxFilters();
         });
-        // Select the first tag by default
-        if (Object.keys(classColors).length > 0) {
-            const firstTag = container.querySelector('.class-tag');
-            if (firstTag) {
-                firstTag.classList.add('selected');
-                setSelectedClass(firstTag.dataset.class);
-            }
+        tag.append(pick);
+        if (index < 9) {
+            const key = document.createElement('kbd');
+            key.textContent = String(index + 1);
+            key.setAttribute('aria-hidden', 'true');
+            tag.append(key);
         }
-    }
-    // 🔍 Attach filtering after tags are rendered
-    const searchInput = document.getElementById('class-search-input');
-    if (searchInput) {
-        searchInput.addEventListener('input', (e) => {
-            const search = e.target.value.toLowerCase();
-            document.querySelectorAll('#class-tags-container .class-tag').forEach(tag => {
-                const text = tag.querySelector('.class-tag-label')?.textContent.toLowerCase() || '';
-                tag.style.display = text.includes(search) ? 'flex' : 'none';
-            });
-        });
-    }
-}
-function generateClassColors(classes) {
-    const goldenAngle = 180 * (3 - Math.sqrt(5));
-    classes.forEach((cls, index) => {
-        const hue = ((index + 1) * goldenAngle) % 360;
-        classColors[cls] = hslToHex(hue, 80 + Math.random() * 10, 50 + Math.random() * 5) + 'FF';
+        // A classification has no shapes to hide.
+        if (!classification)
+            tag.append(visibilityBtn);
+        container.appendChild(tag);
     });
 }
-function showSuccessModal(message) {
-    const modal = document.getElementById('save-modal');
-    const saveMessage = modal.querySelector('.save-message');
-    saveMessage.textContent = message;
-    const modalContent = modal.querySelector('.modal-content');
-    modalContent.classList.add('blue-theme');
-    modal.style.display = 'block';
-    setTimeout(() => {
-        modal.style.display = 'none';
-        modalContent.classList.remove('blue-theme');
-    }, 3000);
+/**
+ * Pick a label: relabel the selected annotation, or set the class the next
+ * one is drawn with.
+ */
+function chooseClass(cls) {
+    if (setupType === 'Classification') {
+        // One label per image: picking it again takes it off.
+        pushToUndoStack();
+        const label = selectedLabel === cls ? null : cls;
+        setSelectedLabel(label);
+        setAnnotations(label ? [{ type: 'classification', label, rotation: 0, isPreannotation: false }] : []);
+        updateClassTags();
+        drawImage();
+        return;
+    }
+    if (selectedAnnotation) {
+        pushToUndoStack();
+        selectedAnnotation.label = cls;
+        drawImage();
+        updateTagHighlights();
+        return;
+    }
+    setSelectedClass(cls);
+    document.querySelectorAll('#class-tags-container .class-tag')
+        .forEach(t => t.classList.toggle('selected', t.dataset.class === cls));
+}
+const classTags = () => queryAll('#class-tags-container .class-tag');
+/** Show only the labels matching the search box. */
+function filterClassTags() {
+    filterLabels(requireId('class-search-input'), classTags());
+}
+/** The label search, and 1-9 to pick a label. */
+function initClassSearch() {
+    bindLabelSearch(requireId('class-search-input'), classTags, tag => chooseClass(tag.dataset.class));
+    // 1-9 pick a label while the editor has the keyboard.
+    document.addEventListener('keydown', (event) => {
+        if (isTypingTarget(event.target) || event.ctrlKey || event.altKey || event.metaKey)
+            return;
+        if (!requireId('annotation-view').classList.contains('show') || !/^[1-9]$/.test(event.key))
+            return;
+        const cls = Object.keys(classColors)[Number(event.key) - 1];
+        if (cls)
+            chooseClass(cls);
+    });
+}
+/**
+ * The assistant panel changed annotations on the server. The open image keeps
+ * its local copy (it may hold unsaved edits), so offer a reload rather than
+ * overwrite it.
+ */
+function watchAssistantChanges() {
+    let notice = null;
+    let pending;
+    window.addEventListener('vf:annotations-changed', () => {
+        // The browser shows each image's status: re-read it, once per burst
+        // of changes (a run touches many images in a row).
+        window.clearTimeout(pending);
+        pending = window.setTimeout(() => { void reloadImages(); }, 500);
+        if (!currentImageKey || notice)
+            return;
+        notice = document.createElement('div');
+        notice.className = 'vf-flash vf-flash-note vf-assistant-notice';
+        notice.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:950;display:flex;gap:10px;align-items:center;box-shadow:var(--vf-shadow-md)';
+        notice.textContent = 'The assistant changed annotations. ';
+        const reload = document.createElement('button');
+        reload.className = 'vf-btn vf-btn--primary';
+        reload.textContent = 'Reload this image';
+        reload.addEventListener('click', () => {
+            void selectImage(currentImageKey, currentImageIndex, { fresh: true });
+            notice?.remove();
+            notice = null;
+        });
+        const dismiss = document.createElement('button');
+        dismiss.className = 'vf-btn vf-btn--ghost';
+        dismiss.textContent = 'Keep mine';
+        dismiss.addEventListener('click', () => { notice?.remove(); notice = null; });
+        notice.append(reload, dismiss);
+        document.body.append(notice);
+    });
 }
 document.addEventListener('DOMContentLoaded', function () {
     initGlobals();
-    const config = JSON.parse(document.getElementById('app-config').textContent);
-    const projectName = config.projectName;
-    const classes = config.classes;
-    generateClassColors(classes);
-    initAnnotationStyleSettings(config);
+    watchAssistantChanges();
+    mountDisplayPopover();
     // The view switch only exists on a 3D project's page; on every other
     // setup type the markup is absent and this does nothing.
     initViewModes({
@@ -214,150 +163,46 @@ document.addEventListener('DOMContentLoaded', function () {
         redraw: drawImage,
     });
     generateClassTags();
-    initializeGridView();
-    hideLoadingAnimation();
-    function handleCheckboxChange(e) {
-        const checkbox = e.target;
-        const path = checkbox.dataset.path;
-        document.querySelectorAll(`.image-checkbox[data-path="${path}"]`).forEach(cb => {
-            cb.checked = checkbox.checked;
-        });
-        updateBulkActionsState();
-    }
-    document.querySelectorAll('.image-checkbox').forEach(checkbox => {
-        checkbox.addEventListener('change', handleCheckboxChange);
-        checkbox.addEventListener('click', e => e.stopPropagation());
+    initClassSearch();
+    switchToGridView();
+    const downloadBtn = requireId('download-btn');
+    const deleteBtn = requireId('delete-images-btn');
+    initImageBrowser(projectName, switchToAnnotationView, (count) => {
+        downloadBtn.disabled = deleteBtn.disabled = count === 0;
+        const selectAll = requireId('select-all-btn');
+        selectAll.checked = count > 0;
+        requireId('selection-count').textContent = count ? `${count.toLocaleString()} selected` : 'Select all';
     });
-    document.querySelectorAll('#list-table tbody tr').forEach(row => {
-        row.addEventListener('click', (e) => {
-            if (!e.target.closest('.image-checkbox')) {
-                const img = row.querySelector('img');
-                if (img)
-                    switchToAnnotationView(img);
-            }
-        });
-    });
-    document.querySelectorAll('#grid-thumbnails .grid-card img').forEach(img => {
-        img.addEventListener('click', (e) => {
-            if (!e.target.closest('.card-checkbox')) {
-                switchToAnnotationView(img);
-            }
-        });
-    });
-    document.getElementById('viewport-btn-grid').addEventListener('click', () => switchToAnnotationView());
-    document.getElementById('viewport-btn-annotation').addEventListener('click', switchToGridView);
-    document.querySelectorAll('.thumbnail-row').forEach(row => {
-        row.addEventListener('click', () => {
-            const img = row.querySelector('img');
-            const index = parseInt(row.dataset.index, 10);
-            selectImage(img, index);
-            resetViewMode(drawImage);
-        });
-    });
-    ['sort-btn', 'sort-btn-annotation'].forEach(btnId => {
-        const btn = document.getElementById(btnId);
-        if (btn) {
-            btn.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const dropdownContent = btn.nextElementSibling;
-                if (dropdownContent && dropdownContent.classList.contains('dropdown-content')) {
-                    // Close other dropdowns
-                    document.querySelectorAll('.dropdown-content').forEach(d => {
-                        if (d !== dropdownContent)
-                            d.style.display = 'none';
-                    });
-                    // Toggle current
-                    dropdownContent.style.display = dropdownContent.style.display === 'block' ? 'none' : 'block';
-                }
-            });
-        }
-    });
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('.dropdown')) {
-            document.querySelectorAll('.dropdown-content').forEach(d => d.style.display = 'none');
-        }
-    });
-    document.querySelectorAll('.thumbnail-row').forEach(row => {
-        row.addEventListener('click', () => {
-            const img = row.querySelector('img');
-            const index = parseInt(row.dataset.index, 10);
-            if (img && !img.src) {
-                img.src = img.dataset.src;
-            }
-            selectImage(img, index);
-            resetViewMode(drawImage);
-        });
-    });
-    document.getElementById('grid-toggle-btn').addEventListener('click', () => toggleView('grid'));
-    document.getElementById('list-toggle-btn').addEventListener('click', () => toggleView('list'));
-    document.getElementById('delete-images-btn').addEventListener('click', () => {
-        const checkedBoxes = document.querySelectorAll('.image-checkbox:checked');
-        if (checkedBoxes.length === 0) {
-            alert('No images selected for deletion');
-            return;
-        }
-        const imageUrls = [...new Set(Array.from(checkedBoxes).map(cb => cb.dataset.path))];
-        const deleteModal = document.getElementById('delete-images-confirm-modal');
-        const deleteMessage = document.getElementById('delete-images-message');
-        deleteMessage.textContent = `Are you sure you want to delete ${imageUrls.length} selected image${imageUrls.length > 1 ? 's' : ''}?`;
+    requireId('viewport-btn-grid').addEventListener('click', () => switchToAnnotationView());
+    requireId('viewport-btn-annotation').addEventListener('click', switchToGridView);
+    requireId('image-strip').addEventListener('click', () => resetViewMode(drawImage));
+    deleteBtn.addEventListener('click', () => {
+        const imageUrls = selectedImageUrls();
+        const deleteModal = requireId('delete-images-confirm-modal');
+        requireId('delete-images-message').textContent =
+            `Delete ${imageUrls.length.toLocaleString()} image${imageUrls.length > 1 ? 's' : ''} and their annotations? This cannot be undone.`;
         deleteModal.style.display = 'flex';
-        document.getElementById('confirm-delete-images').onclick = async () => {
+        requireId('confirm-delete-images').onclick = async () => {
             try {
-                await api.images.remove(config.projectName, imageUrls);
-                imageUrls.forEach(url => {
-                    const filename = url.split('/').pop();
-                    document.querySelectorAll(`#grid-thumbnails .grid-card .image-checkbox[data-path="${url}"]`)
-                        .forEach(cb => cb.closest('.grid-card').remove());
-                    document.querySelectorAll(`#list-table .image-checkbox[data-path="${url}"]`)
-                        .forEach(cb => cb.closest('tr').remove());
-                    document.querySelectorAll(`.thumbnail-row[data-id="${filename}"]`)
-                        .forEach(row => row.remove());
-                });
-                document.querySelectorAll('#grid-thumbnails .grid-card').forEach((card, index) => {
-                    const idSpan = card.querySelector('.image-id');
-                    if (idSpan)
-                        idSpan.textContent = String(index);
-                });
-                document.querySelectorAll('#list-table tbody tr').forEach((row, index) => {
-                    const idCell = row.cells[1];
-                    if (idCell)
-                        idCell.textContent = String(index);
-                    row.dataset.id = String(index);
-                });
-                document.querySelectorAll('.thumbnail-row').forEach((row, index) => {
-                    const idCell = row.querySelector('.thumbnail-id');
-                    if (idCell)
-                        idCell.textContent = String(index);
-                    row.dataset.index = String(index);
-                });
+                await api.images.remove(projectName, imageUrls);
                 deleteModal.style.display = 'none';
-                updateBulkActionsState();
+                clearSelection();
+                await reloadImages();
             }
             catch (error) {
-                console.error('Delete error:', error);
-                alert('Failed to delete images');
+                alert(`Failed to delete images: ${error.message}`);
             }
         };
-        document.getElementById('cancel-delete-images').onclick = () => {
-            deleteModal.style.display = 'none';
-        };
-        document.getElementById('cancel-delete-images-footer').onclick = () => {
-            deleteModal.style.display = 'none';
-        };
+        requireId('cancel-delete-images').onclick = () => { deleteModal.style.display = 'none'; };
+        requireId('cancel-delete-images-footer').onclick = () => { deleteModal.style.display = 'none'; };
     });
-    if (config.setupType !== 'Classification') {
+    if (setupType !== 'Classification') {
         initToolControls();
     }
     initAnnotationInteraction();
     initKeyboardShortcuts();
-    initShortcutsSidebar();
-    updateShortcutsNotice();
-    initSaveHandling(updateAnnotationStatus);
-    initializeSegmentor();
-    const selectAllBtn = document.getElementById('select-all-btn');
-    const downloadBtn = document.getElementById('download-btn');
-    const deleteBtn = document.getElementById('delete-images-btn');
+    initShortcutsHelp();
+    initSaveHandling();
     const exportBtn = document.getElementById('export-btn');
     const exportModal = document.getElementById('export-modal');
     const exportCloseBtn = document.querySelector('.export-close-btn');
@@ -373,94 +218,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const ratioError = document.getElementById('ratio-error');
     const tabLinks = document.querySelectorAll('.tab-link');
     const tabContents = document.querySelectorAll('.tab-content');
-    if (config.setupType !== 'Classification') {
-        const confidenceSlider = document.getElementById('confidence-slider');
-        const confidenceValue = document.getElementById('confidence-value');
-        const hidePredictionBtn = document.getElementById('hide-prediction-btn');
-        const menuToggle = document.getElementById('ai-menu-toggle');
-        const menuPanel = document.getElementById('ai-menu-panel');
-        const menuBadge = document.getElementById('ai-menu-badge');
-        let lastConfidenceValue = 0.4;
-        // The badge on the closed menu says what is being filtered, so the
-        // threshold does not have to be opened to be read.
-        const showThreshold = (hidden) => {
-            if (confidenceValue)
-                confidenceValue.textContent = lastConfidenceValue.toFixed(2);
-            if (menuBadge) {
-                menuBadge.textContent = hidden ? 'hidden' : `\u2265 ${lastConfidenceValue.toFixed(2)}`;
-                menuBadge.classList.toggle('is-off', hidden);
-            }
-        };
-        showThreshold(false);
-        const setMenuOpen = (open) => {
-            if (!menuToggle || !menuPanel)
-                return;
-            menuPanel.hidden = !open;
-            menuToggle.setAttribute('aria-expanded', String(open));
-        };
-        menuToggle?.addEventListener('click', (event) => {
-            event.stopPropagation();
-            setMenuOpen(menuPanel?.hidden ?? false);
-        });
-        // Closes on a click anywhere else, or Escape -- but a drag on the
-        // slider that ends outside the panel is still the slider's.
-        document.addEventListener('pointerdown', (event) => {
-            const inside = document.getElementById('ai-menu')?.contains(event.target);
-            if (menuPanel && !menuPanel.hidden && !inside)
-                setMenuOpen(false);
-        });
-        document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && menuPanel && !menuPanel.hidden) {
-                setMenuOpen(false);
-                menuToggle?.focus();
-            }
-        });
-        if (hidePredictionBtn && confidenceSlider) {
-            hidePredictionBtn.addEventListener('click', () => {
-                if (confidenceSlider.classList.contains('disabled')) {
-                    confidenceSlider.classList.remove('disabled');
-                    setConfidenceThreshold(lastConfidenceValue);
-                    hidePredictionBtn.textContent = 'Hide Pred.';
-                    showThreshold(false);
-                }
-                else {
-                    lastConfidenceValue = parseFloat(confidenceSlider.value);
-                    confidenceSlider.classList.add('disabled');
-                    setConfidenceThreshold(1.01);
-                    hidePredictionBtn.textContent = 'Show Pred.';
-                    showThreshold(true);
-                }
-                updateAnnotationSummary();
-                drawImage();
-                refreshBoxFilters();
-            });
-        }
-        if (confidenceSlider) {
-            confidenceSlider.addEventListener('input', () => {
-                const value = parseFloat(confidenceSlider.value);
-                lastConfidenceValue = value;
-                setConfidenceThreshold(value);
-                showThreshold(false);
-                updateAnnotationSummary();
-                drawImage();
-                refreshBoxFilters();
-            });
-        }
-    }
-    document.querySelectorAll('.dropdown-content a').forEach(item => {
-        item.addEventListener('click', (e) => {
-            e.preventDefault();
-            sortImages(e.target.dataset.sort);
-            e.target.closest('.dropdown-content').style.display = 'none';
-        });
-    });
-    function updateButtonStates() {
-        const checkedCount = document.querySelectorAll('.image-checkbox:checked').length;
-        const isAnyChecked = checkedCount > 0;
-        downloadBtn.disabled = !isAnyChecked;
-        deleteBtn.disabled = !isAnyChecked;
-    }
-    updateButtonStates();
+    initPredictionFilter();
     tabLinks.forEach(link => {
         link.addEventListener('click', () => {
             const tabId = link.getAttribute('data-tab');
@@ -468,6 +226,7 @@ document.addEventListener('DOMContentLoaded', function () {
             link.classList.add('active');
             tabContents.forEach(content => content.classList.remove('active'));
             document.getElementById(tabId).classList.add('active');
+            showExportStep(tabId === 'split-tab');
         });
     });
     enableSplitting.addEventListener('change', function () {
@@ -509,24 +268,15 @@ document.addEventListener('DOMContentLoaded', function () {
             .filter(cb => cb.checked)
             .map(cb => cb.value);
         ratioControls.forEach(control => {
-            const split = control.dataset.split;
-            if (selectedSplits.includes(split) && isEnabled) {
-                control.style.display = 'flex';
-            }
-            else {
-                control.style.display = 'none';
-            }
+            control.hidden = !isEnabled || !(control.dataset.split === 'train' || selectedSplits.includes(control.dataset.split));
         });
-        if (isEnabled) {
-            document.querySelector('.ratio-control[data-split="train"]').style.display = 'flex';
-        }
     }
     function adjustRatios() {
         if (!enableSplitting.checked) {
             ratios = { train: 100, test: 0, val: 0 };
             updateRatioInputs();
             ratioTotal.textContent = '100';
-            ratioError.style.display = 'none';
+            ratioError.hidden = true;
             document.getElementById('confirm-export').disabled = false;
             return;
         }
@@ -539,18 +289,18 @@ document.addEventListener('DOMContentLoaded', function () {
             ratios.val = 0;
             updateRatioInputs();
             ratioTotal.textContent = '100';
-            ratioError.style.display = 'none';
+            ratioError.hidden = true;
             document.getElementById('confirm-export').disabled = false;
             return;
         }
         const total = selectedSplits.reduce((sum, split) => sum + ratios[split], 0);
         ratioTotal.textContent = String(total);
         if (total !== 100) {
-            ratioError.style.display = 'flex';
+            ratioError.hidden = false;
             document.getElementById('confirm-export').disabled = true;
         }
         else {
-            ratioError.style.display = 'none';
+            ratioError.hidden = true;
             document.getElementById('confirm-export').disabled = false;
         }
     }
@@ -561,97 +311,68 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
     let ratios = { train: 70, test: 15, val: 15 };
-    selectAllBtn.addEventListener('click', () => {
-        const allChecked = document.querySelectorAll('.image-checkbox:checked').length === document.querySelectorAll('.image-checkbox').length;
-        document.querySelectorAll('.image-checkbox').forEach(checkbox => {
-            checkbox.checked = !allChecked;
-        });
-        updateButtonStates();
+    const importModalElement = requireId('import-images-modal');
+    const importForm = requireId('import-images-form');
+    const importSubmitBtn = importForm.querySelector('button[type="submit"]');
+    const importer = createImporter(requireId('import-images-zone'), (ready) => {
+        importSubmitBtn.disabled = !ready;
     });
-    document.querySelectorAll('.image-checkbox').forEach(checkbox => {
-        checkbox.addEventListener('change', updateButtonStates);
-    });
-    const importModalElement = document.getElementById('import-images-modal');
-    const importForm = document.getElementById('import-images-form');
-    const importDropZone = document.getElementById('import-images-drop-zone');
-    const importFileInput = document.getElementById('import-images-file-input');
-    const importFileList = document.getElementById('import-images-file-list');
-    const importCloseBtn = document.querySelector('.import-close-btn');
-    const importCompressMsg = document.getElementById('import-images-compress-message');
-    const importProgressContainer = document.getElementById('import-images-progress-container');
-    const importBtn = document.getElementById('import-images-btn');
-    const importSubmitBtn = importForm.querySelector('.create-btn');
-    const importModal = initImportModal(importModalElement, importForm, importDropZone, importFileInput, importFileList, importCloseBtn, importCompressMsg, importProgressContainer, importSubmitBtn, true);
-    importBtn.addEventListener('click', () => {
+    // Set once the server has imported and there is a summary left to read.
+    let imported = false;
+    const openImport = () => {
+        importer.reset();
+        imported = false;
+        importSubmitBtn.textContent = 'Import';
         importModalElement.style.display = 'flex';
-        importModal.reset();
-        importSubmitBtn.disabled = true;
+    };
+    requireId('import-images-btn').addEventListener('click', openImport);
+    // Files dragged onto the page open the dialog, ready for the drop.
+    document.addEventListener('dragover', (event) => {
+        if (event.dataTransfer?.types.includes('Files') && importModalElement.style.display !== 'flex') {
+            openImport();
+        }
     });
-    importForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const uploadId = importModal.getStoredUploadId();
-        if (!uploadId) {
-            alert('Please select at least one image to import');
+    importModalElement.querySelector('.import-close-btn').addEventListener('click', () => {
+        importModalElement.style.display = 'none';
+        importer.reset();
+    });
+    importForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (imported) {
+            importModalElement.style.display = 'none';
             return;
         }
+        const uploadId = importer.uploadId;
+        if (!uploadId)
+            return;
+        importSubmitBtn.disabled = true;
+        importSubmitBtn.textContent = 'Importing\u2026';
         try {
-            showLoadingOverlay('Importing images...');
-            await api.projects.importUpload(projectName, { upload_id: uploadId });
-            importProgressContainer.innerHTML = '<p>Upload complete!</p>';
-            setTimeout(() => {
+            const result = await api.projects.importUpload(projectName, { upload_id: uploadId });
+            await reloadImages();
+            if (!result.rejected.length) {
                 importModalElement.style.display = 'none';
-                location.reload();
-            }, 1000);
+                showBanner(`Imported ${result.new_images.toLocaleString()} images`, true);
+                return;
+            }
+            importer.showResult(result.new_images, 'image', result.rejected);
+            imported = true;
+            importSubmitBtn.textContent = 'Done';
         }
         catch (error) {
-            alert(`Failed to import images: ${error.message}`);
-            importProgressContainer.innerHTML = '';
-            importFileList.innerHTML = '';
-            importFileList.style.display = 'none';
-            importDropZone.querySelector('.drop-icon').classList.remove('loaded');
-            importCompressMsg.style.display = 'none';
-            importSubmitBtn.disabled = true;
+            alert(`Import failed: ${error.message}`);
+            importSubmitBtn.textContent = 'Import';
         }
         finally {
-            hideLoadingOverlay();
+            importSubmitBtn.disabled = false;
         }
     });
-    const downloadModal = document.getElementById('download-modal');
-    const downloadCloseBtn = document.querySelector('#download-modal .close-btn');
-    const cancelDownloadBtn = document.getElementById('cancel-download');
-    const confirmDownloadBtn = document.getElementById('confirm-download');
-    downloadBtn.addEventListener('click', () => {
-        const selectedCheckboxes = document.querySelectorAll('.image-checkbox:checked');
-        if (selectedCheckboxes.length === 0) {
-            alert('No images selected for download');
-            return;
-        }
-        downloadModal.style.display = 'flex';
-    });
-    if (downloadCloseBtn) {
-        downloadCloseBtn.addEventListener('click', () => {
-            downloadModal.style.display = 'none';
-        });
-    }
-    cancelDownloadBtn.addEventListener('click', () => {
-        downloadModal.style.display = 'none';
-    });
-    document.getElementById('download-direct').addEventListener('change', () => {
-        document.getElementById('dl-path-container').style.display = 'none';
-    });
-    document.getElementById('download-path').addEventListener('change', () => {
-        document.getElementById('dl-path-container').style.display = 'block';
-    });
-    confirmDownloadBtn.addEventListener('click', async () => {
-        const filenames = [...new Set(Array.from(document.querySelectorAll('.image-checkbox:checked')).map(cb => cb.dataset.path.split('/').pop()))];
-        showLoadingOverlay('Downloading...');
+    downloadBtn.addEventListener('click', async () => {
+        const filenames = selectedImageUrls().map(url => decodeURIComponent(url.split('/').pop()));
+        showLoadingOverlay('Preparing the download\u2026');
         try {
-            // Always streams to the browser. The old 'save to path' option let
-            // the client name a server-side destination, which is an arbitrary
-            // write on any install that is not single-user localhost.
             const response = await api.images.archive(projectName, filenames);
             await downloadResponse(response, `${projectName}_images.zip`);
-            downloadModal.style.display = 'none';
         }
         catch (error) {
             alert(`Failed to download images: ${error.message}`);
@@ -683,47 +404,30 @@ document.addEventListener('DOMContentLoaded', function () {
         updateRatioInputs();
         updateRatioControls();
         adjustRatios();
-        const setupType = document.getElementById('app-config').dataset.setupType;
-        formatCards.forEach(card => {
-            const format = card.dataset.format;
-            if ((setupType === "Oriented Bounding Box" && !['CSV', 'YOLO'].includes(format)) ||
-                (setupType === "Segmentation" && !['COCO', 'YOLO'].includes(format))) {
-                card.style.display = 'none';
-            }
-            else {
-                card.style.display = 'flex';
-            }
-        });
-        // Check for unannotated images and show warning
-        const allCards = document.querySelectorAll('.grid-card');
-        const hasUnannotated = Array.from(allCards).some(card => card.dataset.annotated === 'false');
-        const warningEl = document.getElementById('export-warning');
-        if (hasUnannotated && warningEl) {
-            warningEl.style.display = 'block';
-            warningEl.innerHTML = '⚠️ Warning: Some images are not annotated or only pre-annotated. Consider completing annotations before exporting.';
-        }
-        else if (warningEl) {
-            warningEl.style.display = 'none';
-        }
+        const selected = selectedImageUrls().length;
+        requireId('export-scope').textContent = selected
+            ? `Exports the ${selected.toLocaleString()} selected images.`
+            : `Exports all ${(imageCounts()?.total ?? 0).toLocaleString()} images. Select some first to export only those.`;
+        const counts = imageCounts();
+        const pending = counts ? counts.total - counts.done : 0;
+        const warningEl = requireId('export-warning');
+        warningEl.hidden = pending === 0;
+        warningEl.textContent = `${pending.toLocaleString()} image${pending === 1 ? ' is' : 's are'} not annotated yet, or only pre-annotated.`;
     });
-    exportCloseBtn.addEventListener('click', () => {
-        exportModal.style.display = 'none';
-        const warningEl = document.getElementById('export-warning');
-        if (warningEl)
-            warningEl.style.display = 'none';
-    });
-    cancelExportBtn.addEventListener('click', () => {
-        exportModal.style.display = 'none';
-        const warningEl = document.getElementById('export-warning');
-        if (warningEl)
-            warningEl.style.display = 'none';
-    });
+    exportCloseBtn.addEventListener('click', () => { exportModal.style.display = 'none'; });
+    cancelExportBtn.addEventListener('click', () => { exportModal.style.display = 'none'; });
     nextExportBtn.addEventListener('click', () => {
         tabLinks[1].click();
     });
     backExportBtn.addEventListener('click', () => {
         tabLinks[0].click();
     });
+    // The footer follows the step: Next on the formats, Back and Export on the split.
+    const showExportStep = (split) => {
+        nextExportBtn.hidden = split;
+        backExportBtn.hidden = !split;
+        confirmExportBtn.hidden = !split;
+    };
     formatCards.forEach(card => {
         card.addEventListener('click', () => {
             formatCards.forEach(c => c.classList.remove('selected'));
@@ -732,19 +436,13 @@ document.addEventListener('DOMContentLoaded', function () {
             nextExportBtn.disabled = false;
         });
     });
-    document.getElementById('export-download').addEventListener('change', () => {
-        document.getElementById('export-path-container').style.display = 'none';
-    });
-    document.getElementById('export-path').addEventListener('change', () => {
-        document.getElementById('export-path-container').style.display = 'block';
-    });
     confirmExportBtn.addEventListener('click', async () => {
         if (!selectedFormat) {
             alert('Please select an export format');
             return;
         }
-        const selectedCheckboxes = document.querySelectorAll('.image-checkbox:checked');
-        const imagePaths = Array.from(selectedCheckboxes).map(cb => cb.dataset.path);
+        // The selection, or every image when nothing is selected.
+        const imagePaths = selectedImageUrls();
         const splitChoices = [];
         const splitRatios = {};
         if (enableSplitting.checked) {
@@ -766,7 +464,7 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             const response = await api.projects.exportDataset(projectName, {
                 format: selectedFormat,
-                images: imagePaths,
+                images: imagePaths.length ? imagePaths : undefined,
                 split_choices: splitChoices,
                 split_ratios: splitRatios,
             });
@@ -780,74 +478,32 @@ document.addEventListener('DOMContentLoaded', function () {
             hideLoadingOverlay();
         }
     });
-    document.querySelectorAll('#grid-thumbnails .grid-card img.lazy-load').forEach(img => {
-        img.addEventListener('click', (e) => {
-            if (!e.target.closest('.card-checkbox')) {
-                switchToAnnotationView(img);
-            }
-        });
-    });
-    document.querySelectorAll('#list-table tbody tr img.lazy-load').forEach(img => {
-        img.addEventListener('click', (e) => {
-            if (!e.target.closest('.image-checkbox')) {
-                switchToAnnotationView(img);
-            }
-        });
-    });
-    document.querySelectorAll('.thumbnail-row img.lazy-load').forEach((img, index) => {
-        img.addEventListener('click', () => {
-            selectImage(img, index);
-            resetViewMode(drawImage);
-        });
-    });
-    initPreannotationDialog(projectName, config.setupType, classes ?? [], showSuccessModal);
-    const blindTrustBtn = document.getElementById('ai-blind-trust');
-    const blindTrustModal = document.getElementById('blind-trust-modal');
-    const blindTrustForm = document.getElementById('blind-trust-form');
-    const blindTrustCloseBtn = blindTrustModal.querySelector('.close-btn');
-    function updateBlindTrustUI(status) {
-        const applyButton = blindTrustForm.querySelector('.create-btn');
-        if (status === 'running') {
-            applyButton.disabled = true;
-            applyButton.textContent = 'Processing...';
-        }
-        else {
-            applyButton.disabled = false;
-            applyButton.textContent = 'Apply';
-        }
-    }
-    blindTrustBtn.addEventListener('click', async () => {
-        blindTrustModal.style.display = 'flex';
-        try {
-            updateBlindTrustUI('not_started');
-        }
-        catch (error) {
-            console.error('Could not prepare Blind Trust:', error.message);
-        }
-    });
-    blindTrustCloseBtn.addEventListener('click', () => {
+    initPreannotationDialog(projectName, setupType, Object.keys(classColors), (message) => showBanner(message, true));
+    const blindTrustModal = requireId('blind-trust-modal');
+    const blindTrustForm = requireId('blind-trust-form');
+    const applyButton = blindTrustForm.querySelector('button[type="submit"]');
+    requireId('ai-blind-trust').addEventListener('click', () => { blindTrustModal.style.display = 'flex'; });
+    blindTrustModal.querySelector('.close-btn').addEventListener('click', () => {
         blindTrustModal.style.display = 'none';
     });
     blindTrustForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const applyButton = blindTrustForm.querySelector('.create-btn');
         applyButton.disabled = true;
-        applyButton.textContent = 'Processing...';
-        const minConfidence = Number(document.getElementById('confidence-threshold').value);
+        applyButton.textContent = 'Accepting\u2026';
+        const minConfidence = Number(requireId('confidence-threshold').value);
         try {
-            // Accepting predictions is one UPDATE server-side, so there is no
-            // intermediate progress to poll for.
-            const { accepted } = await api.predictions.accept(projectName, {
-                min_confidence: minConfidence,
-            });
-            updateBlindTrustUI('completed');
-            showSuccessModal(`Blind Trust accepted ${accepted} annotations`);
+            // One UPDATE server-side: there is no progress to poll for.
+            const { accepted } = await api.predictions.accept(projectName, { min_confidence: minConfidence });
             blindTrustModal.style.display = 'none';
-            setTimeout(() => location.reload(), 3000);
+            showBanner(`Accepted ${accepted.toLocaleString()} predictions`, true);
+            await reloadImages();
         }
         catch (error) {
-            alert(`Error running Blind Trust: ${error.message}`);
-            updateBlindTrustUI('not_started');
+            alert(`Could not accept predictions: ${error.message}`);
+        }
+        finally {
+            applyButton.disabled = false;
+            applyButton.textContent = 'Accept';
         }
     });
     window.addEventListener('resize', () => {
@@ -856,68 +512,10 @@ document.addEventListener('DOMContentLoaded', function () {
             observeCanvasContainer();
         }
     });
-    setAnnotationCache({});
-    console.log('Annotation Cache Cleared on Load');
-    function addSparkles() {
-        const sparkle = document.createElement('span');
-        sparkle.className = 'sparkle';
-        sparkle.style.left = `${Math.random() * 100}%`;
-        sparkle.style.animationDelay = `${Math.random() * 1}s`;
-        document.getElementById('ai-preannotator-btn')?.appendChild(sparkle);
-        setTimeout(() => sparkle.remove(), 2000);
-    }
-    setInterval(addSparkles, 500);
 });
+/** Mark the label a classified image carries. */
 export function updateClassTags() {
-    if (setupType !== 'Classification')
-        return;
-    const container = document.getElementById('class-tags-container');
-    if (!container)
-        return;
-    const left = document.getElementById('available-classes');
-    const right = document.getElementById('selected-classes');
-    if (!left || !right)
-        return;
-    left.innerHTML = '';
-    right.innerHTML = '';
-    const available = Object.keys(classColors).filter(cls => cls !== selectedLabel);
-    available.forEach(cls => {
-        const tag = document.createElement('span');
-        tag.className = 'class-tag';
-        tag.dataset.class = cls;
-        tag.style.backgroundColor = classColors[cls];
-        tag.textContent = cls;
-        const plus = document.createElement('button');
-        plus.textContent = '+';
-        plus.className = 'add-btn';
-        plus.addEventListener('click', () => {
-            pushToUndoStack();
-            setSelectedLabel(cls);
-            updateClassTags();
-            setAnnotations([{ type: 'classification', label: cls, rotation: 0, isPreannotation: false }]);
-            drawImage(); // Redraw if needed, though no visual annotations
-        });
-        tag.appendChild(plus);
-        left.appendChild(tag);
-    });
-    if (selectedLabel) {
-        const tag = document.createElement('span');
-        tag.className = 'class-tag selected-label';
-        tag.dataset.class = selectedLabel;
-        tag.style.backgroundColor = classColors[selectedLabel];
-        tag.textContent = selectedLabel;
-        const minus = document.createElement('button');
-        minus.textContent = '-';
-        minus.className = 'remove-btn';
-        minus.addEventListener('click', () => {
-            pushToUndoStack();
-            setSelectedLabel(null);
-            updateClassTags();
-            setAnnotations([]);
-            drawImage();
-        });
-        tag.appendChild(minus);
-        right.appendChild(tag);
-    }
+    document.querySelectorAll('#class-tags-container .class-tag')
+        .forEach(t => t.classList.toggle('selected', t.dataset.class === selectedLabel));
 }
 //# sourceMappingURL=main.js.map

@@ -20,6 +20,13 @@ import httpx  # noqa: E402
 import uvicorn  # noqa: E402
 
 import visiofirm  # noqa: E402
+import visiofirm.plugins  # noqa: E402
+
+# The tutorials show the core. An installed plugin would add its own sidebar
+# entries and routes to every clip, so none is loaded unless VF_DEMO_PLUGINS=1
+# asks for it.
+if os.environ.get("VF_DEMO_PLUGINS") != "1":
+    visiofirm.plugins.entry_points = lambda **_: []
 from visiofirm.models.user import (  # noqa: E402
     create_user,
     generate_api_key,

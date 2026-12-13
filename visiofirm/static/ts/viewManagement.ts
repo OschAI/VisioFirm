@@ -1,204 +1,23 @@
-import { selectImage } from './imageHandling.js';
+import { requireId } from './dom.js';
+import { currentImageIndex } from './globals.js';
+import { showImage } from './imageBrowser.js';
 
-export function switchToAnnotationView(imgElement: HTMLImageElement | null = null): void {
-    console.log('Switching to annotation view');
-    const gridView = document.getElementById('grid-view');
-    const annotationView = document.getElementById('annotation-view');
-
-    gridView.classList.remove('show');
-    gridView.classList.add('hide');
-    gridView.addEventListener('transitionend', function handler() {
-        gridView.style.display = 'none';
-        gridView.removeEventListener('transitionend', handler);
-    }, { once: true });
-
-    annotationView.style.display = 'flex';
-    annotationView.classList.remove('hide');
-    annotationView.classList.add('show');
-
-    setTimeout(() => {
-        annotationView.classList.add('show');
-    }, 10);
-
-    let index = 0; // Default to first
-
-    if (imgElement) {
-        const gridCard = imgElement.closest<HTMLElement>('.grid-card');
-        const listRow = imgElement.closest<HTMLElement>('#list-table tbody tr');
-
-        if (gridCard) {
-            index = Array.from(document.querySelectorAll<HTMLElement>('.grid-card')).indexOf(gridCard);
-        } else if (listRow) {
-            index = Array.from(document.querySelectorAll<HTMLElement>('#list-table tbody tr')).indexOf(listRow);
-        } else {
-            console.error('Could not determine parent element for image:', imgElement);
-        }
-
-        if (index === -1) {
-            console.error('Image element not found in current view:', imgElement);
-            index = 0; // Fallback to first
-        }
-    }
-
-    const allThumbnails = document.querySelectorAll<HTMLImageElement>('#annotation-view .thumbnail-row img');
-    const position = allThumbnails[index] ? index : 0;
-    const target = allThumbnails[position];
-    if (target) {
-        if (!target.src) target.src = target.dataset.src;
-        selectImage(target, position);
-    } else {
-        console.error('No thumbnails available in annotation view');
-    }
+/** Swap the grid view and the editor; only one is ever on screen. */
+function show(editor: boolean): void {
+    const grid = requireId('grid-view');
+    const annotation = requireId('annotation-view');
+    grid.classList.toggle('show', !editor);
+    grid.classList.toggle('hide', editor);
+    annotation.classList.toggle('show', editor);
+    annotation.classList.toggle('hide', !editor);
 }
 
-export function switchToGridView() {
-    console.log('Switching to grid view');
-    const gridView = document.getElementById('grid-view');
-    const annotationView = document.getElementById('annotation-view');
-
-    annotationView.classList.remove('show');
-    annotationView.classList.add('hide');
-    annotationView.addEventListener('transitionend', function handler() {
-        annotationView.style.display = 'none';
-        annotationView.removeEventListener('transitionend', handler);
-    }, { once: true });
-
-    gridView.style.display = 'block';
-    gridView.classList.remove('hide');
-    setTimeout(() => {
-        gridView.classList.add('show');
-    }, 10);
-    annotationView.classList.add('hide');
-    document.getElementById('grid-view').classList.remove('hide');
-
+/** Open the editor on an image; without one, on the image last open, or the first. */
+export function switchToAnnotationView(index = Math.max(0, currentImageIndex)): void {
+    show(true);
+    void showImage(index);
 }
 
-export function initializeGridView() {
-    const gridView = document.getElementById('grid-view');
-    const annotationView = document.getElementById('annotation-view');
-    gridView.style.display = 'block';
-    annotationView.style.display = 'none';
-    gridView.classList.add('show');
-    gridView.classList.remove('hide');
-    annotationView.classList.add('hide');
-    annotationView.classList.remove('show');
-}
-
-export function sortImages(sortType: string): void {
-    const gridCards = Array.from(document.querySelectorAll<HTMLElement>('.grid-card'));
-    const listRows = Array.from(document.querySelectorAll<HTMLElement>('#list-table tbody tr'));
-    const thumbnailRows = Array.from(document.querySelectorAll<HTMLElement>('.thumbnail-row'));
-
-    let sortedGrid = gridCards;
-    let sortedList = listRows;
-    let sortedThumbnails = thumbnailRows;
-
-    switch(sortType) {
-        case 'name-asc':
-            sortedGrid = gridCards.sort((a, b) => a.dataset.id.localeCompare(b.dataset.id));
-            sortedList = listRows.sort((a, b) => {
-                const aPath = a.querySelector<HTMLElement>('.image-checkbox')?.dataset.path || '';
-                const bPath = b.querySelector<HTMLElement>('.image-checkbox')?.dataset.path || '';
-                return aPath.split('/').pop().localeCompare(bPath.split('/').pop());
-            });
-            sortedThumbnails = thumbnailRows.sort((a, b) => a.dataset.id.localeCompare(b.dataset.id));
-            break;
-        case 'name-desc':
-            sortedGrid = gridCards.sort((a, b) => b.dataset.id.localeCompare(a.dataset.id));
-            sortedList = listRows.sort((a, b) => {
-                const aPath = a.querySelector<HTMLElement>('.image-checkbox')?.dataset.path || '';
-                const bPath = b.querySelector<HTMLElement>('.image-checkbox')?.dataset.path || '';
-                return bPath.split('/').pop().localeCompare(aPath.split('/').pop());
-            });
-            sortedThumbnails = thumbnailRows.sort((a, b) => b.dataset.id.localeCompare(a.dataset.id));
-            break;
-        case 'date-asc':
-            sortedGrid = gridCards.sort((a, b) => new Date(a.dataset.date).getTime() - new Date(b.dataset.date).getTime());
-            sortedList = listRows.sort((a, b) => new Date(a.dataset.date).getTime() - new Date(b.dataset.date).getTime());
-            sortedThumbnails = thumbnailRows.sort((a, b) => new Date(a.dataset.date).getTime() - new Date(b.dataset.date).getTime());
-            break;
-        case 'date-desc':
-            sortedGrid = gridCards.sort((a, b) => new Date(b.dataset.date).getTime() - new Date(a.dataset.date).getTime());
-            sortedList = listRows.sort((a, b) => new Date(b.dataset.date).getTime() - new Date(a.dataset.date).getTime());
-            sortedThumbnails = thumbnailRows.sort((a, b) => new Date(b.dataset.date).getTime() - new Date(a.dataset.date).getTime());
-            break;
-        case 'status-asc':
-            sortedGrid = gridCards.sort((a, b) => {
-                const aStatus = a.dataset.annotated === 'true' ? 0 : (a.dataset.preannotated === 'true' ? 1 : 2);
-                const bStatus = b.dataset.annotated === 'true' ? 0 : (b.dataset.preannotated === 'true' ? 1 : 2);
-                return aStatus - bStatus;  // Annotated (0) first, then Pre-annotated (1), then Not (2)
-            });
-            sortedList = listRows.sort((a, b) => {
-                const aStatus = a.dataset.annotated === 'true' ? 0 : (a.dataset.preannotated === 'true' ? 1 : 2);
-                const bStatus = b.dataset.annotated === 'true' ? 0 : (b.dataset.preannotated === 'true' ? 1 : 2);
-                return aStatus - bStatus;
-            });
-            sortedThumbnails = thumbnailRows.sort((a, b) => {
-                const aStatus = a.dataset.annotated === 'true' ? 0 : (a.dataset.preannotated === 'true' ? 1 : 2);
-                const bStatus = b.dataset.annotated === 'true' ? 0 : (b.dataset.preannotated === 'true' ? 1 : 2);
-                return aStatus - bStatus;
-            });
-            break;
-        case 'status-desc':
-            sortedGrid = gridCards.sort((a, b) => {
-                const aStatus = a.dataset.annotated === 'true' ? 0 : (a.dataset.preannotated === 'true' ? 1 : 2);
-                const bStatus = b.dataset.annotated === 'true' ? 0 : (b.dataset.preannotated === 'true' ? 1 : 2);
-                return bStatus - aStatus;  // Not (2) first, then Pre-annotated (1), then Annotated (0)
-            });
-            sortedList = listRows.sort((a, b) => {
-                const aStatus = a.dataset.annotated === 'true' ? 0 : (a.dataset.preannotated === 'true' ? 1 : 2);
-                const bStatus = b.dataset.annotated === 'true' ? 0 : (b.dataset.preannotated === 'true' ? 1 : 2);
-                return bStatus - aStatus;
-            });
-            sortedThumbnails = thumbnailRows.sort((a, b) => {
-                const aStatus = a.dataset.annotated === 'true' ? 0 : (a.dataset.preannotated === 'true' ? 1 : 2);
-                const bStatus = b.dataset.annotated === 'true' ? 0 : (b.dataset.preannotated === 'true' ? 1 : 2);
-                return bStatus - aStatus;
-            });
-            break;
-        default:
-            return;
-    }
-
-    // Re-append sorted elements
-    const gridContainer = document.getElementById('grid-thumbnails');
-    gridContainer.innerHTML = '';
-    sortedGrid.forEach(card => gridContainer.appendChild(card));
-
-    const listBody = document.querySelector<HTMLElement>('#list-table tbody');
-    listBody.innerHTML = '';
-    sortedList.forEach(row => listBody.appendChild(row));
-
-    const thumbnailsTbody = document.querySelector<HTMLElement>('.thumbnail-table tbody');
-    thumbnailsTbody.innerHTML = '';
-    sortedThumbnails.forEach(row => thumbnailsTbody.appendChild(row));
-
-    // REMOVED: Reindexing loops - these override the database image_id with positional indices
-    // document.querySelectorAll<HTMLElement>('#grid-thumbnails .grid-card').forEach((card, index) => { ... });
-    // document.querySelectorAll<HTMLElement>('#list-table tbody tr').forEach((row, index) => { ... });
-    // document.querySelectorAll<HTMLElement>('.thumbnail-row').forEach((row, index) => { ... });
-}
-
-export function toggleView(viewType: 'grid' | 'list'): void {
-    if (viewType === 'grid') {
-        document.getElementById('grid-thumbnails').style.display = 'grid';
-        document.getElementById('list-table').style.display = 'none';
-        document.getElementById('grid-toggle-btn').classList.add('active');
-        document.getElementById('list-toggle-btn').classList.remove('active');
-    } else {
-        document.getElementById('grid-thumbnails').style.display = 'none';
-        document.getElementById('list-table').style.display = 'table';
-        document.getElementById('grid-toggle-btn').classList.remove('active');
-        document.getElementById('list-toggle-btn').classList.add('active');
-    }
-
-    document.querySelectorAll<HTMLElement>('.image-checkbox').forEach(checkbox => {
-        const path = checkbox.dataset.path;
-        const otherViewCheckbox = document.querySelector<HTMLElement>(
-            `.image-checkbox[data-path="${path}"]:not([checked="${(checkbox as HTMLInputElement).checked}"])`
-        );
-        if (otherViewCheckbox) {
-            (otherViewCheckbox as HTMLInputElement).checked = (checkbox as HTMLInputElement).checked;
-        }
-    });
+export function switchToGridView(): void {
+    show(false);
 }

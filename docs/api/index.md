@@ -1,105 +1,252 @@
 # REST API
 
-One authenticated, resource-shaped surface over the same services the browser
-uses, so the UI, the Python SDK and `curl` all go through a single
-implementation. The full endpoint and model listing is in
-[the reference](reference.md), generated from the schema the application
-itself produces.
+One authenticated API over the same services the browser uses, so the UI, the
+[Python SDK](../python-sdk.md), the [command line](../cli.md) and `curl` all
+go through one implementation. Every endpoint, with its parameters and models,
+is in [the reference](reference.md), generated from the schema the
+application produces.
 
-A running instance serves it interactively:
-
-| URL | What |
-|---|---|
-| `/api/v1/docs` | Swagger UI — try requests against your own data |
-| `/api/v1/redoc` | the same schema, laid out for reading |
-| `/api/v1/openapi.json` | the raw OpenAPI document |
-
-## Authentication
-
-Every endpoint needs an identity. Three ways to present one, all equivalent:
-
-```bash
-# An API key: profile page, or `visiofirm users api-key <user>`
-curl -H 'Authorization: Bearer <api-key>' http://localhost:8000/api/v1/projects
-
-# A session token from /auth/login
-curl -H 'Authorization: Bearer <jwt>' http://localhost:8000/api/v1/projects
-
-# The browser's cookie, which is what the UI uses
-```
-
-API keys do not expire; issuing a new one invalidates the previous one
-immediately.
-
-## Shape of a request
+The base URL is the server's address plus `/api/v1`:
 
 ```bash
 BASE=http://localhost:8000/api/v1
-KEY=<your api key>
-
-# Create a project
-curl -X POST "$BASE/projects" -H "Authorization: Bearer $KEY" \
-     -H 'Content-Type: application/json' \
-     -d '{"name":"Harbour","setup_type":"Bounding Box","classes":["boat","crane"]}'
-
-# Upload images
-curl -X POST "$BASE/projects/Harbour/images" -H "Authorization: Bearer $KEY" \
-     -F files=@quay.jpg -F files=@dock.jpg
-
-# Save annotations for one image
-curl -X PUT "$BASE/projects/Harbour/images/quay.jpg/annotations" \
-     -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-     -d '{"annotations":[{"label":"boat","type":"rect","x":12,"y":30,"width":80,"height":40}]}'
+curl "$BASE/health"     # {"status":"ok","version":"..."}; needs no credential
 ```
 
-Projects are addressed by folder name, and that name is unique across an
-install. A project in a workspace you do not belong to answers 404, not 403.
+A running server also describes itself:
+
+| URL | What |
+|---|---|
+| `/api/v1/docs` | Swagger UI: try requests against your own data |
+| `/api/v1/redoc` | the same schema, laid out for reading |
+| `/api/v1/openapi.json` | the OpenAPI document, for generating a client |
+
+## Authentication
+
+Every endpoint except `/health` needs an identity. Three are accepted:
+
+| Credential | Sent as | Rights | Made |
+|---|---|---|---|
+| Access token (`vfp_...`) | `Authorization: Bearer vfp_...` | read only, read and annotate, or everything the account can do; all projects or a chosen few; an expiry | **Settings > Security**, shown once |
+| API key | `Authorization: Bearer <key>` | everything the account can do; no expiry | **Settings > Security**, or `visiofirm users api-key` on the server; shown once |
+| Session cookie | the `access_token` cookie the sign-in page sets | everything the account can do, until the session ends | signing in from a browser |
+
+```bash
+TOKEN=vfp_...
+curl -H "Authorization: Bearer $TOKEN" "$BASE/projects"
+curl -H "Authorization: Bearer $TOKEN" "$BASE/me"
+```
+
+Prefer an access token for scripts and agents: it can be limited to what the
+script needs and revoked on its own. A read-only token is refused any write
+with `403`. A token limited to some projects answers `404` for every other
+project. `GET /me/tokens` lists your tokens with their access, projects,
+expiry and last use, never the secret. How to make and revoke them is in
+[Account security](../guides/account-security.md#access-tokens).
+
+**Browser-only endpoints.** Making a token (`POST /me/tokens`), issuing an API
+key (`POST /me/api-key`), MCP snippets, and anything that changes how the
+account signs in (`/me/password`, `/me/2fa/*`, `/me/passkeys/*`,
+`/me/sessions/revoke-others`) accept only the session cookie. A request that
+carries an `Authorization` header gets `401`, so a leaked token can never mint
+a broader one. Listing and revoking tokens and sessions work with any
+credential.
+
+## Projects and permissions
+
+Projects are addressed by their folder name, which is unique on an install:
+`/projects/{name}/...`. Your role in the project's organisation decides what
+you may do: viewers read (exports count as reads), editors also write, owners
+also change visibility, transfer, archive and delete. See
+[Concepts](../concepts.md#workspaces).
+
+- A project in an organisation you do not belong to, or one your token does
+  not cover, answers **404, not 403**, so project names cannot be discovered
+  by probing.
+- An **archived** project can be read and exported, unarchived, transferred or
+  deleted. Every other write answers `409` with `"error": "archived"`.
 
 ## Errors
 
-Every failure uses one envelope:
+Every failure has the same JSON body:
 
 ```json
 {
-  "error": "invalid_request",
-  "detail": "frame range start exceeds end",
-  "context": {"start": 90, "end": 10}
+  "error": "archived",
+  "detail": "This project is archived: unarchive it to make changes",
+  "context": {"project": "Harbour"}
 }
 ```
 
+`error` is a stable code to branch on, `detail` a sentence for a person, and
+`context` (optional) structured detail.
+
 | Status | `error` | When |
 |---|---|---|
-| 400 | `invalid_request` | the request does not make sense for this project |
-| 401 | `unauthenticated` | no credentials, or expired ones |
-| 403 | `forbidden` | your role does not allow it |
-| 404 | `not_found` | no such thing — or you may not see it |
-| 409 | `conflict` | it already exists, or something is already running |
-| 413 | `payload_too_large` | the upload exceeds the configured limit |
-| 422 | — | the body failed validation; `context.problems` names each field |
-| 500 | `internal_error` | a bug. `context.incident` matches a logged traceback |
+| 400 | `invalid_request` | the request does not make sense for this project, or a file is over `VISIOFIRM_MAX_UPLOAD_BYTES` |
+| 401 | `unauthenticated` | no credential, an expired or revoked one, or a browser-only endpoint called with a token |
+| 403 | `forbidden` | your role or your token does not allow it |
+| 404 | `not_found` | no such thing, or one you may not see |
+| 409 | `conflict`, `archived` | it exists already, something is already running, or the project is archived |
+| 412 | `stale` | `If-Match` no longer matches: someone changed the annotations since you read them |
+| 422 | `invalid_request` | the body or a parameter failed validation; `context.problems` lists each field |
+| 500 | `inference_failed` | a model could not load or run; `detail` says which |
+| 500 | `internal_error` | a bug; the body carries an `incident` id that matches a traceback in the server log |
+| 507 | `insufficient_storage` | not enough disk space for an upload |
 
-A 500 never leaks SQL, paths or stack internals. The incident id in the
-response is what ties it to the server log.
-
-## Long-running work
-
-Pre-annotation, tracking and bulk acceptance return a job rather than
-blocking:
+A validation failure names each field:
 
 ```bash
-JOB=$(curl -sX POST "$BASE/projects/Harbour/predictions" \
-      -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-      -d '{"mode":"custom-model","model":"yolo26m.pt","box_threshold":0.35}' | jq -r .id)
-
-until [ "$(curl -s "$BASE/jobs/$JOB" -H "Authorization: Bearer $KEY" | jq -r .state)" \
-        != "running" ]; do sleep 2; done
+curl -s -X POST "$BASE/projects" -H "Authorization: Bearer $TOKEN" \
+     -H 'Content-Type: application/json' -d '{"setup_type":"Nope"}'
+```
+```json
+{"error": "invalid_request", "detail": "2 fields are invalid",
+ "context": {"problems": [
+   {"field": "setup_type", "message": "Input should be 'Bounding Box', 'Oriented Bounding Box', ..."},
+   {"field": "classes", "message": "Field required"}]}}
 ```
 
-`state` is `pending`, `running`, `completed`, `failed` or `cancelled`;
-`progress` is a percentage, and `result` carries the finished job's counters.
+A 500 never contains SQL, paths or a stack trace.
 
-## Versioning
+## A few requests
 
-The prefix is `/api/v1`. Fields get added to responses without a version bump,
-so parse permissively and ignore what you do not recognise. Anything removed
-or renamed changes the prefix.
+```bash
+# Create a project
+curl -X POST "$BASE/projects" -H "Authorization: Bearer $TOKEN" \
+     -H 'Content-Type: application/json' \
+     -d '{"name":"Harbour","setup_type":"Bounding Box","classes":["boat","crane"]}'
+
+# Upload images (multipart; one "files" part per image)
+curl -X POST "$BASE/projects/Harbour/images" -H "Authorization: Bearer $TOKEN" \
+     -F files=@quay.jpg -F files=@dock.jpg
+# {"added":2,"received":2,"rejected":[]}
+
+# Replace the annotations of one image
+curl -X PUT "$BASE/projects/Harbour/images/quay.jpg/annotations" \
+     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"annotations":[{"label":"boat","type":"rect","x":12,"y":30,"width":80,"height":40}]}'
+# {"saved":1,"etag":"\"9b67c3a2522050f915d7\""}
+
+# Export a YOLO dataset
+curl -X POST "$BASE/projects/Harbour/exports" -H "Authorization: Bearer $TOKEN" \
+     -H 'Content-Type: application/json' -d '{"format":"YOLO"}' -o harbour.zip
+```
+
+`POST .../images` takes `.jpg`, `.jpeg`, `.png`, `.webp` and `.avif` files.
+A file that is not a readable image is listed in `rejected`; one whose name
+is already in the project is not added. Archives, videos and annotation files
+go through the resumable `/uploads` endpoints the browser uses; see
+[Importing data](../guides/importing.md).
+
+## Concurrent edits: ETag and If-Match
+
+`GET .../images/{file}/annotations` returns an `ETag` header (also `etag` in
+the body) that fingerprints the image's annotations and predictions. Send it
+back as `If-Match` on a write, and the write is refused with `412 stale` if
+someone changed the image in between, and the body's `context.current_etag`
+holds the new value:
+
+```bash
+ETAG=$(curl -s -D - -o /dev/null "$BASE/projects/Harbour/images/quay.jpg/annotations" \
+       -H "Authorization: Bearer $TOKEN" | grep -i '^etag:' | cut -d' ' -f2 | tr -d '\r')
+
+curl -X PUT "$BASE/projects/Harbour/images/quay.jpg/annotations" \
+     -H "Authorization: Bearer $TOKEN" -H "If-Match: $ETAG" \
+     -H 'Content-Type: application/json' -d '{"annotations":[]}'
+```
+
+`If-Match` is accepted by `PUT .../annotations`, `PUT .../predictions`, and
+`PATCH` and `DELETE .../annotations/{id}`. Without it, the last write wins.
+Every successful write returns the new `ETag`.
+
+A `PUT .../annotations` replaces everything on the image, pending predictions
+included, and marks it reviewed. `"mark_reviewed": false` leaves it
+unreviewed; `"draft": true` keeps predictions as predictions.
+
+## Listing images
+
+`GET .../images` returns a plain list: everything by default, or a slice with
+`limit` (up to 10000) and `offset`. For a project of any size, page through it
+instead:
+
+```bash
+curl "$BASE/projects/Harbour/images/page?limit=200" -H "Authorization: Bearer $TOKEN"
+# {"items":[...],"next_cursor":"200"}
+curl "$BASE/projects/Harbour/images/page?limit=200&after=200" -H "Authorization: Bearer $TOKEN"
+```
+
+Pass the previous page's `next_cursor` as `after`; it is `null` on the last
+page. A page holds 100 images by default and 500 at most. The cursor seeks
+through an index, so a page deep in a large project costs what the first one
+does.
+
+Both endpoints take the same filters: `status` (`done`, `pre_annotated`,
+`unannotated`), `search` (part of the filename), `annotated`, `predicted`,
+`reviewed`, `flagged`, `has_class`, `min_confidence`, `max_confidence`,
+`min_boxes`, `max_boxes`, `origin` (`*` is a wildcard), and an `order` of
+`id`, `-id`, `name` or `-name`. Alongside them:
+
+| Endpoint | Returns |
+|---|---|
+| `GET .../images/counts` | totals by status, and how many match the filter |
+| `GET .../images/position?filename=` | an image's index under the same filter and order |
+| `GET .../images/{file}/thumbnail` | a cached 256 px WebP |
+
+## Jobs
+
+Pre-annotation, tracking, depth estimation, similarity indexing and other long
+work return a job at once rather than blocking:
+
+```bash
+JOB=$(curl -s -X POST "$BASE/projects/Harbour/predictions" \
+      -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d '{"mode":"custom-model","model":"yolo26n.pt","box_threshold":0.35}' | jq -r .id)
+
+curl "$BASE/jobs/$JOB?wait=60" -H "Authorization: Bearer $TOKEN"
+# {"id":"af985a6efe13","kind":"preannotate","state":"completed","progress":100.0,
+#  "detail":"1/1 images","result":{"processed":1,"skipped":0,"predictions":0,"by_class":{}}}
+```
+
+`GET /jobs/{id}?wait=N` holds the request until the job finishes or `N`
+seconds pass (at most 120), then returns its state, so a client needs no
+polling loop. Without `wait` it answers at once.
+
+| Field | Meaning |
+|---|---|
+| `state` | `pending`, `running`, `completed`, `failed` or `cancelled` |
+| `progress` | a percentage |
+| `detail` | a short status line, or the reason it failed |
+| `result` | the finished job's counters |
+
+`DELETE /jobs/{id}` asks a job to stop; `GET /jobs` lists active jobs. Jobs
+are kept in memory for a while after they finish (see `VISIOFIRM_JOB_HISTORY`
+in [Configuration](../configuration.md#background-jobs)).
+
+## Route groups
+
+| Group | Covers | Paths |
+|---|---|---|
+| [Meta](reference.md#meta) | health, devices, models, jobs, your account, display preferences, API key | `/health`, `/devices`, `/models`, `/jobs`, `/me`, `/me/preferences`, `/me/api-key` |
+| [Me](reference.md#me) | password, passkeys, two-step sign-in, sessions, access tokens | `/me/password`, `/me/passkeys`, `/me/2fa`, `/me/sessions`, `/me/tokens` |
+| [Organisations](reference.md#organisations) | workspaces and members | `/orgs` |
+| [Projects](reference.md#projects) | create, list, settings, classes, visibility, transfer, archive, delete, export, import | `/projects`, `/projects/{name}`, `.../settings`, `.../exports`, `.../imports` |
+| [Uploads](reference.md#uploads) | resumable, chunked uploads that an import then consumes | `/uploads` |
+| [Media](reference.md#media) | images and videos: list, page, counts, upload, delete, thumbnails, render | `.../images`, `.../videos` |
+| [Annotations](reference.md#annotations) | read and write annotations and predictions, bulk changes, pre-annotation, accepting, tracking | `.../annotations`, `.../predictions`, `.../tracking` |
+| [Assist](reference.md#assist) | single-image detection, similarity search, the labelling guide, class rename and merge, review flags, undoing an agent session | `.../detect`, `.../similarity`, `.../guide`, `.../flags` |
+| [Segment](reference.md#segment) | one-click segmentation | `.../segment` |
+| [Depth](reference.md#depth) | depth maps, point clouds, 3D boxes | `.../depth`, `.../pointcloud`, `.../box3d` |
+| [Versions](reference.md#versions) | commits, tags, refs, diffs | `.../versions` |
+| [Agent](reference.md#agent) | the assistant: endpoints, sessions, tools, approvals, MCP setup | `/agent` |
+| [Admin](reference.md#admin) | install settings, for administrators | `/admin/settings` |
+
+Many read endpoints take `ref` (a tag, branch or commit) to read a past
+version, and an export takes `ref` in its body. See
+[Dataset versions](../guides/versions.md).
+
+## Compatibility
+
+The prefix is `/api/v1`. Fields are added to responses without a new prefix,
+so parse permissively and ignore what you do not recognise. Removing or
+renaming anything changes the prefix.

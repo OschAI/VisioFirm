@@ -1,0 +1,31 @@
+{% extends "settings_base.html" %}
+{% block title %}Account{% endblock %}
+{% block settings %}
+<h1>Account</h1>
+<p class="vf-muted">Your name and contact details, as other members of your organisations see them.</p>
+
+<section class="vf-card" aria-labelledby="profile-title">
+    <div class="vf-account-head">
+        <span class="sidebar-avatar vf-account-avatar" aria-hidden="true">{{ user.username[0]|upper }}</span>
+        <div>
+            <h2 id="profile-title">{{ user.username }}</h2>
+            <span class="vf-muted">Account #{{ user.id }} &middot; the username is how you sign in and cannot be changed.</span>
+        </div>
+    </div>
+    <form method="POST" action="/auth/profile" class="vf-form">
+        <div class="vf-form-grid">
+            <label>First name <input name="first_name" class="vf-input" value="{{ user.first_name }}" required autocomplete="given-name"></label>
+            <label>Last name <input name="last_name" class="vf-input" value="{{ user.last_name }}" required autocomplete="family-name"></label>
+            <label>Email <input name="email" type="email" class="vf-input" value="{{ user.email }}" required autocomplete="email"></label>
+            <label>Company <input name="company" class="vf-input" value="{{ user.company or '' }}" autocomplete="organization"></label>
+        </div>
+        <button type="submit" class="vf-btn vf-btn--primary">Save changes</button>
+    </form>
+</section>
+
+<section class="vf-card" aria-labelledby="signin-title">
+    <h2 id="signin-title"><i class="fa-solid fa-key"></i> Signing in</h2>
+    <p class="vf-muted">Password, passkeys, two-step sign-in, sessions, access tokens and the API key are under
+        <a href="/settings/security">Security</a>.</p>
+</section>
+{% endblock %}

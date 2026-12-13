@@ -15,6 +15,7 @@ import visiofirm
 # (literal path, the catch-all that would swallow it)
 SHADOWING_PAIRS = [
     ("/api/v1/projects/suggest-name", "/api/v1/projects/{name}"),
+    ("/projects/{name}/settings", "/projects/{filename}"),
 ]
 
 

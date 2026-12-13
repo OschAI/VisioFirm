@@ -21,7 +21,7 @@ Usage:
         classes=['car', 'truck'],  # Required: non-empty list of class names
         data='/path/to/zip/or/folder/or/rar/or...',  # Required: path to data
         setup_type='Bounding Box',  # Required
-        name='MyProject',  # Optional: auto-generates 'VisioFirm', 'VisioFirm_1', etc.
+        name='MyProject',  # Optional: auto-generates 'Project', 'Project_1', etc.
         description='A test project',  # Optional
         projects_folder=PROJECTS_FOLDER  # Optional: custom projects root
     )
@@ -90,8 +90,8 @@ logging.basicConfig(level=logging.INFO)
 
 
 def generate_unique_project_name(projects_folder=PROJECTS_FOLDER):
-    """Generate a unique project name starting from 'VisioFirm'."""
-    base_name = "VisioFirm"
+    """Generate a unique project name starting from 'Project'."""
+    base_name = "Project"
     name = base_name
     counter = 1
     while os.path.exists(os.path.join(projects_folder, name)):
@@ -277,7 +277,7 @@ class VFProjects:
             classes (list): Non-empty list of class names.
             data (str): Path to local data (file/archive or directory with images/annotations).
             setup_type (str): 'Bounding Box', 'Oriented Bounding Box', or 'Segmentation'.
-            name (str, optional): Project name. If None, generates unique 'VisioFirm', 'VisioFirm_1', etc.
+            name (str, optional): Project name. If None, generates unique 'Project', 'Project_1', etc.
             description (str, optional): Project description.
             projects_folder (str, optional): Custom projects root folder.
 

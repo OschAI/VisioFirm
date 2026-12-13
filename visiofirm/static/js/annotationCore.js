@@ -1,4 +1,6 @@
-import { viewport, currentImage, currentImageKey, undoStack, annotations, gridEnabled, gridSize } from './globals.js';
+import { viewport, currentImage, currentImageKey, undoStack, annotations, gridEnabled, gridSize, selectedAnnotation, setAnnotations, setSelectedAnnotation } from './globals.js';
+import { drawImage } from './annotationDrawing.js';
+import { deleteConfirmed } from './preferences.js';
 export function toImageCoords(x, y) {
     return { x: (x - viewport.x) / viewport.zoom, y: (y - viewport.y) / viewport.zoom };
 }
@@ -19,7 +21,7 @@ export function clampToImageBounds(point) {
     return snappedPoint;
 }
 // Calculate the rotated corners of a rectangle
-export function getRotatedCorners(annotation) {
+function getRotatedCorners(annotation) {
     const centerX = annotation.x + annotation.width / 2;
     const centerY = annotation.y + annotation.height / 2;
     const rad = (annotation.rotation || 0) * Math.PI / 180;
@@ -40,88 +42,24 @@ export function getRotatedCorners(annotation) {
         };
     });
 }
-// Clamp annotation to image bounds considering rotation
+/** How far to move a span [min, max] into [0, limit]; one too long is aligned at 0. */
+function shiftInto(min, max, limit) {
+    const shift = max > limit ? limit - max : 0;
+    return min + shift < 0 ? -min : shift;
+}
+/** Keep an annotation on the image: a box by its (rotated) corners, a polygon point by point. */
 export function clampAnnotationToBounds(annotation) {
     if (!currentImage)
         return;
     if (annotation.type === 'polygon') {
-        // For polygons, clamp each point individually
-        annotation.points = annotation.points.map(p => clampToImageBounds(p));
+        annotation.points = annotation.points.map(clampToImageBounds);
         return;
     }
-    if (annotation.type !== 'rect' || !annotation.rotation) {
-        // For non-rotated rectangles, use simple clamping
-        annotation.x = Math.max(0, Math.min(annotation.x, currentImage.width - annotation.width));
-        annotation.y = Math.max(0, Math.min(annotation.y, currentImage.height - annotation.height));
-        return;
-    }
-    // For rotated rectangles, we need more sophisticated clamping
-    const centerX = annotation.x + annotation.width / 2;
-    const centerY = annotation.y + annotation.height / 2;
-    // Get current corners
     const corners = getRotatedCorners(annotation);
-    // Calculate how much we're out of bounds
-    let minX = Math.min(...corners.map(c => c.x));
-    let maxX = Math.max(...corners.map(c => c.x));
-    let minY = Math.min(...corners.map(c => c.y));
-    let maxY = Math.max(...corners.map(c => c.y));
-    // Calculate needed translation (without resizing)
-    let tx = 0, ty = 0;
-    if (minX < 0)
-        tx = -minX;
-    if (maxX > currentImage.width)
-        tx = currentImage.width - maxX;
-    if (minY < 0)
-        ty = -minY;
-    if (maxY > currentImage.height)
-        ty = currentImage.height - maxY;
-    // First try just translating
-    annotation.x += tx;
-    annotation.y += ty;
-    // Check if we're still out of bounds after translation
-    const newCorners = getRotatedCorners(annotation);
-    minX = Math.min(...newCorners.map(c => c.x));
-    maxX = Math.max(...newCorners.map(c => c.x));
-    minY = Math.min(...newCorners.map(c => c.y));
-    maxY = Math.max(...newCorners.map(c => c.y));
-    const outOfBounds = minX < 0 || maxX > currentImage.width ||
-        minY < 0 || maxY > currentImage.height;
-    if (outOfBounds) {
-        // If still out of bounds, calculate maximum allowed size
-        const currentDiag = Math.sqrt(annotation.width * annotation.width + annotation.height * annotation.height);
-        // Calculate maximum possible diagonal that fits within image
-        const maxDiag = Math.min(Math.min(currentImage.width, currentImage.height), currentDiag * 0.95 // Slightly smaller to ensure it fits
-        );
-        // Only scale down if necessary (don't scale up)
-        if (maxDiag < currentDiag) {
-            const scale = maxDiag / currentDiag;
-            // Scale while maintaining aspect ratio
-            const newWidth = annotation.width * scale;
-            const newHeight = annotation.height * scale;
-            // Update dimensions while keeping center fixed
-            annotation.x = centerX - newWidth / 2;
-            annotation.y = centerY - newHeight / 2;
-            annotation.width = newWidth;
-            annotation.height = newHeight;
-        }
-        // Final adjustment to ensure we're within bounds
-        const finalCorners = getRotatedCorners(annotation);
-        minX = Math.min(...finalCorners.map(c => c.x));
-        maxX = Math.max(...finalCorners.map(c => c.x));
-        minY = Math.min(...finalCorners.map(c => c.y));
-        maxY = Math.max(...finalCorners.map(c => c.y));
-        tx = 0, ty = 0;
-        if (minX < 0)
-            tx = -minX;
-        if (maxX > currentImage.width)
-            tx = currentImage.width - maxX;
-        if (minY < 0)
-            ty = -minY;
-        if (maxY > currentImage.height)
-            ty = currentImage.height - maxY;
-        annotation.x += tx;
-        annotation.y += ty;
-    }
+    const xs = corners.map(c => c.x);
+    const ys = corners.map(c => c.y);
+    annotation.x += shiftInto(Math.min(...xs), Math.max(...xs), currentImage.width);
+    annotation.y += shiftInto(Math.min(...ys), Math.max(...ys), currentImage.height);
 }
 export function pushToUndoStack() {
     if (!currentImageKey)
@@ -132,6 +70,32 @@ export function pushToUndoStack() {
     if (stack.length >= 50)
         stack.shift();
     stack.push(JSON.parse(JSON.stringify(annotations)));
+}
+/** The editor's undo, delete and duplicate, shared by the toolbar and the keyboard. */
+export function undo() {
+    const state = undoStack[currentImageKey]?.pop();
+    if (!state)
+        return;
+    setAnnotations(state);
+    setSelectedAnnotation(state.length > 0 ? state[state.length - 1] : null);
+    drawImage();
+}
+export function deleteSelected() {
+    if (!selectedAnnotation || !deleteConfirmed(selectedAnnotation.label))
+        return;
+    pushToUndoStack();
+    setAnnotations(annotations.filter(a => a !== selectedAnnotation));
+    setSelectedAnnotation(null);
+    drawImage();
+}
+export function duplicateSelected() {
+    if (!selectedAnnotation)
+        return;
+    pushToUndoStack();
+    const duplicate = duplicateAnnotation(selectedAnnotation);
+    setAnnotations([...annotations, duplicate]);
+    setSelectedAnnotation(duplicate);
+    drawImage();
 }
 /** A copy of ``annotation`` sized for another image: the pasted end of copy-paste. */
 export function scaleAnnotation(annotation, from, to) {

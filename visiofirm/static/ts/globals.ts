@@ -7,8 +7,9 @@
  * bindings read-only -- importers cannot assign to them directly.
  */
 
+import { classColour, setCurrentStyleConfig } from './annotationStyles.js';
 import { readConfig, requireId } from './dom.js';
-import type { Annotation, AppConfig, DraftAnnotation, Point, SetupType } from './types.js';
+import type { Annotation, AppConfig, DraftAnnotation, SetupType } from './types.js';
 
 /** Where an image's annotations are cached, keyed by image path. */
 export type AnnotationCache = Record<string, Annotation[]>;
@@ -29,10 +30,11 @@ export interface Viewport {
 }
 
 export let setupType: SetupType | null = null;
+/** The project's folder name, which is what the API routes on. */
+export let projectName = '';
 export let annotationCache: AnnotationCache = {};
 export let currentImageKey: string | null = null;
 export let currentImageIndex = -1;
-export let thumbnailImages: HTMLImageElement[] = [];
 export let canvas: HTMLCanvasElement | null = null;
 export let ctx: CanvasRenderingContext2D | null = null;
 export let viewport: Viewport = {
@@ -50,23 +52,27 @@ export let selectedAnnotation: Annotation | null = null;
 export let selectedPointIndex = -1;
 /** Per-image undo history, keyed by image path. */
 export let undoStack: Record<string, Annotation[][]> = {};
-export let isRightClickEditing = false;
 export let clipboardImageResolution = { width: 0, height: 0 };
 export let gridEnabled = false;
 export const gridSize = 5;
+/** Each class's colour, in the project's class order: the project layout's, or the default palette's. */
 export let classColors: Record<string, string> = {};
 export let isRotating = false;
-export let initialRotation = 0;
-export let initialCorners: Point[] = [];
-export let preannotations: Annotation[] = [];
-export let confidenceThreshold = 0.4;
+/**
+ * Which predictions are shown. Approving keeps exactly these and drops the
+ * rest, so what the annotator sees is what gets saved.
+ */
+export const predictionFilter = {
+    show: true,
+    minConfidence: 0.4,
+    hiddenClasses: new Set<string>(),
+    hiddenOrigins: new Set<PredictionSource>(),
+};
 export let selectedClass: string | null = null;
 export let selectedLabel: string | null = null;
-export let hiddenAnnotationLabels = new Set<string>();
+const hiddenAnnotationLabels = new Set<string>();
 
 export function setSelectedLabel(value: string | null) { selectedLabel = value; }
-export function setInitialRotation(value: number) { initialRotation = value; }
-export function setInitialCorners(value: Point[]) { initialCorners = value; }
 export function setIsDrawing(value: boolean) { isDrawing = value; }
 export function setMode(value: string) { mode = value; }
 export function setCurrentImageKey(value: string | null) { currentImageKey = value; }
@@ -97,21 +103,30 @@ export function setIsDragging(value: boolean) { isDragging = value; }
 export function setStartX(value: number) { startX = value; }
 export function setStartY(value: number) { startY = value; }
 export function setSelectedPointIndex(value: number) { selectedPointIndex = value; }
-export function setIsRightClickEditing(value: boolean) { isRightClickEditing = value; }
 export function setUndoStack(value: Record<string, Annotation[][]>) { undoStack = value; }
 export function setIsRotating(value: boolean) { isRotating = value; }
-export function setSetupType(value: SetupType | null) { setupType = value; }
-export function setThumbnailImages(value: HTMLImageElement[]) { thumbnailImages = value; }
-export function setCanvas(value: HTMLCanvasElement | null) { canvas = value; }
-export function setCtx(value: CanvasRenderingContext2D | null) { ctx = value; }
-export function setViewport(value: Viewport) { viewport = value; }
 export function setClipboardImageResolution(value: { width: number; height: number }) {
     clipboardImageResolution = value;
 }
-export function setClassColors(value: Record<string, string>) { classColors = value; }
 export function setSelectedClass(value: string | null) { selectedClass = value; }
-export function setPreannotations(value: Annotation[]) { preannotations = value; }
-export function setConfidenceThreshold(value: number) { confidenceThreshold = value; }
+
+/** Who made a prediction: an origin like `model:yolo26n` or `agent:run-4` reduced to its kind. */
+export type PredictionSource = 'model' | 'agent';
+export function predictionSource(anno: Annotation): PredictionSource {
+    return anno.origin?.startsWith('agent') ? 'agent' : 'model';
+}
+
+export function passesPredictionFilter(anno: Annotation): boolean {
+    if (!anno.isPreannotation) return true;
+    const f = predictionFilter;
+    return f.show && (anno.confidence ?? 0) >= f.minConfidence
+        && !f.hiddenClasses.has(anno.label) && !f.hiddenOrigins.has(predictionSource(anno));
+}
+
+/** Whether the canvas, the 3D view and hit-testing should show an annotation. */
+export function isAnnotationVisible(anno: Annotation): boolean {
+    return !hiddenAnnotationLabels.has(anno.label) && passesPredictionFilter(anno);
+}
 
 export function isAnnotationLabelHidden(label: string): boolean {
     return hiddenAnnotationLabels.has(label);
@@ -126,20 +141,15 @@ export function toggleHiddenAnnotationLabel(label: string): boolean {
     return true;
 }
 
-export function clearHiddenAnnotationLabels() { hiddenAnnotationLabels = new Set(); }
-
 export function initGlobals(): void {
     const config = readConfig<AppConfig>();
     setupType = config.setupType ?? null;
-    classColors = {};
-
+    projectName = config.projectName;
     const classes = config.classes ?? [];
     if (classes.length > 0) setSelectedClass(classes[0]);
-    for (const cls of classes) classColors[cls] = getClassColor(cls);
+    setCurrentStyleConfig(config.annotationStyleConfig, classes);
+    classColors = Object.fromEntries(classes.map(cls => [cls, classColour(cls)]));
 
-    thumbnailImages = Array.from(
-        document.querySelectorAll<HTMLImageElement>('#annotation-view .thumbnail-image img'),
-    );
     canvas = requireId<HTMLCanvasElement>('labeling-canvas');
     ctx = canvas.getContext('2d');
     mode = setupType === 'Segmentation' ? 'polygon' : 'rect';
@@ -156,14 +166,6 @@ export function updateTagHighlights(): void {
     }
 }
 
-/** A stable colour per class name, so the same label looks the same everywhere. */
-function getClassColor(className: string): string {
-    const hash = [...className].reduce((acc, char) => char.charCodeAt(0) + ((acc << 5) - acc), 0);
-    const r = (hash & 0xFF0000) >> 16;
-    const g = (hash & 0x00FF00) >> 8;
-    const b = hash & 0x0000FF;
-    return `rgba(${r}, ${g}, ${b}, 0.95)`;
-}
 
 export function setAnnotationCache(newCache: AnnotationCache): void {
     annotationCache = newCache;

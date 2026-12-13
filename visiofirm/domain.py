@@ -175,6 +175,12 @@ class Polygon:
         return [{"x": x, "y": y} for x, y in zip(it, it)]
 
     @property
+    def area(self) -> float:
+        """Enclosed area (shoelace), which is what COCO's size thresholds measure for a mask."""
+        xs, ys = self.points[0::2], self.points[1::2]
+        return abs(sum(xs[i - 1] * ys[i] - xs[i] * ys[i - 1] for i in range(len(xs)))) / 2
+
+    @property
     def bbox(self) -> BBox:
         xs, ys = self.points[0::2], self.points[1::2]
         return BBox.from_xyxy(min(xs), min(ys), max(xs), max(ys))
@@ -302,6 +308,8 @@ class Annotation:
     annotation_id: int | None = None
     image_id: int | None = None
     user_id: int | None = None
+    # Provenance: "human", "model:<name>", "agent:<session>", "import".
+    origin: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind is AnnotationKind.POLYGON and self.polygon is None:
@@ -365,6 +373,7 @@ class Annotation:
             annotation_id=row["id"],
             image_id=row["image_id"],
             user_id=row["user_id"],
+            origin=row.get("origin"),
         )
 
     def to_payload(self) -> dict[str, Any]:

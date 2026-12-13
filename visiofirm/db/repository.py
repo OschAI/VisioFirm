@@ -20,19 +20,23 @@ against the pre-1.4 model layer:
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
-from sqlalchemy import Connection, Table, delete, func, insert, select, update
+from sqlalchemy import Connection, Table, and_, case, delete, func, insert, or_, select, update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.sql import ColumnElement, Select
 from sqlalchemy.sql.dml import Insert
 
 from visiofirm.db.engine import connection, transaction
 from visiofirm.db.tables import (
+    _now,
+    agent_session,
     annotation,
+    annotation_flag,
     depth_map,
     frame,
     image,
@@ -90,6 +94,54 @@ class ImageStatus:
     reviewer_id: int | None
 
 
+# The browser's three buckets: done (annotated or reviewed), predictions
+# waiting for review, and untouched.
+ImageStatusName = Literal["done", "pre_annotated", "unannotated"]
+
+
+@dataclass(frozen=True, slots=True)
+class ImageFilter:
+    """What the image browser narrows a project to. ``None`` means "do not filter"."""
+
+    annotated: bool | None = None
+    predicted: bool | None = None
+    reviewed: bool | None = None
+    has_class: str | None = None
+    min_confidence: float | None = None
+    max_confidence: float | None = None
+    min_boxes: int | None = None
+    max_boxes: int | None = None
+    flagged: bool | None = None
+    origin: str | None = None
+    search: str | None = None
+    status: ImageStatusName | None = None
+
+
+ImageOrder = Literal["id", "-id", "name", "-name"]
+
+
+@dataclass(frozen=True, slots=True)
+class ImageRow:
+    """One image as the browser lists it: geometry plus status."""
+
+    image_id: int
+    path: str
+    width: int
+    height: int
+    annotated: bool
+    predicted: bool
+    reviewed: bool
+    reviewer_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ImageCounts:
+    total: int
+    done: int
+    pre_annotated: int
+    unannotated: int
+
+
 @dataclass(frozen=True, slots=True)
 class ProjectStatistics:
     total_images: int
@@ -140,7 +192,12 @@ def _geometry(item: Annotation) -> dict[str, float | str | None]:
 
 def _identity(item: Annotation) -> Annotation:
     """Strip row identity so two annotations compare by content alone."""
-    return replace(item, annotation_id=None, image_id=None, user_id=None)
+    return replace(item, annotation_id=None, image_id=None, user_id=None, origin=None)
+
+
+def _like_literal(text: str) -> str:
+    """``text`` matched literally inside a LIKE pattern escaped with a backslash."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _isoformat(value: datetime | str | None) -> str:
@@ -247,6 +304,13 @@ class ProjectRepository:
     def delete(self) -> None:
         """Remove the project row; cascades take the rest of its data."""
         with transaction() as conn:
+            # A conversation is its user's, not the project's: one that deletes the
+            # project it was about must still be there to report it.
+            conn.execute(
+                update(agent_session)
+                .where(agent_session.c.project_id == self.project_id)
+                .values(project_id=None)
+            )
             conn.execute(delete(project).where(project.c.id == self.project_id))
 
     # ------------------------------------------------------------ scoping
@@ -297,6 +361,27 @@ class ProjectRepository:
                 .values(annotation_style=json.dumps(style))
             )
 
+    def set_details(self, *, name: str | None = None, description: str | None = None) -> None:
+        """The display name and description; ``None`` leaves one as it is. The folder never changes."""
+        values = {
+            key: value for key, value in (("name", name), ("description", description)) if value is not None
+        }
+        if values:
+            with transaction() as conn:
+                conn.execute(update(project).where(project.c.id == self.project_id).values(**values))
+
+    def _carry_class_styles(self, moves: Mapping[str, str | None]) -> None:
+        """Keep each class's layout with it when it is renamed; ``None`` drops it."""
+        style = self.info().annotation_style
+        classes = style.get("classes") if style else None
+        if not isinstance(classes, dict):
+            return
+        for old, new in moves.items():
+            entry = classes.pop(old, None)
+            if new is not None and entry is not None:
+                classes.setdefault(new, entry)
+        self.set_annotation_style(style)
+
     # ---------------------------------------------------------------- classes
     def classes(self) -> list[str]:
         """Class names in their declared order (YOLO import indexes into this)."""
@@ -333,6 +418,10 @@ class ProjectRepository:
         """Insert ``(path, width, height)`` rows, ignoring ones already present."""
         if not entries:
             return 0
+        from visiofirm.storage import stored
+
+        for path, _width, _height in entries:
+            stored(path)  # object storage, when a plugin provides one
         owned = image.c.project_id == self.project_id
         with transaction() as conn:
             before = _count(conn, image, owned)
@@ -343,7 +432,12 @@ class ProjectRepository:
                     for path, width, height in entries
                 ],
             )
-            return _count(conn, image, owned) - before
+            added = _count(conn, image, owned) - before
+        if added:
+            from visiofirm import events
+
+            events.emit("images.added", project_id=self.project_id, count=added)
+        return added
 
     def images(self) -> list[ImageRecord]:
         with connection() as conn:
@@ -403,6 +497,213 @@ class ProjectRepository:
             )
             for r in rows
         ]
+
+    # ------------------------------------------------------- image browser
+    # Built for projects of millions of images: every query is bounded, the
+    # filters are EXISTS probes on ``ix_annotation_image`` rather than a GROUP
+    # BY over the whole join, and pages walk ``ix_image_project_id`` (or the
+    # unique ``(project_id, path)`` index when sorted by name) from a cursor.
+
+    def image_path(self, filename: str) -> str:
+        """The stored path of one of the project's images, as the import records it.
+
+        Only the name's last component is used, so no filename leaves the folder.
+        """
+        return str((self.images_dir / Path(filename).name).resolve())
+
+    def _filtered(self, f: ImageFilter) -> list[ColumnElement[bool]]:
+        def has(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
+            return select(annotation.c.id).where(annotation.c.image_id == image.c.id, *conditions).exists()
+
+        def boxes() -> ColumnElement[int]:
+            return (
+                select(func.count(annotation.c.id))
+                .where(annotation.c.image_id == image.c.id)
+                .scalar_subquery()
+            )
+
+        human = annotation.c.confidence.is_(None)
+        machine = annotation.c.confidence.is_not(None)
+        where: list[ColumnElement[bool]] = [image.c.project_id == self.project_id]
+        if f.annotated is not None:
+            where.append(has(human) if f.annotated else ~has(human))
+        if f.predicted is not None:
+            where.append(has(machine) if f.predicted else ~has(machine))
+        if f.reviewed is not None:
+            where.append(image.c.reviewed_at.is_not(None) if f.reviewed else image.c.reviewed_at.is_(None))
+        if f.has_class is not None:
+            where.append(has(annotation.c.label == f.has_class))
+        if f.min_confidence is not None or f.max_confidence is not None:
+            bounds = [machine]
+            if f.min_confidence is not None:
+                bounds.append(annotation.c.confidence >= f.min_confidence)
+            if f.max_confidence is not None:
+                bounds.append(annotation.c.confidence <= f.max_confidence)
+            where.append(has(*bounds))
+        if f.min_boxes is not None:
+            where.append(boxes() >= f.min_boxes)
+        if f.max_boxes is not None:
+            where.append(boxes() <= f.max_boxes)
+        if f.origin is not None:
+            where.append(has(annotation.c.origin.like(f.origin.replace("*", "%"))))
+        if f.flagged is not None:
+            open_flag = (
+                select(annotation_flag.c.id)
+                .where(annotation_flag.c.image_id == image.c.id, annotation_flag.c.resolved_at.is_(None))
+                .exists()
+            )
+            where.append(open_flag if f.flagged else ~open_flag)
+        if f.status is not None:
+            where.append(self._status_condition(f.status))
+        if f.search:
+            # Matched against the filename only: every path shares the
+            # project's directory, which would otherwise match too.
+            filename = func.substr(image.c.path, len(str(self.images_dir.resolve())) + 2)
+            where.append(filename.like(f"%{_like_literal(f.search)}%", escape="\\"))
+        return where
+
+    @staticmethod
+    def _sort_key(order: ImageOrder) -> ColumnElement[object]:
+        return image.c.id if order in ("id", "-id") else image.c.path
+
+    def image_page(
+        self,
+        f: ImageFilter,
+        *,
+        order: ImageOrder = "id",
+        after: str | None = None,
+        offset: int = 0,
+        limit: int | None = 100,
+    ) -> list[ImageRow]:
+        """One page of images in ``order``.
+
+        ``after`` is the last row of the previous page (its id, or its file
+        name when sorted by name): the next page starts right after it through
+        the index, however deep. An
+        ``offset`` is counted from there (or from the start), for a jump to
+        an arbitrary position.
+        """
+        key = self._sort_key(order)
+        descending = order.startswith("-")
+        where = self._filtered(f)
+        if after is not None:
+            value: object = int(after) if key is image.c.id else self.image_path(after)
+            where.append(key < value if descending else key > value)
+        return self._rows(where, key.desc() if descending else key.asc(), offset, limit)
+
+    def _rows(
+        self,
+        where: Sequence[ColumnElement[bool]],
+        order_by: ColumnElement[object],
+        offset: int,
+        limit: int | None,
+    ) -> list[ImageRow]:
+        human = annotation.c.confidence.is_(None)
+
+        def has(condition: ColumnElement[bool]) -> ColumnElement[bool]:
+            return select(annotation.c.id).where(annotation.c.image_id == image.c.id, condition).exists()
+
+        statement = (
+            select(
+                image.c.id,
+                image.c.path,
+                image.c.width,
+                image.c.height,
+                image.c.reviewed_at,
+                image.c.reviewed_by,
+                has(human).label("human"),
+                has(~human).label("machine"),
+            )
+            .where(*where)
+            .order_by(order_by)
+            .offset(offset)
+            .limit(limit)
+        )
+        with connection() as conn:
+            rows = conn.execute(statement).mappings().all()
+        return [
+            ImageRow(
+                image_id=r["id"],
+                path=r["path"],
+                width=r["width"],
+                height=r["height"],
+                annotated=bool(r["human"]),
+                predicted=bool(r["machine"]),
+                reviewed=r["reviewed_at"] is not None,
+                reviewer_id=r["reviewed_by"],
+            )
+            for r in rows
+        ]
+
+    @staticmethod
+    def page_cursor(row: ImageRow, order: ImageOrder) -> str:
+        # By name, the file name: the stored path is absolute and must not leave the server.
+        return str(row.image_id) if order in ("id", "-id") else Path(row.path).name
+
+    def image_ids(self, f: ImageFilter) -> list[int]:
+        """Every matching id, in id order: for sampling, never for listing."""
+        with connection() as conn:
+            return list(
+                conn.execute(select(image.c.id).where(*self._filtered(f)).order_by(image.c.id)).scalars()
+            )
+
+    def rows_by_id(self, ids: Sequence[int]) -> list[ImageRow]:
+        """The rows for these ids, in the order given."""
+        if not ids:
+            return []
+        where = [image.c.project_id == self.project_id, image.c.id.in_(ids)]
+        rows = {r.image_id: r for r in self._rows(where, image.c.id, 0, len(ids))}
+        return [rows[i] for i in ids if i in rows]
+
+    def count_images(self, f: ImageFilter) -> int:
+        with connection() as conn:
+            return conn.execute(
+                select(func.count()).select_from(image).where(*self._filtered(f))
+            ).scalar_one()
+
+    @staticmethod
+    def _status_condition(status: ImageStatusName) -> ColumnElement[bool]:
+        def has(condition: ColumnElement[bool]) -> ColumnElement[bool]:
+            return select(annotation.c.id).where(annotation.c.image_id == image.c.id, condition).exists()
+
+        human = annotation.c.confidence.is_(None)
+        done = or_(has(human), image.c.reviewed_at.is_not(None))
+        if status == "done":
+            return done
+        if status == "pre_annotated":
+            return and_(~done, has(~human))
+        return and_(~done, ~has(~human))
+
+    def image_counts(self) -> ImageCounts:
+        """How many images fall in each of the browser's buckets, in one pass."""
+
+        def tally(status: ImageStatusName) -> ColumnElement[int]:
+            return func.coalesce(func.sum(case((self._status_condition(status), 1), else_=0)), 0)
+
+        statement = select(
+            func.count().label("total"),
+            tally("done").label("done"),
+            tally("pre_annotated").label("pre_annotated"),
+        ).where(image.c.project_id == self.project_id)
+        with connection() as conn:
+            r = conn.execute(statement).mappings().one()
+        return ImageCounts(
+            r["total"], r["done"], r["pre_annotated"], r["total"] - r["done"] - r["pre_annotated"]
+        )
+
+    def image_position(self, f: ImageFilter, order: ImageOrder, filename: str) -> int | None:
+        """Where an image falls in the filtered, sorted list; ``None`` when it is not in it."""
+        where = self._filtered(f)
+        with connection() as conn:
+            target = conn.execute(
+                select(image.c.id, image.c.path).where(*where, image.c.path == self.image_path(filename))
+            ).first()
+            if target is None:
+                return None
+            key = self._sort_key(order)
+            value = target.id if key is image.c.id else target.path
+            before = key > value if order.startswith("-") else key < value
+            return conn.execute(select(func.count()).select_from(image).where(*where, before)).scalar_one()
 
     def delete_image(self, image_id: int) -> bool:
         with transaction() as conn:
@@ -558,6 +859,7 @@ class ProjectRepository:
         user_id: int | None,
         mark_reviewed: bool = True,
         keep_predictions: bool = False,
+        origin: str | None = None,
     ) -> int:
         """Replace everything on an image with what the annotator just drew.
 
@@ -567,9 +869,11 @@ class ProjectRepository:
         confidence are written back as proposals instead, so saving one edited
         box does not accept every other proposal on the image.
         """
-        unique = list(dict.fromkeys(_identity(a) for a in annotations))
-        from visiofirm.db.tables import _now
-
+        # Deduplicate by content, but keep each survivor's own provenance.
+        origins: dict[Annotation, str | None] = {}
+        for a in annotations:
+            origins.setdefault(_identity(a), a.origin)
+        unique = list(origins)
         with transaction() as conn:
             owned = conn.execute(
                 select(image.c.id).where(image.c.id == image_id, image.c.project_id == self.project_id)
@@ -587,6 +891,7 @@ class ProjectRepository:
                             "kind": str(a.kind),
                             "label": a.label,
                             "confidence": a.confidence if proposal else None,
+                            "origin": (origins[a] or "model") if proposal else (origin or "human"),
                             **_geometry(a),
                         }
                         for a in unique
@@ -601,7 +906,9 @@ class ProjectRepository:
                 )
         return len(unique)
 
-    def add_predictions(self, image_id: int, annotations: Sequence[Annotation]) -> int:
+    def add_predictions(
+        self, image_id: int, annotations: Sequence[Annotation], *, origin: str | None = None
+    ) -> int:
         """Append model proposals, leaving human annotations untouched."""
         rows = [
             {
@@ -609,6 +916,7 @@ class ProjectRepository:
                 "kind": str(a.kind),
                 "label": a.label,
                 "confidence": a.confidence or 0.0,
+                "origin": a.origin or origin or "model",
                 **_geometry(a),
             }
             for a in annotations
@@ -619,24 +927,404 @@ class ProjectRepository:
             conn.execute(insert(annotation), rows)
         return len(rows)
 
-    def accept_predictions(
-        self, *, user_id: int | None, min_confidence: float = 0.0, video_id: int | None = None
-    ) -> int:
-        """Promote model proposals to human annotations ("blind trust")."""
+    def _annotation_scope(
+        self,
+        *,
+        image_ids: Sequence[int] | None = None,
+        annotation_ids: Sequence[int] | None = None,
+        labels: Sequence[str] | None = None,
+        origin: str | None = None,
+    ) -> list[ColumnElement[bool]]:
+        """This project's annotation rows, narrowed by whichever filters are set."""
+        conditions = [annotation.c.image_id.in_(self._owned_image_ids())]
+        if image_ids is not None:
+            conditions.append(annotation.c.image_id.in_(list(image_ids)))
+        if annotation_ids is not None:
+            conditions.append(annotation.c.id.in_(list(annotation_ids)))
+        if labels is not None:
+            conditions.append(annotation.c.label.in_(list(labels)))
+        if origin is not None:
+            conditions.append(annotation.c.origin.like(origin.replace("*", "%")))
+        return conditions
+
+    def _prediction_scope(
+        self,
+        *,
+        min_confidence: float = 0.0,
+        video_id: int | None = None,
+        image_ids: Sequence[int] | None = None,
+        annotation_ids: Sequence[int] | None = None,
+        origin: str | None = None,
+        labels: Sequence[str] | None = None,
+    ) -> list[ColumnElement[bool]]:
         conditions = [
             annotation.c.confidence.is_not(None),
             annotation.c.confidence >= min_confidence,
-            annotation.c.image_id.in_(self._owned_image_ids()),
+            *self._annotation_scope(
+                image_ids=image_ids, annotation_ids=annotation_ids, labels=labels, origin=origin
+            ),
         ]
         if video_id is not None:
             conditions.append(
                 annotation.c.image_id.in_(select(frame.c.image_id).where(frame.c.video_id == video_id))
             )
+        return conditions
+
+    def predictions_matching(self, **scope: object) -> list[Annotation]:
+        """The proposals an accept or discard with the same scope would touch."""
+        with connection() as conn:
+            rows = (
+                conn.execute(
+                    select(annotation).where(*self._prediction_scope(**scope)).order_by(annotation.c.id)
+                )
+                .mappings()
+                .all()
+            )
+        return [Annotation.from_row(r) for r in rows]
+
+    def accept_predictions(
+        self,
+        *,
+        user_id: int | None,
+        min_confidence: float = 0.0,
+        video_id: int | None = None,
+        image_ids: Sequence[int] | None = None,
+        annotation_ids: Sequence[int] | None = None,
+        origin: str | None = None,
+        labels: Sequence[str] | None = None,
+    ) -> int:
+        """Promote model proposals to human annotations ("blind trust").
+
+        The proposal's ``origin`` is kept, so an accepted agent proposal still
+        says it came from the agent; ``user_id`` records who accepted it.
+        """
+        conditions = self._prediction_scope(
+            min_confidence=min_confidence,
+            video_id=video_id,
+            image_ids=image_ids,
+            annotation_ids=annotation_ids,
+            origin=origin,
+            labels=labels,
+        )
         with transaction() as conn:
             result = conn.execute(
-                update(annotation).where(*conditions).values(confidence=None, user_id=user_id)
+                update(annotation)
+                .where(*conditions)
+                .values(confidence=None, user_id=user_id, updated_at=_now())
             )
             return result.rowcount
+
+    def discard_predictions(self, **scope: object) -> int:
+        with transaction() as conn:
+            return conn.execute(delete(annotation).where(*self._prediction_scope(**scope))).rowcount
+
+    # ------------------------------------------------------- annotation sets
+    def annotations_matching(
+        self,
+        *,
+        image_ids: Sequence[int] | None = None,
+        annotation_ids: Sequence[int] | None = None,
+        labels: Sequence[str] | None = None,
+        origin: str | None = None,
+        kind: str = "all",
+    ) -> list[Annotation]:
+        """Annotations, predictions or both, narrowed by any of the filters.
+
+        ``kind`` is ``predictions`` (model proposals), ``annotations`` (accepted
+        ones) or ``all``.
+        """
+        conditions = self._annotation_scope(
+            image_ids=image_ids, annotation_ids=annotation_ids, labels=labels, origin=origin
+        )
+        if kind == "predictions":
+            conditions.append(annotation.c.confidence.is_not(None))
+        elif kind == "annotations":
+            conditions.append(annotation.c.confidence.is_(None))
+        elif kind != "all":
+            raise ValidationFailed("kind is predictions, annotations or all", kind=kind)
+        with connection() as conn:
+            rows = (
+                conn.execute(select(annotation).where(*conditions).order_by(annotation.c.id)).mappings().all()
+            )
+        return [Annotation.from_row(r) for r in rows]
+
+    def delete_annotation_ids(self, annotation_ids: Sequence[int]) -> int:
+        if not annotation_ids:
+            return 0
+        with transaction() as conn:
+            return conn.execute(
+                delete(annotation).where(
+                    annotation.c.id.in_(list(annotation_ids)),
+                    annotation.c.image_id.in_(self._owned_image_ids()),
+                )
+            ).rowcount
+
+    def relabel_annotation_ids(self, annotation_ids: Sequence[int], label: str) -> int:
+        if not annotation_ids:
+            return 0
+        with transaction() as conn:
+            return conn.execute(
+                update(annotation)
+                .where(
+                    annotation.c.id.in_(list(annotation_ids)),
+                    annotation.c.image_id.in_(self._owned_image_ids()),
+                )
+                .values(label=label, updated_at=_now())
+            ).rowcount
+
+    # ----------------------------------------------------- single annotations
+    def annotation_by_id(self, annotation_id: int) -> Annotation:
+        with connection() as conn:
+            row = (
+                conn.execute(
+                    select(annotation).where(
+                        annotation.c.id == annotation_id, annotation.c.image_id.in_(self._owned_image_ids())
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            raise NotFound("Annotation not found", annotation_id=annotation_id)
+        return Annotation.from_row(row)
+
+    def update_annotation(
+        self, annotation_id: int, updated: Annotation, *, user_id: int | None
+    ) -> Annotation:
+        """Replace one annotation's label and geometry in place, keeping its id."""
+        current = self.annotation_by_id(annotation_id)
+        values = {
+            "label": updated.label,
+            "kind": str(updated.kind),
+            **_geometry(updated),
+            "updated_at": _now(),
+        }
+        if updated.confidence is not None or current.confidence is not None:
+            values["confidence"] = updated.confidence
+        if not current.is_prediction:
+            values["user_id"] = user_id
+        if updated.origin:
+            values["origin"] = updated.origin
+        with transaction() as conn:
+            conn.execute(update(annotation).where(annotation.c.id == annotation_id).values(**values))
+        return self.annotation_by_id(annotation_id)
+
+    def delete_annotation(self, annotation_id: int) -> Annotation:
+        current = self.annotation_by_id(annotation_id)
+        with transaction() as conn:
+            conn.execute(delete(annotation).where(annotation.c.id == annotation_id))
+        return current
+
+    def image_rows(self, image_id: int) -> list[dict[str, object]]:
+        """Every annotation row of an image, as plain values (for snapshots)."""
+        with connection() as conn:
+            rows = (
+                conn.execute(
+                    select(annotation)
+                    .where(
+                        annotation.c.image_id == image_id, annotation.c.image_id.in_(self._owned_image_ids())
+                    )
+                    .order_by(annotation.c.id)
+                )
+                .mappings()
+                .all()
+            )
+        return [
+            {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items() if k != "image_id"}
+            for row in rows
+        ]
+
+    def restore_image_rows(self, image_id: int, rows: Sequence[dict[str, object]]) -> int:
+        """Put an image back to exactly the rows of an earlier snapshot."""
+        self.require_image_by_id(image_id)
+        columns = {c.name for c in annotation.columns} - {"id", "image_id", "created_at", "updated_at"}
+        with transaction() as conn:
+            conn.execute(delete(annotation).where(annotation.c.image_id == image_id))
+            if rows:
+                conn.execute(
+                    insert(annotation),
+                    [{"image_id": image_id, **{k: r.get(k) for k in columns}} for r in rows],
+                )
+        return len(rows)
+
+    def set_reviewed(self, image_id: int, user_id: int | None, reviewed: bool = True) -> None:
+        with transaction() as conn:
+            conn.execute(
+                update(image)
+                .where(image.c.id == image_id, image.c.project_id == self.project_id)
+                .values(reviewed_at=_now() if reviewed else None, reviewed_by=user_id if reviewed else None)
+            )
+
+    # ------------------------------------------------------------ class edits
+    def class_usage(self, name: str) -> dict[str, int]:
+        owned = annotation.c.image_id.in_(self._owned_image_ids())
+        with connection() as conn:
+            human = _count(
+                conn, annotation, owned, annotation.c.label == name, annotation.c.confidence.is_(None)
+            )
+            predicted = _count(
+                conn, annotation, owned, annotation.c.label == name, annotation.c.confidence.is_not(None)
+            )
+        return {"annotations": human, "predictions": predicted}
+
+    def rename_class(self, old: str, new: str) -> int:
+        """Rename a class and every annotation carrying it. Returns rows relabelled."""
+        new = new.strip()
+        if not new:
+            raise ValidationFailed("A class needs a name")
+        classes = self.classes()
+        if old not in classes:
+            raise NotFound("Class not found", name=old)
+        if new in classes:
+            raise ValidationFailed("That class already exists; merge instead", name=new)
+        owned = annotation.c.image_id.in_(self._owned_image_ids())
+        with transaction() as conn:
+            conn.execute(
+                update(project_class)
+                .where(project_class.c.project_id == self.project_id, project_class.c.name == old)
+                .values(name=new)
+            )
+            changed = conn.execute(
+                update(annotation).where(owned, annotation.c.label == old).values(label=new)
+            ).rowcount
+        self._carry_class_styles({old: new})
+        return changed
+
+    def merge_classes(self, sources: Sequence[str], target: str) -> int:
+        """Fold ``sources`` into ``target`` (created if missing). Returns rows relabelled."""
+        sources = [s for s in dict.fromkeys(sources) if s != target]
+        missing = [s for s in sources if s not in self.classes()]
+        if missing:
+            raise NotFound("Class not found", names=missing)
+        self.add_classes([target])
+        owned = annotation.c.image_id.in_(self._owned_image_ids())
+        with transaction() as conn:
+            moved = conn.execute(
+                update(annotation).where(owned, annotation.c.label.in_(sources)).values(label=target)
+            ).rowcount
+            conn.execute(
+                delete(project_class).where(
+                    project_class.c.project_id == self.project_id, project_class.c.name.in_(sources)
+                )
+            )
+        self._carry_class_styles(dict.fromkeys(sources))
+        return moved
+
+    def delete_class(self, name: str, *, delete_annotations: bool = False) -> int:
+        """Remove a class; refuses while annotations use it unless told to delete them."""
+        if name not in self.classes():
+            raise NotFound("Class not found", name=name)
+        usage = self.class_usage(name)
+        owned = annotation.c.image_id.in_(self._owned_image_ids())
+        if (usage["annotations"] or usage["predictions"]) and not delete_annotations:
+            raise ValidationFailed("Class is still in use", name=name, **usage)
+        with transaction() as conn:
+            removed = conn.execute(delete(annotation).where(owned, annotation.c.label == name)).rowcount
+            conn.execute(
+                delete(project_class).where(
+                    project_class.c.project_id == self.project_id, project_class.c.name == name
+                )
+            )
+        self._carry_class_styles({name: None})
+        return removed
+
+    def reorder_classes(self, names: Sequence[str]) -> list[str]:
+        """Put the classes in this order, which numbers them in a YOLO export."""
+        current = self.classes()
+        if len(names) != len(current) or set(names) != set(current):
+            raise ValidationFailed("List every class exactly once", classes=current)
+        with transaction() as conn:
+            for position, name in enumerate(names):
+                conn.execute(
+                    update(project_class)
+                    .where(project_class.c.project_id == self.project_id, project_class.c.name == name)
+                    .values(position=position)
+                )
+        return self.classes()
+
+    # ------------------------------------------------------------- image query
+    def query_images(
+        self,
+        *,
+        annotated: bool | None = None,
+        predicted: bool | None = None,
+        reviewed: bool | None = None,
+        has_class: str | None = None,
+        min_confidence: float | None = None,
+        max_confidence: float | None = None,
+        min_boxes: int | None = None,
+        max_boxes: int | None = None,
+        flagged: bool | None = None,
+        origin: str | None = None,
+    ) -> list[ImageStatus]:
+        """Images matching every filter given, in id order."""
+        wanted = set(
+            self.image_ids(
+                ImageFilter(
+                    annotated=annotated,
+                    predicted=predicted,
+                    reviewed=reviewed,
+                    has_class=has_class,
+                    min_confidence=min_confidence,
+                    max_confidence=max_confidence,
+                    min_boxes=min_boxes,
+                    max_boxes=max_boxes,
+                    flagged=flagged,
+                    origin=origin,
+                )
+            )
+        )
+        return [s for s in self.image_statuses() if s.image_id in wanted]
+
+    # ------------------------------------------------------------ the guide
+    def labeling_guide(self) -> str:
+        with connection() as conn:
+            return (
+                conn.execute(
+                    select(project.c.labeling_guide).where(project.c.id == self.project_id)
+                ).scalar_one_or_none()
+                or ""
+            )
+
+    def set_labeling_guide(self, text: str) -> None:
+        with transaction() as conn:
+            conn.execute(update(project).where(project.c.id == self.project_id).values(labeling_guide=text))
+
+    def _deletion_scope(
+        self,
+        conn: Connection,
+        image_id: int | None,
+        video_id: int | None,
+        frame_range: tuple[int, int] | None,
+        user_id: int | None,
+        predictions: bool | None,
+    ) -> tuple[list[int] | None, list[ColumnElement[bool]]]:
+        """The images in scope (None: all of them) and the annotation rows to remove."""
+        image_ids = self._resolve_image_ids(conn, image_id, video_id, frame_range)
+        conditions = [
+            annotation.c.image_id.in_(image_ids if image_ids is not None else self._owned_image_ids())
+        ]
+        if user_id is not None:
+            conditions.append(annotation.c.user_id == user_id)
+        if predictions is True:
+            conditions.append(annotation.c.confidence.is_not(None))
+        elif predictions is False:
+            conditions.append(annotation.c.confidence.is_(None))
+        return image_ids, conditions
+
+    def count_deletable(
+        self,
+        *,
+        image_id: int | None = None,
+        video_id: int | None = None,
+        frame_range: tuple[int, int] | None = None,
+        user_id: int | None = None,
+        predictions: bool | None = None,
+    ) -> int:
+        """How many rows :meth:`delete_annotations` with the same scope would remove."""
+        with connection() as conn:
+            _, conditions = self._deletion_scope(conn, image_id, video_id, frame_range, user_id, predictions)
+            return _count(conn, annotation, *conditions)
 
     def delete_annotations(
         self,
@@ -646,26 +1334,17 @@ class ProjectRepository:
         frame_range: tuple[int, int] | None = None,
         user_id: int | None = None,
         predictions: bool | None = None,
+        labels: Collection[str] | None = None,
         unmark_reviewed: bool = True,
     ) -> int:
         """Delete annotations by any combination of scope filters."""
         with transaction() as conn:
-            image_ids = self._resolve_image_ids(conn, image_id, video_id, frame_range)
-            scope = (
-                annotation.c.image_id.in_(image_ids)
-                if image_ids is not None
-                else annotation.c.image_id.in_(self._owned_image_ids())
+            image_ids, conditions = self._deletion_scope(
+                conn, image_id, video_id, frame_range, user_id, predictions
             )
-            conditions = [scope]
-            if user_id is not None:
-                conditions.append(annotation.c.user_id == user_id)
-            if predictions is True:
-                conditions.append(annotation.c.confidence.is_not(None))
-            elif predictions is False:
-                conditions.append(annotation.c.confidence.is_(None))
-
+            if labels is not None:
+                conditions.append(annotation.c.label.in_(labels))
             deleted = conn.execute(delete(annotation).where(*conditions)).rowcount
-
             if unmark_reviewed and predictions is not True:
                 target = (
                     image.c.id.in_(image_ids)
@@ -687,7 +1366,11 @@ class ProjectRepository:
             return [image_id]
         if video_id is None:
             return None
-        statement = select(frame.c.image_id).where(frame.c.video_id == video_id)
+        statement = (
+            select(frame.c.image_id)
+            .join(video, video.c.id == frame.c.video_id)
+            .where(frame.c.video_id == video_id, video.c.project_id == self.project_id)
+        )
         if frame_range is not None:
             start, end = frame_range
             if start > end:

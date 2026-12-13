@@ -11,6 +11,3 @@ export interface ViewTransform {
     y: number;
     zoom: number;
 }
-
-/** Seek the editor to a frame, by its `frame_number`. */
-export type PlayFrame = (frameNumber: number) => Promise<void>;

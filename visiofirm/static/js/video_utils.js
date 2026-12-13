@@ -1,15 +1,3 @@
-export function getTextColor(bgColor) {
-    const r = parseInt(bgColor.slice(1, 3), 16);
-    const g = parseInt(bgColor.slice(3, 5), 16);
-    const b = parseInt(bgColor.slice(5, 7), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luminance > 0.5 ? '#000' : '#fff';
-}
-export function darkenColor(hex, percent = 20) {
-    const channel = (offset) => Math.floor(parseInt(hex.slice(offset, offset + 2), 16) * (1 - percent / 100))
-        .toString(16).padStart(2, '0');
-    return `#${channel(1)}${channel(3)}${channel(5)}`;
-}
 export function formatTime(seconds) {
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
@@ -131,6 +119,12 @@ export function resizeAnnotation(anno, index, dx, dy) {
         anno.points[index].x += dx;
         anno.points[index].y += dy;
     }
+}
+/** A tracked box the person corrected is theirs now: a keyframe, no longer a proposal. */
+export function claim(annotation) {
+    annotation.isPreannotation = false;
+    delete annotation.confidence;
+    delete annotation.origin;
 }
 /** A deep copy through JSON, which is what the undo stack and frame map store. */
 export function deepCopy(value) {

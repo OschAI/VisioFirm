@@ -7,7 +7,7 @@
  */
 import { chromium } from 'playwright';
 
-const BASE = 'http://127.0.0.1:8940';
+const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = 'PlaywrightDemo';
 
 const consoleErrors = [];
@@ -45,7 +45,7 @@ try {
 
   // -------------------------------------------------------------- dashboard
   await page.waitForLoadState('networkidle');
-  const cards = await page.locator('.project-card, .grid-card, [data-project]').count();
+  const cards = await page.locator('.project-card').count();
   step('dashboard lists projects', await page.content().then((h) => h.includes(PROJECT)), `cards=${cards}`);
 
   // ------------------------------------------------------------- annotation
@@ -53,9 +53,9 @@ try {
   const canvas = page.locator('#labeling-canvas');
   step('annotation workspace renders', await canvas.count() === 1);
 
-  // thumbnails load
-  await page.waitForTimeout(1500);
-  const thumbs = await page.locator('.grid-card, .thumbnail-row').count();
+  // thumbnails load, a page at a time
+  await page.waitForSelector('#image-grid .vb-cell:not(.is-loading)');
+  const thumbs = await page.locator('#image-grid .vb-cell:not([hidden])').count();
   step('image thumbnails present', thumbs > 0, `found=${thumbs}`);
 
   // --------------------------------------------- model menus populate live
@@ -77,6 +77,8 @@ try {
          options.custom.filter((v) => v.startsWith('yolo26')).slice(0, 3).join(' '));
     step('zero-shot menu populated', options.zero.length > 0,
          `${options.zero.length} entries, first=${options.zero[0] ?? '-'}`);
+    const advertised = await page.locator('#pa-pretrained-families').textContent();
+    step('pretrained card names installed families', advertised.includes('YOLO26'), advertised);
     // Escape does not dismiss this modal; use its own close control so the
     // grid underneath becomes interactive again.
     const closeBtn = page.locator('#ai-preannotator-modal .close-btn').first();
@@ -89,12 +91,34 @@ try {
     step('pre-annotation button present', false, 'selector not found');
   }
 
+  // Without the Ultralytics extra the server lists no YOLO weights, and the
+  // dialog must not advertise them either.
+  {
+    const bare = await context.newPage();
+    await bare.route('**/api/v1/models', async (route) => {
+      const catalog = await (await route.fetch()).json();
+      catalog.detectors = { detect: catalog.detectors.detect.filter((w) => w.startsWith('rtdetr')),
+                            segment: [], obb: [], classify: [] };
+      catalog.open_vocabulary = ['tiny', 'base'];
+      await route.fulfill({ json: catalog });
+    });
+    await bare.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+    await bare.click('#ai-preannotator-btn');
+    await bare.waitForFunction(() => document.getElementById('pa-pretrained-families').textContent !== '');
+    const cards = await bare.evaluate(() => ({
+      pretrained: document.getElementById('pa-pretrained-families').textContent,
+      open: document.getElementById('pa-open-families').textContent,
+    }));
+    step('without Ultralytics no YOLO is advertised',
+         !/YOLO/.test(cards.pretrained + cards.open), `${cards.pretrained} | ${cards.open}`);
+    await bare.close();
+  }
+
   // --------------------------------------------------- draw a box on canvas
-  await page.locator('.grid-card, .thumbnail-row').first().click().catch(() => {});
+  await page.locator('#image-grid .vb-cell').first().click();
   await page.waitForTimeout(1200);
 
-  const classChip = page.locator('.class-tag, .class-item, [data-class]').first();
-  if (await classChip.count()) { await classChip.click().catch(() => {}); }
+  await page.locator('#class-tags-container .class-tag-label').first().click();
 
   const box = await canvas.boundingBox();
   if (box) {
@@ -135,6 +159,53 @@ try {
     return (await r.json()).annotated_images;
   }, PROJECT);
   step('saving persists through /api/v1', persisted >= 1, `annotated_images=${persisted}`);
+
+  // A box loaded from the server, moved and saved again, is saved where it now is.
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('#image-grid .vb-cell').first().click();
+  await page.waitForLoadState('networkidle');
+  const moved = await page.evaluate(async (project) => {
+    const g = await import('/static/js/globals.js');
+    let box;
+    for (let i = 0; i < 50 && !box; i++) {
+      box = g.annotations.find((a) => a.type === 'rect');
+      if (!box) await new Promise((r) => setTimeout(r, 100));
+    }
+    box.x += 17;
+    const expected = box.x;
+    document.getElementById('approve-btn').click();
+    await new Promise((r) => setTimeout(r, 1000));
+    const file = decodeURIComponent(g.currentImageKey.split('/').pop());
+    const r = await fetch(`/api/v1/projects/${project}/images/${encodeURIComponent(file)}/annotations`);
+    const saved = (await r.json()).annotations.map((a) => a.bbox[0]);
+    return { expected, saved };
+  }, PROJECT);
+  step('a moved box saves its new position', moved.saved.some((x) => Math.abs(x - moved.expected) < 0.5),
+       `expected x=${moved.expected.toFixed(1)} saved=${moved.saved.map((x) => x.toFixed(1)).join(',')}`);
+
+  // The right button does nothing on the canvas: a right-drag over a box leaves it where it is.
+  const rightDragged = await (async () => {
+    const before = await page.evaluate(async () => {
+      const g = await import('/static/js/globals.js');
+      const r = document.getElementById('labeling-canvas').getBoundingClientRect();
+      const a = g.annotations.find((x) => x.type === 'rect');
+      return { x: a.x, y: a.y, sx: r.left + g.viewport.x + (a.x + a.width / 2) * g.viewport.zoom,
+               sy: r.top + g.viewport.y + (a.y + a.height / 2) * g.viewport.zoom };
+    });
+    await page.mouse.move(before.sx, before.sy);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(before.sx + 60, before.sy + 40, { steps: 8 });
+    await page.mouse.up({ button: 'right' });
+    const after = await page.evaluate(async () => {
+      const g = await import('/static/js/globals.js');
+      const a = g.annotations.find((x) => x.type === 'rect');
+      return { x: a.x, y: a.y };
+    });
+    return { before, after };
+  })();
+  step('a right-drag on the image canvas moves nothing',
+       rightDragged.before.x === rightDragged.after.x && rightDragged.before.y === rightDragged.after.y,
+       JSON.stringify(rightDragged.after));
 
   // ------------------------------------------- run YOLO26 from the browser
   await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
@@ -180,6 +251,35 @@ try {
          `${outcome.state ?? outcome.error} ${JSON.stringify(outcome.result ?? '')}`);
   }
 
+  // ------------------------------------------- drawing tools per project type
+  // Each type offers the tools that make what it stores, and only those; the
+  // editing tools stay wherever there are shapes to edit.
+  const DRAWING = ['rect-mode', 'polygon-mode', 'magic-mode', 'box3d-mode'];
+  const EDITING = ['select-mode', 'undo-btn', 'delete-btn'];
+  const TOOLS = {
+    'Bounding Box': ['rect-mode'],
+    'Oriented Bounding Box': ['rect-mode'],
+    'Segmentation': ['polygon-mode', 'magic-mode'],
+    '3D Bounding Box': ['box3d-mode', 'magic-mode'],
+    'Classification': [],
+    'Video Detection': ['rect-mode'],
+    'Video Segmentation': ['polygon-mode'],
+  };
+  for (const [type, expected] of Object.entries(TOOLS)) {
+    const name = `Tools${type.replace(/\W+/g, '')}`;
+    await page.evaluate(async ([n, t]) => (await fetch('/api/v1/projects', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: n, setup_type: t, classes: ['thing'] }),
+    })).json(), [name, type]);
+    await page.goto(`${BASE}/annotation/${name}`, { waitUntil: 'networkidle' });
+    const shown = await page.$$eval('.canvas-controls .control-btn',
+      (els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.id));
+    const drawing = shown.filter((id) => DRAWING.includes(id));
+    const editing = type === 'Classification' || EDITING.every((id) => shown.includes(id));
+    step(`${type}: only its drawing tools`, drawing.join() === expected.join() && editing, shown.join(' '));
+    await page.evaluate(async (n) => (await fetch(`/api/v1/projects/${n}`, { method: 'DELETE' })).status, name);
+  }
+
   // ------------------------------------------------------- export downloads
   const exported = await page.evaluate(async (project) => {
     const r = await fetch(`/api/v1/projects/${project}/exports`, {
@@ -193,10 +293,9 @@ try {
 
   // --------------------------------------------------------------- profile
   await page.goto(`${BASE}/auth/profile`, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(800);
-  const apiKeyShown = await page.evaluate(() => document.getElementById('api_key')?.value ?? '');
-  step('profile loads the API key through /api/v1/me', apiKeyShown.length > 10,
-       `${apiKeyShown.slice(0, 8)}...`);
+  step('the old profile address opens Settings > Account', page.url().endsWith('/settings/account'), page.url());
+  step('the account page shows no API key and links to Security',
+       await page.locator('#api_key').count() === 0 && await page.locator('.vf-settings a[href="/settings/security"]').count() === 1);
 
 } catch (error) {
   step('session completed without throwing', false, error.message);

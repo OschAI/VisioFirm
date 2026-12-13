@@ -48,7 +48,7 @@ await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
 step('3D project opens', await page.locator('#labeling-canvas').count() === 1);
 step('the view switch is present', await page.locator('.view-switch-btn').count() === 3);
 
-await page.locator('#grid-thumbnails .grid-card, .thumbnail-image img').first().click();
+await page.locator('#image-grid .vb-cell').first().click();
 await page.waitForTimeout(1200);
 
 // ----------------------------------------------------------------- depth
@@ -62,8 +62,7 @@ step('depth view becomes active',
 
 const depth = await page.evaluate(async (project) => {
     const { api } = await import('/static/js/api.js');
-    const images = await api.images.list(project);
-    const name = images[0].filename;
+    const name = (await api.images.page(project, { order: 'id', limit: 1 })).items[0].filename;
     const info = await api.depth.get(project, name);
     return { name, model: info.model, min: info.min_depth, max: info.max_depth,
              url: info.url, camera: info.camera };
@@ -154,7 +153,7 @@ step('the panel says which camera is in use',
     picker.camera.includes('inferred'), picker.camera);
 
 // --------------------------------------------------------- placing a box
-await page.locator('.class-tag, .classes-bottom td').first().click().catch(() => {});
+await page.locator('#class-tags-container .class-tag-label').first().click();
 const stage = await page.locator('#view3d-stage canvas').boundingBox();
 await page.keyboard.down('Shift');
 await page.mouse.click(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
@@ -222,8 +221,57 @@ step('panel edits reached the server',
     && Math.abs((stored[0]?.box3d?.pitch ?? 0) - 16 * Math.PI / 180) < 1e-6
     && Math.abs((stored[0]?.box3d?.roll ?? 0) + 15 * Math.PI / 180) < 1e-6);
 
+// ------------------------------------------------------------ the camera
+// The right button does nothing; Ctrl-drag orbits, Ctrl+Shift-drag pans.
+const view = await page.locator('#view3d-stage canvas').boundingBox();
+const shot = async () => (await page.screenshot({ clip: view })).toString('base64');
+// The share of pixels that changed between two shots. WebGL frames are not
+// bit-identical even at rest, so a camera move is a large share, not any change.
+const changed = (a, b) => page.evaluate(async ([pa, pb]) => {
+    const pixels = async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = new OffscreenCanvas(img.width, img.height);
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, img.width, img.height).data;
+    };
+    const [x, y] = [await pixels(pa), await pixels(pb)];
+    let differ = 0;
+    for (let i = 0; i < x.length; i += 4) {
+        if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 30) differ++;
+    }
+    return differ / (x.length / 4);
+}, [a, b]);
+const drag = async (button, modifiers = []) => {
+    for (const key of modifiers) await page.keyboard.down(key);
+    await page.mouse.move(view.x + view.width * 0.3, view.y + view.height * 0.3);
+    await page.mouse.down({ button });
+    await page.mouse.move(view.x + view.width * 0.6, view.y + view.height * 0.5, { steps: 8 });
+    await page.mouse.up({ button });
+    for (const key of [...modifiers].reverse()) await page.keyboard.up(key);
+    await page.waitForTimeout(900);  // let the damping settle
+};
+await page.waitForTimeout(900);
+const boxField = () => page.evaluate(() => document.getElementById('box3d-cx')?.value);
+const beforeRight = await shot();
+const boxBefore = await boxField();
+await drag('right');
+const afterRight = await shot();
+const rightShare = await changed(beforeRight, afterRight);
+step('a right-drag leaves the 3D view and the box alone',
+    rightShare < 0.01 && boxBefore === await boxField(), `${(rightShare * 100).toFixed(2)}% of pixels changed`);
+await drag('left', ['Control']);
+const afterOrbit = await shot();
+const orbitShare = await changed(afterRight, afterOrbit);
+step('Ctrl-drag turns the camera', orbitShare > 0.05, `${(orbitShare * 100).toFixed(1)}% of pixels changed`);
+await drag('left', ['Control', 'Shift']);
+const panShare = await changed(afterOrbit, await shot());
+step('Ctrl+Shift-drag pans the camera', panShare > 0.05, `${(panShare * 100).toFixed(1)}% of pixels changed`);
+
 await page.reload({ waitUntil: 'networkidle' });
-await page.locator('#grid-thumbnails .grid-card, .thumbnail-image img').first().click();
+await page.locator('#image-grid .vb-cell').first().click();
 await page.waitForTimeout(1000);
 await page.click('.view-switch-btn[data-view="3d"]');
 await page.waitForFunction(

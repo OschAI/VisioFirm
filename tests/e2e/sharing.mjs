@@ -47,9 +47,9 @@ async function login(username) {
 
 // ---------------------------------------------------------------- workspaces
 const owner = await login('pwuser');
-await owner.goto(`${BASE}/auth/profile`, { waitUntil: 'networkidle' });
+await owner.goto(`${BASE}/settings/organisations`, { waitUntil: 'networkidle' });
 await owner.waitForSelector('.ws-card');
-step('profile lists the personal workspace',
+step('Settings > Organisations lists the personal workspace',
     (await owner.locator('.ws-badge').first().textContent()) === 'personal');
 
 await owner.fill('.ws-create input', WORKSPACE);
@@ -69,7 +69,7 @@ step('a member can be invited', (await shared.locator('.ws-member-name').allText
 
 // ------------------------------------------------------------------ projects
 await owner.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
-await owner.click('.header .create-btn');
+await owner.click('#new-project-btn');
 await owner.waitForSelector('#project-org-group', { state: 'visible' });
 const options = await owner.locator('#project-org option').allTextContents();
 step('the create form offers every workspace', options.includes(WORKSPACE), options.join(' | '));
@@ -88,14 +88,18 @@ step('a project can be created in the shared workspace', created === `${slug}/ow
 await owner.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
 const ownerCard = owner.locator(`.project-card[data-project="${PROJECT}"]`);
 step('the owner sees the workspace badge', (await ownerCard.locator('.project-org').textContent()) === WORKSPACE);
-step('the owner may delete it', (await ownerCard.locator('.delete-btn').count()) === 1);
+const dangerOpen = async (page) => {
+    await page.goto(`${BASE}/projects/${PROJECT}/settings`, { waitUntil: 'networkidle' });
+    return page.locator('.vf-danger [data-action="delete"]').isEnabled();
+};
+step('the owner may delete it', await dangerOpen(owner));
 
 // ------------------------------------------------------------- the invitee
 const mate = await login('mate');
 const mateCard = mate.locator(`.project-card[data-project="${PROJECT}"]`);
 step('the invitee sees the shared project', (await mateCard.count()) === 1);
-step('the invitee may annotate it', (await mateCard.locator('.add-classes-btn').count()) === 1);
-step('the invitee may not delete it', (await mateCard.locator('.delete-btn').count()) === 0);
+step('the invitee may annotate it', (await mateCard.locator('[data-action="classes"]').count()) === 1);
+step('the invitee may not delete it', !(await dangerOpen(mate)));
 step('the invitee opens the annotation page',
     (await mate.goto(`${BASE}/annotation/${PROJECT}`)).status() === 200);
 step('the invitee is refused the private project',
@@ -131,7 +135,7 @@ step('an outsider is refused the media route',
     (await outsider.goto(`${BASE}/projects/${PROJECT}/images/x.png`)).status() === 404);
 
 // ----------------------------------------------------------------- viewers
-await owner.goto(`${BASE}/auth/profile`, { waitUntil: 'networkidle' });
+await owner.goto(`${BASE}/settings/organisations`, { waitUntil: 'networkidle' });
 await owner.waitForSelector('.ws-card');
 const lab = owner.locator('.ws-card').filter({ has: owner.locator('.ws-name', { hasText: WORKSPACE }) });
 await lab.locator('.ws-invite input').fill('outsider');
@@ -145,7 +149,7 @@ await owner.waitForFunction((name) => {
 const viewer = await login('outsider');
 step('a viewer now sees the project', (await viewer.locator(`.project-card[data-project="${PROJECT}"]`).count()) === 1);
 step('a viewer gets no edit actions',
-    (await viewer.locator(`.project-card[data-project="${PROJECT}"] .add-classes-btn`).count()) === 0);
+    (await viewer.locator(`.project-card[data-project="${PROJECT}"] [data-action="classes"]`).count()) === 0);
 const viewerWrites = await viewer.evaluate(async (project) => {
     const { api } = await import('/static/js/api.js');
     try { await api.projects.addClasses(project, ['nope']); return 'allowed'; }

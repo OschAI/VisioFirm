@@ -44,6 +44,9 @@ export function label(weight) {
         return 'Grounding DINO Tiny';
     if (weight === 'base')
         return 'Grounding DINO Base';
+    const detr = weight.match(/^rtdetr-v2-r(\d+)$/);
+    if (detr)
+        return `RT-DETRv2 R${detr[1]}`;
     // "u" marks ultralytics' anchor-free retrains of YOLOv3/v5, and "6" the
     // P6 (1280 px) variants; neither is a size.
     const stem = weight.replace(/\.pt$/, '').replace(/u(?=$|-)/, '');
@@ -73,6 +76,8 @@ function dataset(weight, task) {
 function family(weight) {
     if (weight === 'tiny' || weight === 'base')
         return 'Grounding DINO';
+    if (weight.startsWith('rtdetr'))
+        return 'RT-DETRv2';
     const match = weight.match(/^yolo(e-)?(v)?(\d+)/);
     if (!match)
         return 'Other';
@@ -143,6 +148,16 @@ export function pretrainedTitle(setupType) {
         return 'Pretrained (ImageNet)';
     return 'Pretrained (COCO)';
 }
+/** The families a source card advertises: only what this install can run. */
+function advertise(id, weights) {
+    const element = byId(id);
+    if (!element)
+        return;
+    const families = [...new Set(weights.map(family))];
+    element.textContent = families.length
+        ? families.slice(0, 3).join(' · ') + (families.length > 3 ? ' …' : '')
+        : 'None installed: needs visiofirm[ultralytics]';
+}
 /** The preferred first choice: the small model of the newest family. */
 function preferred(weights, pattern) {
     return weights.find((w) => pattern.test(w)) ?? weights[0] ?? '';
@@ -157,6 +172,7 @@ export async function populateModelMenus(setupType) {
         const task = taskFor(setupType);
         if (pretrained) {
             const weights = catalog.detectors[task] ?? [];
+            advertise('pa-pretrained-families', weights);
             const previous = pretrained.value;
             // Grouped by training set first (COCO, then Objects365 …), then
             // by family, so the COCO models the card promises come first.
@@ -173,6 +189,7 @@ export async function populateModelMenus(setupType) {
         }
         if (open) {
             const previous = open.value;
+            advertise('pa-open-families', catalog.open_vocabulary);
             const [tiny, base, ...weights] = catalog.open_vocabulary;
             const groups = { 'Grounding DINO': [tiny, base], ...grouped(weights, family) };
             fill(open, groups);
@@ -182,8 +199,7 @@ export async function populateModelMenus(setupType) {
     catch (error) {
         const message = `Could not load models: ${error.message}`;
         for (const select of [pretrained, open]) {
-            if (select)
-                select.innerHTML = `<option value="">${message}</option>`;
+            select?.replaceChildren(new Option(message, ''));
         }
     }
 }

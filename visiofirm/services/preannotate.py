@@ -9,7 +9,9 @@ output into :class:`~visiofirm.domain.Annotation` values.
 
 from __future__ import annotations
 
+import collections
 import logging
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -18,12 +20,14 @@ from PIL import Image
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Polygon, SetupType
 from visiofirm.errors import InferenceFailed, ValidationFailed
+from visiofirm.inference.registry import DETECTORS
 from visiofirm.schemas import PreannotateRequest
 from visiofirm.services.jobs import JobHandle
+from visiofirm.storage import local_path
 
 logger = logging.getLogger(__name__)
 
-_PROCESSOR_MODE = {
+PROCESSOR_MODE = {
     SetupType.BOUNDING_BOX: "BoundingBox",
     # Oriented models keep their angle there; others give rotation 0.
     SetupType.ORIENTED_BOUNDING_BOX: "OrientedBoundingBox",
@@ -37,12 +41,14 @@ _PROCESSOR_MODE = {
 }
 
 
-def _processor_kwargs(request: PreannotateRequest, setup_type: SetupType) -> dict[str, str]:
+def processor_kwargs(request: PreannotateRequest, setup_type: SetupType) -> dict[str, str]:
     """Translate the API request into ImageProcessor construction arguments."""
     if setup_type is SetupType.CLASSIFICATION or request.mode == "clip":
         return {"model_type": "clip"}
     if request.mode == "zero-shot" and request.model in ("tiny", "base"):
         return {"model_type": f"grounding_dino_{request.model}"}
+    if request.model in DETECTORS:
+        return {"model_type": "rtdetr", "yolo_model_path": request.model}
     return {"model_type": "yolo", "yolo_model_path": request.model}
 
 
@@ -66,7 +72,7 @@ def mask_to_polygon(mask: np.ndarray, *, epsilon_factor: float = 0.002) -> Polyg
         return None
 
 
-def _to_annotations(results: dict, setup_type: SetupType) -> list[Annotation]:
+def to_annotations(results: dict, setup_type: SetupType) -> list[Annotation]:
     """Map raw model output onto the project's geometry."""
     labels = list(results.get("labels", []))
     scores = list(results.get("scores", []))
@@ -139,7 +145,7 @@ def _to_box3d(repo: ProjectRepository, path: str, results: dict, *, device: str)
         if not np.any(mask > 0):
             continue
         try:
-            box3d = lift_object(repo, path, mask > 0, device=None if device == "auto" else device)
+            box3d = lift_object(repo, path, mask > 0, device=device)
         except (InferenceFailed, ValidationFailed) as exc:
             logger.debug("No 3D box for %r: %s", label, exc)
             continue
@@ -166,36 +172,56 @@ def pending_images(repo: ProjectRepository) -> list[tuple[int, str]]:
     ]
 
 
+def scoped_images(repo: ProjectRepository, filenames: list[str]) -> list[tuple[int, str]]:
+    """The named images, in the order given; unknown names are an error."""
+    by_name = {Path(r.path).name: r for r in repo.images() if "#" not in r.path}
+    missing = [n for n in filenames if n not in by_name]
+    if missing:
+        raise ValidationFailed("Images not in project", images=missing[:20], count=len(missing))
+    return [(by_name[n].image_id, by_name[n].path) for n in dict.fromkeys(filenames)]
+
+
 def run_preannotation(
     repo: ProjectRepository, request: PreannotateRequest, handle: JobHandle
 ) -> dict[str, int]:
-    """Detect objects in every pending image and store the results."""
+    """Detect objects in the pending (or the named) images and store the results.
+
+    ``request.images`` limits the run to those files -- annotated or not, with
+    their earlier predictions replaced -- and ``request.classes`` /
+    ``request.prompt_map`` choose what is asked for and how.
+    """
+    from visiofirm.services.detect import prompting
     from visiofirm.utils.VFPreAnnotator import ImageProcessor
 
     setup_type = repo.setup_type
     classes = repo.classes()
     if not classes:
         raise ValidationFailed("Project has no classes to detect", project=repo.info().name)
+    plan = prompting(classes, only=request.classes, prompt_map=request.prompt_map)
 
-    targets = pending_images(repo)
+    targets = scoped_images(repo, request.images) if request.images else pending_images(repo)
     if not targets:
-        return {"processed": 0, "skipped": 0, "predictions": 0}
+        return {"processed": 0, "skipped": 0, "predictions": 0, "by_class": {}}
 
     processor = ImageProcessor(
         device=request.device,
         box_threshold=request.box_threshold,
         segmenter=request.segmenter,
-        **_processor_kwargs(request, setup_type),
+        **processor_kwargs(request, setup_type),
     )
-    classes_str = ", ".join(classes)
-    mode = _PROCESSOR_MODE[setup_type]
+    classes_str = plan.caption
+    mode = PROCESSOR_MODE[setup_type]
+    origin = f"model:{processor_kwargs(request, setup_type)['model_type']}"
 
     processed = skipped = stored = 0
+    # Per class, so a caller (an agent, say) can report the run without
+    # reading back every image's predictions.
+    by_class: collections.Counter[str] = collections.Counter()
     try:
         for index, (image_id, path) in enumerate(targets, start=1):
             handle.raise_if_cancelled()
             try:
-                with Image.open(path) as handle_image:
+                with Image.open(local_path(path)) as handle_image:
                     image = handle_image.convert("RGB")
                 results = processor.process_image(
                     image=image,
@@ -203,11 +229,15 @@ def run_preannotation(
                     mode=mode,
                     box_threshold=request.box_threshold,
                 )
+                results["labels"] = [plan.label_of(str(label)) for label in results.get("labels", [])]
                 if setup_type.is_3d:
                     found = _to_box3d(repo, path, results, device=request.device)
                 else:
-                    found = _to_annotations(results, setup_type)
-                stored += repo.add_predictions(image_id, found)
+                    found = to_annotations(results, setup_type)
+                if request.images:
+                    repo.discard_predictions(image_ids=[image_id])
+                stored += repo.add_predictions(image_id, found, origin=origin)
+                by_class.update(str(a.label) for a in found)
                 processed += 1
             except Exception:  # noqa: BLE001 - one bad image must not end the run
                 logger.exception("Pre-annotation failed for %s", path)
@@ -216,4 +246,9 @@ def run_preannotation(
     finally:
         processor.policy.release()
 
-    return {"processed": processed, "skipped": skipped, "predictions": stored}
+    return {
+        "processed": processed,
+        "skipped": skipped,
+        "predictions": stored,
+        "by_class": dict(by_class.most_common()),
+    }

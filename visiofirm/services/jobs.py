@@ -41,6 +41,7 @@ from enum import StrEnum
 from time import time
 from typing import Any
 
+from visiofirm.actor import current as current_actor
 from visiofirm.errors import Conflict, NotFound
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,8 @@ class Job:
     result: Any = None
     created_at: float = field(default_factory=time)
     finished_at: float | None = None
+    # Who submitted it: only they may poll or cancel it. None outside a request.
+    owner_id: int | None = field(default_factory=lambda: current_actor().user_id)
     _cancel: threading.Event = field(default_factory=threading.Event)
 
     def snapshot(self) -> dict[str, Any]:

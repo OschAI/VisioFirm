@@ -15,7 +15,8 @@
  * the camera, and a 16-bit depth PNG loses precision going through a canvas.
  */
 import type { Annotation } from './types.js';
-import { annotations, currentImageKey, setSelectedAnnotation, updateTagHighlights } from './globals.js';
+import { annotations, currentImageKey, projectName, setSelectedAnnotation, updateTagHighlights } from './globals.js';
+import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { markBox3DEdited } from './viewModes.js';
@@ -29,17 +30,9 @@ export interface LiftRegion {
     polygon?: Array<[number, number]>;
 }
 
-export function projectName(): string {
-    // The folder name, which is what the API routes on -- #app-config carries
-    // it already, and the URL's last segment is the same thing.
-    return JSON.parse(document.getElementById('app-config')?.textContent ?? '{}').projectName
-        ?? window.location.pathname.split('/').filter(Boolean).pop();
-}
-
 export async function liftToBox3D(region: LiftRegion, label: string): Promise<Annotation | null> {
-    const { api } = await import('./api.js');
-    const project = projectName();
-    const filename = (currentImageKey ?? '').split('/').pop();
+    const project = projectName;
+    const filename = decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
     const body: Record<string, unknown> = {
         x: Math.max(0, region.x), y: Math.max(0, region.y),
         width: region.width, height: region.height,
@@ -60,7 +53,7 @@ export async function liftToBox3D(region: LiftRegion, label: string): Promise<An
 export async function placeBox3D(box3d: Annotation['box3d'], label: string): Promise<Annotation> {
     const { loadCamera } = await import('./camera3d.js');
     // The camera the wireframe is drawn through; usually cached already.
-    await loadCamera(projectName(), (currentImageKey ?? '').split('/').pop());
+    await loadCamera(projectName, decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? ''));
     pushToUndoStack();
     const placed = {
         type: 'box3d',

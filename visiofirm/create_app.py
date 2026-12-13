@@ -27,6 +27,7 @@ from visiofirm.routes.pages import current_user_optional as get_current_user_opt
 from visiofirm.routes.pages import router as pages_router
 from visiofirm.security import SECRET_KEY, get_current_user_from_cookie
 from visiofirm.services.jobs import create_job_backend
+from visiofirm.templating import install as install_template_globals
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +67,19 @@ async def lifespan(app: FastAPI):
         app.state.tracker = tracker
         app.state.owns_tracker = True
 
+    from visiofirm.plugins import registry
+
+    for hook in registry.startup:
+        hook(app)
+
     try:
         yield
     finally:
+        for hook in registry.shutdown:
+            try:
+                hook(app)
+            except Exception:  # noqa: BLE001 - keep shutting the rest down
+                logger.exception("Plugin shutdown hook failed")
         # The one-click model holds GPU memory until the last editor closes;
         # stopping VisioFirm is the last editor closing.
         from visiofirm.services.click_segment import SEGMENTER
@@ -117,6 +128,7 @@ def create_app() -> FastAPI:
 
     module_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=str(module_dir / "templates"))
+    install_template_globals(templates)
     app_instance.state.templates = templates
     app_instance.mount("/static", RevalidatedStaticFiles(directory=str(module_dir / "static")), name="static")
 
@@ -125,9 +137,19 @@ def create_app() -> FastAPI:
 
     os.makedirs(PROJECTS_FOLDER, exist_ok=True)
 
+    from visiofirm.plugins import load_plugins
+
+    plugins = load_plugins()
+    app_instance.state.plugins = plugins
+    # Plugin routers first: FastAPI matches in declaration order, and a
+    # plugin's literal path must win over a core catch-all.
+    for router, options in plugins.routers:
+        app_instance.include_router(router, **options)
     app_instance.include_router(v1_router)
     app_instance.include_router(auth_router)
     app_instance.include_router(pages_router)
+    for setup in plugins.app_setup:
+        setup(app_instance)
 
     @app_instance.get("/")
     async def root(request: Request, current_user: User | None = Depends(get_current_user_optional)):

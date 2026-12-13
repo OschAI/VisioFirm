@@ -1,0 +1,18 @@
+{% extends "settings_base.html" %}
+{% block title %}Annotation display{% endblock %}
+{% block settings %}
+<div class="vf-settings-head">
+    <div>
+        <h1>Annotation display</h1>
+        <p class="vf-muted">How the editor draws for you, in every project and on every device you sign in from.
+            Each project's <strong>annotation layout</strong> sets its class colours and line widths; these settings
+            fade and scale that layout for you alone, without changing what anyone else sees.</p>
+    </div>
+    <div class="vf-settings-head__side">
+        <span id="preferences-status" class="vf-muted" aria-live="polite"></span>
+        <button type="button" id="preferences-reset" class="vf-btn vf-btn--ghost vf-btn--sm">Reset to defaults</button>
+    </div>
+</div>
+<div id="preferences-form"></div>
+<script type="module" src="/static/js/settingsPreferences.js"></script>
+{% endblock %}

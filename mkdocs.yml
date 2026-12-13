@@ -16,6 +16,8 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  logo: media/brand/lexend-mark-dark.svg
+  favicon: media/brand/favicon.svg
   features:
     - navigation.sections
     - navigation.top
@@ -44,17 +46,27 @@ nav:
   - Concepts: concepts.md
   - Video tutorials: videos.md
   - Guides:
+      - Importing data: guides/importing.md
+      - The image browser: guides/image-browser.md
       - Annotating: guides/annotating.md
       - AI pre-annotation: guides/pre-annotation.md
+      - Models: guides/models.md
       - Video: guides/video.md
       - 3D bounding boxes: guides/three-d.md
       - Exporting: guides/exporting.md
+      - Dataset versions: guides/versions.md
+      - Settings: guides/settings.md
+      - Account security: guides/account-security.md
+      - The assistant: guides/assistant.md
+      - MCP and your own agents: guides/mcp.md
   - Reference:
       - Command line: cli.md
       - Configuration: configuration.md
       - Python SDK: python-sdk.md
       - REST API: api/index.md
       - REST endpoints: api/reference.md
+      - FAQ and troubleshooting: faq.md
+      - Glossary: glossary.md
   - Deployment:
       - Overview: deployment/index.md
       - Docker: deployment/docker.md

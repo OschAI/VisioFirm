@@ -30,7 +30,7 @@ JobBackendName = Literal["inprocess", "redis"]
 
 def managed_config_file() -> Path:
     """Where ``visiofirm config set`` and ``visiofirm setup`` write."""
-    override = os.environ.get("VISIOFIRM_CACHE_DIR")
+    override = (os.environ.get("VISIOFIRM_CACHE_DIR") or "").strip()
     base = Path(override) if override else _default_cache_dir()
     return base / "visiofirm.env"
 
@@ -59,6 +59,17 @@ class Settings(BaseSettings):
     )
 
     cache_dir: Path = Field(default_factory=_default_cache_dir)
+
+    @field_validator("cache_dir", mode="before")
+    @classmethod
+    def _blank_cache_is_default(cls, value: object) -> object:
+        """A blank ``VISIOFIRM_CACHE_DIR`` means unset, as ``managed_config_file`` reads it.
+
+        ``Path("")`` is the working directory: a blank value used to put a whole
+        install (database, secret key, projects) in whatever folder a command
+        ran from, while settings were still read from the default location.
+        """
+        return _default_cache_dir() if isinstance(value, str) and not value.strip() else value
 
     @field_validator("secret_key", "database_url_override", "media_accel_prefix", mode="before")
     @classmethod

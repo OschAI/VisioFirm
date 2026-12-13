@@ -10,7 +10,7 @@
  */
 import { api } from './api.js';
 import { byId, queryAll } from './dom.js';
-import { annotations, confidenceThreshold, currentImageKey, isAnnotationLabelHidden, onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setupType, } from './globals.js';
+import { annotations, isAnnotationVisible, currentImageKey, onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setupType, } from './globals.js';
 import { fieldOf, withField } from './camera3d.js';
 /** Sample every Nth pixel. Two keeps a 1080p image near 260 000 points. */
 const CLOUD_STRIDE = 2;
@@ -93,7 +93,7 @@ function wrapDegrees(degrees) {
     return folded === -180 ? 180 : folded;
 }
 function filename() {
-    return (currentImageKey ?? '').split('/').pop() ?? '';
+    return decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
 }
 function setBusy(busy) {
     for (const button of queryAll('.view-switch-btn'))
@@ -187,19 +187,13 @@ async function loadCloud(name) {
     const buffer = await api.depth.cloud(projectName, name, { stride: CLOUD_STRIDE });
     viewer?.setCloud(decodeCloud(buffer));
 }
-/** Whether a box passes the same filters the 2D canvas applies. */
-function passesFilters(annotation) {
-    if (isAnnotationLabelHidden(annotation.label))
-        return false;
-    return !annotation.isPreannotation || (annotation.confidence ?? 0) >= confidenceThreshold;
-}
 /** Push the annotations into the viewer, splitting off the filtered ones. */
 function pushBoxes() {
     if (!viewer)
         return;
     const all = annotations;
-    withheld = all.filter((annotation) => !passesFilters(annotation));
-    viewer.setBoxes(all.filter(passesFilters));
+    withheld = all.filter((annotation) => !isAnnotationVisible(annotation));
+    viewer.setBoxes(all.filter(isAnnotationVisible));
     const hidden = byId('view3d-hidden');
     if (hidden) {
         const count = withheld.filter((a) => a.type === 'box3d').length;
@@ -387,7 +381,7 @@ function leave3D() {
  * Show one representation. Swapping the canvas image is enough for `depth`:
  * every annotation tool keeps working, because the geometry is the same.
  */
-export async function setViewMode(next, redraw) {
+async function setViewMode(next, redraw) {
     const name = filename();
     if (!name)
         return;
@@ -478,8 +472,5 @@ export function resetViewMode(redraw) {
     depthByImage = new Map();
     if (mode !== 'image')
         void setViewMode('image', redraw);
-}
-export function currentViewMode() {
-    return mode;
 }
 //# sourceMappingURL=viewModes.js.map

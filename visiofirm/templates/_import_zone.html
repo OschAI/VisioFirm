@@ -1,0 +1,32 @@
+{#- The drop zone and upload progress every import dialog shares; driven by importHandler.ts. -#}
+{% macro import_zone(id) %}
+<div class="vf-import" id="{{ id }}">
+    <div class="drop-zone" role="button" tabindex="0" aria-label="Choose files to import">
+        <i class="fa-solid fa-cloud-arrow-up drop-icon" aria-hidden="true"></i>
+        <p class="drop-zone__title">Drop <span data-media>images</span> or a folder here</p>
+        <p class="drop-zone__hint">or click to choose files &middot;
+            <button type="button" class="drop-zone__link" data-pick-folder>choose a folder</button></p>
+        <p class="drop-zone__formats" data-formats></p>
+    </div>
+    <input type="file" multiple hidden data-files>
+    <input type="file" hidden webkitdirectory data-folder>
+    <div class="vf-upload" hidden>
+        <div class="vf-upload__row">
+            <span class="vf-upload__label" data-label></span>
+            <span class="vf-upload__bytes" data-bytes></span>
+        </div>
+        <div class="vf-progress"><span data-bar></span></div>
+        <div class="vf-upload__row">
+            <span class="vf-upload__note" data-note></span>
+            <span class="vf-upload__actions">
+                <button type="button" class="vf-btn vf-btn--sm" data-retry hidden>Retry failed</button>
+                <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" data-cancel>Cancel</button>
+            </span>
+        </div>
+        <details class="vf-upload__rejected" hidden>
+            <summary data-rejected-title></summary>
+            <ul data-rejected-list></ul>
+        </details>
+    </div>
+</div>
+{% endmacro %}

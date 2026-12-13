@@ -12,6 +12,7 @@ value addressed any directory under the cache root.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import logging
 import re
@@ -22,15 +23,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, UploadFile, status
-from werkzeug.utils import secure_filename
 
-from visiofirm.api.deps import MAX_NAME_BYTES, CurrentUser
-from visiofirm.config import get_settings
+from visiofirm.api.deps import CurrentUser, safe_filename
+from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS, get_settings
 from visiofirm.errors import NotFound, StorageFull, ValidationFailed
 from visiofirm.schemas import (
     AnnotationSummary,
+    BatchStored,
     ChunkAccepted,
     FileAssembled,
+    RejectedFile,
     UploadCreated,
     UploadStatus,
 )
@@ -40,11 +42,22 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
 UPLOAD_ID = re.compile(r"^[0-9a-f]{32}$")
-# A longer path component raises ENAMETOOLONG from deep inside pathlib; the
-# bound is the same one project names are held to.
-MAX_FILENAME_BYTES = MAX_NAME_BYTES
 CHUNK_BYTES = 1024 * 1024
 STALE_AFTER_SECONDS = 3600
+# Starlette parses at most 1000 parts per form; a batch stays far below it.
+MAX_BATCH_FILES = 200
+
+
+def accepted_suffixes() -> set[str]:
+    """Everything an import can use: media, annotation files and archives of both."""
+    from visiofirm.services.importing import ANNOTATION_SUFFIXES, ARCHIVE_SUFFIXES
+
+    return (
+        {e.lower() for e in VALID_IMAGE_EXTENSIONS}
+        | VALID_VIDEO_EXTENSIONS
+        | ANNOTATION_SUFFIXES
+        | ARCHIVE_SUFFIXES
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,12 +93,7 @@ class UploadArea:
         return self.path / f".chunks-{file_id}"
 
     def assembled(self, filename: str) -> Path:
-        safe = secure_filename(filename or "")
-        if not safe:
-            raise ValidationFailed("Malformed filename", filename=(filename or "")[:80])
-        if len(safe.encode("utf-8")) > MAX_FILENAME_BYTES:
-            raise ValidationFailed("Filename is too long", limit_bytes=MAX_FILENAME_BYTES, given=len(safe))
-        return self.path / safe
+        return self.path / safe_filename(filename)
 
     def files(self) -> dict[str, int]:
         return {
@@ -143,13 +151,20 @@ async def put_chunk(
     free = shutil.disk_usage(area.path).free
     target = chunk_dir / f"chunk-{chunk_index:06d}"
     written = 0
-    with target.open("wb") as sink:
-        while block := await chunk.read(CHUNK_BYTES):
-            written += len(block)
-            if written > free:
-                target.unlink(missing_ok=True)
-                raise StorageFull("Not enough disk space for this chunk", needed=written, free=free)
-            sink.write(block)
+    try:
+        with target.open("wb") as sink:
+            while block := await chunk.read(CHUNK_BYTES):
+                written += len(block)
+                if written > free:
+                    target.unlink(missing_ok=True)
+                    raise StorageFull("Not enough disk space for this chunk", needed=written, free=free)
+                sink.write(block)
+    except OSError as exc:
+        # The free-space check cannot see a quota, nor space taken by others meanwhile.
+        target.unlink(missing_ok=True)
+        if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        raise StorageFull("Not enough disk space for this chunk", needed=written, free=free) from exc
     return ChunkAccepted(file_id=file_id, chunk_index=chunk_index, received=written)
 
 
@@ -185,6 +200,55 @@ async def assemble(
 
     shutil.rmtree(chunk_dir, ignore_errors=True)
     return FileAssembled(filename=target.name, size=target.stat().st_size)
+
+
+@router.post("/{upload_id}/batch", response_model=BatchStored, summary="Send several small files at once")
+async def put_batch(
+    upload_id: str,
+    user: CurrentUser,
+    files: list[UploadFile] = File(..., description="Whole files, each under the upload limit."),
+) -> BatchStored:
+    """Store a batch of whole files in one request.
+
+    Importing hundreds of photos one request per file is slow and, behind a
+    proxy, fragile; the browser groups small files into batches of a few
+    megabytes and sends only large ones as chunks. Each file is judged on its
+    own: one with an unusable name, type or size is reported in ``rejected``
+    and the rest of the batch is still stored.
+    """
+    if len(files) > MAX_BATCH_FILES:
+        raise ValidationFailed("Too many files in one batch", limit=MAX_BATCH_FILES, given=len(files))
+    area = UploadArea.open(upload_id)
+    limit = get_settings().max_upload_bytes
+    allowed = accepted_suffixes()
+    result = BatchStored()
+
+    for upload in files:
+        name = upload.filename or ""
+        if Path(name).suffix.lower() not in allowed:
+            result.rejected.append(RejectedFile(filename=name[:120], reason="unsupported file type"))
+            continue
+        try:
+            target = area.assembled(name)
+        except ValidationFailed as exc:
+            result.rejected.append(RejectedFile(filename=name[:120], reason=exc.detail.lower()))
+            continue
+
+        free = shutil.disk_usage(area.path).free
+        written = 0
+        with target.open("wb") as sink:
+            while written <= min(limit, free) and (block := await upload.read(CHUNK_BYTES)):
+                written += len(block)
+                sink.write(block)
+        if written > free:
+            target.unlink(missing_ok=True)
+            raise StorageFull("Not enough disk space for this batch", needed=written, free=free)
+        if written > limit:
+            target.unlink(missing_ok=True)
+            result.rejected.append(RejectedFile(filename=name[:120], reason="larger than the upload limit"))
+            continue
+        result.stored.append(FileAssembled(filename=target.name, size=written))
+    return result
 
 
 @router.get("/{upload_id}", response_model=UploadStatus, summary="Inspect an upload")
@@ -231,12 +295,14 @@ async def inspect_annotations(
                     summary.class_mapping[name] = matcher.match(name)
         elif path.suffix.lower() in {".yaml", ".yml"}:
             try:
-                parser = YoloAnnotationParser(str(path))
+                parser = YoloAnnotationParser(str(path), str(area.path))
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Skipping unreadable YOLO config %s: %s", path.name, exc)
                 continue
             summary.yolo_files.append(path.name)
-            for name in parser.classes.values():
+            # `names` is a list, or a mapping from class id to name.
+            names = parser.classes.values() if isinstance(parser.classes, dict) else parser.classes
+            for name in map(str, names):
                 summary.class_mapping[name] = matcher.match(name)
     return summary
 

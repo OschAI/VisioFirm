@@ -104,7 +104,7 @@ def get_videos_and_frames(
     return exports
 
 
-def _extract_frame_image(video_path: str, frame_number: int, width: int, height: int) -> BytesIO:
+def extract_frame_image(video_path: str, frame_number: int, width: int, height: int) -> BytesIO:
     """Decode one frame as JPEG bytes. ``frame_number`` is zero-based."""
     import cv2
 
@@ -147,7 +147,7 @@ def _add_videos_to_zip(zip_file: zipfile.ZipFile, exports: Sequence[VideoExport]
 
 def _maybe_extract(zip_file: zipfile.ZipFile, export: VideoExport, frame_number: int, arcname: str) -> bool:
     try:
-        encoded = _extract_frame_image(export.video.path, frame_number, *export.size)
+        encoded = extract_frame_image(export.video.path, frame_number, *export.size)
     except ValidationFailed as exc:
         logger.error("Frame %s of %s: %s", frame_number, export.name, exc.detail)
         return False

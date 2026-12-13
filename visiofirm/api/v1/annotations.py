@@ -3,27 +3,36 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Header, Query, Response, status
 
-from visiofirm.api.deps import CurrentUser, Jobs, Projects
+from visiofirm import events
+from visiofirm.api.deps import CurrentUser, Jobs, Projects, authorise_project
 from visiofirm.db.repository import ProjectRepository
+from visiofirm.domain import Annotation, AnnotationKind
 from visiofirm.errors import NotFound, ValidationFailed
 from visiofirm.schemas import (
     Accepted,
     AcceptPredictionsRequest,
     AnnotationOut,
     AnnotationPage,
+    AnnotationPatch,
     AnnotationSave,
+    AnnotationScope,
+    BulkChange,
     Deleted,
     FrameAnnotations,
     JobStatus,
     PreannotateRequest,
+    PredictionsPut,
+    RelabelRequest,
     SaveResult,
     TrackRequest,
 )
+from visiofirm.services import annotating, versioning
 from visiofirm.services.jobs import JobHandle
+from visiofirm.services.versioning_policy import require_branch_write
+from visiofirm.tracker import OPENCV_TRACKERS, TrackSettings, run_tracking
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +40,7 @@ router = APIRouter(prefix="/projects/{name}", tags=["annotations"])
 
 
 def _image_id(repo: ProjectRepository, name: str, filename: str) -> int:
-    path = str((repo.images_dir / Path(filename).name).resolve())
+    path = repo.image_path(filename)
     image = repo.image_by_path(path)
     if image is None:
         raise NotFound("Image not found in project", project=name, image=filename)
@@ -43,12 +52,36 @@ def _image_id(repo: ProjectRepository, name: str, filename: str) -> int:
     response_model=AnnotationPage,
     summary="Annotations and predictions for one image",
 )
-async def get_annotations(name: str, filename: str, user: CurrentUser, repo: Projects) -> AnnotationPage:
+async def get_annotations(
+    name: str,
+    filename: str,
+    user: CurrentUser,
+    repo: Projects,
+    response: Response,
+    ref: str | None = Query(
+        default=None, description="A branch, tag or commit; omit for main's working tree."
+    ),
+) -> AnnotationPage:
+    """The ``ETag`` header fingerprints the image's rows; send it back as
+    ``If-Match`` on a write to refuse that write if someone changed them since."""
     image_id = _image_id(repo, name, filename)
+    if ref and ref != versioning.MAIN:
+        items = versioning.annotations_at(repo, image_id, ref)
+        return AnnotationPage(
+            annotations=[AnnotationOut.from_domain(a) for a in items],
+            predictions=[],
+            reviewed=False,
+            etag=None,
+            ref=ref,
+        )
+    tag = annotating.etag(repo, image_id)
+    response.headers["ETag"] = tag
     return AnnotationPage(
         annotations=[AnnotationOut.from_domain(a) for a in repo.annotations(image_id, predictions=False)],
         predictions=[AnnotationOut.from_domain(a) for a in repo.annotations(image_id, predictions=True)],
         reviewed=repo.is_reviewed(image_id),
+        etag=tag,
+        ref=versioning.MAIN,
     )
 
 
@@ -56,19 +89,130 @@ async def get_annotations(name: str, filename: str, user: CurrentUser, repo: Pro
     "/images/{filename}/annotations", response_model=SaveResult, summary="Replace an image's annotations"
 )
 async def save_annotations(
-    name: str, filename: str, body: AnnotationSave, user: CurrentUser, repo: Projects
+    name: str,
+    filename: str,
+    body: AnnotationSave,
+    user: CurrentUser,
+    repo: Projects,
+    response: Response,
+    if_match: str | None = Header(default=None),
+    ref: str | None = Query(default=None, description="Write to this branch instead of main."),
 ) -> SaveResult:
     image_id = _image_id(repo, name, filename)
     annotations = [item.to_domain(repo.setup_type) for item in body.annotations]
-    return SaveResult(
-        saved=repo.replace_annotations(
-            image_id,
-            annotations,
-            user_id=user.id,
-            mark_reviewed=body.mark_reviewed and not body.draft,
-            keep_predictions=body.draft,
-        )
+    if ref and ref != versioning.MAIN:
+        require_branch_write(repo, ref)
+        versioning.write_branch(repo, ref, image_id, annotations)
+        return SaveResult(saved=len(annotations))
+    saved, tag = annotating.save_annotations(
+        repo,
+        image_id,
+        annotations,
+        mark_reviewed=body.mark_reviewed and not body.draft,
+        keep_predictions=body.draft,
+        if_match=if_match,
     )
+    response.headers["ETag"] = tag
+    return SaveResult(saved=saved, etag=tag)
+
+
+@router.put(
+    "/images/{filename}/predictions",
+    response_model=SaveResult,
+    summary="Write predictions for one image, for a person to review",
+)
+async def put_predictions(
+    name: str,
+    filename: str,
+    body: PredictionsPut,
+    user: CurrentUser,
+    repo: Projects,
+    response: Response,
+    if_match: str | None = Header(default=None),
+) -> SaveResult:
+    """Human annotations are never touched. Items without a confidence are
+    stored at 1.0. By default the image's earlier predictions are replaced."""
+    image_id = _image_id(repo, name, filename)
+    annotations = [item.to_domain(repo.setup_type) for item in body.predictions]
+    saved, tag = annotating.put_predictions(
+        repo, image_id, annotations, replace_existing=body.replace, if_match=if_match, origin=body.origin
+    )
+    response.headers["ETag"] = tag
+    return SaveResult(saved=saved, etag=tag)
+
+
+@router.patch("/annotations/{annotation_id}", response_model=AnnotationOut, summary="Edit one annotation")
+async def patch_annotation(
+    name: str,
+    annotation_id: int,
+    body: AnnotationPatch,
+    user: CurrentUser,
+    repo: Projects,
+    response: Response,
+    if_match: str | None = Header(default=None),
+) -> AnnotationOut:
+    """Relabel or move one annotation or prediction; its id is kept."""
+    updated = annotating.patch_annotation(
+        repo, annotation_id, body.model_dump(exclude_unset=True), if_match=if_match
+    )
+    response.headers["ETag"] = annotating.etag(repo, updated.image_id)
+    return AnnotationOut.from_domain(updated)
+
+
+@router.delete("/annotations/{annotation_id}", response_model=AnnotationOut, summary="Delete one annotation")
+async def delete_one_annotation(
+    name: str,
+    annotation_id: int,
+    user: CurrentUser,
+    repo: Projects,
+    if_match: str | None = Header(default=None),
+) -> AnnotationOut:
+    return AnnotationOut.from_domain(annotating.delete_annotation(repo, annotation_id, if_match=if_match))
+
+
+def _bulk_scope(repo: ProjectRepository, name: str, body: AnnotationScope) -> dict:
+    return {
+        "image_ids": _image_ids(repo, name, body.images),
+        "annotation_ids": body.annotation_ids,
+        "labels": body.classes,
+        "origin": body.origin,
+        "kind": body.kind,
+    }
+
+
+@router.post("/annotations/delete", response_model=BulkChange, summary="Delete a set of annotations")
+async def delete_annotation_set(
+    name: str, body: AnnotationScope, user: CurrentUser, repo: Projects
+) -> BulkChange:
+    """Every annotation and/or prediction the filters match: several boxes on
+    one image, one class across some images, everything from one origin…
+    ``dry_run`` reports what would go, per class, and changes nothing."""
+    result = annotating.delete_many(repo, dry_run=body.dry_run, **_bulk_scope(repo, name, body))
+    if body.dry_run:
+        return BulkChange(
+            dry_run=True,
+            would_change=result["would_delete"],
+            by_class=result["by_class"],
+            images=result["images"],
+        )
+    return BulkChange(changed=result["deleted"], by_class=result["by_class"], images=result["images"])
+
+
+@router.post("/annotations/relabel", response_model=BulkChange, summary="Relabel a set of annotations")
+async def relabel_annotation_set(
+    name: str, body: RelabelRequest, user: CurrentUser, repo: Projects
+) -> BulkChange:
+    """Give every matching annotation and/or prediction the class ``to``,
+    which must already exist in the project."""
+    result = annotating.relabel_many(repo, body.to, dry_run=body.dry_run, **_bulk_scope(repo, name, body))
+    if body.dry_run:
+        return BulkChange(
+            dry_run=True,
+            would_change=result["would_relabel"],
+            by_class=result["by_class"],
+            images=result["images"],
+        )
+    return BulkChange(changed=result["relabelled"], by_class=result["by_class"], images=result["images"])
 
 
 @router.get(
@@ -129,14 +273,30 @@ async def delete_annotations(
     end_frame: int | None = Query(default=None, ge=0),
     predictions: bool | None = Query(default=None, description="true deletes only predictions."),
     mine_only: bool = Query(default=False),
+    dry_run: bool = Query(default=False, description="Count what would be deleted; change nothing."),
 ) -> Deleted:
     frame_range = (start_frame, end_frame) if start_frame is not None and end_frame is not None else None
-    return Deleted(
-        deleted=repo.delete_annotations(
-            image_id=_image_id(repo, name, image) if image else None,
+    image_id = _image_id(repo, name, image) if image else None
+    user_id = user.id if mine_only else None
+    if dry_run:
+        would = repo.count_deletable(
+            image_id=image_id,
             video_id=video_id,
             frame_range=frame_range,
-            user_id=user.id if mine_only else None,
+            user_id=user_id,
+            predictions=predictions,
+        )
+        return Deleted(deleted=0, dry_run=True, would_delete=would)
+
+    events.emit(
+        "annotations.deleted", project_id=repo.project_id, target=image or "*", predictions=predictions
+    )
+    return Deleted(
+        deleted=repo.delete_annotations(
+            image_id=image_id,
+            video_id=video_id,
+            frame_range=frame_range,
+            user_id=user_id,
             predictions=predictions,
             unmark_reviewed=predictions is not True,
         )
@@ -165,20 +325,61 @@ async def start_preannotation(
     return JobStatus(**job.snapshot())
 
 
+def _image_ids(repo: ProjectRepository, name: str, filenames: list[str] | None) -> list[int] | None:
+    return None if filenames is None else [_image_id(repo, name, f) for f in filenames]
+
+
 @router.post("/predictions/accept", response_model=Accepted, summary="Promote predictions to annotations")
 async def accept_predictions(
     name: str, body: AcceptPredictionsRequest, user: CurrentUser, repo: Projects
 ) -> Accepted:
-    return Accepted(
-        accepted=repo.accept_predictions(
-            user_id=user.id, min_confidence=body.min_confidence, video_id=body.video_id
-        )
+    """Everything above ``min_confidence``, optionally limited to some images,
+    some prediction ids or one origin. ``dry_run`` reports and changes nothing."""
+    authorise_project(repo.folder, user.id, write=True, action="review")
+    result = annotating.accept(
+        repo,
+        dry_run=body.dry_run,
+        min_confidence=body.min_confidence,
+        video_id=body.video_id,
+        image_ids=_image_ids(repo, name, body.images),
+        annotation_ids=body.annotation_ids,
+        origin=body.origin,
+        labels=body.classes,
     )
+    if body.dry_run:
+        return Accepted(accepted=0, dry_run=True, would_accept=result["would_accept"])
+    return Accepted(accepted=result["accepted"])
 
 
 @router.delete("/predictions", response_model=Deleted, summary="Discard predictions")
-async def delete_predictions(name: str, user: CurrentUser, repo: Projects) -> Deleted:
-    return Deleted(deleted=repo.delete_annotations(predictions=True, unmark_reviewed=False))
+async def delete_predictions(
+    name: str,
+    user: CurrentUser,
+    repo: Projects,
+    image: list[str] | None = Query(default=None, description="Only predictions on these files."),
+    annotation_id: list[int] | None = Query(default=None, description="Only these predictions."),
+    origin: str | None = Query(default=None, description="Only this origin; '*' is a wildcard."),
+    class_: list[str] | None = Query(default=None, alias="class", description="Only these classes."),
+    max_confidence: float | None = Query(default=None, ge=0, le=1),
+    dry_run: bool = Query(default=False),
+) -> Deleted:
+    scope = {
+        "image_ids": _image_ids(repo, name, image),
+        "annotation_ids": annotation_id,
+        "origin": origin,
+        "labels": class_,
+    }
+    if max_confidence is not None:
+        keep = {
+            a.annotation_id
+            for a in repo.predictions_matching(**scope)
+            if (a.confidence or 0) <= max_confidence
+        }
+        scope["annotation_ids"] = sorted(keep & set(annotation_id)) if annotation_id else sorted(keep)
+    result = annotating.discard(repo, dry_run=dry_run, **scope)
+    if dry_run:
+        return Deleted(deleted=0, dry_run=True, would_delete=result["would_delete"])
+    return Deleted(deleted=result["deleted"])
 
 
 @router.post(
@@ -203,42 +404,40 @@ async def track_objects(
             end_frame=body.end_frame,
         )
 
+    if body.method == "cv2" and body.tracker_type not in OPENCV_TRACKERS:
+        raise ValidationFailed(
+            "This OpenCV tracker is not in the installed cv2 build",
+            tracker_type=body.tracker_type,
+            options=list(OPENCV_TRACKERS),
+        )
     video = repo.require_video(video_id)
     setup_type = repo.setup_type
-    seeds = []
+    # Seeds are boxes, a polygon by its bounds; each keyed by the frame it was drawn on.
+    keyframes: dict[int, list[Annotation]] = {}
     for item in body.annotations:
-        annotation = item.to_domain(setup_type)
-        box = annotation.bounds
-        if box is None:
+        frame_number = body.start_frame if item.keyframe_frame is None else item.keyframe_frame
+        box = item.to_domain(setup_type).bounds
+        if box is None or not body.start_frame <= frame_number <= body.end_frame:
             continue
         if body.bbox_padding_px:
             box = box.padded(body.bbox_padding_px, bounds=(video.width, video.height))
-        seed = {"bbox": list(box.xywh), "label": annotation.label}
-        if item.keyframe_frame is not None:
-            seed["keyframe_frame"] = item.keyframe_frame
-        seeds.append(seed)
-    if not seeds:
-        raise ValidationFailed("No annotation carried a usable box")
+        keyframes.setdefault(frame_number, []).append(
+            Annotation(label=item.label, kind=AnnotationKind.RECT, box=box)
+        )
+    if not keyframes:
+        raise ValidationFailed("No annotation in the range carried a usable box")
+    settings = TrackSettings(
+        method=body.method,
+        tracker_type=body.tracker_type,
+        use_keyframes=body.use_keyframes,
+        output_type=body.output_type,
+        sam_model=body.sam_model,
+        device=body.device,
+    )
 
     def work(handle: JobHandle) -> dict[str, int]:
-        from visiofirm.tracker import VFTracker
-
-        tracker = VFTracker(
-            project=repo,
-            video_path=video.path,
-            start_frame=body.start_frame,
-            end_frame=body.end_frame,
-            initial_annotations=seeds,
-            method=body.method,
-            tracker_type=body.tracker_type,
-            use_keyframes=body.use_keyframes,
-            output_type=body.output_type,
-            sam_model=body.sam_model,
-            device=body.device,
-        )
-        tracker.run()
-        handle.progress(100, "tracking complete")
-        return {"frames": body.end_frame - body.start_frame + 1, "stored": tracker.push_to_db() or 0}
+        outcome = run_tracking(repo, video, keyframes, body.end_frame, settings, handle)
+        return {"frames": outcome.frames, "stored": outcome.stored}
 
     job = jobs.submit("track", f"track:{name}:{video_id}", work)
     return JobStatus(**job.snapshot())

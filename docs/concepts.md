@@ -10,12 +10,13 @@ be written as either.
 
 | Setup type | Geometry | Exports to |
 |---|---|---|
-| `Bounding Box` | axis-aligned rectangles | COCO, YOLO, Pascal VOC, CSV, MOT |
+| `Bounding Box` | axis-aligned rectangles | COCO, YOLO, Pascal VOC, CSV, masks |
 | `Oriented Bounding Box` | rectangles plus a rotation | YOLO-OBB, CSV |
 | `Segmentation` | polygons | COCO, YOLO-seg, masks |
-| `Classification` | one label per image | CSV, folder-per-class |
-| `Video Detection` | boxes on frames | COCO, MOT, mask sequence |
-| `Video Segmentation` | polygons on frames | COCO, mask sequence |
+| `Classification` | one label per image | CSV |
+| `Video Detection` | boxes on frames | the video formats: COCO video, MOT, masks |
+| `Video Segmentation` | polygons on frames | the video formats except MOT |
+| `3D Bounding Box` | boxes in metres on a depth map | KITTI 3D, nuScenes, CSV |
 
 Each project has a folder under `projects/` holding its media. The annotations
 live in the database, not in that folder.
@@ -37,7 +38,7 @@ Projects belong to a **workspace**, not to a person. Signing in creates your
 own private one, so a single annotator never meets the concept; a team creates
 a shared workspace and invites each other into it.
 
-| Role | Read | Annotate, import, change classes | Delete the project | Manage members |
+| Role | Read | Annotate, import, change classes | Delete, archive, transfer, change visibility | Manage members |
 |---|---|---|---|---|
 | `viewer` | yes | no | no | no |
 | `editor` | yes | yes | no | no |
@@ -51,13 +52,21 @@ project names cannot be discovered by probing. Membership is checked before
 the project is opened, and the same check guards the API, the dashboard, the
 annotation page and the media route.
 
-Manage workspaces from your profile page, or with
+A project is visible to every member of its workspace by default. Its owner
+can make it **private** (only its creator and the workspace's owners see it),
+**transfer** it to another workspace, or **archive** it: an archived project
+is read-only and leaves the dashboard for the *Archived* tab. See the
+[Danger zone](guides/settings.md#danger-zone).
+
+Manage workspaces under **Settings > Organisations**, or with
 [`visiofirm workspaces`](cli.md#visiofirm-workspaces).
 
 ## Jobs
 
-Pre-annotation, tracking and blind-trust acceptance are long-running, so they
-return a **job id** immediately and report progress at `GET /api/v1/jobs/{id}`.
+Pre-annotation, tracking, depth estimation and bulk acceptance are
+long-running, so they return a **job id** immediately and report progress at
+`GET /api/v1/jobs/{id}` (add `?wait=60` to hold the request until the job
+finishes). See [the REST API](api/index.md#jobs).
 
 Where they run is configuration, not code: `inprocess` (the default) runs them
 on threads inside the web process, and `redis` hands them to separate
@@ -65,9 +74,11 @@ on threads inside the web process, and `redis` hands them to separate
 process never needs the model stack in the second arrangement. See
 [Scaling](deployment/scaling.md).
 
-## Accounts and API keys
+## Accounts, tokens and API keys
 
-An account signs in to the browser with a password and to the API with a key.
-Generate a key on your profile page or with `visiofirm users api-key <user>`;
-it goes in `Authorization: Bearer <key>`. Keys do not expire — issuing a new
-one immediately invalidates the previous one.
+An account signs in to the browser with a password or a passkey, optionally
+followed by a code from an authenticator app. Scripts, the command line and MCP
+agents use an **access token**, made under **Settings > Security** and limited
+to the projects and access they need, with an expiry. Each account also has one
+**API key** with all of its rights, for older scripts. Either goes in
+`Authorization: Bearer <token>`. See [Security](security.md).

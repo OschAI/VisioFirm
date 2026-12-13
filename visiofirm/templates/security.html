@@ -1,0 +1,106 @@
+{% extends "settings_base.html" %}
+{% block title %}Security{% endblock %}
+{% block settings %}
+<div class="vf-security">
+    <h1>Security</h1>
+    <p class="vf-muted">How you sign in, where you are signed in, and the tokens scripts and agents use.</p>
+
+    <section class="vf-card" aria-labelledby="password-title">
+        <h2 id="password-title"><i class="fa-solid fa-lock"></i> Password</h2>
+        <form id="password-form" class="vf-form" autocomplete="on">
+            <div class="vf-form-grid">
+                <label class="vf-span">Current password
+                    <input name="current" type="password" class="vf-input" required autocomplete="current-password"></label>
+                <label>New password
+                    <input name="next" type="password" class="vf-input" required minlength="8" autocomplete="new-password"></label>
+                <label>Repeat it
+                    <input name="again" type="password" class="vf-input" required minlength="8" autocomplete="new-password"></label>
+            </div>
+            <button type="submit" class="vf-btn vf-btn--primary">Change password</button>
+            <span class="vf-muted">Every other browser is signed out.</span>
+        </form>
+        <div id="password-feedback" aria-live="polite"></div>
+    </section>
+
+    <section class="vf-card" aria-labelledby="passkeys-title">
+        <h2 id="passkeys-title"><i class="fa-solid fa-fingerprint"></i> Passkeys</h2>
+        <p class="vf-muted">Sign in with your fingerprint, face or device PIN instead of a password. A passkey cannot be phished:
+            it only works on this site.</p>
+        <div id="passkeys-list"></div>
+        <form id="passkey-form" class="vf-inline">
+            <input name="name" class="vf-input" placeholder="Name, e.g. Work laptop" maxlength="120" aria-label="Passkey name">
+            <button type="submit" class="vf-btn">Add a passkey</button>
+        </form>
+        <p id="passkeys-unsupported" class="vf-muted" hidden>Passkeys are not available at this address. They need HTTPS with a domain name, or localhost; an IP address such as 127.0.0.1 will not do.</p>
+        <div id="passkeys-feedback" aria-live="polite"></div>
+    </section>
+
+    <section class="vf-card" aria-labelledby="twofactor-title">
+        <h2 id="twofactor-title"><i class="fa-solid fa-mobile-screen"></i> Two-step sign-in</h2>
+        <p class="vf-muted">After your password, ask for a code from an authenticator app (Google Authenticator, 1Password, Authy…).</p>
+        <div id="twofactor"></div>
+        <div id="twofactor-feedback" aria-live="polite"></div>
+    </section>
+
+    <section class="vf-card" aria-labelledby="sessions-title">
+        <h2 id="sessions-title"><i class="fa-solid fa-display"></i> Where you are signed in</h2>
+        <div id="sessions-list"></div>
+        <button id="sign-out-others" type="button" class="vf-btn">Sign out everywhere else</button>
+        <div id="sessions-feedback" aria-live="polite"></div>
+    </section>
+
+    <section class="vf-card" id="tokens" aria-labelledby="tokens-title">
+        <h2 id="tokens-title"><i class="fa-solid fa-key"></i> Access tokens</h2>
+        <p class="vf-muted">For scripts, the SDK, the command line and MCP agents. Give each one only the projects and access it needs,
+            and an expiry. A token is shown once.</p>
+        <div id="tokens-list"></div>
+        <form id="token-form" class="vf-form">
+            <div class="vf-form-grid">
+                <label>Name <input name="name" class="vf-input" required maxlength="120" placeholder="e.g. training pipeline"></label>
+                <label>Expires
+                    <select name="days" class="vf-input">
+                        <option value="7">in 7 days</option><option value="30">in 30 days</option>
+                        <option value="90" selected>in 90 days</option><option value="365">in a year</option>
+                        <option value="">never (not recommended)</option>
+                    </select></label>
+                <label>Access
+                    <select name="access" class="vf-input">
+                        <option value="read">Read only</option>
+                        <option value="write">Read and annotate</option>
+                        <option value="all" selected>Everything you can do</option>
+                    </select></label>
+                <label>Projects
+                    <select name="scope" class="vf-input">
+                        <option value="all" selected>All projects</option>
+                        <option value="some">Only the ones I pick</option>
+                    </select></label>
+                <fieldset id="token-projects" class="vf-span vf-checklist" hidden>
+                    <legend class="vf-muted">Projects this token can reach</legend>
+                </fieldset>
+            </div>
+            <button type="submit" class="vf-btn vf-btn--primary">Create token</button>
+        </form>
+        <div id="token-created" aria-live="polite"></div>
+    </section>
+
+    <section class="vf-card" aria-labelledby="apikey-title">
+        <h2 id="apikey-title"><i class="fa-solid fa-code"></i> Account API key</h2>
+        <p class="vf-muted">One key with all of your rights, for older scripts (<code>VF.login(…)</code>). Prefer an access token above:
+            it can be limited and revoked on its own. A new key replaces the old one and is shown once.</p>
+        <button id="api-key-rotate" type="button" class="vf-btn">Generate a new key</button>
+        <div id="api-key-feedback" aria-live="polite"></div>
+    </section>
+</div>
+
+<dialog id="password-dialog" class="vf-dialog">
+    <form method="dialog">
+        <p id="password-dialog-label"></p>
+        <input name="password" type="password" class="vf-input" required autocomplete="current-password" aria-label="Your password">
+        <div class="vf-inline">
+            <button value="cancel" formnovalidate class="vf-btn">Cancel</button>
+            <button value="ok" class="vf-btn vf-btn--primary">Confirm</button>
+        </div>
+    </form>
+</dialog>
+<script type="module" src="/static/js/security.js"></script>
+{% endblock %}

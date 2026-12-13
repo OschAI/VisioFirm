@@ -20,8 +20,18 @@ from visiofirm.schemas import Box3DIn, SegmentClient, SegmentOut, SegmentRequest
 from visiofirm.services.click_segment import SEGMENTER
 from visiofirm.services.depth import lift_object
 from visiofirm.services.preannotate import mask_to_polygon
+from visiofirm.storage import local_path
 
 router = APIRouter(tags=["segment"])
+
+
+def _client(body: SegmentClient, user) -> str:  # noqa: ANN001
+    """The editor's id, or one per account for a stateless caller.
+
+    A script or an agent sends no heartbeat; the click itself counts as one,
+    so the model stays loaded for ``STALE_AFTER`` seconds after its last call.
+    """
+    return body.client or f"api-{user.id}"
 
 
 @router.post(
@@ -44,10 +54,11 @@ def segment(
     """
     if len(body.labels) != len(body.points):
         raise ValidationFailed("Give one label per point", points=len(body.points), labels=len(body.labels))
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
+
+    image = repo.require_image(repo.image_path(filename))
     found = SEGMENTER.click(
-        image.path,
-        body.client,
+        local_path(image.path),
+        _client(body, user),
         list(body.points),
         list(body.labels),
         body.box,
@@ -83,8 +94,8 @@ def segment(
 def prepare(name: str, filename: str, body: SegmentClient, user: CurrentUser, repo: ReadableProject) -> None:
     """Sent when the annotator picks the one-click tool or moves to another
     image with it, so the first click does not also pay for loading the model."""
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
-    SEGMENTER.prepare(image.path, body.client)
+    image = repo.require_image(repo.image_path(filename))
+    SEGMENTER.prepare(image.path, _client(body, user))
 
 
 @router.post(
@@ -93,7 +104,7 @@ def prepare(name: str, filename: str, body: SegmentClient, user: CurrentUser, re
     summary="Keep the click model loaded while an editor is open",
 )
 def heartbeat(body: SegmentClient, user: CurrentUser) -> None:
-    SEGMENTER.heartbeat(body.client)
+    SEGMENTER.heartbeat(_client(body, user))
 
 
 @router.post(
@@ -102,4 +113,4 @@ def heartbeat(body: SegmentClient, user: CurrentUser) -> None:
     summary="An editor closed; drop the click model if no other is open",
 )
 def release(body: SegmentClient, user: CurrentUser) -> None:
-    SEGMENTER.release(body.client)
+    SEGMENTER.release(_client(body, user))

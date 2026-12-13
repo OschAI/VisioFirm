@@ -6,12 +6,14 @@
  * were ever stored in it. The setters exist because ES modules export
  * bindings read-only -- importers cannot assign to them directly.
  */
+import { classColour, setCurrentStyleConfig } from './annotationStyles.js';
 import { readConfig, requireId } from './dom.js';
 export let setupType = null;
+/** The project's folder name, which is what the API routes on. */
+export let projectName = '';
 export let annotationCache = {};
 export let currentImageKey = null;
 export let currentImageIndex = -1;
-export let thumbnailImages = [];
 export let canvas = null;
 export let ctx = null;
 export let viewport = {
@@ -29,22 +31,26 @@ export let selectedAnnotation = null;
 export let selectedPointIndex = -1;
 /** Per-image undo history, keyed by image path. */
 export let undoStack = {};
-export let isRightClickEditing = false;
 export let clipboardImageResolution = { width: 0, height: 0 };
 export let gridEnabled = false;
 export const gridSize = 5;
+/** Each class's colour, in the project's class order: the project layout's, or the default palette's. */
 export let classColors = {};
 export let isRotating = false;
-export let initialRotation = 0;
-export let initialCorners = [];
-export let preannotations = [];
-export let confidenceThreshold = 0.4;
+/**
+ * Which predictions are shown. Approving keeps exactly these and drops the
+ * rest, so what the annotator sees is what gets saved.
+ */
+export const predictionFilter = {
+    show: true,
+    minConfidence: 0.4,
+    hiddenClasses: new Set(),
+    hiddenOrigins: new Set(),
+};
 export let selectedClass = null;
 export let selectedLabel = null;
-export let hiddenAnnotationLabels = new Set();
+const hiddenAnnotationLabels = new Set();
 export function setSelectedLabel(value) { selectedLabel = value; }
-export function setInitialRotation(value) { initialRotation = value; }
-export function setInitialCorners(value) { initialCorners = value; }
 export function setIsDrawing(value) { isDrawing = value; }
 export function setMode(value) { mode = value; }
 export function setCurrentImageKey(value) { currentImageKey = value; }
@@ -73,21 +79,26 @@ export function setIsDragging(value) { isDragging = value; }
 export function setStartX(value) { startX = value; }
 export function setStartY(value) { startY = value; }
 export function setSelectedPointIndex(value) { selectedPointIndex = value; }
-export function setIsRightClickEditing(value) { isRightClickEditing = value; }
 export function setUndoStack(value) { undoStack = value; }
 export function setIsRotating(value) { isRotating = value; }
-export function setSetupType(value) { setupType = value; }
-export function setThumbnailImages(value) { thumbnailImages = value; }
-export function setCanvas(value) { canvas = value; }
-export function setCtx(value) { ctx = value; }
-export function setViewport(value) { viewport = value; }
 export function setClipboardImageResolution(value) {
     clipboardImageResolution = value;
 }
-export function setClassColors(value) { classColors = value; }
 export function setSelectedClass(value) { selectedClass = value; }
-export function setPreannotations(value) { preannotations = value; }
-export function setConfidenceThreshold(value) { confidenceThreshold = value; }
+export function predictionSource(anno) {
+    return anno.origin?.startsWith('agent') ? 'agent' : 'model';
+}
+export function passesPredictionFilter(anno) {
+    if (!anno.isPreannotation)
+        return true;
+    const f = predictionFilter;
+    return f.show && (anno.confidence ?? 0) >= f.minConfidence
+        && !f.hiddenClasses.has(anno.label) && !f.hiddenOrigins.has(predictionSource(anno));
+}
+/** Whether the canvas, the 3D view and hit-testing should show an annotation. */
+export function isAnnotationVisible(anno) {
+    return !hiddenAnnotationLabels.has(anno.label) && passesPredictionFilter(anno);
+}
 export function isAnnotationLabelHidden(label) {
     return hiddenAnnotationLabels.has(label);
 }
@@ -99,17 +110,15 @@ export function toggleHiddenAnnotationLabel(label) {
     hiddenAnnotationLabels.add(label);
     return true;
 }
-export function clearHiddenAnnotationLabels() { hiddenAnnotationLabels = new Set(); }
 export function initGlobals() {
     const config = readConfig();
     setupType = config.setupType ?? null;
-    classColors = {};
+    projectName = config.projectName;
     const classes = config.classes ?? [];
     if (classes.length > 0)
         setSelectedClass(classes[0]);
-    for (const cls of classes)
-        classColors[cls] = getClassColor(cls);
-    thumbnailImages = Array.from(document.querySelectorAll('#annotation-view .thumbnail-image img'));
+    setCurrentStyleConfig(config.annotationStyleConfig, classes);
+    classColors = Object.fromEntries(classes.map(cls => [cls, classColour(cls)]));
     canvas = requireId('labeling-canvas');
     ctx = canvas.getContext('2d');
     mode = setupType === 'Segmentation' ? 'polygon' : 'rect';
@@ -123,14 +132,6 @@ export function updateTagHighlights() {
         if (tag)
             tag.classList.add('highlighted');
     }
-}
-/** A stable colour per class name, so the same label looks the same everywhere. */
-function getClassColor(className) {
-    const hash = [...className].reduce((acc, char) => char.charCodeAt(0) + ((acc << 5) - acc), 0);
-    const r = (hash & 0xFF0000) >> 16;
-    const g = (hash & 0x00FF00) >> 8;
-    const b = hash & 0x0000FF;
-    return `rgba(${r}, ${g}, ${b}, 0.95)`;
 }
 export function setAnnotationCache(newCache) {
     annotationCache = newCache;

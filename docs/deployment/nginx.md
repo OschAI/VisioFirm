@@ -87,7 +87,8 @@ server {
     client_max_body_size 64m;
 ```
 
-Uploads arrive chunked, 8 MB at a time, and the application enforces its own
+Uploads arrive in requests of at most 8 MB (batches of small files, or chunks
+of a large one), and the application enforces its own
 per-upload ceiling (`VISIOFIRM_MAX_UPLOAD_BYTES`, 20 MiB by default). The
 64 MB here is a backstop, not the real limit.
 
@@ -153,6 +154,15 @@ Whichever you do, the application does not infer anything from
 comes from `VISIOFIRM_SECURE_COOKIES=true` and nowhere else, so set it
 explicitly once HTTPS is in front. Session cookies are `HttpOnly` and
 `SameSite=Lax` either way.
+
+## The client's address
+
+VisioFirm records the address of the connection, which behind nginx is nginx
+itself. To record the visitor's address instead, tell uvicorn which proxies it
+may believe for `X-Forwarded-For`: set `FORWARDED_ALLOW_IPS` to nginx's
+address (in Compose, the `nginx` container's network, for example
+`172.16.0.0/12`). Never set it to `*` while the app's port is reachable
+without going through nginx, or any client can claim any address.
 
 ## Running it
 

@@ -1,0 +1,17 @@
+{# The editor's display menu: the preferences a labeller tunes mid-task, and links to the rest. #}
+<div class="vf-popover" id="display-popover">
+    <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" id="display-toggle"
+            aria-haspopup="true" aria-expanded="false" aria-controls="display-panel">
+        <i class="fas fa-sliders-h" aria-hidden="true"></i> Display
+    </button>
+    <div class="vf-popover__panel vf-display-panel" id="display-panel" hidden>
+        <div class="vf-display-panel__rows"></div>
+        <p class="vf-display-panel__links">
+            <a href="/settings/preferences">All display settings</a>
+            <a href="/projects/{{ project_name }}/settings#layout">Project layout</a>
+            <span class="vf-display-panel__status" aria-live="polite"></span>
+        </p>
+    </div>
+</div>
+<a class="vf-btn vf-btn--sm vf-btn--ghost" href="/projects/{{ project_name }}/settings" title="Project settings" aria-label="Project settings">
+    <i class="fas fa-gear" aria-hidden="true"></i></a>

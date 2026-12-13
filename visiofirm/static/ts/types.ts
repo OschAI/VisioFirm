@@ -94,6 +94,8 @@ export interface WireAnnotation {
     box3d: Box3D | null;
     confidence: number | null;
     user_id: number | null;
+    /** Who made it: `human`, `model:<name>`, `agent:<run>`. */
+    origin: string | null;
 }
 
 /** As the canvas uses it: hit-testing and dragging need discrete coordinates. */
@@ -105,13 +107,12 @@ export interface Annotation {
     rotation: number;
     isPreannotation: boolean;
     confidence?: number;
+    origin?: string;
     x?: number;
     y?: number;
     width?: number;
     height?: number;
-    bbox?: number[];
     points?: Point[];
-    segmentation?: number[][];
     box3d?: Box3D;
     closed?: boolean;
 }
@@ -128,18 +129,34 @@ export interface DraftAnnotation extends Annotation {
     origY?: number;
 }
 
+export type TrackMethod = 'cv2' | 'interpolate' | 'sam2';
+
+/** One keyframe box to track from: where a person drew it, and on which frame. */
+export interface TrackSeed {
+    label: string;
+    bbox: [number, number, number, number];
+    keyframe_frame: number;
+}
+
 /** A tracking job request. Mirrors `schemas.py::TrackRequest`. */
 export interface TrackRequest {
-    method: 'cv2' | 'interpolate' | 'sam2';
+    method: TrackMethod;
     start_frame: number;
     end_frame: number;
-    annotations?: Annotation[];
+    annotations: TrackSeed[];
     tracker_type?: string;
     use_keyframes?: boolean;
     output_type?: 'bbox' | 'mask';
     sam_model?: string;
     device?: string;
-    bbox_padding_px?: number;
+}
+
+/** What the host can track with. Mirrors `schemas.py::TrackingOptions`. */
+export interface TrackingOptions {
+    methods: TrackMethod[];
+    opencv_trackers: string[];
+    sam_models: string[];
+    cuda_available: boolean;
 }
 
 export interface AnnotationPage {
@@ -179,6 +196,8 @@ export interface ProjectDetail extends ProjectSummary {
     description: string;
     classes: string[];
     annotation_style: Record<string, unknown> | null;
+    /** On creation: uploaded files that were not imported. */
+    rejected: RejectedFile[];
 }
 
 export interface ProjectStatistics {
@@ -190,16 +209,76 @@ export interface ProjectStatistics {
     annotations_per_image: number[];
 }
 
+export interface SizeBuckets {
+    small: number;
+    medium: number;
+    large: number;
+}
+
+export interface ClassBalanceRow {
+    label: string;
+    instances: number;
+    images: number;
+    predictions: number;
+    share: number;
+    under_represented: boolean;
+    sizes: SizeBuckets | null;
+    example_image: string | null;
+    frames: number | null;
+    tracks: number | null;
+}
+
+/** GET /projects/{name}/class-balance: the spread of labels and what would even it out. */
+export interface ClassBalance {
+    setup_type: SetupType;
+    unit: 'image' | 'frame';
+    total_images: number;
+    labelled_images: number;
+    unlabelled_images: number;
+    instances: number;
+    predictions: number;
+    objects_per_image: number;
+    max_objects_per_image: number;
+    imbalance_ratio: number | null;
+    classes: ClassBalanceRow[];
+    suggestions: string[];
+}
+
 export interface ImageSummary {
     id: number;
     filename: string;
     url: string;
+    /** A small cached WebP, for grids. */
+    thumbnail: string;
     width: number;
     height: number;
     annotated: boolean;
     predicted: boolean;
     reviewed: boolean;
     annotator: string | null;
+}
+
+/** The image browser's buckets: done is annotated or reviewed. */
+export type ImageStatus = 'done' | 'pre_annotated' | 'unannotated';
+export type ImageOrder = 'id' | '-id' | 'name' | '-name';
+
+export interface ImageQuery {
+    status?: ImageStatus;
+    search?: string;
+    order: ImageOrder;
+}
+
+export interface ImagePage {
+    items: ImageSummary[];
+    next_cursor: string | null;
+}
+
+export interface ImageCounts {
+    total: number;
+    done: number;
+    pre_annotated: number;
+    unannotated: number;
+    matching: number;
 }
 
 export interface VideoSummary {
@@ -225,7 +304,8 @@ export interface JobStatus {
     state: JobState;
     progress: number;
     detail: string | null;
-    result: unknown;
+    /** Counters the finished job reported. Mirrors `schemas.py::JobStatus`. */
+    result: Record<string, number | Record<string, number>> | null;
 }
 
 export interface Account {
@@ -236,7 +316,7 @@ export interface Account {
     last_name: string;
     company: string;
     avatar: string;
-    api_key: string | null;
+    has_api_key: boolean;
 }
 
 export interface DeviceInfo {
@@ -259,10 +339,15 @@ export interface ModelCatalog {
     device: string;
 }
 
-export interface UploadStatus {
-    upload_id: string;
-    files: Record<string, number>;
-    pending_chunks: Record<string, number>;
+/** A file the server (or the browser, before sending) refused, and why. */
+export interface RejectedFile {
+    filename: string;
+    reason: string;
+}
+
+export interface BatchStored {
+    stored: Array<{ filename: string; size: number }>;
+    rejected: RejectedFile[];
 }
 
 export interface AnnotationFileSummary {
@@ -276,6 +361,7 @@ export interface ImportResult {
     new_images: number;
     new_videos: number;
     annotated_images: number;
+    rejected: RejectedFile[];
 }
 
 /** The per-page configuration the server embeds in `#app-config`. */
@@ -287,5 +373,3 @@ export interface AppConfig {
     annotationStyleConfig?: unknown;
 }
 
-/** Progress of one in-flight upload, keyed by filename. */
-export type UploadProgress = Map<string, { uploaded: number; total: number }>;

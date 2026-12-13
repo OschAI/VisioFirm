@@ -12,7 +12,6 @@ import {
     startY,
     selectedAnnotation,
     selectedPointIndex,
-    isRightClickEditing,
     setupType,
     setIsDrawing,
     setCurrentAnnotation,
@@ -21,18 +20,15 @@ import {
     setStartY,
     setSelectedAnnotation,
     setSelectedPointIndex,
-    setIsRightClickEditing,
-    setInitialRotation,
-    setInitialCorners,
     isRotating,
     setIsRotating,
     selectedClass,
     updateTagHighlights,
-    confidenceThreshold,
-    isAnnotationLabelHidden
+    isAnnotationVisible
 } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
-import { setHoveredAnnotation } from './annotationDrawing.js';
+import { setHoveredAnnotation, setPointer } from './annotationDrawing.js';
+import { preferences } from './preferences.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds } from './annotationCore.js';
 import { segmentArea } from './sam.js';
 import { axisDirection, handles, project, silhouetteContains, withField, type Handle } from './camera3d.js';
@@ -59,6 +55,11 @@ let box3dDrag: Box3DDrag | null = null;
 
 /** How close to a handle a click counts, in image pixels. */
 const HANDLE_GRAB = 9;
+
+/** How close to a box or polygon handle a click counts, in screen pixels: at least the handle drawn. */
+function grabReach(): number {
+    return Math.max(12, preferences.handle_size + 2);
+}
 
 /** The handle under an image-space point, if any. */
 function handleAt(annotation: Annotation | null, point: Point): Handle | null {
@@ -107,12 +108,12 @@ function dragBox3DHandle(point: Point): void {
     };
 }
 
-export function getMousePos(canvas: HTMLCanvasElement, e: MouseEvent): Point {
+function getMousePos(canvas: HTMLCanvasElement, e: MouseEvent): Point {
     const rect = canvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
 
-export function isPointInAnnotation(point: Point, annotation: Annotation): boolean {
+function isPointInAnnotation(point: Point, annotation: Annotation): boolean {
     const imgPoint = toImageCoords(point.x, point.y);
     if (annotation.type === 'rect' || annotation.type === 'obbox') {
         const centerX = annotation.x + annotation.width / 2;
@@ -145,14 +146,7 @@ export function isPointInAnnotation(point: Point, annotation: Annotation): boole
     return false;
 }
 
-function isAnnotationVisible(anno: Annotation): boolean {
-    return (
-        (!anno.isPreannotation || anno.confidence >= confidenceThreshold) &&
-        !isAnnotationLabelHidden(anno.label)
-    );
-}
-
-export function findSelectedAnnotation(point: Point): Annotation | null {
+function findSelectedAnnotation(point: Point): Annotation | null {
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
         if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
@@ -194,7 +188,7 @@ export function findSelectedAnnotation(point: Point): Annotation | null {
                 const rotX = canvasCenter.x + (rotationHandle.x * cos - rotationHandle.y * sin);
                 const rotY = canvasCenter.y + (rotationHandle.x * sin + rotationHandle.y * cos);
                 const distance = Math.sqrt(Math.pow(point.x - rotX, 2) + Math.pow(point.y - rotY, 2));
-                if (distance < 12) {
+                if (distance < grabReach()) {
                     setSelectedAnnotation(annotation);
                     updateTagHighlights();
                     setSelectedPointIndex(-2);
@@ -204,7 +198,7 @@ export function findSelectedAnnotation(point: Point): Annotation | null {
             }
             for (let j = 0; j < corners.length; j++) {
                 const distance = Math.sqrt(Math.pow(point.x - corners[j].x, 2) + Math.pow(point.y - corners[j].y, 2));
-                if (distance < 12) {
+                if (distance < grabReach()) {
                     setSelectedAnnotation(annotation);
                     updateTagHighlights();
                     setSelectedPointIndex(j);
@@ -213,7 +207,7 @@ export function findSelectedAnnotation(point: Point): Annotation | null {
             }
             for (let j = 0; j < edges.length; j++) {
                 const distance = Math.sqrt(Math.pow(point.x - edges[j].x, 2) + Math.pow(point.y - edges[j].y, 2));
-                if (distance < 12) {
+                if (distance < grabReach()) {
                     setSelectedAnnotation(annotation);
                     updateTagHighlights();
                     setSelectedPointIndex(j + 4);
@@ -224,7 +218,7 @@ export function findSelectedAnnotation(point: Point): Annotation | null {
             for (let j = 0; j < annotation.points.length; j++) {
                 const p = toCanvasCoords(annotation.points[j].x, annotation.points[j].y);
                 const distance = Math.sqrt(Math.pow(point.x - p.x, 2) + Math.pow(point.y - p.y, 2));
-                if (distance < 12) {
+                if (distance < grabReach()) {
                     setSelectedAnnotation(annotation);
                     updateTagHighlights();
                     setSelectedPointIndex(j);
@@ -319,30 +313,15 @@ function handleMouseDown(e: MouseEvent): void {
         return;
     }
 
-    if (e.button === 2 && !e.shiftKey) {
-        const clickedAnnotation = findSelectedAnnotation(pos);
-        if (clickedAnnotation) {
-            setSelectedAnnotation(clickedAnnotation);
-            updateTagHighlights();
-            setIsDragging(true);
-            setIsRightClickEditing(true);
-            setStartX(pos.x);
-            setStartY(pos.y);
-            pushToUndoStack();
-            drawImage();
-            return;
-        } else if (selectedAnnotation && e.ctrlKey && selectedAnnotation.type === 'polygon') {
-            const segmentIndex = findClosestPolygonSegment(selectedAnnotation, imgPos);
-            if (segmentIndex >= 0) {
-                pushToUndoStack();
-                selectedAnnotation.points.splice(segmentIndex + 1, 0, clampToImageBounds(imgPos));
-            } else {
-                pushToUndoStack();
-                selectedAnnotation.points.push(clampToImageBounds(imgPos));
-            }
-            drawImage();
-            return;
-        }
+    // Ctrl+click with a polygon selected inserts a point into its nearest edge.
+    if (e.button === 0 && e.ctrlKey && selectedAnnotation && selectedAnnotation.type === 'polygon') {
+        pushToUndoStack();
+        const segmentIndex = findClosestPolygonSegment(selectedAnnotation, imgPos);
+        const point = clampToImageBounds(imgPos);
+        if (segmentIndex >= 0) selectedAnnotation.points.splice(segmentIndex + 1, 0, point);
+        else selectedAnnotation.points.push(point);
+        drawImage();
+        return;
     }
 
     if (e.shiftKey) {
@@ -364,24 +343,6 @@ function handleMouseDown(e: MouseEvent): void {
                 setStartY(pos.y);
                 return;
             }
-        } else if (e.ctrlKey && e.shiftKey) {
-            const defaultSize = 50;
-            const newAnnotation: Annotation = {
-                type: setupType === "Oriented Bounding Box" ? 'obbox' : 'rect',
-                x: clampedPos.x - defaultSize / 2,
-                y: clampedPos.y - defaultSize / 2,
-                width: defaultSize,
-                height: defaultSize,
-                rotation: 0,
-                label: selectedClass,
-                isPreannotation: false,
-            };
-            pushToUndoStack();
-            annotations.push(newAnnotation);
-            updateTagHighlights();
-            setCurrentAnnotation(null);
-            setIsDrawing(false);
-            drawImage();
         } else {
             setCurrentAnnotation({
                 type: setupType === "Oriented Bounding Box" ? 'obbox' : 'rect',
@@ -435,26 +396,6 @@ function handleMouseDown(e: MouseEvent): void {
             setStartX(pos.x);
             setStartY(pos.y);
             pushToUndoStack();
-            if ((clickedAnnotation.type === 'rect' || clickedAnnotation.type === 'obbox') && selectedPointIndex >= 0) {
-                const theta = (clickedAnnotation.rotation || 0) * Math.PI / 180;
-                const cosTheta = Math.cos(theta);
-                const sinTheta = Math.sin(theta);
-                const centerX = clickedAnnotation.x + clickedAnnotation.width / 2;
-                const centerY = clickedAnnotation.y + clickedAnnotation.height / 2;
-                const localCorners = [
-                    { x: -clickedAnnotation.width / 2, y: -clickedAnnotation.height / 2 },
-                    { x: clickedAnnotation.width / 2, y: -clickedAnnotation.height / 2 },
-                    { x: clickedAnnotation.width / 2, y: clickedAnnotation.height / 2 },
-                    { x: -clickedAnnotation.width / 2, y: clickedAnnotation.height / 2 }
-                ];
-                const imageCorners = localCorners.map(local => {
-                    const dx = local.x * cosTheta - local.y * sinTheta;
-                    const dy = local.x * sinTheta + local.y * cosTheta;
-                    return { x: centerX + dx, y: centerY + dy };
-                });
-                setInitialCorners(imageCorners);
-                setInitialRotation(clickedAnnotation.rotation || 0);
-            }
         } else {
             setSelectedAnnotation(null);
             updateTagHighlights();
@@ -467,6 +408,7 @@ function handleMouseDown(e: MouseEvent): void {
 function handleMouseMove(e: MouseEvent): void {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
+    setPointer(pos);
 
     if (box3dDrag) {
         if (!box3dDrag.moved) {
@@ -517,7 +459,7 @@ function handleMouseMove(e: MouseEvent): void {
         const dx = (pos.x - startX) / viewport.zoom;
         const dy = (pos.y - startY) / viewport.zoom;
 
-        if (isRightClickEditing || mode === 'select') {
+        if (mode === 'select') {
             if (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox') {
                 if (selectedPointIndex >= 0) {
                     const clampedPos = clampToImageBounds(imgPos);
@@ -779,14 +721,14 @@ function handleMouseMove(e: MouseEvent): void {
             });
             for (let j = 0; j < corners.length; j++) {
                 const distance = Math.sqrt(Math.pow(pos.x - corners[j].x, 2) + Math.pow(pos.y - corners[j].y, 2));
-                if (distance < 12) {
+                if (distance < grabReach()) {
                     canvas.style.cursor = 'all-scroll';
                     break;
                 }
             }
             for (let j = 0; j < edges.length; j++) {
                 const distance = Math.sqrt(Math.pow(pos.x - edges[j].x, 2) + Math.pow(pos.y - edges[j].y, 2));
-                if (distance < 12) {
+                if (distance < grabReach()) {
                     if (j === 0 || j === 1) {
                         canvas.style.cursor = 'ns-resize';
                     } else {
@@ -802,7 +744,7 @@ function handleMouseMove(e: MouseEvent): void {
                 const rotX = canvasCenter.x + (rotationHandle.x * cos - rotationHandle.y * sin);
                 const rotY = canvasCenter.y + (rotationHandle.x * sin + rotationHandle.y * cos);
                 const distance = Math.sqrt(Math.pow(pos.x - rotX, 2) + Math.pow(pos.y - rotY, 2));
-                if (distance < 12) {
+                if (distance < grabReach()) {
                     canvas.style.cursor = 'grab';
                 }
             }
@@ -832,7 +774,6 @@ function handleMouseUp(e: MouseEvent): void {
         drawImage();
     }
     setIsDragging(false);
-    setIsRightClickEditing(false);
     setIsRotating(false);
 }
 
@@ -856,6 +797,7 @@ export function initAnnotationInteraction() {
     canvas.addEventListener('mousedown', handleMouseDown);
     // Hover highlighting only wants events actually over the image.
     canvas.addEventListener('mousemove', handleMouseMove);
+    canvas.addEventListener('mouseleave', () => setPointer(null));
 
     // A gesture, once started, belongs to the window. The canvas has floating
     // panels over it and the image can be smaller than the viewport, so a drag

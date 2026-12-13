@@ -3,22 +3,45 @@
 The editor is one canvas, one toolbar and one class list, and it behaves the
 same for images and — with the differences in [Video](video.md) — for video
 frames. What it lets you draw is fixed by the project's
-[setup type](../concepts.md#projects): a Bounding Box project has no polygon
-tool, a Segmentation project has no rectangle tool, and a Classification
+[setup type](../concepts.md#projects): a Bounding Box or Oriented Bounding Box
+project draws rectangles, a Segmentation project polygons (by hand or with
+one-click SAM), a 3D Bounding Box project 3D boxes, and a Classification
 project has no drawing tools at all.
 
-Open it by clicking an image in the grid. *Grid View* in the header takes you
-back.
+Open it by clicking an image in the image browser, or with *Annotate*.
+*Grid* above the strip of images on the left takes you back.
+
+## The image browser
+
+The project page opens on the image browser: a grid (or a list) of every image
+in the project, with a toolbar above it.
+
+- **Status filter.** *All*, *Annotated* (annotated or reviewed), *To review* (only
+  predictions) and *Not annotated*, each with its count.
+- **Search** narrows the list to filenames containing the text; the sort menu
+  orders by upload date or name, either way.
+- **Select all** ticks every image matching the current filter (up to
+  10,000 at a time), for *Download* or *Delete*. *Export* exports the
+  selection, or the whole project when nothing is ticked.
+- *Import*, *Pre-annotate*, *Accept predictions*, the display settings and
+  *Annotate* sit on the same toolbar.
+
+The browser reads the project a page at a time and only draws the cells on
+screen, with 256 px thumbnails rather than the originals, so a project of a
+million images opens and scrolls like one of ten. In the editor the strip on
+the left works the same way; <kbd>←</kbd> / <kbd>→</kbd> walk the filtered,
+sorted list, and *Go to file* jumps to an image by name.
 
 ## Tools
 
-The toolbar down the right of the canvas:
+The tool rail at the top right of the canvas, the same in the image and the
+video editor:
 
 | Button | Does |
 |---|---|
-| Draw Rectangle | rectangle tool; in an Oriented Bounding Box project the rectangles carry a rotation |
-| Draw Polygon | polygon tool, Segmentation projects only |
-| One Click Annotation | click an object and a model outlines it — see [One-click annotation](#one-click-annotation) |
+| Draw Rectangle | rectangle tool, Bounding Box and Oriented Bounding Box projects; in the latter the rectangles carry a rotation |
+| Draw Polygon | polygon tool, Segmentation projects |
+| One Click Annotation | Segmentation and 3D projects: click an object and a model outlines it — see [One-click annotation](#one-click-annotation) |
 | Select Labels | selection tool: click to select, drag to move or resize |
 | Undo Last Action | step back one state |
 | Delete Selected Annotation | remove the selection |
@@ -27,10 +50,20 @@ The toolbar down the right of the canvas:
 | Reset View | fit the image to the canvas |
 | Zoom In / Zoom Out | zoom in or out by 10% |
 | Save Annotations | the same as *Approve* |
-| Previous Image / Next Image | move through the list on the left |
+| Previous Image / Next Image | move through the filtered list |
 
-The rectangle and polygon buttons hide themselves when the setup type cannot
-use them, so the toolbar never offers geometry the project could not store.
+Only the drawing tools of the project's setup type are on the rail, so it
+never offers geometry the project could not store:
+
+| Setup type | Drawing tools |
+|---|---|
+| Bounding Box, Oriented Bounding Box | rectangle |
+| Segmentation | polygon, one-click |
+| 3D Bounding Box | 3D box, one-click 3D box |
+| Classification | none |
+
+The selection, undo, delete, duplicate and grid tools are there whenever there
+are shapes to edit.
 
 ## Drawing
 
@@ -59,8 +92,8 @@ New annotations take the class currently selected in the class list.
 
 With the selection tool, click an annotation to select it. The hit test runs
 from the most recently added annotation backwards, so a shape drawn on top of
-another gets picked first, and hidden classes and proposals below the
-confidence slider are skipped entirely — you cannot accidentally grab
+another gets picked first, and hidden classes and proposals the predictions
+filter hides are skipped entirely — you cannot accidentally grab
 something you cannot see.
 
 A selected box shows eight handles: four corners and four edge midpoints.
@@ -70,16 +103,13 @@ box's own rotated frame, holding the opposite corner or edge still, so a
 rotated box does not drift while you resize it. Dragging the body moves the
 shape, and everything is clamped to the image.
 
-Right-dragging does the same move or resize in *any* tool, which is what lets
-you fix an existing shape without leaving the rectangle or polygon tool.
-
 **Polygon points.** Drag a point to move it. With a polygon selected,
-<kbd>Ctrl</kbd>+right-click on empty canvas inserts a new point into the edge
+<kbd>Ctrl</kbd>+click on empty canvas inserts a new point into the edge
 nearest the pointer (appending to the end if no edge is closer). There is no
 point-removal shortcut; undo is the way back.
 
-**Relabelling.** With an annotation selected, clicking a class in the list
-changes that annotation's class instead of changing the drawing class.
+**Relabelling.** With an annotation selected, clicking a label (or pressing its
+number) changes that annotation's label instead of changing the drawing label.
 
 ## Deleting and undo
 
@@ -115,38 +145,44 @@ place or drag is rounded to the nearest 5 px. That matters most when several
 annotators are boxing the same kind of object and you want their edges to
 agree.
 
-## The class list
+## Labels
 
-Classes live in the right-hand panel, each with the colour used to draw it.
+The project's labels are buttons in the bar under the canvas, each with a
+solid band in the colour used to draw it; the picked label is filled with its
+colour.
 
-- Click a class to make it the class for the next annotation you draw, or to
-  relabel the current selection.
-- The eye button beside each class hides and shows every annotation of that
-  class. Hidden classes are also excluded from hit testing and from the
-  "shown" count in the summary line, and selecting one deselects it.
-- The search box filters the list by name, which is the only practical way to
-  work with a project that has a hundred classes.
+- Click a label, or press its number (<kbd>1</kbd>–<kbd>9</kbd> for the first
+  nine), to make it the label for the next annotation you draw, or to relabel
+  the current selection. In a Classification project it toggles the image's
+  label.
+- The eye button on each label hides and shows every annotation with that
+  label. Hidden labels are also excluded from hit testing, and selecting one
+  deselects it.
+- *Search labels* filters the bar by name; <kbd>Enter</kbd> picks the first
+  match and <kbd>Escape</kbd> clears the search. That is the practical way to
+  work with a project that has a hundred labels.
 
-Colours are not stored: they are derived from the class name, so the same
-label is the same colour on every page and in every project until you override
-it in the style settings.
+A class's colour comes from the project's annotation layout, or else from a
+fixed palette by its position in the class list, so it is the same in the
+image editor, the video editor and the settings pages. Change it in
+[project settings](settings.md#project-settings).
 
-## Proposals and the confidence slider
+## Predictions and the predictions filter
 
-Model output arrives as **predictions** (proposals), drawn dashed and with a
-lighter fill than annotations a person drew. The **AI pre-annotation** menu
-in the canvas's top-right corner controls them; its badge shows the current
-threshold (`≥ 0.40`, or `hidden`) while it is closed:
+Model and assistant output arrives as **predictions** (proposals), drawn dashed
+and with a lighter fill than annotations a person drew. The button in the
+header above the canvas says how many are shown on this image
+(`5 of 12 predictions`) and opens the filter:
 
-- **Confidence threshold** — a slider, 0 to 1, default 0.40. Proposals scoring
+- **Show predictions** hides or shows all of them at once.
+- **Minimum confidence** — a slider, 0 to 1, default 0.40. Predictions scoring
   below it are hidden.
-- **Hide Pred.** — sets the threshold to 1.01, which hides every proposal at
-  once; the button becomes *Show Pred.* and restores the slider's last value.
+- **Source** — *Model* (a pre-annotation run) and *Assistant* (written by an
+  agent), each with its count on this image. Shown when the image has both.
+- **Class** — one entry per predicted class, with its count.
 
-The line above the canvas reads `AI: 12 predicted | 5 shown`, adding
-`| 3 hidden by class` when the eye buttons are also hiding some.
-
-The slider is not only a display filter. See [Saving](#saving-and-the-reviewed-state).
+The filter is not only a display filter. See
+[Saving](#saving-and-the-reviewed-state).
 
 ## One-click annotation
 
@@ -155,7 +191,7 @@ answered **by the server**, with SAM 2.1 tiny, on the same GPU the other
 models use.
 
 Picking the tool loads the model, which takes about half a second; the very
-first use also downloads the 78 MB checkpoint into the weights folder. A click
+first use also downloads the 78 MB checkpoint into the Hugging Face cache. A click
 then takes about 25 ms on an RTX 2080 Ti, and around a second on a CPU.
 
 The model is kept in memory only while it is used. Every open editor tells the
@@ -163,10 +199,8 @@ server it is still there, and closing the tab releases it; the server drops
 the model when the last editor has gone, when no editor has called in for 90
 seconds, and when VisioFirm stops.
 
-What it produces follows the setup type: a polygon (contour-traced from the
-mask and simplified) in a Segmentation project, otherwise a rectangle — or an
-oriented box with zero rotation — around the mask. The result takes the
-currently selected class.
+In a Segmentation project it produces a polygon, contour-traced from the
+mask and simplified. The result takes the currently selected class.
 
 In a 3D project the click becomes a 3D box, fitted to the depth inside the
 mask. Click the middle of the object: a click on a part (a window, a wheel)
@@ -195,66 +229,59 @@ pip install "git+https://github.com/SimonZeng7108/efficientsam3.git" einops
 Its weights are under Meta's SAM License, which allows commercial use with
 restrictions (trade controls; no military, weapons or ITAR uses).
 
-## Annotation style settings
+## Display settings
 
-*Annotation Style Settings* in the grid header opens a per-project style
-editor, with a **Visual** tab and a **JSON** tab over the same document — edit
-either, switch tabs, and the other reflects it.
+Two layers decide how a shape is drawn:
 
-| Setting | Default | Effect |
-|---|---|---|
-| Render Mode | `outline_fill` | outline only, fill only, or both |
-| Stroke Width | 2 | line width in pixels, 1–24 |
-| Fill Opacity | 0.16 | 0–1 |
-| Selected Stroke Width | 3 | width while an annotation is selected |
-| Selected Color | `#2563eb` | colour of the selection highlight |
-| Preannotation Fill Opacity | 0.08 | fill for proposals, so they read as lighter |
+- The project's **annotation layout**, under the gear button (project
+  settings): each class's colour, line width, fill opacity and render mode.
+  It is shared by everyone working on the project.
+- Your **display preferences**, under *Display* above the image: opacity and
+  line thickness for annotations and for predictions, the outline that marks
+  a prediction (dashed, dotted or solid), labels, confidence, crosshair and
+  dimming. They scale the project's layout for you alone, are saved to your
+  account, and take effect at once.
 
-Below that, a row per class overrides stroke colour, fill colour, width,
-opacity and render mode, with a live preview. *Reset* restores the defaults for
-every class. Values are clamped on the way in — an out-of-range width or
-opacity falls back rather than being rejected.
-
-*Save* writes the whole document to the project
-(`PUT /api/v1/projects/{name}/style`), so it is shared by everyone working on
-that project rather than being a personal preference. Proposals keep their
-dashed stroke regardless of the per-class settings; that difference is how you
-tell a model's guess from a person's work at a glance.
+*All display settings* in that menu opens the full list, including handle
+size, the zoom an image opens at, autosave and delete confirmation. See
+[Settings](settings.md).
 
 ## Saving and the reviewed state
 
 *Approve* (or <kbd>Ctrl</kbd>+<kbd>S</kbd>, or the save button) saves the
 current image. Three things happen, in this order:
 
-1. Proposals below the confidence slider are **dropped**. What is left — your
-   own shapes plus the proposals you left visible — is promoted to ordinary
-   annotations, losing its confidence.
+1. Predictions the predictions filter hides are **dropped**. What is left —
+   your own shapes plus the predictions you left visible — is promoted to
+   ordinary annotations, losing its confidence.
 2. The result is sent with `PUT .../images/{filename}/annotations`, which
    replaces *everything* on that image, including any prediction rows still
    stored for it.
 3. The image is marked **reviewed**: the server records the time and your
    account id.
 
-So the slider is the accept/reject control. Lowering it before approving
-accepts more of the model's work; raising it, or pressing *Hide Pred.*,
-rejects all of it. Nothing is left in an in-between state, because a frame
+So the filter is the accept/reject control. Lowering the confidence before
+approving accepts more of the model's work; unticking a class or a source
+rejects those predictions, and turning *Show predictions* off rejects all of
+them. Nothing is left in an in-between state, because a frame
 with unadjudicated proposals still sitting under an approved annotation set
 would misreport how much of the project is done.
 
-The thumbnail and grid card switch to *Annotated* as soon as the save returns.
-An image with proposals but no save shows *Pre-Annotated*.
+The image's status in the browser switches to *Annotated* as soon as the save
+returns. An image with predictions but no save shows *To review*.
 
 ## Keyboard shortcuts
 
 These apply only while the editor view is open, and are suppressed while the
-focus is in a text field, so typing in the class search box never triggers a
+focus is in a text field, so typing in the label search box never triggers a
 tool.
 
 | Keys | Does |
 |---|---|
-| <kbd>R</kbd> | rectangle tool (not in Segmentation projects) |
-| <kbd>P</kbd> | polygon tool (Segmentation projects only) |
+| <kbd>R</kbd> | rectangle tool (Bounding Box and Oriented Bounding Box projects) |
+| <kbd>P</kbd> | polygon tool (Segmentation projects) |
 | <kbd>S</kbd> | selection tool |
+| <kbd>1</kbd>–<kbd>9</kbd> | pick a label |
 | <kbd>R</kbd> held, with a box selected | Oriented Bounding Box projects: rotate the box with the mouse |
 | <kbd>G</kbd> | grid snap on/off |
 | <kbd>Space</kbd> | reset the view |
@@ -279,16 +306,14 @@ Mouse:
 | <kbd>Shift</kbd>+drag | pan |
 | Wheel | zoom 10% about the pointer |
 | <kbd>Alt</kbd>+wheel | zoom 1% about the pointer |
-| Right-drag | move or resize what is under the pointer, in any tool |
-| <kbd>Ctrl</kbd>+right-click | with a polygon selected: insert a point into the nearest edge |
+| <kbd>Ctrl</kbd>+click | with a polygon selected: insert a point into the nearest edge |
 | <kbd>Alt</kbd>+drag | Oriented Bounding Box projects: rotate the selected box |
 
-The *Shortcuts* panel on the canvas lists the same map inside the app. Three
-of its entries do not match the handlers: duplicate is bound to
-<kbd>Ctrl</kbd>+<kbd>D</kbd>, not <kbd>Alt</kbd>+<kbd>D</kbd>; "Add Point"
-means <kbd>Ctrl</kbd>+**right**-click; and "Center Rect"
-(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click) does nothing, because any click
-holding <kbd>Shift</kbd> is taken as a pan before the drawing code sees it.
+The right mouse button does nothing on the canvas; every action is on the left
+button, a key, or the tool rail.
+
+*Shortcuts* in the header above the canvas lists the same map inside the app,
+with the entries for the project's setup type.
 
 ## Related
 

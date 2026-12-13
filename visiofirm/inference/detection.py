@@ -24,6 +24,8 @@ from PIL import Image
 from visiofirm.domain import BBox
 from visiofirm.errors import InferenceFailed, ValidationFailed
 from visiofirm.inference.device import DevicePolicy
+from visiofirm.inference.hub import pretrained
+from visiofirm.inference.registry import DETECTORS
 
 logger = logging.getLogger(__name__)
 
@@ -76,9 +78,9 @@ class GroundingDinoDetector:
         self.policy = DevicePolicy.resolve(device)
         self.model_id = model_id
         try:
-            self._processor = AutoProcessor.from_pretrained(model_id)
+            self._processor = pretrained(AutoProcessor, model_id)
             self._model = (
-                GroundingDinoForObjectDetection.from_pretrained(model_id).to(self.policy.torch_device).eval()
+                pretrained(GroundingDinoForObjectDetection, model_id).to(self.policy.torch_device).eval()
             )
         except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
             raise InferenceFailed("Could not load Grounding DINO", model=model_id, cause=str(exc)) from exc
@@ -139,3 +141,59 @@ class GroundingDinoDetector:
         self._model = None
         self._processor = None
         self.policy.release()
+
+
+class RTDetrDetector:
+    """RT-DETRv2: a fast detector for COCO's 80 classes, with no extra to install.
+
+    Only detections whose COCO name matches one of the requested classes are
+    kept, the same contract as the Ultralytics weights it stands in for.
+    """
+
+    def __init__(self, *, weights: str = "rtdetr-v2-r18", device: str = "auto") -> None:
+        from transformers import AutoImageProcessor, RTDetrV2ForObjectDetection
+
+        self.policy = DevicePolicy.resolve(device)
+        self.model_id = DETECTORS.get(weights, weights)
+        try:
+            self._processor = pretrained(AutoImageProcessor, self.model_id)
+            self._model = (
+                pretrained(RTDetrV2ForObjectDetection, self.model_id).to(self.policy.torch_device).eval()
+            )
+        except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
+            raise InferenceFailed("Could not load RT-DETRv2", model=self.model_id, cause=str(exc)) from exc
+        self._names: dict[int, str] = dict(self._model.config.id2label)
+        logger.info("RT-DETRv2 %s ready on %s", self.model_id, self.policy.describe())
+
+    def detect(
+        self, image: Image.Image, labels: Sequence[str], *, box_threshold: float = 0.25
+    ) -> list[Detection]:
+        """Detect the requested classes among the 80 the model knows."""
+        requested = [label for label in labels if label and label.strip()]
+        if not requested:
+            raise ValidationFailed("No classes to detect")
+        width, height = image.size
+        inputs = self._processor(images=image.convert("RGB"), return_tensors="pt").to(
+            self.policy.torch_device
+        )
+        try:
+            with self.policy.inference():
+                outputs = self._model(**inputs)
+            results = self._processor.post_process_object_detection(
+                outputs, threshold=box_threshold, target_sizes=[(height, width)]
+            )[0]
+        except Exception as exc:  # noqa: BLE001
+            raise InferenceFailed("RT-DETRv2 inference failed", cause=str(exc)) from exc
+        detections: list[Detection] = []
+        for box, score, label_id in zip(results["boxes"], results["scores"], results["labels"]):
+            matched = _match(self._names[int(label_id)], requested)
+            if matched is None:
+                continue
+            x1, y1, x2, y2 = (float(v) for v in box.tolist())
+            try:
+                detections.append(
+                    Detection(label=matched, box=BBox.from_xyxy(x1, y1, x2, y2), score=float(score))
+                )
+            except ValidationFailed:
+                logger.debug("Dropping degenerate box for %r", matched)
+        return detections

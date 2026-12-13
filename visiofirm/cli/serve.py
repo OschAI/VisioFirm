@@ -40,15 +40,27 @@ def _url(host: str, port: int) -> str:
     return f"http://{'localhost' if local else host}:{port}"
 
 
+def _bindable(host: str, port: int) -> bool:
+    """Whether uvicorn could listen there: same family as ``host``, and SO_REUSEADDR
+    like uvicorn, so connections still in TIME_WAIT don't count as taken."""
+    try:
+        family, kind, proto, _, address = socket.getaddrinfo(host or None, port, type=socket.SOCK_STREAM)[0]
+    except socket.gaierror:
+        return False
+    with socket.socket(family, kind, proto) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(address)
+        except OSError:
+            return False
+    return True
+
+
 def free_port(start: int, host: str) -> int:
     """First free port at or above ``start``."""
     for port in range(start, 65536):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            try:
-                probe.bind((host, port))
-                return port
-            except OSError:
-                continue
+        if _bindable(host, port):
+            return port
     raise OSError(f"No free port at or above {start}")
 
 
@@ -88,7 +100,14 @@ def serve(args: argparse.Namespace) -> int:
         port = console.ask_int("Port (0 picks the first free one from 8000)", port)
         open_browser = console.confirm("Open a browser window", default=open_browser)
 
-    port = port or free_port(8000, host)
+    if not port:
+        port = free_port(8000, host)
+    elif not _bindable(host, port):
+        # Checked before the banner: uvicorn would announce the server, then fail to bind.
+        console.error(
+            f"Port {port} on {host} is already in use: pick another with --port, or 0 for a free one."
+        )
+        return 1
     return run(host=host, port=port, open_browser=open_browser, log_level=args.log_level or "info")
 
 
@@ -127,16 +146,10 @@ def run(
 
 
 def worker(args: argparse.Namespace) -> int:
-    """Claim and execute queued jobs."""
-    from visiofirm.errors import VisioFirmError
+    """Claim and execute queued jobs; ``main`` reports a VisioFirmError."""
     from visiofirm.services.queue import run_worker
 
     try:
-        return run_worker(args.redis_url)
-    except VisioFirmError as exc:
-        console.error(exc.detail)
-        for name, value in exc.context.items():
-            console.hint(f"  {name}: {value}")
-        return 1
-    except KeyboardInterrupt:
+        return run_worker(args.redis_url, pool=args.pool)
+    except KeyboardInterrupt:  # how a worker is stopped, not a failure
         return 0

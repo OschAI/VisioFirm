@@ -9,14 +9,17 @@ in it -- while a shared install invites people into one.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.engine import RowMapping
+from sqlalchemy.sql import ColumnElement
 
 from visiofirm.db.engine import connection, transaction
 from visiofirm.db.tables import membership, organisation, project, users
@@ -30,10 +33,6 @@ class Role(StrEnum):
     OWNER = "owner"
     EDITOR = "editor"
     VIEWER = "viewer"
-
-    @property
-    def can_read(self) -> bool:
-        return True
 
     @property
     def can_write(self) -> bool:
@@ -90,13 +89,24 @@ class UserUpdate:
     password: str | None = None
 
 
+Visibility = Literal["organisation", "private"]
+
+
 @dataclass(frozen=True, slots=True)
 class ProjectRecord:
-    """Which organisation owns a project folder."""
+    """Which organisation owns a project folder, and who in it may see it."""
 
     name: str
     org_id: int
     created_by: int | None
+    visibility: Visibility = "organisation"
+    archived: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RecentProject:
+    folder: str
+    title: str
 
 
 def slugify(value: str) -> str:
@@ -108,6 +118,34 @@ def slugify(value: str) -> str:
 
 def _organisation(row: RowMapping) -> Organisation:
     return Organisation(row["id"], row["name"], row["slug"], bool(row["personal"]))
+
+
+def _record(row: RowMapping) -> ProjectRecord:
+    return ProjectRecord(
+        name=row["folder"],
+        org_id=row["org_id"],
+        created_by=row["created_by"],
+        visibility="private" if row["visibility"] == "private" else "organisation",
+        archived=row["archived_at"] is not None,
+    )
+
+
+_RECORD_COLUMNS = (
+    project.c.folder,
+    project.c.org_id,
+    project.c.created_by,
+    project.c.visibility,
+    project.c.archived_at,
+)
+
+
+def _visible_to(user_id: int) -> ColumnElement[bool]:
+    """A project row this member may see: any but another member's private project."""
+    return or_(
+        project.c.visibility != "private",
+        project.c.created_by == user_id,
+        membership.c.role == str(Role.OWNER),
+    )
 
 
 def _account(row: RowMapping) -> Account:
@@ -265,30 +303,34 @@ class AccountStore:
     # ------------------------------------------------------------------ projects
     def project_record(self, folder: str) -> ProjectRecord | None:
         with connection() as conn:
-            row = (
-                conn.execute(
-                    select(project.c.folder, project.c.org_id, project.c.created_by).where(
-                        project.c.folder == folder
-                    )
-                )
-                .mappings()
-                .first()
-            )
-        return ProjectRecord(row["folder"], row["org_id"], row["created_by"]) if row else None
+            row = conn.execute(select(*_RECORD_COLUMNS).where(project.c.folder == folder)).mappings().first()
+        return _record(row) if row else None
 
     def projects_visible_to(self, user_id: int) -> list[ProjectRecord]:
         with connection() as conn:
             rows = (
                 conn.execute(
-                    select(project.c.folder, project.c.org_id, project.c.created_by)
+                    select(*_RECORD_COLUMNS)
                     .select_from(project.join(membership, membership.c.org_id == project.c.org_id))
-                    .where(membership.c.user_id == user_id)
+                    .where(membership.c.user_id == user_id, _visible_to(user_id))
                     .order_by(project.c.folder)
                 )
                 .mappings()
                 .all()
             )
-        return [ProjectRecord(r["folder"], r["org_id"], r["created_by"]) for r in rows]
+        return [_record(r) for r in rows]
+
+    def recent_projects(self, user_id: int, limit: int) -> list[RecentProject]:
+        """The newest projects this account may open, archived ones left out."""
+        with connection() as conn:
+            rows = conn.execute(
+                select(project.c.folder, project.c.name)
+                .select_from(project.join(membership, membership.c.org_id == project.c.org_id))
+                .where(membership.c.user_id == user_id, _visible_to(user_id), project.c.archived_at.is_(None))
+                .order_by(project.c.created_at.desc(), project.c.id.desc())
+                .limit(limit)
+            ).all()
+        return [RecentProject(folder, title) for folder, title in rows]
 
     def authorise(self, folder: str, user_id: int, *, write: bool = False) -> ProjectRecord:
         """Return the project only if this user may use it."""
@@ -296,13 +338,28 @@ class AccountStore:
         if record is None:
             raise NotFound("Project not found", project=folder)
         role = self.role_in(record.org_id, user_id)
-        if role is None:
+        hidden = record.visibility == "private" and role is not Role.OWNER and record.created_by != user_id
+        if role is None or hidden:
             # Deliberately indistinguishable from "no such project": a stranger
             # should not be able to enumerate project names by status code.
             raise NotFound("Project not found", project=folder)
         if write and not role.can_write:
             raise AuthorizationFailed("Your role does not allow changes here", role=str(role))
         return record
+
+    def set_visibility(self, folder: str, visibility: Visibility) -> None:
+        self._update_project(folder, visibility=visibility)
+
+    def set_archived(self, folder: str, archived: bool) -> None:
+        self._update_project(folder, archived_at=datetime.now(UTC) if archived else None)
+
+    def transfer_project(self, folder: str, org_id: int) -> None:
+        """Hand a project to another organisation; its members' roles there apply from now on."""
+        self._update_project(folder, org_id=org_id)
+
+    def _update_project(self, folder: str, **values: object) -> None:
+        with transaction() as conn:
+            conn.execute(update(project).where(project.c.folder == folder).values(**values))
 
     # --------------------------------------------------------------------- users
     def create_user(
@@ -348,7 +405,7 @@ class AccountStore:
         return self._account(users.c.email, email)
 
     def by_api_key(self, api_key: str) -> Account | None:
-        return self._account(users.c.api_key, api_key)
+        return self._account(users.c.api_key, _key_hash(api_key))
 
     def users(self) -> list[Account]:
         with connection() as conn:
@@ -371,10 +428,25 @@ class AccountStore:
             return result.rowcount > 0
 
     def rotate_api_key(self, user_id: int) -> str:
-        key = secrets.token_urlsafe(32)
+        """A new key, returned once: only its hash is stored.
+
+        Prefixed like access tokens: a bare token_urlsafe starts with "-" one
+        time in 64, and ``visiofirm login --token`` then read it as an option.
+        Keys issued before keep working; the hash covers the whole key.
+        """
+        key = "vfk_" + secrets.token_urlsafe(32)
         with transaction() as conn:
-            conn.execute(update(users).where(users.c.id == user_id).values(api_key=key))
+            conn.execute(update(users).where(users.c.id == user_id).values(api_key=_key_hash(key)))
         return key
+
+    def set_password_hash(self, user_id: int, password_hash: str) -> None:
+        """Store an already computed hash (an argon2id upgrade at sign-in)."""
+        with transaction() as conn:
+            conn.execute(update(users).where(users.c.id == user_id).values(password_hash=password_hash))
+
+
+def _key_hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
 
 
 _store = AccountStore()

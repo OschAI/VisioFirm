@@ -1,0 +1,14 @@
+{% extends "_auth.html" %}
+{% block title %}Two-step sign-in{% endblock %}
+{% block heading %}Two-step sign-in{% endblock %}
+{% block card %}
+    <p class="auth-lead">Enter the code from your authenticator app, or one of your recovery codes.</p>
+    <form method="post" action="/auth/2fa">
+        <label>Code
+            <input type="text" name="code" class="auth-code" required autofocus autocomplete="one-time-code"
+                   inputmode="numeric" maxlength="16" placeholder="123456">
+        </label>
+        <button type="submit" class="auth-submit">Verify</button>
+    </form>
+{% endblock %}
+{% block links %}<p><a href="{{ url_for('auth.login') }}">Start over</a></p>{% endblock %}

@@ -133,8 +133,12 @@ def render(document: dict) -> str:
 def main() -> int:
     from fastapi.testclient import TestClient
 
+    import visiofirm.plugins
     from visiofirm import create_app
 
+    # The reference documents the core: an installed plugin must not add its
+    # routes to it.
+    visiofirm.plugins.entry_points = lambda **_: []
     with TestClient(create_app()) as client:
         document = client.get("/api/v1/openapi.json").json()
 

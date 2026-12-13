@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_import_zone.html" import import_zone %}
 {% block title %}{{ project_name }} - Annotation{% endblock %}
 {% block content %}
 <script>
@@ -48,317 +49,12 @@
     document.body.appendChild(loadingOverlay);
 </script>
 <style>
-    .avatar {
-        width: 30px;
-        height: 30px;
-        background: linear-gradient(45deg, #007bff, #00c4ff);
-        color: white;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 14px;
-        margin: 0 auto;
-    }
-    .image-status, .list-table td[data-annotated] {
-        font-size: 0.75rem;
-        padding: 4px 8px;
-        border-radius: 4px;
-        align-self: flex-start;
-        margin-top: 4px;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-    }
-    .image-status[data-annotated="true"], .list-table td[data-annotated="true"] {
-        background: rgba(76, 201, 240, 0.1);
-        color: #4cc9f0;
-    }
-    .image-status[data-annotated="false"][data-preannotated="true"], .list-table td[data-annotated="false"][data-preannotated="true"] {
-        background: rgba(139, 69, 19, 0.1);
-        color: #8B4513;
-    }
-    .image-status[data-annotated="false"][data-preannotated="false"], .list-table td[data-annotated="false"][data-preannotated="false"] {
-        background: rgba(255, 165, 0, 0.1);
-        color: #e67e22;
-    }
-    .control-btn img {
-        width: 2em;
-        height: 2em;
-        vertical-align: middle;
-    }
-    .save-options {
-        margin-top: 20px;
-        padding: 15px;
-        border: 1px solid #ddd;
-        border-radius: 8px;
-    }
-    .save-options h3 {
-        margin-bottom: 10px;
-    }
-    .radio-group {
-        margin-bottom: 10px;
-    }
-    .radio-group input[type="radio"] {
-        margin-right: 5px;
-    }
-    .radio-group label {
-        display: inline-block;
-        margin-right: 15px;
-        margin-bottom: 5px;
-    }
-    #export-path-container, #dl-path-container {
-        margin-top: 10px;
-    }
-    #export-path-input, #dl-path-input {
-        width: 100%;
-        padding: 8px;
-        border: 1px solid #ccc;
-        border-radius: 4px;
-    }
-    small {
-        display: block;
-        color: #666;
-        font-size: 0.9em;
-        margin-top: 5px;
-    }
-    #export-warning {
-        color: #ff9800;
-        font-size: 0.875rem;
-        margin: 8px 0;
-        padding: 8px;
-        background: rgba(255, 152, 0, 0.1);
-        border-radius: 4px;
-        border-left: 4px solid #ff9800;
-        flex: 1;
-        max-width: 70%;
-    }
-    /* Status is a dot beside the number, not a wash over the thumbnail. */
-    .thumbnail-row[data-annotated="true"] { --row-status: var(--vf-success); }
-    .thumbnail-row[data-annotated="false"][data-preannotated="true"] { --row-status: var(--vf-warning); }
-    .thumbnail-row[data-annotated="false"][data-preannotated="false"] { --row-status: var(--vf-line-strong); }
-    .dropdown {
-        position: relative;
-        display: inline-block;
-    }
-
-    .dropdown-content {
-        display: none;
-        position: absolute;
-        background-color: #f9f9f9;
-        min-width: 160px;
-        box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
-        z-index: 1;
-        left: 0;
-        top: 100%;
-        border-radius: 4px;
-    }
-
-    .dropdown-content a {
-        color: black;
-        padding: 12px 16px;
-        text-decoration: none;
-        display: block;
-        border-bottom: 1px solid #eee;
-    }
-
-    .dropdown-content a:last-child {
-        border-bottom: none;
-    }
-
-    .dropdown-content a:hover {
-        background-color: #f1f1f1;
-    }
-    
     /* Make labeling area scrollable */
     .labeling-area {
-        min-height: 100vh-50px; /* Minimum height to fill viewport - the top bar from the base_labeler.html */
         display: flex;
         flex-direction: column; /* Stack children vertically */
         overflow-y: auto; /* Allow scrolling if content overflows */
         overflow-x: hidden; /* Prevent horizontal overflow */
-    }
-
-    .control-panel {
-    display: flex;
-    flex-direction: row;
-    gap: 10px;
-    padding: 10px;
-    max-height: 30vh; /* Adjust to fit within labeling-area; prevents overflow */
-    width: 100%; /* Ensure it takes full available width */
-}
-
-/* Make class-selector scrollable and take 90% width */
-.class-selector {
-    width: 85%; /* 90% of control-panel width */
-    max-height: 30vh; /* Constrain height to fit viewport; adjust as needed */
-    overflow-y: auto; /* Enable vertical scrolling for tags */
-    overflow-x: hidden; /* Prevent horizontal overflow */
-    display: flex;
-    flex-direction: column;
-}
-
-#class-tags-container {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    height: calc(3 * 2em); /* ~2 rows tall */
-    overflow-y: auto;
-}
-
-.classes-left {
-    width: 70%;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap; 
-    gap: 5px;
-    max-height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-    align-content: flex-start;
-}
-
-.classes-right {
-    width: 20%;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 5px;
-    max-height: 100%;
-    overflow-y: auto;
-    background-color: #ddd;
-}
-
-    .class-tag {
-        position: relative;
-        padding: 0px 5px 2px 2px;
-        margin: 4px 0;
-        border-radius: 4px;
-    color: black;
-    font-size: 0.875rem;
-    font-weight: 500;
-    cursor: default;
-    transition: opacity 0.2s ease;
-    min-width: auto;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-        max-height: 30px;
-    }
-
-    .class-tag-label {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .class-visibility-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 24px;
-        height: 24px;
-        margin-left: 6px;
-        border: none;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.42);
-        color: #111827;
-        cursor: pointer;
-        flex-shrink: 0;
-    }
-
-    .class-visibility-btn:hover {
-        background: rgba(255, 255, 255, 0.7);
-    }
-
-    .hidden-class-tag {
-        opacity: 0.45;
-        outline: 2px dashed rgba(17, 24, 39, 0.55);
-    }
-
-    .annotation-summary {
-        position: absolute;
-        top: 50%;
-        right: 16px;
-        transform: translateY(-50%);
-        min-width: 220px;
-        padding: 8px 12px;
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.16);
-        color: #ffffff;
-        font-size: 0.85rem;
-        line-height: 1.3;
-        text-align: right;
-    }
-
-.class-tag.selected {
-    border: 2px solid black;
-}
-
-.approve-btn {
-    width: 80px; 
-    align-self: flex-start;
-    padding: 8px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    border-radius: 4px;
-    background-color: #4cc9f0;
-    color: white;
-    border: none;
-    cursor: pointer;
-    transition: background-color 0.2s ease;
-    text-align: center;
-}
-
-.approve-btn:hover {
-    background-color: #3aa8d0; /* Darker shade on hover */
-}
-
-    .class-tag:hover {
-        opacity: 0.9; /* Subtle hover effect */
-    }
-
-    .add-btn, .remove-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 22px;
-        height: 22px;
-        border-radius: 50%;
-        background-color: rgb(185, 185, 185);
-        color: rgb(0, 0, 0);
-        font-size: 14px;
-        cursor: pointer;
-        border: none;
-        margin-left: 6px; /* space between text and button */
-        flex-shrink: 0;
-        position: static; /* ❌ remove absolute positioning */
-        transform: none;  /* ❌ reset */
-    }
-
-
-    .add-btn:hover, .remove-btn:hover {
-        background-color: rgba(255, 255, 255, 0.4); /* Brighter on hover */
-    }
-
-    .classes-right .class-tag {
-        font-size: 1.1em; /* Slightly toned down from 1.2em for balance */
-        font-weight: 600; /* Bolder for selected */
-        padding: 8px 35px 8px 12px; /* Same padding for consistency */
-    }
-    
-    .class-search {
-        flex: 0 0 180px;
-        display: flex;
-        align-items: center;
-    }
-
-    .class-search input {
-        width: 100%;
-        padding: 6px 8px;
-        border: 1px solid #ccc;
-        border-radius: 4px;
-        font-size: 0.875rem;
     }
 
     /* -------------------------------------------- AI pre-annotation dialog */
@@ -636,205 +332,123 @@
     border: 1px solid var(--vf-line-strong, #cbd5e1);
 }
 </style>
+{% include "_archived_strip.html" %}
     <!-- Grid View -->
     <div id="grid-view" class="view-container grid-view">
-        <div class="grid-header">
-            <div class="bulk-actions">
-                <button class="grid-btn" id="select-all-btn" title="Select All">
-                    <i class="fas fa-check-square"></i> Select All
-                </button>
-                <button class="grid-btn" id="download-btn" title="Download Unlabeled" disabled>
-                    <i class="fas fa-download"></i> Download
-                </button>
-                <button class="grid-btn" id="delete-images-btn" title="Delete Selected" disabled>
-                    <i class="fas fa-trash"></i> Delete
-                </button>
-                <button class="grid-btn" id="import-images-btn" title="Import More Images">
-                    <i class="fas fa-upload"></i> Import
-                </button>
-                <button class="grid-btn" id="export-btn" data-vf-tip="Export" title="Export Annotations">
-                    <i class="fas fa-file-export"></i> Export
-                </button>
-            </div>
-            <div class="grid-controls">
-                <div class="dropdown">
-                    <button id="sort-btn" class="layout-btn" title="Rearrange List">
-                        <i class="fas fa-sort"></i> Sort
-                    </button>
-                    <div class="dropdown-content">
-                        <a href="#" data-sort="name-asc">Name (A-Z)</a>
-                        <a href="#" data-sort="name-desc">Name (Z-A)</a>
-                        <a href="#" data-sort="date-asc">Date (Oldest First)</a>
-                        <a href="#" data-sort="date-desc">Date (Newest First)</a>
-                        <a href="#" data-sort="status-asc">Completion (Annotated First)</a>
-                        <a href="#" data-sort="status-desc">Completion (Unannotated First)</a>
-                    </div>
-                </div>
-                <button id="grid-toggle-btn" class="layout-btn active" title="Grid View" data-view="grid">
-                    <i class="fas fa-th"></i> Grid
-                </button>
-                <button id="list-toggle-btn" class="layout-btn" title="List View" data-view="list">
-                    <i class="fas fa-list"></i> List
-                </button>
-            </div>
-            <button id="ai-preannotator-btn" class="layout-btn ai-preannotator-btn" title="AI Pre-annotator">
-                <i class="fas fa-robot"></i> AI Pre-annotator
-            </button>
-            <button id="ai-blind-trust" class="layout-btn ai-blind-trust" title="Blind Trust">
-                <i class="fa-solid fa-fingerprint"></i> Blind Trust
-            </button>
-            <button id="viewport-btn-grid" class="layout-btn" title="Switch to Viewport Mode">
-                <i class="fas fa-desktop"></i> Annotate
-            </button>
-            <button id="annotation-style-settings-btn" class="layout-btn" title="Annotation Style Settings">
-                <i class="fas fa-sliders-h"></i> Settings
-            </button>
+        <div class="vb-toolbar">
+            <label class="vb-select-all" title="Select every image matching the filter">
+                <input type="checkbox" id="select-all-btn" aria-label="Select all">
+                <span id="selection-count">Select all</span>
+            </label>
+            <span class="vb-bulk">
+                <button type="button" class="vf-btn vf-btn--sm" id="download-btn" disabled>
+                    <i class="fas fa-download" aria-hidden="true"></i> Download</button>
+                <button type="button" class="vf-btn vf-btn--sm vf-btn--danger" id="delete-images-btn" disabled>
+                    <i class="fas fa-trash" aria-hidden="true"></i> Delete</button>
+            </span>
+            <span class="vb-toolbar__spacer"></span>
+            <button type="button" class="vf-btn vf-btn--sm" id="import-images-btn">
+                <i class="fas fa-upload" aria-hidden="true"></i> Import</button>
+            <button type="button" class="vf-btn vf-btn--sm" id="export-btn">
+                <i class="fas fa-file-export" aria-hidden="true"></i> Export</button>
+            <button type="button" class="vf-btn vf-btn--sm" id="ai-preannotator-btn">
+                <i class="fas fa-robot" aria-hidden="true"></i> Pre-annotate</button>
+            <button type="button" class="vf-btn vf-btn--sm" id="ai-blind-trust" title="Accept every prediction above a confidence">
+                <i class="fa-solid fa-check-double" aria-hidden="true"></i> Accept predictions</button>
+            <a class="vf-btn vf-btn--sm vf-btn--ghost" href="/projects/{{ project_name }}/settings" id="project-settings-link" title="Project settings" aria-label="Project settings">
+                <i class="fas fa-gear" aria-hidden="true"></i></a>
+            <button type="button" class="vf-btn vf-btn--sm vf-btn--primary" id="viewport-btn-grid">
+                <i class="fas fa-pen" aria-hidden="true"></i> Annotate</button>
         </div>
-        <div class="grid-content">
-            <div id="grid-thumbnails" class="grid-thumbnails">
-                {% for image in images %}
-                    <div class="grid-card" 
-                        data-id="{{ image.filename }}" 
-                        data-image-id="{{ image.id }}" 
-                        data-date="2023-01-01" 
-                        data-annotated="{{ 'true' if image.annotated else 'false' }}" 
-                        data-preannotated="{{ 'true' if image.preannotated else 'false' }}">
-                        <div class="card-checkbox">
-                            <input type="checkbox" class="image-checkbox" data-path="{{ image.url }}">
-                        </div>
-                        <div class="card-image-container">
-                            <img src="{{ image.url }}" loading="lazy" decoding="async" alt="Thumbnail" class="lazy-load">
-                            {% if image.annotated %}
-                                <span class="annotated-check"><i class="fas fa-check"></i></span>
-                            {% endif %}
-                        </div>
-                        <div class="card-info">
-                            <span class="image-id">{{ image.id }}</span>
-                            <span class="image-date">{{ '2023-01-01' }}</span>
-                            <span class="image-status" 
-                                data-annotated="{{ 'true' if image.annotated else 'false' }}" 
-                                data-preannotated="{{ 'true' if image.preannotated else 'false' }}">
-                                {% if image.annotated %}
-                                    Annotated
-                                {% elif image.preannotated %}
-                                    Pre-Annotated
-                                {% else %}
-                                    Not Annotated
-                                {% endif %}
-                            </span>
-                        </div>
-                    </div>
-                {% endfor %}
+        <div class="vb-filters">
+            <div class="vb-segmented" id="status-filter" role="group" aria-label="Show">
+                <button type="button" class="is-active" data-status="all">All <span data-count="total"></span></button>
+                <button type="button" data-status="done">Annotated <span data-count="done"></span></button>
+                <button type="button" data-status="pre_annotated">To review <span data-count="pre_annotated"></span></button>
+                <button type="button" data-status="unannotated">Not annotated <span data-count="unannotated"></span></button>
+            </div>
+            <input type="search" class="vf-input vb-search" id="image-search" placeholder="Search filenames&hellip;" aria-label="Search filenames">
+            <select class="vf-input vb-order" id="image-order" aria-label="Sort">
+                <option value="id">Oldest first</option>
+                <option value="-id">Newest first</option>
+                <option value="name">Name A&ndash;Z</option>
+                <option value="-name">Name Z&ndash;A</option>
+            </select>
+            <div class="vb-segmented" role="group" aria-label="Layout">
+                <button type="button" class="is-active" id="grid-toggle-btn" title="Grid" aria-label="Grid"><i class="fas fa-th" aria-hidden="true"></i></button>
+                <button type="button" id="list-toggle-btn" title="List" aria-label="List"><i class="fas fa-list" aria-hidden="true"></i></button>
             </div>
         </div>
-        <table id="list-table" class="list-table" style="display: none;">
-            <thead>
-                <tr>
-                    <th>Select</th>
-                    <th>ID</th>
-                    <th>Preview</th>
-                    <th>Date of Annotation</th>
-                    <th>Completion</th>
-                    <th>Annotator</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for image in images %}
-                    <tr data-id="{{ image.filename }}" 
-                        data-image-id="{{ image.id }}" 
-                        data-date="2023-01-01" 
-                        data-annotated="{{ 'true' if image.annotated else 'false' }}" 
-                        data-preannotated="{{ 'true' if image.preannotated else 'false' }}" 
-                        data-annotator="{% if image_annotators.get(image.url) %}{{ image_annotators[image.url] }}{% else %}null{% endif %}">
-                        <td>
-                            <input type="checkbox" class="image-checkbox" data-path="{{ image.url }}">
-                        </td>
-                        <td>{{ image.id }}</td>
-                        <td class="thumbnail-cell">
-                            <div class="list-thumbnail-container">
-                                <img src="{{ image.url }}" loading="lazy" decoding="async" alt="Thumbnail" class="lazy-load">
-                            </div>
-                        </td>
-                        <td>{{ '2023-01-01' }}</td>
-                        <td class="image-status" 
-                            data-annotated="{{ 'true' if image.annotated else 'false' }}" 
-                            data-preannotated="{{ 'true' if image.preannotated else 'false' }}">
-                            {% if image.annotated %}
-                                Annotated
-                            {% elif image.preannotated %}
-                                Pre-Annotated
-                            {% else %}
-                                    Not Annotated
-                                {% endif %}
-                        </td>
-                        <td class="annotator-cell">
-                            {% if image_annotators.get(image.url) %}
-                                <div class="avatar">{{ image_annotators[image.url] }}</div>
-                            {% else %}
-                                -
-                            {% endif %}
-                        </td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <div class="vb-scroller" id="image-grid" tabindex="0" aria-label="Images"></div>
+        <p class="vb-empty" id="image-grid-empty" hidden>No images match.</p>
     </div>
     <!-- Annotation View -->
     <div id="annotation-view" class="view-container annotation-container hide">
         <div class="images-list">
             <div class="images-header">
-                <div class="dropdown">
-                    <button id="sort-btn-annotation" class="layout-btn" title="Rearrange List">
-                        <i class="fas fa-sort"></i> Sort
-                    </button>
-                    <div class="dropdown-content">
-                        <a href="#" data-sort="name-asc">Name (A-Z)</a>
-                        <a href="#" data-sort="name-desc">Name (Z-A)</a>
-                        <a href="#" data-sort="date-asc">Date (Oldest First)</a>
-                        <a href="#" data-sort="date-desc">Date (Newest First)</a>
-                        <a href="#" data-sort="status-asc">Completion (Annotated First)</a>
-                        <a href="#" data-sort="status-desc">Completion (Unannotated First)</a>
-                    </div>
-                </div>
-                <button id="viewport-btn-annotation" class="layout-btn" title="Switch to Grid View">
-                    <i class="fas fa-th-large"></i> Grid View
-                </button>
+                <button type="button" id="viewport-btn-annotation" class="vf-btn vf-btn--sm" title="Back to the grid">
+                    <i class="fas fa-th-large" aria-hidden="true"></i> Grid</button>
+                <span class="vb-position" id="image-position"></span>
             </div>
-            <div class="thumbnails">
-                <table class="thumbnail-table">
-                    <tbody>
-                        {% for image in images %}
-                            <tr class="thumbnail-row" 
-                                data-index="{{ loop.index0 }}" 
-                                data-id="{{ image.filename }}" 
-                                data-image-id="{{ image.id }}" 
-                                data-date="2023-01-01" 
-                                data-annotated="{{ 'true' if image.annotated else 'false' }}" 
-                                data-preannotated="{{ 'true' if image.preannotated else 'false' }}">
-                                <td class="thumbnail-id">{{ image.id }}</td>
-                                <td class="thumbnail-image">
-                                    <img src="{{ image.url }}" loading="lazy" decoding="async" alt="Thumbnail" class="lazy-load">
-                                </td>
-                            </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+            <form class="vb-jump" id="image-jump">
+                <input type="search" class="vf-input" id="image-jump-input" placeholder="Go to file&hellip;" aria-label="Go to file">
+            </form>
+            <div class="vb-scroller vb-strip" id="image-strip" aria-label="Images"></div>
         </div>
         <div class="labeling-area">
+            <div class="image-info">
+                <span class="image-info-text"></span>
+                {% if setup_type == '3D Bounding Box' %}
+                <div class="view-switch" id="view-switch" role="group" aria-label="View mode">
+                    <button type="button" class="view-switch-btn active" data-view="image">Image</button>
+                    <button type="button" class="view-switch-btn" data-view="depth">Depth</button>
+                    <button type="button" class="view-switch-btn" data-view="3d">3D</button>
+                </div>
+                {% endif %}
+                <span class="image-info__spacer"></span>
+                {% if setup_type != 'Classification' %}
+                <div class="vf-popover" id="prediction-filter">
+                    <button type="button" class="vf-btn vf-btn--sm" id="prediction-filter-toggle"
+                            aria-haspopup="true" aria-expanded="false" aria-controls="prediction-filter-panel">
+                        <i class="fas fa-robot" aria-hidden="true"></i>
+                        <span id="annotation-summary">No predictions</span>
+                        <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                    </button>
+                    <div class="vf-popover__panel pf-panel" id="prediction-filter-panel" hidden>
+                        <label class="pf-row pf-show">
+                            <input type="checkbox" id="pf-show" checked> Show predictions
+                        </label>
+                        <div class="pf-section">
+                            <div class="pf-row">
+                                <label for="pf-confidence">Minimum confidence</label>
+                                <output id="pf-confidence-value" for="pf-confidence">{{ "%.2f"|format(preannotation.review_threshold) }}</output>
+                            </div>
+                            <input type="range" id="pf-confidence" min="0" max="1" step="0.01" value="{{ preannotation.review_threshold }}">
+                        </div>
+                        <div class="pf-section" id="pf-sources-section" hidden>
+                            <span class="pf-legend">Source</span>
+                            <div id="pf-sources"></div>
+                        </div>
+                        <div class="pf-section" id="pf-classes-section" hidden>
+                            <span class="pf-legend">Classes</span>
+                            <div id="pf-classes" class="pf-classes"></div>
+                        </div>
+                        <p class="pf-help">Approve keeps the predictions shown and drops the rest.</p>
+                    </div>
+                </div>
+                {% endif %}
+                {% include "_display_popover.html" %}
+                <div class="vf-popover shortcuts-sidebar">
+                    <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost shortcuts-toggle" aria-expanded="false">
+                        <i class="fas fa-keyboard" aria-hidden="true"></i> Shortcuts
+                    </button>
+                    <div class="vf-popover__panel shortcuts-content" hidden>
+                        <div class="shortcuts-list"></div>
+                    </div>
+                </div>
+            </div>
             <div class="image-workspace">
                 <div class="image-container">
-                    <div class="image-info">
-                        <span class="image-info-text"></span>
-                        <span id="annotation-summary" class="annotation-summary">AI: no preannotations</span>
-                        {% if setup_type == '3D Bounding Box' %}
-                        <div class="view-switch" id="view-switch" role="group" aria-label="View mode">
-                            <button type="button" class="view-switch-btn active" data-view="image">Image</button>
-                            <button type="button" class="view-switch-btn" data-view="depth">Depth</button>
-                            <button type="button" class="view-switch-btn" data-view="3d">3D</button>
-                        </div>
-                        {% endif %}
-                    </div>
                     <canvas id="labeling-canvas"></canvas>
                     {% if setup_type == '3D Bounding Box' %}
                     <!-- The 3D workspace sits over the canvas rather than
@@ -926,28 +540,19 @@
                         </span>
                     </div>
                     {% endif %}
-                    <div class="shortcuts-sidebar">
-                        <button class="shortcuts-toggle" title="Toggle Shortcuts">
-                            <i class="fas fa-keyboard"></i> Shortcuts
-                        </button>
-                        <div class="shortcuts-content">
-                            <div class="shortcuts-legend"></div>
-                            <div class="shortcuts-list"></div>
-                        </div>
-                    </div>
                     <div class="canvas-controls">
                         {% if setup_type != 'Classification' %}
+                        {# Only the drawing tools that make what the project stores. #}
                         {% if setup_type == '3D Bounding Box' %}
-                        {# A 3D project draws 3D boxes and nothing else: a flat rectangle or
-                           polygon cannot be exported to KITTI or nuScenes, so offering them
-                           here only produces annotations the project cannot use. #}
                         <button class="control-btn" id="box3d-mode" data-vf-tip="3D box" title="Draw 3D Box"><img src="/static/img/logos/box3d-mode.svg" alt="Draw 3D Box"></button>
                         {# One click: SAM outlines the object, and the box is fitted to the depth inside it. #}
                         <button class="control-btn" id="magic-mode" data-vf-tip="One-click 3D box (SAM)" title="One Click 3D Box"><img src="/static/img/logos/magic-mode.svg" alt="One Click 3D Box"></button>
-                        {% else %}
-                        <button class="control-btn" id="rect-mode" data-vf-tip="Rectangle" title="Draw Rectangle"><img src="/static/img/logos/rect-mode.svg" alt="Draw Rectangle"></button>
-                        <button class="control-btn" id="polygon-mode" data-vf-tip="Polygon" title="Draw Polygon"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
+                        {% elif setup_type == 'Segmentation' %}
+                        <button class="control-btn" id="polygon-mode" data-vf-tip="Polygon (P)" title="Draw Polygon"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
                         <button class="control-btn" id="magic-mode" data-vf-tip="One-click (SAM)" title="One Click Annotation"><img src="/static/img/logos/magic-mode.svg" alt="One Click Annotation"></button>
+                        {% else %}
+                        {# On an Oriented Bounding Box project the rectangle is drawn rotatable. #}
+                        <button class="control-btn" id="rect-mode" data-vf-tip="Rectangle (R)" title="Draw Rectangle"><img src="/static/img/logos/rect-mode.svg" alt="Draw Rectangle"></button>
                         {% endif %}
                         <button class="control-btn" id="select-mode" data-vf-tip="Select" title="Select Labels"><img src="/static/img/logos/select-mode.svg" alt="Select Labels"></button>
                         <button class="control-btn vf-group-start" id="undo-btn" data-vf-tip="Undo" title="Undo Last Action"><img src="/static/img/logos/undo-btn.svg" alt="Undo Last Action"></button>
@@ -963,34 +568,10 @@
                         <button class="control-btn" id="next-image-btn" data-vf-tip="Next image" title="Next Image"><img src="/static/img/logos/next-image-btn.svg" alt="Next Image"></button>
                     </div>
                 </div>
-                {% if setup_type != 'Classification' %}
-                {# The prediction controls fold into one menu: they are set once per
-                   session, and as an always-open column they cost the canvas its
-                   top-right corner for good. #}
-                <div class="ai-menu" id="ai-menu">
-                    <button type="button" id="ai-menu-toggle" class="ai-menu-toggle"
-                            aria-haspopup="true" aria-expanded="false" aria-controls="ai-menu-panel">
-                        <i class="fas fa-robot" aria-hidden="true"></i>
-                        <span>AI pre-annotation</span>
-                        <span id="ai-menu-badge" class="ai-menu-badge">&ge; 0.40</span>
-                        <i class="fas fa-chevron-down ai-menu-caret" aria-hidden="true"></i>
-                    </button>
-                    <div id="ai-menu-panel" class="ai-menu-panel" hidden>
-                        <div class="ai-menu-row">
-                            <label for="confidence-slider">Confidence threshold</label>
-                            <span id="confidence-value">0.40</span>
-                        </div>
-                        <input type="range" id="confidence-slider" min="0" max="1" step="0.01" value="0.4"
-                               aria-label="Confidence threshold">
-                        <p class="ai-menu-help">Predictions below this score are hidden.</p>
-                        <button type="button" id="hide-prediction-btn">Hide Pred.</button>
-                    </div>
-                </div>
-                {% endif %}
             </div>
             <div class="control-panel">
-                <div class="class-search">
-                    <input type="text" id="class-search-input" placeholder="Search classes...">
+                <div class="label-search">
+                    <input type="search" id="class-search-input" placeholder="Search labels&hellip;" aria-label="Search labels">
                 </div>
                 <div class="class-selector">
                     <div id="class-tags-container"></div>
@@ -1013,208 +594,121 @@
     </div>
     <div class="modal" id="import-images-modal">
         <div class="modal-content">
-            <button class="close-btn import-close-btn">×</button>
-            <h2 class="modal-title">Import More Images</h2>
-            <form id="import-images-form" enctype="multipart/form-data">
-                <div class="form-group">
-                    <label class="import-label">Import Images for <span class="project-name-highlight">{{ project_name }}</span></label>
-                    <div class="drop-zone" id="import-images-drop-zone">
-                        <i class="fa-solid fa-file-arrow-down drop-icon"></i>
-                        <p>Drag and drop images/folders/archives here.</p>
-                        <p><strong>Accepted file formats:</strong></p>
-                        <p>Image: .webp, .jpg, .jpeg, .png, .avif</p>
-                        <p>Compressed file with images: .zip, .tar, .rar</p>
-                        <p>Folder of images</p>
-                        <p id="import-images-compress-message" class="compress-message" style="display: none;">Compressed file detected! It will be extracted on submission.</p>
-                    </div>
-                    <input type="file" id="import-images-file-input" name="files" multiple
-                        accept=".webp,.WEBP,.jpg,.JPG,.jpeg,.JPEG,.png,.PNG,.avif,.AVIF,.zip,.ZIP,.tar,.TAR,.rar,.RAR"
-                        style="display: none;" webkitdirectory directory>
-                    <div id="import-images-file-list" class="file-list" style="display: none; max-height: 200px; overflow-y: auto; margin-top: 10px;"></div>
+            <button class="close-btn import-close-btn" aria-label="Close">&times;</button>
+            <h2 class="modal-title">Import into {{ project_name }}</h2>
+            <form id="import-images-form" class="vf-modal-body">
+                {{ import_zone('import-images-zone') }}
+                <div class="vf-modal-actions">
+                    <button type="submit" class="vf-btn vf-btn--primary" disabled>Import</button>
                 </div>
-                <div id="import-images-progress-container" style="margin-top: 10px;"></div>
-                <button type="submit" class="create-btn" disabled>Import Files</button>
             </form>
         </div>
     </div>
-    <div class="modal" id="download-modal">
-        <div class="modal-content">
-            <button class="close-btn">×</button>
-            <h2 class="modal-title">Download Options</h2>
-            <p class="modal-subtitle">Choose how to download the selected images.</p>
-            <div class="download-options">
-                <div class="radio-group">
-                    <input type="radio" id="download-direct" name="dl_option" value="direct" checked>
-                    <label for="download-direct">Download ZIP file to browser</label>
-                    <input type="radio" id="download-path" name="dl_option" value="path">
-                    <label for="download-path">Save ZIP file to local path (Cloud users)</label>
-                </div>
-                <div id="dl-path-container" style="display: none;">
-                    <label for="dl-path-input">Absolute folder path:</label>
-                    <input type="text" id="dl-path-input" placeholder="/absolute/path/to/save/folder">
-                    <small>If folder does not exist, it will be created. Please do not enter root priviliged paths.</small>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="cancel-btn" id="cancel-download">Cancel</button>
-                <button class="download-btn" id="confirm-download">Confirm Download</button>
-            </div>
-        </div>
-    </div>
     <div class="modal" id="delete-images-confirm-modal">
-        <div class="modal-content danger-modal">
-            <div class="modal-header danger-header">
-                <div class="header-content">
-                    <i class="fas fa-exclamation-triangle danger-icon"></i>
-                    <h2>Confirm Image Deletion</h2>
-                </div>
-                <button class="close-btn" id="cancel-delete-images" title="Close">×</button>
+        <div class="modal-content vf-modal-sm">
+            <button type="button" class="close-btn" id="cancel-delete-images" aria-label="Close">&times;</button>
+            <h2 class="modal-title">Delete images</h2>
+            <div class="vf-modal-body">
+                <p id="delete-images-message"></p>
             </div>
-            <div class="modal-body">
-                <p id="delete-images-message">Are you sure you want to delete the selected images? This action cannot be undone.</p>
-            </div>
-            <div class="modal-footer">
-                <button class="cancel-btn" id="cancel-delete-images-footer">Cancel</button>
-                <button class="delete-btn" id="confirm-delete-images">Delete</button>
+            <div class="vf-modal-actions">
+                <button type="button" class="vf-btn" id="cancel-delete-images-footer">Cancel</button>
+                <button type="button" class="vf-btn vf-btn--danger-solid" id="confirm-delete-images">Delete</button>
             </div>
         </div>
     </div>
     <div class="modal" id="export-modal">
-        <div class="modal-content export-modal-content">
-            <button class="close-btn export-close-btn">×</button>
-            <div class="export-tabs">
-                <!-- Tab Navigation -->
-                <div class="tab-nav">
-                    <button class="tab-link active" data-tab="format-tab">Format</button>
-                    <button class="tab-link" data-tab="split-tab">Split Configuration</button>
+        <div class="modal-content">
+            <button type="button" class="close-btn export-close-btn" aria-label="Close">&times;</button>
+            <h2 class="modal-title">Export</h2>
+            <div class="vf-modal-form">
+                <div class="tab-headers" role="tablist">
+                    <button type="button" class="tab-btn tab-link active" data-tab="format-tab">1. Format</button>
+                    <button type="button" class="tab-btn tab-link" data-tab="split-tab">2. Split</button>
                 </div>
-              
-                <!-- Format Selection Tab -->
                 <div id="format-tab" class="tab-content active">
-                    <h2 class="modal-title">Export Annotations</h2>
-                    <p class="modal-subtitle">Select an export format for your annotated images.</p>
+                    <p class="export-scope" id="export-scope"></p>
                     <div class="format-options">
                         {% if setup_type in ("Bounding Box", "Segmentation") %}
-                        <div class="format-card" data-format="COCO">
-                            <img src="/static/img/coco_logo.png" alt="COCO Format">
-                            <h3>COCO</h3>
-                            <p>JSON file with images, ideal for object detection and segmentation.</p>
-                        </div>
-                        <div class="format-card" data-format="PASCAL_VOC">
-                            <img src="/static/img/pascal_voc_logo.png" alt="Pascal VOC Format">
-                            <h3>Pascal VOC</h3>
-                            <p>XML files with images, widely used for object detection.</p>
-                        </div>
+                        <button type="button" class="format-card" data-format="COCO">
+                            <img src="/static/img/coco_logo.png" alt="">
+                            <strong>COCO</strong>
+                            <span>One JSON file for boxes and polygons.</span>
+                        </button>
+                        {% endif %}
+                        {% if setup_type == "Bounding Box" %}
+                        <button type="button" class="format-card" data-format="PASCAL_VOC">
+                            <img src="/static/img/pascal_voc_logo.png" alt="">
+                            <strong>Pascal VOC</strong>
+                            <span>One XML file per image.</span>
+                        </button>
                         {% endif %}
                         {% if setup_type == "Segmentation" %}
-                        <div class="format-card" data-format="MASK">
-                            <video src="/static/img/mask_logo.mp4" class="" aria-label="Pascal VOC Format"
-                                 autoplay loop muted playsinline></video>
-                            <h4>MASK PNG</h4>
-                            <p>PNG mask files with images, for semantic segmentation.</p>
-                        </div>
+                        <button type="button" class="format-card" data-format="MASK">
+                            <video src="/static/img/mask_logo.mp4" aria-hidden="true" autoplay loop muted playsinline></video>
+                            <strong>Mask PNG</strong>
+                            <span>One mask image per image, for semantic segmentation.</span>
+                        </button>
                         {% endif %}
-                        {% if setup_type != 'Classification' %}
-                        <div class="format-card" data-format="YOLO">
-                            <img src="/static/img/yolo_logo.png" alt="YOLO Format">
-                            <h3>YOLO</h3>
-                            <p>YAML and TXT files with images, optimized for YOLO models.</p>
-                        </div>
+                        {% if setup_type != "Classification" %}
+                        <button type="button" class="format-card" data-format="YOLO">
+                            <img src="/static/img/yolo_logo.png" alt="">
+                            <strong>YOLO</strong>
+                            <span>TXT labels and a data.yaml, ready to train.</span>
+                        </button>
                         {% endif %}
-                        <div class="format-card" data-format="CSV">
-                            <img src="/static/img/csv_logo.png" alt="CSV Format">
-                            <h3>CSV</h3>
-                            <p>Tabular data with images, great for custom analysis.</p>
-                        </div>
+                        {% if setup_type != "Segmentation" %}
+                        <button type="button" class="format-card" data-format="CSV">
+                            <img src="/static/img/csv_logo.png" alt="">
+                            <strong>CSV</strong>
+                            <span>One row per annotation.</span>
+                        </button>
+                        {% endif %}
                     </div>
-                    <div class="modal-footer" style="display: flex; align-items: center; justify-content: space-between;">
-                        <div id="export-warning" style="display: none;"></div>
-                        <button class="cancel-btn" id="cancel-export">Cancel</button>
-                        <button class="next-btn" id="next-export-button">Next</button>
-                    </div>
+                    <p id="export-warning" class="vf-note" hidden></p>
                 </div>
-              
-                <!-- Split Configuration Tab -->
                 <div id="split-tab" class="tab-content">
-                    <h2 class="modal-title">Dataset Split Configuration</h2>
-                    <p class="modal-subtitle">Configure how to split your dataset between train, test, and validation sets.</p>
-                  
                     <div class="split-options">
-                        <div class="split-toggle">
-                            <label class="switch">
-                                <input type="checkbox" id="enable-splitting" checked>
-                                <span class="slider round"></span>
-                            </label>
-                            <span>Enable Dataset Splitting</span>
-                        </div>
-                      
+                        <label class="split-toggle">
+                            <input type="checkbox" id="enable-splitting" checked>
+                            <span>Split into train, test and validation sets</span>
+                        </label>
                         <div class="split-selection">
-                            <div class="split-choice">
-                                <input type="checkbox" id="train-split" name="split" value="train" checked disabled>
-                                <label for="train-split">Train</label>
-                            </div>
-                            <div class="split-choice">
-                                <input type="checkbox" id="test-split" name="split" value="test">
-                                <label for="test-split">Test</label>
-                            </div>
-                            <div class="split-choice">
-                                <input type="checkbox" id="val-split" name="split" value="val">
-                                <label for="val-split">Validation</label>
-                            </div>
+                            <label class="split-choice"><input type="checkbox" id="train-split" name="split" value="train" checked disabled> Train</label>
+                            <label class="split-choice"><input type="checkbox" id="test-split" name="split" value="test"> Test</label>
+                            <label class="split-choice"><input type="checkbox" id="val-split" name="split" value="val"> Validation</label>
                         </div>
-                      
                         <div class="split-ratios">
                             <div class="ratio-control" data-split="train">
-                                <label for="train-ratio">Train:</label>
+                                <label for="train-ratio">Train</label>
                                 <input type="range" id="train-ratio" min="0" max="100" value="70" step="5">
-                                <input type="number" id="train-ratio-value" min="0" max="100" value="70">
+                                <input type="number" id="train-ratio-value" min="0" max="100" value="70" aria-label="Train percent">
                                 <span>%</span>
                             </div>
-                            <div class="ratio-control" data-split="test" style="display: none;">
-                                <label for="test-ratio">Test:</label>
+                            <div class="ratio-control" data-split="test" hidden>
+                                <label for="test-ratio">Test</label>
                                 <input type="range" id="test-ratio" min="0" max="100" value="15" step="5">
-                                <input type="number" id="test-ratio-value" min="0" max="100" value="15">
+                                <input type="number" id="test-ratio-value" min="0" max="100" value="15" aria-label="Test percent">
                                 <span>%</span>
                             </div>
-                            <div class="ratio-control" data-split="val" style="display: none;">
-                                <label for="val-ratio">Validation:</label>
+                            <div class="ratio-control" data-split="val" hidden>
+                                <label for="val-ratio">Validation</label>
                                 <input type="range" id="val-ratio" min="0" max="100" value="15" step="5">
-                                <input type="number" id="val-ratio-value" min="0" max="100" value="15">
+                                <input type="number" id="val-ratio-value" min="0" max="100" value="15" aria-label="Validation percent">
                                 <span>%</span>
                             </div>
                         </div>
-                      
                         <div class="ratio-summary">
-                            <div class="ratio-total">
-                                <strong>Total:</strong>
-                                <span id="ratio-total-value">100</span>
-                                <span>%</span>
-                            </div>
-                            <div class="ratio-error" id="ratio-error" style="display: none;">
-                                <i class="fas fa-exclamation-circle"></i>
-                                <span>Ratios must sum to 100%</span>
-                            </div>
-                        </div>
-                        <div class="save-options">
-                            <h3>Save Options</h3>
-                            <div class="radio-group">
-                                <input type="radio" id="export-download" name="export_option" value="download" checked>
-                                <label for="export-download">Download ZIP file to browser</label>
-                                <input type="radio" id="export-path" name="export_option" value="path">
-                                <label for="export-path">Save ZIP file to local path (Cloud users)</label>
-                            </div>
-                            <div id="export-path-container" style="display: none;">
-                                <label for="export-path-input">Absolute folder path:</label>
-                                <input type="text" id="export-path-input" placeholder="/absolute/path/to/export/folder">
-                                <small>If folder does not exist, it will be created. Please do not enter root priviliged paths.</small>
-                            </div>
+                            <span>Total: <strong id="ratio-total-value">100</strong>%</span>
+                            <span class="ratio-error" id="ratio-error" hidden>The shares must add up to 100%.</span>
                         </div>
                     </div>
-                  
-                    <div class="modal-footer">
-                        <button class="back-btn" id="back-export-button">Back</button>
-                        <button class="export-btn" id="confirm-export" disabled>Export</button>
-                    </div>
+                </div>
+                <div class="vf-modal-actions">
+                    <button type="button" class="vf-btn" id="cancel-export">Cancel</button>
+                    <button type="button" class="vf-btn" id="back-export-button" data-back hidden>Back</button>
+                    <button type="button" class="vf-btn vf-btn--primary" id="next-export-button" disabled>Next</button>
+                    <button type="button" class="vf-btn vf-btn--primary" id="confirm-export" hidden>Export</button>
                 </div>
             </div>
         </div>
@@ -1250,13 +744,13 @@
                             <i class="fas fa-comment-dots"></i>
                             <strong>Open vocabulary</strong>
                             <span>Looks for your class names as written, including things it never saw in training.</span>
-                            <em>Grounding DINO · YOLOE · YOLO-World</em>
+                            <em id="pa-open-families"></em>
                         </button>
                         <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="pretrained" data-mode="custom-model">
                             <i class="fas fa-layer-group"></i>
                             <strong id="pa-pretrained-title">Pretrained (COCO)</strong>
                             <span>Fast fixed-class detectors. Only detections whose name matches one of your classes are kept.</span>
-                            <em id="pa-pretrained-families">YOLO26 · YOLO11 · YOLOv8 …</em>
+                            <em id="pa-pretrained-families"></em>
                         </button>
                         <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="custom" data-mode="custom-model">
                             <i class="fas fa-file-import"></i>
@@ -1298,8 +792,8 @@
                         <p class="pa-hint pa-warn" id="cpu-warning" hidden>No GPU found: this will be slower.</p>
                     </div>
                     <div>
-                        <h3>Minimum confidence <output id="pa-threshold-value">0.20</output></h3>
-                        <input type="range" id="box-threshold" name="box_threshold" min="0.05" max="0.95" step="0.01" value="0.2" class="pa-range">
+                        <h3>Minimum confidence <output id="pa-threshold-value">{{ "%.2f"|format(preannotation.box_threshold) }}</output></h3>
+                        <input type="range" id="box-threshold" name="box_threshold" min="0.05" max="0.95" step="0.01" value="{{ preannotation.box_threshold }}" class="pa-range">
                         <p class="pa-hint">Lower finds more, with more mistakes to reject.</p>
                     </div>
                 </section>
@@ -1315,100 +809,26 @@
         </div>
     </div>
     <div class="modal" id="blind-trust-modal">
-        <div class="modal-content ai-modal-content">
-            <button class="close-btn">×</button>
-            <h2>Blind Trust Configuration</h2>
+        <div class="modal-content vf-modal-sm">
+            <button type="button" class="close-btn" aria-label="Close">&times;</button>
+            <h2 class="modal-title">Accept predictions</h2>
             <form id="blind-trust-form">
-                <div class="form-group">
-                    <label>Confidence Threshold</label>
-                    <input type="number" id="confidence-threshold" name="confidence_threshold" min="0" max="1" step="0.01" value="0.5">
-                    <p>Minimum confidence for pre-annotations to be accepted as official annotations (0 to 1)</p>
+                <div class="vf-modal-body">
+                    <p>Turns every prediction at or above this confidence into an annotation, on all images. The rest stay predictions.</p>
+                    <label class="vf-field" for="confidence-threshold">Minimum confidence
+                        <input type="number" class="vf-input" id="confidence-threshold" name="confidence_threshold" min="0" max="1" step="0.01" value="0.5">
+                    </label>
                 </div>
-                <button type="submit" class="create-btn">Apply</button>
+                <div class="vf-modal-actions">
+                    <button type="submit" class="vf-btn vf-btn--primary">Accept</button>
+                </div>
             </form>
         </div>
     </div>
-    <div class="modal" id="annotation-style-modal">
-        <div class="modal-content annotation-style-modal-content">
-            <button id="annotation-style-close-btn" class="close-btn">×</button>
-            <h2>Annotation Style Settings</h2>
-            <div class="style-tab-header">
-                <button class="style-tab-btn active" data-style-tab="visual">Visual</button>
-                <button class="style-tab-btn" data-style-tab="json">JSON</button>
-            </div>
-            <div id="annotation-style-error" class="style-config-error" style="display: none;"></div>
-            <div class="style-tab-panel active" data-style-panel="visual">
-                <div class="style-defaults-grid">
-                    <label>Render Mode
-                        <select id="style-default-render-mode">
-                            <option value="outline">Outline only</option>
-                            <option value="fill">Fill only</option>
-                            <option value="outline_fill">Outline + fill</option>
-                        </select>
-                    </label>
-                    <label>Stroke Width
-                        <input id="style-default-stroke-width" type="number" min="1" max="24" step="1">
-                    </label>
-                    <label>Fill Opacity
-                        <input id="style-default-fill-opacity" type="number" min="0" max="1" step="0.01">
-                    </label>
-                    <label>Selected Stroke Width
-                        <input id="style-selected-stroke-width" type="number" min="1" max="24" step="1">
-                    </label>
-                    <label>Selected Color
-                        <span class="style-color-field style-color-field-stroke">
-                            <span class="style-color-preview" aria-hidden="true"></span>
-                            <input id="style-selected-stroke-color" type="color">
-                        </span>
-                    </label>
-                    <label>Preannotation Fill Opacity
-                        <input id="style-preannotation-fill-opacity" type="number" min="0" max="1" step="0.01">
-                    </label>
-                </div>
-                <div class="style-classes-section">
-                    <div class="style-classes-header">
-                        <h3>Per-Class Overrides</h3>
-                        <button id="annotation-style-reset-btn" type="button" class="layout-btn">Reset</button>
-                    </div>
-                    <div class="style-class-table-wrapper">
-                        <table class="style-class-table">
-                            <thead>
-                                <tr>
-                                    <th>Class</th>
-                                    <th>Stroke</th>
-                                    <th>Fill</th>
-                                    <th>Width</th>
-                                    <th>Opacity</th>
-                                    <th>Mode</th>
-                                    <th>Preview</th>
-                                </tr>
-                            </thead>
-                            <tbody id="annotation-style-class-rows"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-            <div class="style-tab-panel" data-style-panel="json">
-                <textarea id="annotation-style-json-editor" spellcheck="false"></textarea>
-            </div>
-            <div class="annotation-style-actions">
-                <button id="annotation-style-save-btn" type="button" class="create-btn">Save</button>
-            </div>
-        </div>
-    </div>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="/static/css/setup.css">
-    <script id="app-config" type="application/json" data-current-user-avatar="{{ current_user_avatar }}">
-        {
-            "setupType": "{{ setup_type }}",
-            "projectName": "{{ project_name }}",
-            "classes": {{ classes|tojson }},
-            "annotationStyleConfig": {{ annotation_style_config|default(None)|tojson }}
-        }
-    </script>
-    <script>
-        console.log('app-config content:', document.getElementById('app-config').textContent);
+    <script id="app-config" type="application/json">
+        {{ {"setupType": setup_type, "projectName": project_name, "classes": classes,
+            "annotationStyleConfig": annotation_style_config|default(None)}|tojson }}
     </script>
     <script type="module" src="/static/js/main.js"></script>
 {% endblock %}

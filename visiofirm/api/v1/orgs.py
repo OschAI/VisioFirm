@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, status
 
+from visiofirm.actor import require_scope
 from visiofirm.api.deps import Accounts, CurrentUser
 from visiofirm.db.accounts import Role
 from visiofirm.errors import AuthorizationFailed, NotFound, ValidationFailed
@@ -24,8 +25,10 @@ def _require_role(accounts: Accounts, slug: str, user_id: int, *, administer: bo
     if role is None:
         # Same answer a non-existent slug gets: membership is not discoverable.
         raise NotFound("Organisation not found", org=slug)
-    if administer and not role.can_administer:
-        raise AuthorizationFailed("Only an owner can change membership", role=str(role))
+    if administer:
+        if not role.can_administer:
+            raise AuthorizationFailed("Only an owner can change membership", role=str(role))
+        require_scope("admin")
     return org.org_id
 
 
@@ -49,6 +52,7 @@ async def list_organisations(user: CurrentUser, accounts: Accounts) -> list[Orga
 async def create_organisation(
     body: OrganisationCreate, user: CurrentUser, accounts: Accounts
 ) -> OrganisationOut:
+    require_scope("write")
     org = accounts.create_organisation(body.name, owner_id=user.id)
     return OrganisationOut(slug=org.slug, name=org.name, personal=False, role=str(Role.OWNER))
 
