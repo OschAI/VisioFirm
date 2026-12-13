@@ -22,9 +22,8 @@ from pathlib import Path
 import httpx
 import numpy as np
 import pytest
+from fake_llm import FakeLLM
 from PIL import Image
-
-from tests.fake_llm import FakeLLM
 
 cv2 = pytest.importorskip("cv2")
 
