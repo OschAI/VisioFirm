@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import socket
 import threading
 import time
@@ -79,7 +80,9 @@ def test_git_style_workflow(server, cli, tmp_path, capsys):
     assert cli("login", server["url"], "--username", "cliuser", "--password-stdin", stdin="cli-secret\n") == 0
     creds = json.loads((tmp_path / "creds.json").read_text())
     entry = creds["servers"][server["url"]]
-    assert entry["token"].startswith("vfp_") and (tmp_path / "creds.json").stat().st_mode & 0o777 == 0o600
+    assert entry["token"].startswith("vfp_")
+    if os.name != "nt":  # Windows has no permission bits for group and others
+        assert (tmp_path / "creds.json").stat().st_mode & 0o777 == 0o600
     assert cli("whoami") == 0 and "cliuser" in capsys.readouterr().out
 
     # Label something, commit it, tag it.
@@ -116,8 +119,6 @@ def test_git_style_workflow(server, cli, tmp_path, capsys):
 
     # Inside the clone the project is implied.
     monkey_cwd = clone
-    import os
-
     os.chdir(monkey_cwd)
     capsys.readouterr()
     assert cli("status") == 0
