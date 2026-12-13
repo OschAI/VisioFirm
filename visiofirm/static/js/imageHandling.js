@@ -1,47 +1,50 @@
 import { api } from './api.js';
-import { currentImageKey, mode, currentImage, annotations, annotationCache, undoStack, thumbnailImages, viewport, canvas, ctx, setupType, confidenceThreshold, setSelectedLabel, setCurrentImageKey, setCurrentImage, setAnnotations, setAnnotationCache, setUndoStack, setSelectedAnnotation, setCurrentImageIndex, updateTagHighlights, isAnnotationLabelHidden } from './globals.js';
+import { readConfig } from './dom.js';
+import { preferences } from './preferences.js';
+import { currentImageKey, mode, currentImage, annotations, annotationCache, undoStack, viewport, canvas, ctx, setupType, isAnnotationVisible, setSelectedLabel, setCurrentImageKey, setCurrentImage, setAnnotations, setAnnotationCache, setUndoStack, setSelectedAnnotation, setCurrentImageIndex, updateTagHighlights, projectName, } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { saveBox3DEdits } from './viewModes.js';
-import { updateAnnotationStatus, updateClassTags } from './main.js';
-export function updateAnnotationSummary() {
-    const summary = document.getElementById('annotation-summary');
-    if (!summary)
+import { updateClassTags } from './main.js';
+import { updateAnnotationSummary } from './predictionFilter.js';
+import { setImageStatus } from './imageBrowser.js';
+/** How many edits each image had at its last autosave, so an untouched image is not saved again. */
+const autosaved = new Map();
+/** Keep the edits on the image being left as a draft on the server, when the person wants that. */
+function autosave(imageKey) {
+    const edits = undoStack[imageKey]?.length ?? 0;
+    if (!preferences.autosave || edits === 0 || autosaved.get(imageKey) === edits)
         return;
-    const totalPreannotations = annotations.filter(anno => anno.isPreannotation).length;
-    const shownPreannotations = annotations.filter(anno => (anno.isPreannotation &&
-        anno.confidence >= confidenceThreshold &&
-        !isAnnotationLabelHidden(anno.label))).length;
-    const hiddenByClass = annotations.filter(anno => anno.isPreannotation && isAnnotationLabelHidden(anno.label)).length;
-    if (totalPreannotations === 0) {
-        summary.textContent = 'AI: no preannotations';
-        return;
-    }
-    const parts = [`AI: ${totalPreannotations} predicted`, `${shownPreannotations} shown`];
-    if (hiddenByClass > 0) {
-        parts.push(`${hiddenByClass} hidden by class`);
-    }
-    summary.textContent = parts.join(' | ');
+    autosaved.set(imageKey, edits);
+    const filename = decodeURIComponent(imageKey.split('/').pop() ?? '');
+    api.images.saveAnnotations(readConfig().projectName, filename, [...annotations], { draft: true })
+        .catch((error) => {
+        // Still in the page's cache: the next save sends it.
+        autosaved.delete(imageKey);
+        console.warn('Autosave failed:', error);
+    });
 }
-function isAnnotationCurrentlyVisible(anno) {
-    return (!isAnnotationLabelHidden(anno.label) &&
-        (!anno.isPreannotation || anno.confidence >= confidenceThreshold));
-}
-export async function selectImage(imgElement, index = -1) {
-    if (!imgElement || !imgElement.getAttribute('src')) {
-        console.error('Invalid image element provided to selectImage');
-        return;
-    }
+/**
+ * Show an image. Leaving one keeps its annotations in the cache, so unsaved
+ * edits survive moving around the set. `fresh` reloads from the server
+ * instead: the current image's cached copy is dropped rather than refreshed,
+ * for when something else (the assistant) changed it on the server.
+ */
+export async function selectImage(url, index, { fresh = false } = {}) {
     const img = new Image();
-    let imageKey = imgElement.getAttribute('src');
-    if (imageKey.startsWith('http')) {
-        const url = new URL(imageKey);
-        imageKey = url.pathname;
-    }
-    console.log('Selecting Image:', imageKey);
+    const imageKey = url;
+    const filename = decodeURIComponent(url.split('/').pop());
     // Moving on ends any 3D box edit: save it while the current image is
     // still the one being saved.
     saveBox3DEdits();
-    if (currentImageKey) {
+    if (fresh) {
+        const cache = { ...annotationCache };
+        delete cache[imageKey];
+        if (currentImageKey)
+            delete cache[currentImageKey];
+        setAnnotationCache(cache);
+    }
+    else if (currentImageKey) {
+        autosave(currentImageKey);
         setAnnotationCache({
             ...annotationCache,
             [currentImageKey]: [...annotations]
@@ -53,7 +56,7 @@ export async function selectImage(imgElement, index = -1) {
             // The one-click tool is in hand: have the server encode this image.
             void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
         }
-        setCurrentImageIndex(index >= 0 ? index : Array.from(thumbnailImages).indexOf(imgElement));
+        setCurrentImageIndex(index);
         setCurrentImage(img);
         if (setupType === '3D Bounding Box') {
             // The camera is per image, and the 2D canvas needs it to project
@@ -61,18 +64,14 @@ export async function selectImage(imgElement, index = -1) {
             // it lands, and the photograph should not wait on a round trip.
             const { forgetCamera, loadCamera } = await import('./camera3d.js');
             forgetCamera();
-            const project = JSON.parse(document.getElementById('app-config')?.textContent ?? '{}').projectName;
-            void loadCamera(project, imageKey.split('/').pop()).then(() => drawImage());
+            void loadCamera(projectName, filename).then(() => drawImage());
         }
         let loadedAnnotations = [];
         let loadedPreannotations = [];
         let isReviewed = false;
         try {
-            const projectName = JSON.parse(document.getElementById('app-config').textContent).projectName;
-            const imagePath = imageKey.split('/').slice(-1)[0];
-            console.log('Fetching annotations for:', imagePath);
             // api.js maps the wire shape onto the one the canvas works in.
-            const page = await api.images.annotations(projectName, imagePath);
+            const page = await api.images.annotations(projectName, filename);
             loadedAnnotations = page.annotations;
             loadedPreannotations = page.preannotations;
             isReviewed = page.reviewed;
@@ -96,7 +95,7 @@ export async function selectImage(imgElement, index = -1) {
         else {
             setAnnotations(allAnnotations);
             // Select the first annotation to show handles
-            const firstVisibleAnnotation = allAnnotations.find(isAnnotationCurrentlyVisible) || null;
+            const firstVisibleAnnotation = allAnnotations.find(isAnnotationVisible) || null;
             setSelectedAnnotation(firstVisibleAnnotation);
             updateTagHighlights();
         }
@@ -121,9 +120,8 @@ export async function selectImage(imgElement, index = -1) {
             }
             else {
                 setAnnotations(updatedCachedAnnotations);
-                const firstVisibleCachedAnnotation = updatedCachedAnnotations.find(isAnnotationCurrentlyVisible) || null;
+                const firstVisibleCachedAnnotation = updatedCachedAnnotations.find(isAnnotationVisible) || null;
                 setSelectedAnnotation(firstVisibleCachedAnnotation);
-                console.log('Using cached annotations:', updatedCachedAnnotations);
             }
         }
         setUndoStack({
@@ -131,47 +129,23 @@ export async function selectImage(imgElement, index = -1) {
             [imageKey]: undoStack[imageKey] || []
         });
         resizeCanvas();
-        const filename = imageKey.split('/').pop();
         const isAnnotated = loadedAnnotations.length > 0 || isReviewed;
-        const isPreannotated = loadedPreannotations.length > 0 && !isAnnotated;
-        updateAnnotationStatus(imageKey, isAnnotated, isPreannotated);
-        const statusElement = document.querySelector(`[data-id="${filename}"] .image-status`);
-        if (statusElement) {
-            statusElement.textContent = isAnnotated ? 'Annotated' : (isPreannotated ? 'Pre-Annotated' : 'Not Annotated');
-            statusElement.dataset.annotated = isAnnotated ? 'true' : 'false';
-            statusElement.dataset.preannotated = isPreannotated ? 'true' : 'false';
-        }
+        setImageStatus(filename, isAnnotated, loadedPreannotations.length > 0 && !isAnnotated);
         const imageInfoText = document.querySelector('.image-info-text');
         if (imageInfoText) {
-            imageInfoText.textContent = `${filename} | Resolution: ${currentImage.width}x${currentImage.height}`;
+            imageInfoText.textContent = `${filename} \u00b7 ${currentImage.width}\u00d7${currentImage.height}`;
         }
         updateAnnotationSummary();
         drawImage();
-        document.querySelectorAll('.thumbnail-row').forEach(row => row.classList.remove('selected'));
-        const annotationRow = document.querySelector(`.thumbnail-row[data-id="${filename}"]`);
-        if (annotationRow) {
-            annotationRow.classList.add('selected');
-            annotationRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-        else {
-            console.warn(`No thumbnail-row found with data-id: ${filename}`);
-        }
     };
     img.src = imageKey;
-    document.querySelectorAll('.grid-card').forEach(card => card.classList.remove('selected'));
-    const gridCard = imgElement.closest('.grid-card');
-    if (gridCard)
-        gridCard.classList.add('selected');
 }
 export function resizeCanvas() {
     const container = document.querySelector('.image-container');
     if (!container || !canvas)
         return;
-    // The canvas fills its container. `.image-info` is position:absolute, so it
-    // overlays the canvas and takes no layout space -- subtracting its height
-    // (as this used to) shrank the backing store while CSS kept stretching the
-    // element to 100%, which both distorted the image vertically and threw off
-    // every pointer coordinate by the same ratio.
+    // The canvas fills its container exactly; the image's header is a row
+    // above the container, so there is nothing to subtract.
     const cssWidth = container.clientWidth;
     const cssHeight = container.clientHeight;
     if (cssWidth === 0 || cssHeight === 0)

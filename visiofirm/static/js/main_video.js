@@ -1,1635 +1,1034 @@
-import { byId, isTypingTarget, queryAll, readConfig, requireId } from './dom.js';
+import { byId, errorText, isTypingTarget, queryAll, readConfig, requireId } from './dom.js';
 import { api, waitForJob, downloadResponse } from './api.js';
 import { globals } from './video_globals.js';
-import { getTextColor, darkenColor, toCanvasCoords, deepCopy, } from './video_utils.js';
-import { resizeTimelineCanvas, drawTimeline, updatePlayhead, updateTimeDisplay, goToFirstFrame, goToLastFrame, goToPrevFrame, goToNextFrame, setupTimelineEventListeners } from './timeline_helpers.js';
+import { inkOn } from './color.js';
+import { classColour, drawLabelTag, getResolvedAnnotationStyle, setCurrentStyleConfig } from './annotationStyles.js';
+import { deleteConfirmed, mountDisplayPopover, onPreferencesChange, preferences } from './preferences.js';
+import { renderShortcuts } from './shortcutsHelp.js';
+import { toCanvasCoords, deepCopy } from './video_utils.js';
+import { drawTimeline, resizeTimelineCanvas, setupTimelineEventListeners, updatePlayhead, zoomTimeline, } from './timeline_helpers.js';
 import { setupAnnotationInteractions } from './videoAnnotationInteraction.js';
-function isTrackMethod(value) {
-    return value === 'cv2' || value === 'interpolate' || value === 'sam2';
+import { bindLabelSearch } from './labelSearch.js';
+const config = readConfig();
+const { setupType, projectName, classes } = config;
+const video = globals.currentVideo;
+const canvas = requireId('video-canvas');
+const ctx = canvas.getContext('2d');
+globals.canvas = canvas;
+globals.tlCanvas = requireId('timeline-canvas');
+const stage = canvas.parentElement ?? canvas;
+// In the page, not detached: a video that is never composited presents no
+// frames, and requestVideoFrameCallback would never fire.
+video.className = 'vv-source';
+video.muted = true;
+video.playsInline = true;
+video.preload = 'auto';
+stage.append(video);
+/**
+ * The last frame the video decoded. The canvas draws from this copy, not the
+ * video: while a seek decodes, a video draws nothing, and the canvas would
+ * flash blank between frames.
+ */
+const frameBuffer = document.createElement('canvas');
+const frameBufferCtx = frameBuffer.getContext('2d');
+const videoItems = queryAll('.video-item');
+const classCells = queryAll('.classes-bottom .class-tag');
+const playButton = requireId('play-pause');
+const loopButton = requireId('loop-btn');
+const frameInput = requireId('frame-input');
+const rangeLabel = requireId('range-label');
+const saveState = requireId('save-state');
+const trackerModal = requireId('tracker-modal');
+const startTracking = requireId('start-tracking');
+const closeTracking = requireId('cancel-tracking');
+/** Frame number to index into `globals.frames`. */
+let indexOfFrame = new Map();
+/**
+ * When the first frame is presented. Not always zero: an H.264 stream with
+ * B-frames commonly starts a frame or two in, and every frame number would
+ * otherwise be off by that much.
+ */
+let startTime = 0;
+let measureStart = null;
+let trackingOptions = null;
+let copyBuffer = null;
+/** What to expect of each OpenCV tracker, measured on a car growing as it nears. */
+const TRACKER_NOTES = {
+    csrt: 'accurate, follows scale',
+    medianflow: 'smooth motion, follows scale',
+    kcf: 'fast, fixed size',
+    mil: 'fixed size',
+    mosse: 'fastest, fixed size',
+    boosting: 'fixed size',
+    tld: 're-finds lost objects, jittery',
+};
+const SHORTCUTS = [
+    [['Space'], 'Play / pause'],
+    [['←', '→'], 'Previous / next frame'],
+    [['Shift', '← →'], 'Previous / next keyframe'],
+    [['Home', 'End'], 'First / last frame'],
+    [['I', 'O'], 'Range starts / ends here'],
+    [['Shift', 'Drag'], 'Select a range on the timeline'],
+    [['Ctrl', 'Wheel'], 'Zoom the timeline'],
+    [['T'], 'Track through the range'],
+    [['L'], 'Loop'],
+    [['R', 'P', 'S'], 'Rectangle / polygon / select'],
+    [['1–9'], 'Pick a label'],
+    [['Ctrl', 'S'], 'Save'],
+    [['Ctrl', 'Z'], 'Undo'],
+    [['Delete'], 'Delete selected'],
+    [['Ctrl', 'C / V'], 'Copy / paste a shape'],
+    [['F'], 'Fit the frame'],
+    [['G'], 'Toggle the grid'],
+    [['Esc'], 'Close the polygon, or clear the range'],
+];
+// ------------------------------------------------------------------ toasts
+function showToast(message, type = 'info') {
+    const container = byId('toast-container');
+    if (!container)
+        return;
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.textContent = message;
+    container.append(toast);
+    setTimeout(() => {
+        toast.classList.add('is-leaving');
+        setTimeout(() => toast.remove(), 250);
+    }, type === 'error' ? 7000 : 3500);
 }
-document.addEventListener('DOMContentLoaded', async () => {
-    const config = readConfig();
-    const setupType = config.setupType;
-    const projectName = config.projectName;
-    const classes = config.classes;
-    // Precompute distinct colors for each class using a fixed palette
-    const palette = [
-        '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
-        '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9',
-        '#FF9F43', '#A8E6CF', '#FFD93D', '#6BCF7F', '#FF8E8E',
-        '#B19CD9', '#74B9FF', '#E17055', '#00B894', '#FD79A8'
-    ];
-    globals.classColors = {};
-    classes.forEach((cls, index) => {
-        globals.classColors[cls] = palette[index % palette.length];
+function openModal(modal, open) {
+    modal.classList.toggle('is-open', open);
+}
+function confirmAction(message) {
+    const modal = requireId('confirm-modal');
+    requireId('confirm-message').textContent = message;
+    openModal(modal, true);
+    return new Promise(resolve => {
+        const done = (answer) => {
+            openModal(modal, false);
+            resolve(answer);
+        };
+        requireId('confirm-yes').onclick = () => done(true);
+        requireId('confirm-cancel').onclick = () => done(false);
     });
-    // Set DOM elements on globals (now that DOM is ready) - FIXED IDs to match HTML
-    globals.canvas = byId('video-canvas');
-    globals.ctx = globals.canvas?.getContext('2d') ?? null;
-    globals.tlCanvas = byId('timeline-canvas');
-    globals.tlCtx = globals.tlCanvas?.getContext('2d') ?? null;
-    globals.playhead = document.getElementById('playhead');
-    globals.videoName = document.getElementById('video-name');
-    globals.currentTimeInput = byId('current-time');
-    globals.playPauseBtn = byId('play-pause');
-    globals.firstFrameBtn = byId('first-frame');
-    globals.lastFrameBtn = byId('last-frame');
-    globals.prevFrameBtn = byId('prev-frame');
-    globals.nextFrameBtn = byId('next-frame');
-    globals.loopBtn = byId('loop-btn');
-    globals.removeSegmentAnnotationsBtn = byId('remove-segment-annotations');
-    globals.removeSegmentPreannotationsBtn = byId('remove-segment-preannotations');
-    globals.videoItems = queryAll('.video-item');
-    // FIXED: Use correct IDs from HTML (e.g., rect-mode, polygon-mode)
-    globals.rectBtn = byId('rect-mode');
-    globals.polygonBtn = byId('polygon-mode');
-    globals.selectBtn = byId('select-mode');
-    globals.undoBtn = byId('undo-btn');
-    globals.deleteBtn = byId('delete-btn');
-    globals.duplicateBtn = byId('duplicate-btn');
-    globals.gridBtn = byId('grid-btn');
-    globals.resetViewBtn = byId('reset-view');
-    globals.zoomInBtn = byId('zoom-in-btn');
-    globals.zoomOutBtn = byId('zoom-out-btn');
-    globals.saveBtn = byId('save-btn');
-    globals.prevVideoBtn = byId('prev-video-btn');
-    globals.nextVideoBtn = byId('next-video-btn');
-    globals.trackerBtn = byId('vf-tracker-btn');
-    globals.exportBtn = byId('export-btn');
-    globals.classCells = queryAll('.classes-bottom td');
-    globals.currentVideo = globals.hiddenVideo;
-    // Destructure only non-mutable DOM elements (after setting them)
-    const { canvas, ctx, videoName, playPauseBtn, firstFrameBtn, lastFrameBtn, prevFrameBtn, nextFrameBtn, loopBtn, removeSegmentAnnotationsBtn, removeSegmentPreannotationsBtn, videoItems, rectBtn, polygonBtn, classCells, selectBtn, undoBtn, deleteBtn, duplicateBtn, gridBtn, resetViewBtn, zoomInBtn, zoomOutBtn, saveBtn, prevVideoBtn, nextVideoBtn, exportBtn, trackerBtn, } = globals;
-    function showToast(message, type = 'info') {
-        if (type === 'error') {
-            alert(message);
-            return;
-        }
-        const container = document.getElementById('toast-container');
-        if (!container)
-            return;
-        const toast = document.createElement('div');
-        toast.className = `toast ${type}`;
-        toast.textContent = message;
-        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        icon.setAttribute('width', '24');
-        icon.setAttribute('height', '24');
-        icon.setAttribute('viewBox', '0 0 24 24');
-        icon.setAttribute('fill', 'none');
-        icon.setAttribute('stroke', 'currentColor');
-        icon.setAttribute('stroke-width', '2');
-        icon.style.marginRight = '8px';
-        icon.style.flexShrink = '0';
-        icon.style.verticalAlign = 'middle';
-        let path;
-        if (type === 'success') {
-            path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-            path.setAttribute('d', 'M20 6L9 17l-5-5');
-            path.classList.add('checkmark');
-        }
-        else if (type === 'warning') {
-            path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-            path.setAttribute('d', 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z');
-            path.classList.add('warning-icon');
-        }
-        if (path) {
-            icon.appendChild(path);
-            toast.style.display = 'flex';
-            toast.style.alignItems = 'center';
-            toast.insertBefore(icon, toast.firstChild);
-        }
-        container.appendChild(toast);
-        // Auto-remove after 4 seconds
-        setTimeout(() => {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateX(100%)';
-            setTimeout(() => {
-                if (container.contains(toast)) {
-                    container.removeChild(toast);
-                }
-            }, 300);
-        }, 4000);
-    }
-    const confirmModal = document.getElementById('confirm-modal');
-    function showConfirm(message, onConfirm) {
-        if (!confirmModal)
-            return;
-        const msgEl = document.getElementById('confirm-message');
-        if (msgEl)
-            msgEl.textContent = message;
-        // Reset any custom positioning to use CSS centering
-        confirmModal.style.top = '';
-        confirmModal.style.left = '';
-        confirmModal.style.width = '100%';
-        confirmModal.style.height = '100%';
-        confirmModal.style.display = 'block';
-        const yesBtn = document.getElementById('confirm-yes');
-        const cancelBtn = document.getElementById('confirm-cancel');
-        const hide = () => {
-            confirmModal.style.display = 'none';
-        };
-        const yesHandler = () => {
-            hide();
-            onConfirm();
-        };
-        if (yesBtn)
-            yesBtn.onclick = yesHandler;
-        if (cancelBtn)
-            cancelBtn.onclick = hide;
-        // Close on backdrop click
-        confirmModal.onclick = (e) => {
-            if (e.target === confirmModal)
-                hide();
-        };
-    }
-    // =========================
-    // Class cells setup
-    // =========================
-    if (classCells) {
-        classCells.forEach(td => {
-            const cls = td.textContent.trim();
-            const color = globals.classColors[cls] || '#cccccc';
-            td.style.backgroundColor = color;
-            td.style.color = getTextColor(color);
-            // Hover effect (darken slightly)
-            td.addEventListener('mouseenter', () => {
-                if (!td.classList.contains('selected')) {
-                    td.style.backgroundColor = darkenColor(color, 10);
-                }
-            });
-            td.addEventListener('mouseleave', () => {
-                if (!td.classList.contains('selected')) {
-                    td.style.backgroundColor = color;
-                }
-            });
-            // Click to select/deselect (single selection, darken more for selected)
-            td.addEventListener('click', () => {
-                const wasSelected = td.classList.contains('selected');
-                classCells.forEach(c => {
-                    c.classList.remove('selected');
-                    const cCls = c.textContent.trim();
-                    const cColor = globals.classColors[cCls] || '#cccccc';
-                    c.style.backgroundColor = cColor;
-                    c.style.color = getTextColor(cColor);
-                });
-                if (!wasSelected) {
-                    td.classList.add('selected');
-                    const dColor = darkenColor(color, 20);
-                    td.style.backgroundColor = dColor;
-                    td.style.color = getTextColor(dColor);
-                    globals.selectedClass = cls;
-                }
-                else {
-                    globals.selectedClass = null;
-                }
-            });
-        });
-    }
-    /**
-     * Normalise one frame's annotations into what the canvas draws.
-     *
-     * The wire is not uniform: a polygon's `segmentation` arrives as JSON
-     * text, as `[[x, y, …]]` or as a flat `[x, y, …]`, and a box may carry
-     * `x/y/width/height`, a `bbox` array, or a JSON string of one. Four
-     * copies of this normalisation had drifted apart; this is the only one.
-     */
-    function flatCoordinates(raw, id) {
-        let value = raw;
-        if (typeof value === 'string') {
-            try {
-                value = JSON.parse(value || '[]');
-            }
-            catch {
-                console.warn('Unparseable geometry for annotation', id, value);
-                return [];
-            }
-        }
-        if (!Array.isArray(value)) {
-            if (value != null)
-                console.warn('Geometry is not an array for annotation', id, value);
-            return [];
-        }
-        // A single nested ring is the common COCO shape; take it as the ring.
-        const ring = value.length === 1 && Array.isArray(value[0]) ? value[0] : value;
-        return ring.filter((n) => typeof n === 'number');
-    }
-    function toPoints(flat, id) {
-        const points = [];
-        for (let k = 0; k + 1 < flat.length; k += 2)
-            points.push({ x: flat[k], y: flat[k + 1] });
-        if (flat.length % 2 !== 0) {
-            console.warn('Odd number of coordinates in segmentation for annotation', id);
-        }
-        return points;
-    }
-    function toEditorAnnotation(a, isPreannotation) {
-        const label = a.label || '';
-        const kind = a.type;
-        // 'segmentation' is the tracker's spelling of 'polygon'.
-        if (kind === 'polygon' || kind === 'segmentation') {
-            let points = Array.isArray(a.points) ? a.points : [];
-            if (points.length === 0 || typeof points[0]?.x !== 'number') {
-                points = toPoints(flatCoordinates(a.segmentation, a.id ?? undefined), a.id ?? undefined);
-            }
-            if (points.length === 0)
-                return null; // nothing to draw
-            return {
-                type: 'polygon', points, closed: true, label,
-                rotation: 0, isPreannotation,
-                ...(a.confidence !== undefined ? { confidence: a.confidence } : {}),
-            };
-        }
-        const bbox = flatCoordinates(a.bbox, a.id ?? undefined);
-        return {
-            // Keep the kind: an oriented box flattened to 'rect' loses its
-            // rotation handle in the editor.
-            type: a.type || 'rect',
-            x: a.x ?? bbox[0] ?? 0,
-            y: a.y ?? bbox[1] ?? 0,
-            width: a.width ?? bbox[2] ?? 0,
-            height: a.height ?? bbox[3] ?? 0,
-            rotation: a.rotation || 0,
-            label,
-            points: Array.isArray(a.points) ? a.points : [],
-            closed: a.closed || false,
-            isPreannotation,
-            ...(a.confidence !== undefined ? { confidence: a.confidence } : {}),
-        };
-    }
-    function mapFrameAnnotations(source, isPreannotation, frame) {
-        try {
-            return (source ?? [])
-                .map(raw => toEditorAnnotation(raw, isPreannotation))
-                .filter((a) => a !== null);
-        }
-        catch (e) {
-            console.error('Error mapping annotations for frame', frame, ':', e);
-            return [];
-        }
-    }
-    function updateMapAndTimeline() {
-        globals.annotationMap[globals.currentFrameIndex] = deepCopy(globals.annotations);
-        globals.classToRow = {};
-        globals.nextRow = 0;
-        for (let j = 0; j < globals.frames.length; j++) {
-            globals.annotationMap[j].forEach(anno => {
-                if (anno.label && !(anno.label in globals.classToRow)) {
-                    globals.classToRow[anno.label] = globals.nextRow++;
-                }
-            });
-        }
-        drawTimeline();
-    }
-    if (rectBtn) {
-        rectBtn.addEventListener('click', () => setMode('rect'));
-    }
-    if (polygonBtn) {
-        polygonBtn.addEventListener('click', () => setMode('polygon'));
-    }
-    if (selectBtn) {
-        selectBtn.addEventListener('click', () => setMode('select'));
-    }
-    if (undoBtn) {
-        undoBtn.addEventListener('click', () => {
-            const previous = globals.undoStack[globals.currentFrameIndex]?.pop();
-            if (previous) {
-                globals.annotations = previous;
-                drawImage();
-                updateMapAndTimeline();
-            }
-        });
-    }
-    if (deleteBtn) {
-        deleteBtn.addEventListener('click', () => {
-            if (globals.selectedAnnotation) {
-                const index = globals.annotations.indexOf(globals.selectedAnnotation);
-                if (index > -1)
-                    globals.annotations.splice(index, 1);
-                globals.selectedAnnotation = null;
-                drawImage();
-                updateMapAndTimeline();
-            }
-        });
-    }
-    if (duplicateBtn) {
-        duplicateBtn.addEventListener('click', () => {
-            if (globals.selectedAnnotation) {
-                globals.annotations.push(deepCopy(globals.selectedAnnotation));
-                drawImage();
-                updateMapAndTimeline();
-            }
-        });
-    }
-    if (gridBtn) {
-        gridBtn.addEventListener('click', () => setGridEnabled(!globals.gridEnabled));
-    }
-    if (resetViewBtn) {
-        resetViewBtn.addEventListener('click', resetView);
-    }
-    if (zoomInBtn) {
-        zoomInBtn.addEventListener('click', () => {
-            globals.viewport.zoom = Math.min(globals.viewport.maxZoom, globals.viewport.zoom * 1.2);
-            drawImage();
-        });
-    }
-    if (zoomOutBtn) {
-        zoomOutBtn.addEventListener('click', () => {
-            globals.viewport.zoom = Math.max(globals.viewport.minZoom, globals.viewport.zoom / 1.2);
-            drawImage();
-        });
-    }
-    if (saveBtn) {
-        saveBtn.addEventListener('click', async () => {
-            const result = await saveAllModifiedFrames();
-            if (result.total === 0) {
-                showToast('No frames to save. Proceeding to commit...', 'info');
-            }
-            if (!globals.currentVideoId) {
-                alert('No video loaded.');
-                return;
-            }
-            try {
-                await api.predictions.accept(projectName, {
-                    min_confidence: 0, video_id: globals.currentVideoId,
-                });
-                await reloadAnnotations();
-                showToast('All preannotations transferred to annotations for this video.', 'success');
-            }
-            catch (e) {
-                console.error('Commit error:', e);
-                showToast('Error committing preannotations: ' + e.message, 'error');
-            }
-        });
-    }
-    if (prevVideoBtn) {
-        prevVideoBtn.addEventListener('click', () => navigateVideo(-1));
-    }
-    if (nextVideoBtn) {
-        nextVideoBtn.addEventListener('click', () => navigateVideo(1));
-    }
-    // Export Modal Setup
-    const exportModal = document.getElementById('export-modal');
-    const videosCheckboxes = document.getElementById('videos-checkboxes');
-    const exportCancel = document.getElementById('export-cancel');
-    const exportStart = document.getElementById('export-start');
-    let selectedFormat = null;
-    function resetExportModal() {
-        videosCheckboxes.innerHTML = '';
-        selectedFormat = null;
-        document.querySelectorAll('.format-option').forEach(opt => {
-            opt.classList.remove('selected');
-        });
-        // Add click listeners to format options
-        document.querySelectorAll('#format-options .format-option').forEach(div => {
-            div.addEventListener('click', () => {
-                document.querySelectorAll('.format-option').forEach(opt => opt.classList.remove('selected'));
-                div.classList.add('selected');
-                selectedFormat = div.dataset.value;
-            });
-        });
-        // Populate videos checkboxes
-        videoItems.forEach(item => {
-            const checkbox = document.createElement('div');
-            checkbox.className = 'video-checkbox-item';
-            checkbox.innerHTML = `
-                <input type="checkbox" value="${item.dataset.filename}" id="video-${item.dataset.videoId}">
-                <label for="video-${item.dataset.videoId}">${item.querySelector('p').textContent}</label>
-            `;
-            videosCheckboxes.appendChild(checkbox);
-            const input = checkbox.querySelector('input');
-            if (input)
-                input.checked = true;
-        });
-        // Reset path input and checkboxes
-        const exportPathInput = byId('export-path');
-        if (exportPathInput)
-            exportPathInput.value = '';
-        const localExportCheckbox = byId('local-export');
-        if (localExportCheckbox)
-            localExportCheckbox.checked = false;
-        const extractFramesCheckbox = byId('extract-frames');
-        if (extractFramesCheckbox)
-            extractFramesCheckbox.checked = false;
-    }
-    if (exportBtn) {
-        exportBtn.addEventListener('click', () => {
-            resetExportModal();
-            if (exportModal)
-                exportModal.style.display = 'block';
-        });
-    }
-    if (exportCancel) {
-        exportCancel.addEventListener('click', () => {
-            if (exportModal)
-                exportModal.style.display = 'none';
-        });
-    }
-    if (exportStart) {
-        exportStart.addEventListener('click', async () => {
-            // Validation
-            if (!selectedFormat) {
-                showToast('Please select a format.', 'warning');
-                return;
-            }
-            if (!videosCheckboxes) {
-                showToast('No videos available to export.', 'warning');
-                return;
-            }
-            const selectedVideos = queryAll('input:checked', videosCheckboxes)
-                .map(cb => cb.value.trim())
-                .filter(v => v);
-            if (selectedVideos.length === 0) {
-                showToast('Please select at least one video.', 'warning');
-                return;
-            }
-            const extractFrames = byId('extract-frames')?.checked || false;
-            const semantic = byId('semantic-mask')?.checked || false;
-            const localExport = byId('local-export')?.checked || false;
-            // The path is only validated: the export always streams to the browser.
-            if (localExport) {
-                const exportPath = byId('export-path')?.value.trim();
-                if (!exportPath) {
-                    showToast('Please enter a local path for export.', 'warning');
-                    return;
-                }
-                // Basic client-side heuristic to avoid obvious client-side paths
-                if (exportPath.startsWith('C:\\') || exportPath.startsWith('/Users/') || exportPath.includes('Downloads')) {
-                    showToast('Path appears to be client-side; use a server-accessible directory (e.g., /home/user/exports).', 'warning');
-                    return;
-                }
-            }
-            try {
-                // Always streams to the browser. The old 'local export' option
-                // let the client name a server-side destination, which is an
-                // arbitrary write once this is not single-user localhost.
-                const resp = await api.projects.exportDataset(projectName, {
-                    format: selectedFormat,
-                    videos: selectedVideos,
-                    extract_frames: extractFrames,
-                    semantic: semantic,
-                });
-                await downloadResponse(resp, `${projectName}_${selectedFormat}.zip`);
-                showToast('Export completed successfully!', 'success');
-                if (exportModal)
-                    exportModal.style.display = 'none';
-            }
-            catch (e) {
-                console.error('Export error:', e);
-                showToast('Export failed: ' + (e.message || e), 'error');
-            }
-        });
-    }
-    function handleSegmentRemoval(predictionsOnly, action, confirmMsg) {
-        if (!globals.selectedRange) {
-            showToast('Please select a range on the timeline first.', 'warning');
-            return;
-        }
-        const start_frame = globals.frames[globals.selectedRange.start].frame_number;
-        const end_frame = globals.frames[globals.selectedRange.end].frame_number;
-        const successMsg = `Removed ${action} from frames ${start_frame}-${end_frame}`;
-        showConfirm(confirmMsg, async () => {
-            const videoId = globals.currentVideoId;
-            try {
-                await api.annotations.deleteRange(projectName, {
-                    video_id: videoId, start_frame, end_frame, predictions: predictionsOnly,
-                });
-                globals.selectedRange = null;
-                await reloadAnnotations();
-                showToast(successMsg, 'success');
-            }
-            catch (e) {
-                alert(`Error removing ${action}: ` + e.message);
-            }
-        });
-    }
-    if (removeSegmentAnnotationsBtn) {
-        removeSegmentAnnotationsBtn.addEventListener('click', () => {
-            handleSegmentRemoval(false, 'annotations', 'Are you sure you want to remove annotations from the selected segment?');
-        });
-    }
-    if (removeSegmentPreannotationsBtn) {
-        removeSegmentPreannotationsBtn.addEventListener('click', () => {
-            handleSegmentRemoval(true, 'preannotations', 'Are you sure you want to remove preannotations from the selected segment?');
-        });
-    }
-    function navigateVideo(direction) {
-        if (!videoItems || videoItems.length === 0)
-            return;
-        const currentIndex = videoItems.indexOf(globals.currentItem);
-        const newIndex = (currentIndex + direction + videoItems.length) % videoItems.length;
-        videoItems[newIndex].click();
-    }
-    const trackerModal = document.getElementById('tracker-modal');
-    const step1 = document.getElementById('step1');
-    const step2 = document.getElementById('step2');
-    const prevBtn = document.getElementById('prev-step');
-    const nextBtn = document.getElementById('next-step');
-    const startBtn = document.getElementById('start-tracking');
-    const cancelBtn = document.getElementById('cancel-tracking');
-    let selectedMethod = null;
-    document.querySelectorAll('.method-option').forEach(option => {
-        option.addEventListener('click', () => {
-            document.querySelectorAll('.method-option').forEach(opt => {
-                opt.style.border = '2px solid #ccc';
-                opt.classList.remove('selected');
-            });
-            option.style.border = '2px solid #007bff';
-            option.classList.add('selected');
-            const method = option.dataset.method;
-            selectedMethod = isTrackMethod(method) ? method : null;
-        });
-    });
-    // Cancel button
-    if (cancelBtn) {
-        cancelBtn.addEventListener('click', () => {
-            if (trackerModal)
-                trackerModal.style.display = 'none';
-            resetModal();
-        });
-    }
-    function resetModal() {
-        if (step1)
-            step1.style.display = 'flex';
-        if (step2)
-            step2.style.display = 'none';
-        if (prevBtn)
-            prevBtn.style.display = 'none';
-        if (nextBtn)
-            nextBtn.style.display = 'block';
-        if (startBtn)
-            startBtn.style.display = 'none';
-        selectedMethod = null;
-        document.querySelectorAll('.method-option').forEach(opt => {
-            opt.style.border = '2px solid #ccc';
-            opt.classList.remove('selected');
-        });
-        ['cv2-config', 'interpolate-config', 'sam2-config'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el)
-                el.style.display = 'none';
-        });
-    }
-    // Function to add option button listeners
-    function addOptionListeners(containerId, className = 'option-btn') {
-        const container = document.getElementById(containerId);
-        if (!container)
-            return;
-        container.querySelectorAll(`.${className}`).forEach(btn => {
-            btn.addEventListener('click', () => {
-                container.querySelectorAll(`.${className}`).forEach(b => {
-                    b.classList.remove('selected');
-                    b.style.borderColor = '#e0e0e0';
-                    b.style.background = '#fafafa';
-                    b.style.color = '#555';
-                    b.style.transform = 'none';
-                    b.style.boxShadow = 'none';
-                });
-                btn.classList.add('selected');
-                btn.style.borderColor = '#007bff';
-                btn.style.background = '#e3f2fd';
-                btn.style.color = '#0056b3';
-            });
-        });
-    }
-    // Next button (proceed to step 2)
-    if (nextBtn) {
-        nextBtn.addEventListener('click', async () => {
-            if (!selectedMethod) {
-                showToast('Please select a tracking method.', 'warning');
-                return;
-            }
-            if (step1)
-                step1.style.display = 'none';
-            if (step2)
-                step2.style.display = 'flex';
-            if (prevBtn)
-                prevBtn.style.display = 'block';
-            if (nextBtn)
-                nextBtn.style.display = 'none';
-            if (startBtn)
-                startBtn.style.display = 'block';
-            const configId = `${selectedMethod}-config`;
-            const configEl = document.getElementById(configId);
-            if (configEl)
-                configEl.style.display = 'block';
-            // Add listeners based on method
-            if (selectedMethod === 'cv2') {
-                addOptionListeners('tracker-types');
-            }
-            else if (selectedMethod === 'sam2') {
-                addOptionListeners('device-types');
-                addOptionListeners('sam-models');
-                // Check GPU availability
-                try {
-                    const data = await api.devices();
-                    const deviceContainer = requireId('device-types');
-                    if (data.cuda_available) {
-                        const cudaBtn = deviceContainer.querySelector('.option-btn[data-value="cuda"]');
-                        if (cudaBtn)
-                            cudaBtn.click();
-                    }
-                    else {
-                        const cpuBtn = deviceContainer.querySelector('.option-btn[data-value="cpu"]');
-                        if (cpuBtn)
-                            cpuBtn.click();
-                        const cudaBtn = deviceContainer.querySelector('.option-btn[data-value="cuda"]');
-                        if (cudaBtn) {
-                            cudaBtn.style.opacity = '0.5';
-                            cudaBtn.style.cursor = 'not-allowed';
-                            cudaBtn.style.pointerEvents = 'none';
-                        }
-                    }
-                }
-                catch (e) {
-                    console.error('GPU check failed:', e);
-                    const cpuBtn = document.getElementById('device-types')?.querySelector('.option-btn[data-value="cpu"]');
-                    if (cpuBtn)
-                        cpuBtn.click();
-                }
-            }
-        });
-    }
-    // Previous button (back to step 1)
-    if (prevBtn) {
-        prevBtn.addEventListener('click', () => {
-            if (step1)
-                step1.style.display = 'flex';
-            if (step2)
-                step2.style.display = 'none';
-            if (prevBtn)
-                prevBtn.style.display = 'none';
-            if (nextBtn)
-                nextBtn.style.display = 'block';
-            if (startBtn)
-                startBtn.style.display = 'none';
-            ['cv2-config', 'interpolate-config', 'sam2-config'].forEach(id => {
-                const el = document.getElementById(id);
-                if (el)
-                    el.style.display = 'none';
-            });
-        });
-    }
-    // Start tracking button
-    if (startBtn) {
-        startBtn.addEventListener('click', async () => {
-            const method = selectedMethod;
-            if (!globals.currentItem || !globals.selectedRange) {
-                showToast('No video or range selected.', 'warning');
-                return;
-            }
-            const videoId = globals.currentItem.dataset.videoId;
-            if (!videoId) {
-                showToast('Missing video ID for tracking.', 'warning');
-                return;
-            }
-            const start_frame = globals.frames[globals.selectedRange.start].frame_number;
-            const end_frame = globals.frames[globals.selectedRange.end].frame_number;
-            const annotatedFrames = [];
-            for (let i = globals.selectedRange.start; i <= globals.selectedRange.end; i++) {
-                const annos = globals.annotationMap[i] || [];
-                if (annos.length > 0) {
-                    annotatedFrames.push({ frame_number: globals.frames[i].frame_number, annos });
-                }
-            }
-            if (annotatedFrames.length === 0) {
-                showToast('No annotated frames in selected range.', 'warning');
-                return;
-            }
-            let useKeyframes = false;
-            const payload = { method, start_frame, end_frame, annotations: [] };
-            if (method === 'cv2') {
-                const selectedTrackerTypeBtn = document.querySelector('#tracker-types .option-btn.selected');
-                if (selectedTrackerTypeBtn)
-                    payload.tracker_type = selectedTrackerTypeBtn.dataset.value;
-                const useKeyframesEl = document.getElementById('use-keyframes');
-                useKeyframes = useKeyframesEl instanceof HTMLInputElement ? useKeyframesEl.checked : false;
-                payload.use_keyframes = useKeyframes;
-            }
-            else if (method === 'sam2') {
-                payload.output_type = setupType === 'Video Segmentation' ? 'mask' : 'bbox';
-                const selectedDeviceBtn = document.querySelector('#device-types .option-btn.selected');
-                if (selectedDeviceBtn)
-                    payload.device = selectedDeviceBtn.dataset.value;
-                const selectedSamModelBtn = document.querySelector('#sam-models .option-btn.selected');
-                if (selectedSamModelBtn)
-                    payload.sam_model = selectedSamModelBtn.dataset.value;
-                useKeyframes = false; // Disable keyframes for SAM2
-            }
-            else if (method === 'interpolate') {
-                if (annotatedFrames.length < 2) {
-                    showToast('Interpolation requires at least 2 annotated frames in the range.', 'warning');
-                    return;
-                }
-                useKeyframes = true;
-                payload.use_keyframes = true;
-            }
-            // Collect the seeds: a polygon is tracked by its bounding box.
-            const seeds = payload.annotations;
-            const collectInitAnno = (anno, frame_number) => {
-                if (anno.type === 'polygon') {
-                    const xs = anno.points.map(p => p.x);
-                    const ys = anno.points.map(p => p.y);
-                    const minX = Math.min(...xs);
-                    const minY = Math.min(...ys);
-                    seeds.push({
-                        bbox: [minX, minY, Math.max(...xs) - minX, Math.max(...ys) - minY],
-                        label: anno.label,
-                        keyframe_frame: frame_number,
-                        segmentation: anno.points.map(p => [p.x, p.y]),
-                    });
-                }
-                else {
-                    seeds.push({
-                        bbox: [anno.x, anno.y, anno.width, anno.height],
-                        label: anno.label,
-                        keyframe_frame: frame_number,
-                    });
-                }
-            };
-            if (useKeyframes) {
-                annotatedFrames.forEach(af => {
-                    af.annos.forEach(anno => collectInitAnno(anno, af.frame_number));
-                });
-            }
-            else {
-                const firstAnnotated = annotatedFrames[0] || { annos: globals.annotations, frame_number: start_frame };
-                if (firstAnnotated.annos.length === 0) {
-                    showToast('At least one frame must be annotated.', 'warning');
-                    return;
-                }
-                firstAnnotated.annos.forEach(anno => collectInitAnno(anno, firstAnnotated.frame_number));
-            }
-            if (trackerModal)
-                trackerModal.style.display = 'none';
-            resetModal();
-            try {
-                const job = await api.videos.track(projectName, Number(videoId), payload);
-                const final = await waitForJob(job.id);
-                if (final.state === 'completed') {
-                    await reloadFrames();
-                    await reloadAnnotations();
-                    showToast('Tracking completed and applied', 'success');
-                }
-                else {
-                    showToast(`Tracking ${final.state}: ${final.detail || 'no detail'}`, 'error');
-                }
-            }
-            catch (e) {
-                alert('Error starting tracking: ' + e.message);
-            }
-        });
-    }
-    if (trackerBtn) {
-        trackerBtn.addEventListener('click', () => {
-            if (!globals.currentItem) {
-                showToast('No video selected', 'warning');
-                return;
-            }
-            if (!globals.selectedRange) {
-                showToast('Please select a range on the timeline first.', 'warning');
-                return;
-            }
-            if (trackerModal)
-                trackerModal.style.display = 'block';
-            resetModal(); // Reset state each time modal opens
-            // Optional: Restrict methods based on setupType
-            if (setupType === 'Video Segmentation') {
-                const sam2Option = document.querySelector('.method-option[data-method="sam2"]');
-                const cv2Option = document.querySelector('.method-option[data-method="cv2"]');
-                const interpolateOption = document.querySelector('.method-option[data-method="interpolate"]');
-                if (sam2Option)
-                    sam2Option.click(); // Auto-select SAM2
-                if (cv2Option)
-                    cv2Option.style.display = 'none';
-                if (interpolateOption)
-                    interpolateOption.style.display = 'none';
-            }
-        });
-    }
-    // =========================
-    // STATE HELPERS
-    // =========================
-    function setMode(newMode) {
-        if (globals.mode === 'polygon' && globals.currentAnnotation && !globals.currentAnnotation.closed) {
-            // Discard unfinished polygon
-            globals.currentAnnotation = null;
-            globals.previewPoint = null;
-            updateMapAndTimeline();
-        }
-        globals.mode = newMode;
-        updateButtonStates();
-    }
-    function setGridEnabled(val) {
-        globals.gridEnabled = val;
-        if (gridBtn)
-            gridBtn.classList.toggle('active', val);
-        drawImage();
-    }
-    function setSelectedAnnotation(val) { globals.selectedAnnotation = val; drawImage(); }
-    function pushToUndoStack() {
-        if (!globals.undoStack[globals.currentFrameIndex])
-            globals.undoStack[globals.currentFrameIndex] = [];
-        globals.undoStack[globals.currentFrameIndex].push(deepCopy(globals.annotations));
-    }
-    function closeCurrentPolygon() {
-        if (!globals.currentAnnotation || globals.currentAnnotation.type !== 'polygon')
-            return false;
-        if (globals.currentAnnotation.points.length < 3)
-            return false;
-        globals.currentAnnotation.closed = true;
-        globals.annotations.push(globals.currentAnnotation);
+}
+// ------------------------------------------------------------------ labels
+setCurrentStyleConfig(config.annotationStyleConfig, classes);
+globals.classColors = Object.fromEntries(classes.map(cls => [cls, classColour(cls)]));
+mountDisplayPopover();
+renderShortcuts(SHORTCUTS);
+function selectClass(tag) {
+    const selecting = tag !== null && !tag.classList.contains('selected');
+    classCells.forEach(other => other.classList.toggle('selected', selecting && other === tag));
+    globals.selectedClass = selecting && tag ? tag.dataset.class ?? null : null;
+}
+classCells.forEach(tag => {
+    const color = globals.classColors[tag.dataset.class ?? ''] || '#cccccc';
+    tag.style.setProperty('--class-colour', color);
+    tag.style.setProperty('--class-ink', inkOn(color));
+    tag.addEventListener('click', () => selectClass(tag));
+});
+bindLabelSearch(requireId('class-search-input'), () => classCells, tag => {
+    if (!tag.classList.contains('selected'))
+        selectClass(tag);
+});
+// ------------------------------------------------------------ editing state
+function isKeyframe(index) {
+    return (globals.annotationMap[index] ?? []).some(a => !a.isPreannotation);
+}
+function showSaveState() {
+    const count = globals.dirty.size;
+    saveState.textContent = count ? `${count} unsaved frame${count === 1 ? '' : 's'}` : '';
+}
+/** The shown frame changed: keep it, mark it for saving, redraw the timeline. */
+function edited() {
+    globals.annotationMap[globals.currentFrameIndex] = globals.annotations;
+    globals.dirty.add(globals.currentFrameIndex);
+    showSaveState();
+    drawTimeline();
+}
+function pushToUndoStack() {
+    (globals.undoStack[globals.currentFrameIndex] ??= []).push(deepCopy(globals.annotations));
+}
+function undo() {
+    const previous = globals.undoStack[globals.currentFrameIndex]?.pop();
+    if (!previous)
+        return;
+    globals.annotations = previous;
+    globals.selectedAnnotation = null;
+    edited();
+    drawImage();
+}
+function deleteSelected() {
+    const selected = globals.selectedAnnotation;
+    if (!selected || !globals.annotations.includes(selected) || !deleteConfirmed(selected.label))
+        return;
+    pushToUndoStack();
+    globals.annotations.splice(globals.annotations.indexOf(selected), 1);
+    globals.selectedAnnotation = null;
+    edited();
+    drawImage();
+}
+function addCopy(annotation) {
+    pushToUndoStack();
+    const copy = deepCopy(annotation);
+    copy.isPreannotation = false;
+    delete copy.confidence;
+    delete copy.origin;
+    globals.annotations.push(copy);
+    globals.selectedAnnotation = copy;
+    edited();
+    drawImage();
+}
+function setMode(mode) {
+    if (globals.currentAnnotation?.type === 'polygon' && !globals.currentAnnotation.closed) {
         globals.currentAnnotation = null;
         globals.previewPoint = null;
-        updateMapAndTimeline();
-        drawImage();
-        return true;
     }
-    function updateButtonStates() {
-        if (rectBtn)
-            rectBtn.classList.toggle('active', globals.mode === 'rect');
-        if (polygonBtn)
-            polygonBtn.classList.toggle('active', globals.mode === 'polygon');
-        if (selectBtn)
-            selectBtn.classList.toggle('active', globals.mode === 'select');
+    globals.mode = mode;
+    byId('rect-mode')?.classList.toggle('active', mode === 'rect');
+    byId('polygon-mode')?.classList.toggle('active', mode === 'polygon');
+    byId('select-mode')?.classList.toggle('active', mode === 'select');
+    drawImage();
+}
+function setGridEnabled(enabled) {
+    globals.gridEnabled = enabled;
+    byId('grid-btn')?.classList.toggle('active', enabled);
+    drawImage();
+}
+function closeCurrentPolygon() {
+    const draft = globals.currentAnnotation;
+    if (draft?.type !== 'polygon' || (draft.points?.length ?? 0) < 3)
+        return;
+    draft.closed = true;
+    globals.annotations.push(draft);
+    globals.currentAnnotation = null;
+    globals.previewPoint = null;
+    edited();
+    drawImage();
+}
+// ------------------------------------------------------------------- canvas
+function resizeCanvas() {
+    canvas.width = stage.clientWidth;
+    canvas.height = stage.clientHeight;
+    drawImage();
+}
+function resetView() {
+    if (!video.videoWidth)
+        return;
+    // Clear of the tool rail on the right.
+    const margin = 24;
+    const rail = 64;
+    globals.viewport.zoom = Math.min((canvas.width - margin * 2 - rail * 2) / video.videoWidth, (canvas.height - margin * 2) / video.videoHeight);
+    clampView();
+    drawImage();
+}
+/** Centre the frame when it is smaller than the canvas; keep it on screen when larger. */
+function clampView() {
+    const { zoom } = globals.viewport;
+    const scaledW = video.videoWidth * zoom;
+    const scaledH = video.videoHeight * zoom;
+    globals.viewport.x = scaledW <= canvas.width
+        ? (canvas.width - scaledW) / 2
+        : Math.min(0, Math.max(canvas.width - scaledW, globals.viewport.x));
+    globals.viewport.y = scaledH <= canvas.height
+        ? (canvas.height - scaledH) / 2
+        : Math.min(0, Math.max(canvas.height - scaledH, globals.viewport.y));
+}
+function zoomBy(factor) {
+    const { viewport } = globals;
+    viewport.zoom = Math.max(viewport.minZoom, Math.min(viewport.maxZoom, viewport.zoom * factor));
+    clampView();
+    drawImage();
+}
+function drawGrid(context) {
+    const { x, y, zoom } = globals.viewport;
+    const step = Math.max(10, Math.round(40 / zoom));
+    context.strokeStyle = 'rgba(15, 23, 42, .15)';
+    context.lineWidth = 1;
+    context.beginPath();
+    for (let gx = step; gx < video.videoWidth; gx += step) {
+        context.moveTo(x + gx * zoom, y);
+        context.lineTo(x + gx * zoom, y + video.videoHeight * zoom);
     }
-    // =========================
-    // CANVAS RESIZE
-    // =========================
-    function resizeCanvas() {
-        if (!canvas)
-            return;
-        canvas.width = canvas.parentElement.clientWidth;
-        canvas.height = canvas.parentElement.clientHeight;
-        drawImage();
+    for (let gy = step; gy < video.videoHeight; gy += step) {
+        context.moveTo(x, y + gy * zoom);
+        context.lineTo(x + video.videoWidth * zoom, y + gy * zoom);
     }
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
-    // =========================
-    // DRAW VIDEO + ANNOTATIONS (with grid)
-    // =========================
-    function resetView() {
-        if (!globals.currentVideo || !canvas)
-            return;
-        const zoomX = canvas.width / globals.currentVideo.videoWidth;
-        const zoomY = canvas.height / globals.currentVideo.videoHeight;
-        globals.viewport.zoom = Math.min(zoomX, zoomY);
-        globals.viewport.x = (canvas.width - globals.currentVideo.videoWidth * globals.viewport.zoom) / 2;
-        globals.viewport.y = (canvas.height - globals.currentVideo.videoHeight * globals.viewport.zoom) / 2;
-        drawImage();
+    context.stroke();
+}
+function tracePolygon(context, points) {
+    const first = toCanvasCoords(points[0].x, points[0].y, globals.viewport);
+    context.beginPath();
+    context.moveTo(first.x, first.y);
+    for (const point of points.slice(1)) {
+        const p = toCanvasCoords(point.x, point.y, globals.viewport);
+        context.lineTo(p.x, p.y);
     }
-    function clampView() {
-        if (!globals.currentVideo || !canvas)
-            return;
-        const scaledW = globals.currentVideo.videoWidth * globals.viewport.zoom;
-        const scaledH = globals.currentVideo.videoHeight * globals.viewport.zoom;
-        if (scaledW <= canvas.width) {
-            globals.viewport.x = (canvas.width - scaledW) / 2;
-        }
-        else {
-            globals.viewport.x = Math.min(0, Math.max(canvas.width - scaledW, globals.viewport.x));
-        }
-        if (scaledH <= canvas.height) {
-            globals.viewport.y = (canvas.height - scaledH) / 2;
-        }
-        else {
-            globals.viewport.y = Math.min(0, Math.max(canvas.height - scaledH, globals.viewport.y));
-        }
-    }
-    function drawGrid() {
-        if (!globals.gridEnabled || !globals.currentVideo || !ctx)
-            return;
-        const { x, y, zoom } = globals.viewport;
-        const gridSize = 5 / zoom;
-        ctx.strokeStyle = 'rgba(0,0,0,0.1)';
-        ctx.lineWidth = 1 / zoom;
-        const startX = Math.max(0, -x / zoom);
-        const endX = Math.min(globals.currentVideo.videoWidth, (canvas.width - x) / zoom);
-        const startY = Math.max(0, -y / zoom);
-        const endY = Math.min(globals.currentVideo.videoHeight, (canvas.height - y) / zoom);
-        for (let gx = Math.floor(startX / gridSize) * gridSize; gx < endX; gx += gridSize) {
-            const canvasX = x + gx * zoom;
-            ctx.beginPath();
-            ctx.moveTo(canvasX, y);
-            ctx.lineTo(canvasX, y + globals.currentVideo.videoHeight * zoom);
-            ctx.stroke();
-        }
-        for (let gy = Math.floor(startY / gridSize) * gridSize; gy < endY; gy += gridSize) {
-            const canvasY = y + gy * zoom;
-            ctx.beginPath();
-            ctx.moveTo(x, canvasY);
-            ctx.lineTo(x + globals.currentVideo.videoWidth * zoom, canvasY);
-            ctx.stroke();
-        }
-    }
-    function drawSelectionHandles(anno) {
-        if (!anno || !ctx)
-            return;
-        if (anno.type === 'rect') {
-            const x = globals.viewport.x + anno.x * globals.viewport.zoom;
-            const y = globals.viewport.y + anno.y * globals.viewport.zoom;
-            const w = anno.width * globals.viewport.zoom;
-            const h = anno.height * globals.viewport.zoom;
-            const handles = [
-                { x: x, y: y },
-                { x: x + w, y: y },
-                { x: x, y: y + h },
-                { x: x + w, y: y + h },
-                { x: x + w / 2, y: y },
-                { x: x + w / 2, y: y + h },
-                { x: x, y: y + h / 2 },
-                { x: x + w, y: y + h / 2 }
-            ];
-            ctx.fillStyle = 'red';
-            handles.forEach(h => {
-                ctx.beginPath();
-                ctx.arc(h.x, h.y, 5, 0, 2 * Math.PI);
-                ctx.fill();
-            });
-        }
-        else if (anno.type === 'polygon') {
-            ctx.fillStyle = 'red';
-            anno.points.forEach((point, index) => {
-                const p = toCanvasCoords(point.x, point.y, globals.viewport);
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
-                ctx.fill();
-                if (index === globals.selectedPointIndex) {
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, 10, 0, 2 * Math.PI);
-                    ctx.strokeStyle = 'blue';
-                    ctx.lineWidth = 3;
-                    ctx.stroke();
-                }
-            });
-        }
-    }
-    function drawImage() {
-        if (!globals.currentVideo || !ctx)
-            return;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        clampView();
-        ctx.drawImage(globals.currentVideo, globals.viewport.x, globals.viewport.y, globals.currentVideo.videoWidth * globals.viewport.zoom, globals.currentVideo.videoHeight * globals.viewport.zoom);
-        drawGrid();
-        // Draw annotations
-        globals.annotations.forEach(a => {
-            const color = globals.classColors[a.label || ''] || '#cccccc';
-            ctx.fillStyle = color + '33';
-            ctx.strokeStyle = color;
-            const lw = (a === globals.selectedAnnotation) ? 3 : 2;
-            ctx.lineWidth = lw;
-            const isPre = a.isPreannotation || false;
-            if (isPre && !(a === globals.selectedAnnotation)) {
-                // Dashed animated for preannotations (unless selected)
-                ctx.setLineDash([5, 5]);
-                ctx.lineDashOffset = -(Date.now() / 200) % 10;
-            }
-            else {
-                ctx.setLineDash([]);
-            }
-            if (a.type === "rect") {
-                ctx.fillRect(globals.viewport.x + a.x * globals.viewport.zoom, globals.viewport.y + a.y * globals.viewport.zoom, a.width * globals.viewport.zoom, a.height * globals.viewport.zoom);
-                ctx.strokeRect(globals.viewport.x + a.x * globals.viewport.zoom, globals.viewport.y + a.y * globals.viewport.zoom, a.width * globals.viewport.zoom, a.height * globals.viewport.zoom);
-            }
-            else if (a.type === "polygon") {
-                if (a.points.length < 1)
-                    return;
-                ctx.beginPath();
-                const first = toCanvasCoords(a.points[0].x, a.points[0].y, globals.viewport);
-                ctx.moveTo(first.x, first.y);
-                for (let i = 1; i < a.points.length; i++) {
-                    const p = toCanvasCoords(a.points[i].x, a.points[i].y, globals.viewport);
-                    ctx.lineTo(p.x, p.y);
-                }
-                if (a.closed) {
-                    ctx.closePath();
-                }
-                ctx.fill();
-                ctx.stroke();
-            }
-            // Reset dash after drawing
-            ctx.setLineDash([]);
-        });
-        if (globals.currentAnnotation && globals.currentAnnotation.type === 'polygon' && !globals.currentAnnotation.closed) {
-            const a = globals.currentAnnotation;
-            const color = globals.classColors[a.label || ''] || '#cccccc';
-            ctx.fillStyle = color + '33';
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 2;
-            const hasPoints = a.points.length > 0;
-            let first = null;
-            let last = null;
-            if (hasPoints) {
-                first = toCanvasCoords(a.points[0].x, a.points[0].y, globals.viewport);
-                ctx.beginPath();
-                ctx.moveTo(first.x, first.y);
-                for (let i = 1; i < a.points.length; i++) {
-                    const p = toCanvasCoords(a.points[i].x, a.points[i].y, globals.viewport);
-                    ctx.lineTo(p.x, p.y);
-                    last = p;
-                }
-                if (a.points.length === 1) {
-                    last = first;
-                }
-            }
-            if (globals.previewPoint && hasPoints) {
-                const prev = toCanvasCoords(globals.previewPoint.x, globals.previewPoint.y, globals.viewport);
-                if (last) {
-                    ctx.lineTo(prev.x, prev.y);
-                }
-                // Check for closing preview
-                const firstImg = a.points[0];
-                const dist = Math.hypot(globals.previewPoint.x - firstImg.x, globals.previewPoint.y - firstImg.y);
-                if (dist < 12 && a.points.length >= 3) {
-                    ctx.lineTo(first.x, first.y);
-                    ctx.closePath();
-                    ctx.globalAlpha = 0.7;
-                    ctx.fill();
-                    ctx.globalAlpha = 1.0;
-                }
-            }
-            ctx.stroke();
-            a.points.forEach(point => {
-                const p = toCanvasCoords(point.x, point.y, globals.viewport);
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
-                ctx.fillStyle = 'red';
-                ctx.fill();
-            });
-        }
-        // Draw selection handles if selected
-        if (globals.selectedAnnotation) {
-            drawSelectionHandles(globals.selectedAnnotation);
-        }
-        const hasUnselectedPre = globals.annotations.some(a => a.isPreannotation && a !== globals.selectedAnnotation);
-        if (hasUnselectedPre && !globals.isPlaying) {
-            if (!globals.animationInterval) {
-                globals.animationInterval = setInterval(drawImage, 100);
-            }
-        }
-        else if (globals.animationInterval) {
-            clearInterval(globals.animationInterval);
-            globals.animationInterval = null;
-        }
-    }
-    setupAnnotationInteractions(drawImage, pushToUndoStack, clampView);
-    if (canvas) {
-        canvas.addEventListener('mousedown', (e) => {
-            if (e.shiftKey && !globals.isPanning) {
-                globals.isPanning = true;
-                globals.panStart = { x: e.clientX, y: e.clientY };
-                e.preventDefault();
-            }
-        });
-        canvas.addEventListener('mousemove', (e) => {
-            if (globals.isPanning) {
-                const dx = e.clientX - globals.panStart.x;
-                const dy = e.clientY - globals.panStart.y;
-                globals.viewport.x += dx;
-                globals.viewport.y += dy;
-                globals.panStart = { x: e.clientX, y: e.clientY };
-                drawImage();
-                clampView();
-                e.preventDefault();
-            }
-        });
-        canvas.addEventListener('mouseup', (e) => {
-            if (globals.isPanning) {
-                globals.isPanning = false;
-                e.preventDefault();
-            }
-        });
-        canvas.addEventListener('mouseleave', () => {
-            if (globals.isPanning) {
-                globals.isPanning = false;
-            }
-        });
-    }
-    // =========================
-    // VIDEO LOADING & THUMBNAILS
-    // =========================
-    // Load thumbnails in parallel
-    if (videoItems && videoItems.length > 0) {
-        const thumbPromises = videoItems.map(async (item) => {
-            const img = item.querySelector('img');
-            if (!img)
-                return;
-            const videoUrl = img.dataset.videoUrl; // FIXED: Use videoUrl consistently
-            if (!videoUrl)
-                return;
-            const video = document.createElement('video');
-            video.preload = "auto"; // important: force metadata
-            video.src = videoUrl;
-            await new Promise((resolve, reject) => {
-                let resolved = false;
-                video.onloadedmetadata = () => {
-                    video.currentTime = 0;
-                };
-                video.onseeked = () => {
-                    if (resolved)
-                        return;
-                    resolved = true;
-                    const tempCanvas = document.createElement('canvas');
-                    tempCanvas.width = video.videoWidth;
-                    tempCanvas.height = video.videoHeight;
-                    tempCanvas.getContext('2d')?.drawImage(video, 0, 0);
-                    img.src = tempCanvas.toDataURL('image/jpeg');
-                    resolve();
-                };
-                video.onerror = () => {
-                    const error = video.error;
-                    if (!resolved) {
-                        reject(new Error(`Thumbnail error: ${error?.message || error?.code || 'Unknown'}`));
-                    }
-                };
-                // fallback: if `seeked` never fires, resolve anyway
-                setTimeout(() => {
-                    if (!resolved) {
-                        resolved = true;
-                        console.warn("Seeked event timed out, capturing anyway.");
-                        const tempCanvas = document.createElement('canvas');
-                        tempCanvas.width = video.videoWidth || 160;
-                        tempCanvas.height = video.videoHeight || 90;
-                        tempCanvas.getContext('2d').drawImage(video, 0, 0);
-                        img.src = tempCanvas.toDataURL('image/jpeg');
-                        resolve();
-                    }
-                }, 2000);
-            });
-        });
-        await Promise.all(thumbPromises);
-    }
-    if (videoItems) {
-        videoItems.forEach(item => {
-            item.addEventListener('click', () => {
-                videoItems.forEach(i => i.classList.remove('selected'));
-                item.classList.add('selected');
-                globals.currentItem = item;
-                const videoUrl = item.dataset.url;
-                const videoId = item.dataset.videoId;
-                if (videoUrl && videoId) {
-                    loadVideo(videoUrl, videoId);
-                }
-                else {
-                    console.error('Video item missing URL or ID:', { url: videoUrl, id: videoId });
-                }
-            });
-        });
-    }
-    globals.hiddenVideo.style.display = 'none';
-    document.body.appendChild(globals.hiddenVideo);
-    async function loadVideo(url, videoId) {
-        // Safeguard: Check for required params
-        if (!url) {
-            console.error('Missing video URL');
-            return;
-        }
-        if (!videoId) {
-            console.error('Missing video ID:', videoId);
-            alert('Cannot load video: Missing ID. Check console for details.');
-            return;
-        }
-        globals.currentVideoId = Number(videoId);
-        // Reset state
-        if (globals.currentVideo)
-            globals.currentVideo.pause();
-        globals.currentVideo.src = url;
-        // Show loading overlay (it's already visible from HTML, but ensure)
-        const loadingOverlay = document.getElementById('loading-overlay');
-        if (loadingOverlay)
-            loadingOverlay.style.display = 'flex';
-        // Disable buttons during loading
-        const buttonsToDisable = [playPauseBtn, firstFrameBtn, lastFrameBtn, prevFrameBtn, nextFrameBtn, loopBtn, trackerBtn, exportBtn];
-        buttonsToDisable.forEach(btn => btn && (btn.disabled = true));
-        try {
-            await new Promise((resolve, reject) => {
-                if (!globals.currentVideo) {
-                    reject(new Error('No video element available'));
-                    return;
-                }
-                globals.currentVideo.oncanplaythrough = () => {
-                    resizeCanvas();
-                    resetView();
-                    // Hide loading overlay
-                    if (loadingOverlay)
-                        loadingOverlay.style.display = 'none';
-                    // Re-enable buttons
-                    buttonsToDisable.forEach(btn => btn && (btn.disabled = false));
-                    resolve();
-                };
-                globals.currentVideo.onstalled = () => console.warn('Video stalled temporarily – waiting for data...'); // Log for debug
-                globals.currentVideo.onerror = () => {
-                    const error = globals.currentVideo?.error;
-                    const detail = error
-                        ? error.message || `MediaError code ${error.code}`
-                        : 'Unknown video error';
-                    reject(new Error(`Video load error: ${detail}`));
-                };
-                // Optional: Add timeout (adjust seconds as needed)
-                setTimeout(() => {
-                    reject(new Error('Video loading timed out after 30 seconds'));
-                }, 30000);
-                globals.currentVideo.removeEventListener('seeked', handleSeeked);
-                globals.currentVideo.load(); // Explicitly trigger loading
-            });
-        }
-        catch (error) {
-            console.error('Video load failed:', error);
-            // Hide overlay and re-enable buttons on error to avoid stuck state
-            if (loadingOverlay)
-                loadingOverlay.style.display = 'none';
-            buttonsToDisable.forEach(btn => btn && (btn.disabled = false));
-            alert('Failed to load video: ' + error.message);
-            return; // Exit early on error
-        }
-        if (!globals.currentItem)
-            return;
-        const thumbnail = globals.currentItem.querySelector('img');
-        if (videoName && thumbnail)
-            videoName.textContent = thumbnail.alt.replace('First frame of ', '');
-        try {
-            const rawFrames = await api.videos.frames(projectName, Number(videoId));
-            const normalized = rawFrames.map(f => ({
-                frame_number: f.frame_number,
-                subsampled: f.subsampled,
-                timestamp: Number(f.timestamp) // Keep ts
-            })).filter(f => Number.isFinite(f.timestamp) && f.timestamp >= 0 && f.timestamp <= globals.currentVideo.duration);
-            globals.frames = normalized.sort((a, b) => a.frame_number - b.frame_number); // Sort by frame_number (sequential)
-        }
-        catch (e) {
-            console.error("Frame fetch error:", e);
-            globals.frames = [];
-        }
-        globals.annotationMap = Array.from({ length: globals.frames.length }, () => []);
-        globals.undoStack = Array.from({ length: globals.frames.length }, () => []);
-        globals.classToRow = {};
-        globals.nextRow = 0;
-        try {
-            const allAnnos = await api.videos.annotations(projectName, Number(videoId));
-            for (let i = 0; i < globals.frames.length; i++) {
-                const fn = globals.frames[i].frame_number;
-                const data = allAnnos[fn] || { annotations: [], preannotations: [] };
-                // Map annotations
-                const mappedAnnotations = mapFrameAnnotations(data.annotations, false, i);
-                // Map preannotations
-                const mappedPreannotations = mapFrameAnnotations(data.preannotations, true, i);
-                globals.annotationMap[i] = [...mappedAnnotations, ...mappedPreannotations];
-                globals.annotationMap[i].forEach(anno => {
-                    if (anno.label && !(anno.label in globals.classToRow)) {
-                        globals.classToRow[anno.label] = globals.nextRow++;
-                    }
-                });
-            }
-        }
-        catch (e) {
-            console.error("Error loading annotations:", e);
-        }
-        resizeTimelineCanvas();
-        drawTimeline();
-        globals.currentVideo.onended = handleVideoEnd;
-        function handleSeeked() {
-            if (!globals.currentVideo || globals.frames.length === 0)
-                return;
-            const t = globals.currentVideo.currentTime;
-            let closestIndex = 0;
-            let minDist = Math.abs(globals.frames[0].timestamp - t);
-            for (let i = 1; i < globals.frames.length; i++) {
-                const dist = Math.abs(globals.frames[i].timestamp - t);
-                if (dist < minDist) {
-                    minDist = dist;
-                    closestIndex = i;
-                }
-            }
-            if (closestIndex !== globals.currentFrameIndex) {
-                globals.currentFrameIndex = closestIndex;
-                globals.annotations = globals.annotationMap[closestIndex] || [];
-                setSelectedAnnotation(null);
-                drawImage();
-            }
-            updatePlayhead();
-            updateTimeDisplay();
-        }
-        globals.currentVideo.addEventListener('seeked', handleSeeked);
-        if (globals.frames.length > 0) {
-            globals.currentVideo.currentTime = globals.frames[0].timestamp;
-        }
-        await playFrame(globals.frames[0].frame_number);
-        // Setup timeline events after load (pass playFrame)
-        setupTimelineEventListeners(playFrame);
-    }
-    async function saveAllModifiedFrames() {
-        if (!globals.currentVideoId || globals.frames.length === 0) {
-            showToast('No video or frames loaded.', 'warning');
-            return { saved: 0, total: 0 };
-        }
-        const modifiedFrames = [];
-        for (let i = 0; i < globals.frames.length; i++) {
-            if (globals.annotationMap[i] && globals.annotationMap[i].length > 0) {
-                modifiedFrames.push(i);
-            }
-        }
-        if (modifiedFrames.length === 0) {
-            showToast('No modified frames to save.', 'info');
-            return { saved: 0, total: 0 };
-        }
-        showToast(`Saving ${modifiedFrames.length} frames...`, 'info');
-        let savedCount = 0;
-        let failedCount = 0;
-        for (const i of modifiedFrames) {
-            const frameNum = globals.frames[i].frame_number;
-            try {
-                const result = await api.videos.saveFrameAnnotations(projectName, globals.currentVideoId, frameNum, globals.annotationMap[i]);
-                savedCount += result.saved || globals.annotationMap[i].length;
-            }
-            catch (e) {
-                console.error(`Save error for frame ${frameNum}:`, e);
-                failedCount++;
-            }
-        }
-        const total = modifiedFrames.length;
-        if (failedCount > 0) {
-            showToast(`${savedCount} saved, ${failedCount} failed out of ${total} frames.`, 'warning');
-        }
-        else {
-            showToast(`Saved all ${total} modified frames.`, 'success');
-        }
-        updateMapAndTimeline(); // Refresh timeline
-        return { saved: savedCount, total };
-    }
-    async function saveAllFrames() {
-        if (!globals.currentVideoId || globals.frames.length === 0) {
-            showToast('No video or frames loaded.', 'warning');
-            return { saved: 0, total: 0 };
-        }
-        const totalFrames = globals.frames.length;
-        showToast(`Saving ${totalFrames} frames...`, 'info');
-        let savedCount = 0;
-        let failedCount = 0;
-        for (let i = 0; i < totalFrames; i++) {
-            const frameNum = globals.frames[i].frame_number;
-            const annotations = globals.annotationMap[i] || []; // Always send, even empty
-            try {
-                const result = await api.videos.saveFrameAnnotations(projectName, globals.currentVideoId, frameNum, annotations);
-                savedCount += result.saved || annotations.length;
-            }
-            catch (e) {
-                console.error(`Save error for frame ${frameNum}:`, e);
-                failedCount++;
-            }
-        }
-        if (failedCount > 0) {
-            showToast(`${savedCount} saved, ${failedCount} failed out of ${totalFrames} frames.`, 'warning');
-        }
-        else {
-            showToast(`Saved all ${totalFrames} frames.`, 'success');
-        }
-        updateMapAndTimeline(); // Refresh timeline
-        return { saved: savedCount, total: totalFrames };
-    }
-    async function reloadAnnotations() {
-        if (!globals.currentItem)
-            return;
-        const videoId = globals.currentItem.dataset.videoId;
-        if (!videoId) {
-            console.error('Missing video ID for reload');
-            return;
-        }
-        try {
-            const allAnnos = await api.videos.annotations(projectName, Number(videoId));
-            for (let i = 0; i < globals.frames.length; i++) {
-                const fn = globals.frames[i].frame_number;
-                const data = allAnnos[fn] || { annotations: [], preannotations: [] };
-                // Map annotations
-                const mappedAnnotations = mapFrameAnnotations(data.annotations, false, i);
-                // Map preannotations
-                const mappedPreannotations = mapFrameAnnotations(data.preannotations, true, i);
-                globals.annotationMap[i] = [...mappedAnnotations, ...mappedPreannotations];
-            }
-            globals.annotations = globals.annotationMap[globals.currentFrameIndex] || [];
-            drawImage();
-            drawTimeline();
-        }
-        catch (e) {
-            console.error("Error reloading annotations/preannotations:", e);
-        }
-    }
-    async function reloadFrames() {
-        if (!globals.currentItem)
-            return;
-        const videoId = globals.currentItem.dataset.videoId;
-        if (!videoId)
-            return;
-        const rawFrames = await api.videos.frames(projectName, Number(videoId));
-        const normalized = [];
-        for (const f of rawFrames) {
-            const ts = Number(f.timestamp);
-            if (Number.isFinite(ts) && ts >= 0 && ts <= globals.currentVideo.duration) {
-                normalized.push({ ...f, timestamp: ts });
-            }
-            else {
-                console.warn('Skipping invalid frame timestamp:', f);
-            }
-        }
-        globals.frames = normalized.sort((a, b) => a.frame_number - b.frame_number);
-        globals.annotationMap = Array.from({ length: globals.frames.length }, () => []);
-        globals.undoStack = Array.from({ length: globals.frames.length }, () => []);
-        resizeTimelineCanvas();
-        drawTimeline();
-    }
-    function handleVideoEnd() {
-        globals.isPlaying = false;
-        if (playPauseBtn)
-            playPauseBtn.innerHTML = '&#9654;';
-        if (globals.loop) {
-            globals.currentVideo.currentTime = 0;
-            globals.currentVideo.play();
-            globals.isPlaying = true;
-            if (playPauseBtn)
-                playPauseBtn.innerHTML = '&#9646;';
-            requestAnimationFrame(updateCanvas);
-        }
-    }
-    async function playFrame(frameNumOrIndex) {
-        if (!globals.currentVideo)
-            return;
-        let num = Number(frameNumOrIndex);
-        if (!Number.isFinite(num))
-            num = 0;
-        // Clamp to valid frame_number range
-        const maxFrame = globals.frames.length > 0 ? globals.frames[globals.frames.length - 1].frame_number : 0;
-        num = Math.max(0, Math.min(maxFrame, num));
-        const index = globals.frames.findIndex(f => f.frame_number === num);
-        if (index === -1)
-            return;
-        const ts = globals.frames[index].timestamp;
-        globals.currentFrameIndex = Math.max(0, Math.min(globals.frames.length - 1, index)); // Robust clamp
-        globals.annotations = globals.annotationMap[globals.currentFrameIndex] || [];
-        setSelectedAnnotation(null);
-        const needsSeek = Math.abs(globals.currentVideo.currentTime - ts) > 1e-3;
-        if (needsSeek) {
-            globals.currentVideo.currentTime = ts;
-            // Don't draw yet—let 'seeked' handler do it for correct video frame
-        }
-        else {
-            // No seek needed: draw immediately
-            drawImage();
-        }
-        updatePlayhead();
-        updateTimeDisplay();
-    }
-    function updateCanvas() {
-        if (globals.isPlaying) {
-            const t = globals.currentVideo.currentTime;
-            const frameNum = Math.round(t * globals.fps);
-            const index = globals.frames.findIndex(f => f.frame_number === frameNum);
-            if (index !== -1 && globals.currentFrameIndex !== index) {
-                globals.currentFrameIndex = index;
-                globals.annotations = globals.annotationMap[index] || [];
-                setSelectedAnnotation(null);
-            }
-            drawImage();
-            requestAnimationFrame(updateCanvas);
-        }
-    }
-    if (globals.currentVideo) {
-        globals.currentVideo.ontimeupdate = () => {
-            updatePlayhead();
-            updateTimeDisplay();
-        };
-    }
-    // Navigation button listeners
-    if (firstFrameBtn)
-        firstFrameBtn.addEventListener('click', () => { if (!globals.currentVideo)
-            return; goToFirstFrame(playFrame); });
-    if (lastFrameBtn)
-        lastFrameBtn.addEventListener('click', () => { if (!globals.currentVideo)
-            return; goToLastFrame(playFrame); });
-    if (prevFrameBtn)
-        prevFrameBtn.addEventListener('click', () => { if (!globals.currentVideo)
-            return; goToPrevFrame(playFrame); });
-    if (nextFrameBtn)
-        nextFrameBtn.addEventListener('click', () => { if (!globals.currentVideo)
-            return; goToNextFrame(playFrame); });
-    // Play/pause and Loop toggle
-    if (playPauseBtn) {
-        playPauseBtn.addEventListener('click', () => {
-            if (!globals.currentVideo)
-                return;
-            if (globals.currentVideo.paused) {
-                globals.currentVideo.play();
-                globals.isPlaying = true;
-                playPauseBtn.innerHTML = '&#9646;';
-                requestAnimationFrame(updateCanvas);
-            }
-            else {
-                globals.currentVideo.pause();
-                globals.isPlaying = false;
-                playPauseBtn.innerHTML = '&#9654;';
-                drawImage();
-            }
-        });
-    }
-    if (loopBtn) {
-        loopBtn.addEventListener('click', () => {
-            globals.loop = !globals.loop;
-            if (globals.loop) {
-                loopBtn.style.background = '#1e88e5';
-                loopBtn.style.color = '#fff';
-                loopBtn.style.borderColor = '#1565c0';
-            }
-            else {
-                loopBtn.style.background = '';
-                loopBtn.style.color = '';
-                loopBtn.style.borderColor = '';
-            }
-        });
-    }
-    /** What Ctrl+C took; Ctrl+V pastes a fresh copy of it each time. */
-    let copyBuffer = null;
-    document.addEventListener('keydown', (e) => {
-        if (isTypingTarget(e.target))
-            return; // don't intercept form fields
-        // Prevent spacebar scrolling only when not focused on form element
-        if (e.key === ' ') {
-            e.preventDefault();
-            resetView();
-            return;
-        }
-        if (e.key === 'Escape' && globals.currentAnnotation && globals.currentAnnotation.type === 'polygon') {
-            e.preventDefault();
-            closeCurrentPolygon();
-            return;
-        }
-        // Ctrl+C: copy selected annotation
-        if (e.ctrlKey && e.key && e.key.toLowerCase() === 'c' && globals.selectedAnnotation) {
-            e.preventDefault();
-            copyBuffer = structuredClone(globals.selectedAnnotation);
-        }
-        // Ctrl+V: paste annotation
-        if (e.ctrlKey && e.key && e.key.toLowerCase() === 'v' && copyBuffer) {
-            e.preventDefault();
-            globals.annotations.push(structuredClone(copyBuffer));
-            pushToUndoStack();
-            drawImage();
-            updateMapAndTimeline();
-        }
-        // Delete: delete selected annotation
-        if (e.key === 'Delete' && globals.selectedAnnotation) {
-            e.preventDefault();
-            const index = globals.annotations.indexOf(globals.selectedAnnotation);
-            if (index > -1) {
-                globals.annotations.splice(index, 1);
-                globals.selectedAnnotation = null;
-                pushToUndoStack();
-                drawImage();
-                updateMapAndTimeline();
-            }
-        }
-        // Ctrl+Z: undo
-        if (e.ctrlKey && e.key && e.key.toLowerCase() === 'z') {
-            e.preventDefault();
-            const frameStack = globals.undoStack[globals.currentFrameIndex];
-            if (Array.isArray(frameStack) && frameStack.length > 0) {
-                // pop previous state and set annotations to it
-                globals.annotations = frameStack.pop();
-                drawImage();
-                updateMapAndTimeline();
-            }
-        }
-        // Ctrl+S: save shortcut
-        if (e.ctrlKey && e.key && e.key.toLowerCase() === 's') {
-            e.preventDefault();
-            saveAllFrames();
-        }
-        // Left/Right arrow navigation
-        if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            if (prevFrameBtn)
-                prevFrameBtn.click();
-        }
-        else if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            if (nextFrameBtn)
-                nextFrameBtn.click();
-        }
-        // G: toggle grid
-        if (e.key && e.key.toLowerCase() === 'g') {
-            e.preventDefault();
-            setGridEnabled(!globals.gridEnabled);
-        }
+    return first;
+}
+function drawHandles(context, anno) {
+    const { x: vx, y: vy, zoom } = globals.viewport;
+    const points = anno.type === 'rect'
+        ? (() => {
+            const x = vx + (anno.x ?? 0) * zoom;
+            const y = vy + (anno.y ?? 0) * zoom;
+            const w = (anno.width ?? 0) * zoom;
+            const h = (anno.height ?? 0) * zoom;
+            return [{ x, y }, { x: x + w, y }, { x, y: y + h }, { x: x + w, y: y + h }];
+        })()
+        : (anno.points ?? []).map(p => toCanvasCoords(p.x, p.y, globals.viewport));
+    context.fillStyle = '#fff';
+    context.strokeStyle = '#2563eb';
+    context.lineWidth = 1.5;
+    points.forEach((p, i) => {
+        context.beginPath();
+        context.arc(p.x, p.y, preferences.handle_size + (i === globals.selectedPointIndex && anno.type === 'polygon' ? 2 : 0), 0, 2 * Math.PI);
+        context.fill();
+        context.stroke();
     });
-    if (videoItems && videoItems.length > 0) {
-        const firstItem = videoItems[0];
-        videoItems.forEach(i => i.classList.remove('selected'));
-        firstItem.classList.add('selected');
-        globals.currentItem = firstItem;
-        const firstVideoUrl = firstItem.dataset.url;
-        const firstVideoId = firstItem.dataset.videoId;
-        if (firstVideoUrl && firstVideoId) {
-            await loadVideo(firstVideoUrl, firstVideoId);
+}
+/** Keep the frame the video shows now, unless it is between two frames. */
+function captureFrame() {
+    if (!frameBufferCtx || video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)
+        return;
+    if (frameBuffer.width !== video.videoWidth || frameBuffer.height !== video.videoHeight) {
+        frameBuffer.width = video.videoWidth;
+        frameBuffer.height = video.videoHeight;
+    }
+    frameBufferCtx.drawImage(video, 0, 0);
+}
+function drawImage() {
+    if (!ctx)
+        return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!video.videoWidth)
+        return;
+    clampView();
+    const { x: vx, y: vy, zoom } = globals.viewport;
+    ctx.drawImage(frameBuffer, vx, vy, video.videoWidth * zoom, video.videoHeight * zoom);
+    if (globals.gridEnabled)
+        drawGrid(ctx);
+    // The project's layout with the person's display preferences on top;
+    // tracked and interpolated boxes are proposals, so they draw dashed.
+    const selected = globals.selectedAnnotation;
+    for (const a of globals.annotations) {
+        const style = getResolvedAnnotationStyle(a, {
+            selected: a === selected,
+            dimmed: preferences.dim_unselected && selected !== null && a !== selected,
+        });
+        ctx.save();
+        ctx.globalAlpha = style.alpha;
+        ctx.fillStyle = style.fillColor;
+        ctx.strokeStyle = style.strokeColor;
+        ctx.lineWidth = style.strokeWidth;
+        ctx.setLineDash(style.dash);
+        const filled = style.renderMode !== 'outline';
+        const outlined = style.renderMode !== 'fill';
+        let corner = null;
+        if (a.type === 'rect') {
+            corner = { x: vx + (a.x ?? 0) * zoom, y: vy + (a.y ?? 0) * zoom };
+            const w = (a.width ?? 0) * zoom;
+            const h = (a.height ?? 0) * zoom;
+            if (filled)
+                ctx.fillRect(corner.x, corner.y, w, h);
+            if (outlined)
+                ctx.strokeRect(corner.x, corner.y, w, h);
         }
-        else {
-            console.error('First video missing URL or ID:', { url: firstVideoUrl, id: firstVideoId });
+        else if (a.type === 'polygon' && a.points?.length) {
+            corner = tracePolygon(ctx, a.points);
+            ctx.closePath();
+            if (filled)
+                ctx.fill();
+            if (outlined)
+                ctx.stroke();
         }
+        ctx.restore();
+        if (corner && preferences.show_labels)
+            drawLabelTag(ctx, a, corner.x, corner.y);
+    }
+    const draft = globals.currentAnnotation;
+    if (draft?.type === 'polygon' && !draft.closed && draft.points?.length) {
+        const colour = globals.classColors[draft.label] || '#cccccc';
+        ctx.strokeStyle = colour;
+        ctx.fillStyle = colour;
+        ctx.lineWidth = 2;
+        tracePolygon(ctx, draft.points);
+        if (globals.previewPoint) {
+            const p = toCanvasCoords(globals.previewPoint.x, globals.previewPoint.y, globals.viewport);
+            ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+        drawHandles(ctx, draft);
+    }
+    if (selected)
+        drawHandles(ctx, selected);
+}
+setupAnnotationInteractions({ draw: drawImage, snapshot: pushToUndoStack, clampView, edited });
+onPreferencesChange(drawImage);
+new ResizeObserver(() => {
+    resizeCanvas();
+    resetView();
+    resizeTimelineCanvas();
+}).observe(stage);
+// Shift-drag pans; the interaction module leaves Shift alone for this.
+canvas.addEventListener('mousedown', e => {
+    pause();
+    if (!e.shiftKey)
+        return;
+    globals.isPanning = true;
+    globals.panStart = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('mousemove', e => {
+    if (!globals.isPanning || !globals.panStart)
+        return;
+    globals.viewport.x += e.clientX - globals.panStart.x;
+    globals.viewport.y += e.clientY - globals.panStart.y;
+    globals.panStart = { x: e.clientX, y: e.clientY };
+    drawImage();
+});
+window.addEventListener('mouseup', () => { globals.isPanning = false; });
+// ------------------------------------------------------------------- player
+function frameNumber(index) {
+    return globals.frames[index]?.frame_number ?? 0;
+}
+/** The frame a presentation time belongs to; a frame spans [n/fps, (n+1)/fps). */
+function indexAtTime(seconds) {
+    const index = indexOfFrame.get(Math.floor((seconds - startTime) * globals.fps + 1e-3));
+    return index ?? (seconds <= startTime ? 0 : globals.frames.length - 1);
+}
+function clockText(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    return `${String(minutes).padStart(2, '0')}:${(seconds - minutes * 60).toFixed(2).padStart(5, '0')}`;
+}
+function updateClock() {
+    if (document.activeElement !== frameInput)
+        frameInput.value = String(frameNumber(globals.currentFrameIndex));
+    const seconds = frameNumber(globals.currentFrameIndex) / globals.fps;
+    requireId('current-time').textContent = `${clockText(seconds)} / ${clockText(video.duration || 0)}`;
+}
+/** Make the frame at `index` the one being edited and shown in the controls. */
+function showFrame(index) {
+    if (index === globals.currentFrameIndex && globals.annotations === globals.annotationMap[index])
+        return;
+    globals.currentFrameIndex = index;
+    globals.annotations = globals.annotationMap[index] ?? [];
+    globals.annotationMap[index] = globals.annotations;
+    globals.selectedAnnotation = null;
+    globals.currentAnnotation = null;
+    updateClock();
+    updatePlayhead();
+}
+/** A seek asked for while another decodes: only the latest is kept. */
+let pendingSeek = null;
+/**
+ * One seek at a time, so a drag across the timeline shows frames as fast as
+ * they decode instead of restarting the decoder on every mouse move. `fast`
+ * lands on the nearest keyframe where the browser offers it (not Chromium).
+ */
+function seekVideo(time, fast) {
+    if (video.seeking) {
+        pendingSeek = { time, fast };
+    }
+    else if (!fast && video.currentTime === time) {
+        drawImage();
+    }
+    else if (fast && typeof video.fastSeek === 'function') {
+        video.fastSeek(time);
+    }
+    else {
+        video.currentTime = time;
+    }
+}
+video.addEventListener('seeked', () => {
+    captureFrame();
+    drawImage();
+    const next = pendingSeek;
+    pendingSeek = null;
+    if (next)
+        seekVideo(next.time, next.fast);
+});
+/**
+ * Go to a frame. The video seeks to the middle of the frame's interval, so
+ * the decoder lands on exactly that frame rather than on whichever side of a
+ * boundary rounding favours. The canvas keeps the previous frame until the
+ * new one has decoded.
+ */
+function seek(index, fast = false) {
+    if (!globals.frames.length)
+        return;
+    const target = Math.max(0, Math.min(globals.frames.length - 1, index));
+    showFrame(target);
+    const time = startTime + (frameNumber(target) + 0.5) / globals.fps;
+    seekVideo(Math.min(time, Math.max(0, (video.duration || time) - 1e-3)), fast);
+}
+/**
+ * Called for every frame the video presents. While playing, the presented
+ * frame decides which annotations show; while paused, seek() already chose
+ * the frame, and a late callback from an earlier seek must not overrule it.
+ */
+function onVideoFrame(_now, meta) {
+    video.requestVideoFrameCallback(onVideoFrame);
+    if (measureStart) {
+        measureStart(meta.mediaTime);
+        measureStart = null;
+        return;
+    }
+    if (!video.paused) {
+        const index = indexAtTime(meta.mediaTime);
+        const range = globals.selectedRange;
+        const looping = loopButton.getAttribute('aria-pressed') === 'true';
+        if (looping && range && (index > range.end || index < range.start))
+            seek(range.start);
+        else
+            showFrame(index);
+    }
+    captureFrame();
+    drawImage();
+}
+video.requestVideoFrameCallback(onVideoFrame);
+function play() {
+    if (globals.frames.length)
+        void video.play();
+}
+/** Stop on a whole frame, so the boxes shown are the ones for the picture shown. */
+function pause() {
+    if (video.paused)
+        return;
+    video.pause();
+    seek(globals.currentFrameIndex);
+}
+function setPlayingState() {
+    const playing = !video.paused;
+    playButton.setAttribute('aria-pressed', String(playing));
+    playButton.innerHTML = `<i class="fas fa-${playing ? 'pause' : 'play'}" aria-hidden="true"></i>`;
+}
+video.addEventListener('play', setPlayingState);
+video.addEventListener('pause', setPlayingState);
+function setLoop(on) {
+    loopButton.setAttribute('aria-pressed', String(on));
+    // The element loops the whole clip; a range loops in onVideoFrame.
+    video.loop = on;
+}
+function stepKeyframe(direction) {
+    for (let i = globals.currentFrameIndex + direction; i >= 0 && i < globals.frames.length; i += direction) {
+        if (isKeyframe(i)) {
+            seek(i);
+            return;
+        }
+    }
+    showToast(direction > 0 ? 'No keyframe after this frame.' : 'No keyframe before this frame.');
+}
+playButton.addEventListener('click', () => (video.paused ? play() : pause()));
+loopButton.addEventListener('click', () => setLoop(loopButton.getAttribute('aria-pressed') !== 'true'));
+requireId('first-frame').addEventListener('click', () => { pause(); seek(0); });
+requireId('last-frame').addEventListener('click', () => { pause(); seek(globals.frames.length - 1); });
+requireId('prev-frame').addEventListener('click', () => { pause(); seek(globals.currentFrameIndex - 1); });
+requireId('next-frame').addEventListener('click', () => { pause(); seek(globals.currentFrameIndex + 1); });
+requireId('prev-keyframe').addEventListener('click', () => { pause(); stepKeyframe(-1); });
+requireId('next-keyframe').addEventListener('click', () => { pause(); stepKeyframe(1); });
+const rate = requireId('playback-rate');
+rate.addEventListener('change', () => { video.playbackRate = Number(rate.value); });
+frameInput.addEventListener('change', () => {
+    pause();
+    const index = indexOfFrame.get(Number(frameInput.value));
+    if (index !== undefined)
+        seek(index);
+    else
+        updateClock();
+});
+frameInput.addEventListener('keydown', e => { if (e.key === 'Enter')
+    frameInput.blur(); });
+// -------------------------------------------------------------------- range
+function describeRange() {
+    const range = globals.selectedRange;
+    rangeLabel.textContent = range
+        ? `Frames ${frameNumber(range.start)}–${frameNumber(range.end)}`
+        : 'No range';
+    drawTimeline();
+}
+/** Start or end the range on the shown frame; the other end stays, or runs to the video's edge. */
+function markRange(edge) {
+    const here = globals.currentFrameIndex;
+    const range = globals.selectedRange;
+    globals.selectedRange = edge === 'start'
+        ? { start: here, end: Math.max(here, range?.end ?? globals.frames.length - 1) }
+        : { start: Math.min(here, range?.start ?? 0), end: here };
+    describeRange();
+}
+setupTimelineEventListeners({
+    seek: (index, scrubbing) => { pause(); seek(index, scrubbing); },
+    rangeChanged: describeRange,
+});
+requireId('mark-in').addEventListener('click', () => markRange('start'));
+requireId('mark-out').addEventListener('click', () => markRange('end'));
+requireId('clear-range').addEventListener('click', () => { globals.selectedRange = null; describeRange(); });
+requireId('tl-zoom-in').addEventListener('click', () => zoomTimeline(1.5));
+requireId('tl-zoom-out').addEventListener('click', () => zoomTimeline(1 / 1.5));
+async function removeInRange(predictions) {
+    const range = globals.selectedRange;
+    if (!range || globals.currentVideoId === null) {
+        showToast('Select a range on the timeline first: Shift-drag across it.', 'warning');
+        return;
+    }
+    const what = predictions ? 'tracked boxes and predictions' : 'annotations';
+    const span = `frames ${frameNumber(range.start)}–${frameNumber(range.end)}`;
+    if (!await confirmAction(`Delete every ${what} on ${span}?`))
+        return;
+    try {
+        await saveDirty();
+        await api.annotations.deleteRange(projectName, {
+            video_id: globals.currentVideoId,
+            start_frame: frameNumber(range.start),
+            end_frame: frameNumber(range.end),
+            predictions,
+        });
+        await reloadAnnotations();
+        showToast(`Deleted the ${what} on ${span}.`, 'success');
+    }
+    catch (e) {
+        showToast(`Could not delete: ${errorText(e)}`, 'error');
+    }
+}
+requireId('remove-segment-annotations').addEventListener('click', () => void removeInRange(false));
+requireId('remove-segment-preannotations').addEventListener('click', () => void removeInRange(true));
+// ---------------------------------------------------------- loading a video
+async function thumbnail(img) {
+    const probe = document.createElement('video');
+    probe.muted = true;
+    probe.preload = 'auto';
+    probe.src = img.dataset.videoUrl ?? '';
+    await new Promise((resolve, reject) => {
+        probe.addEventListener('loadeddata', () => resolve(), { once: true });
+        probe.addEventListener('error', () => reject(new Error('unreadable')), { once: true });
+    });
+    const shot = document.createElement('canvas');
+    shot.width = 128;
+    shot.height = Math.round((128 * probe.videoHeight) / Math.max(1, probe.videoWidth));
+    shot.getContext('2d')?.drawImage(probe, 0, 0, shot.width, shot.height);
+    img.src = shot.toDataURL('image/jpeg', 0.8);
+    probe.removeAttribute('src');
+}
+async function fetchAnnotations(videoId) {
+    const byFrame = await api.videos.annotations(projectName, videoId);
+    globals.annotationMap = globals.frames.map(({ frame_number }) => {
+        const data = byFrame[frame_number];
+        return data ? [...data.annotations, ...data.preannotations] : [];
+    });
+    globals.annotations = globals.annotationMap[globals.currentFrameIndex] ?? [];
+    globals.annotationMap[globals.currentFrameIndex] = globals.annotations;
+}
+async function reloadAnnotations() {
+    if (globals.currentVideoId === null)
+        return;
+    await fetchAnnotations(globals.currentVideoId);
+    globals.undoStack = globals.frames.map(() => []);
+    globals.dirty.clear();
+    globals.selectedAnnotation = null;
+    showSaveState();
+    drawImage();
+    drawTimeline();
+}
+async function loadVideo(item) {
+    await saveDirty();
+    pause();
+    videoItems.forEach(other => other.classList.toggle('selected', other === item));
+    globals.currentItem = item;
+    globals.currentVideoId = Number(item.dataset.videoId);
+    globals.fps = Number(item.dataset.fps) || 30;
+    requireId('video-name').textContent = item.dataset.filename ?? '';
+    const overlay = requireId('loading-overlay');
+    overlay.hidden = false;
+    try {
+        const loaded = new Promise((resolve, reject) => {
+            video.addEventListener('loadeddata', () => resolve(), { once: true });
+            video.addEventListener('error', () => reject(new Error(video.error?.message || 'the browser cannot play it')), { once: true });
+        });
+        // A freshly loaded video presents its first frame: its time is the offset.
+        const firstFrame = new Promise(resolve => {
+            measureStart = resolve;
+            setTimeout(() => resolve(0), 2000);
+        });
+        // A seek still waiting belongs to the previous video.
+        pendingSeek = null;
+        video.src = item.dataset.url ?? '';
+        video.load();
+        await loaded;
+        startTime = await firstFrame;
+        measureStart = null;
+        const frames = await api.videos.frames(projectName, globals.currentVideoId);
+        globals.frames = frames.sort((a, b) => a.frame_number - b.frame_number);
+        indexOfFrame = new Map(globals.frames.map((f, i) => [f.frame_number, i]));
+        requireId('frame-total').textContent = String(frameNumber(globals.frames.length - 1));
+        globals.currentFrameIndex = 0;
+        globals.selectedRange = null;
+        globals.timelineZoom = 1;
+        globals.timelineOffset = 0;
+        await reloadAnnotations();
+        resizeCanvas();
+        resetView();
+        resizeTimelineCanvas();
+        describeRange();
+        seek(0);
+        updateClock();
+        updatePlayhead();
+    }
+    catch (e) {
+        showToast(`Could not load the video: ${errorText(e)}`, 'error');
+    }
+    finally {
+        overlay.hidden = true;
+    }
+}
+function navigateVideo(direction) {
+    if (!videoItems.length || !globals.currentItem)
+        return;
+    const next = (videoItems.indexOf(globals.currentItem) + direction + videoItems.length) % videoItems.length;
+    void loadVideo(videoItems[next]);
+}
+videoItems.forEach(item => item.addEventListener('click', () => void loadVideo(item)));
+// ------------------------------------------------------------------- saving
+/**
+ * Save the frames edited since the last save. Sent as drafts, so the tracked
+ * boxes on those frames stay proposals; accepting them is its own action.
+ */
+async function saveDirty() {
+    if (!globals.dirty.size || globals.currentVideoId === null)
+        return;
+    const videoId = globals.currentVideoId;
+    const failed = [];
+    for (const index of [...globals.dirty]) {
+        try {
+            await api.videos.saveFrameAnnotations(projectName, videoId, frameNumber(index), globals.annotationMap[index] ?? [], true);
+            globals.dirty.delete(index);
+        }
+        catch {
+            failed.push(frameNumber(index));
+        }
+    }
+    showSaveState();
+    if (failed.length)
+        throw new Error(`frames ${failed.join(', ')} were not saved`);
+}
+async function save() {
+    const count = globals.dirty.size;
+    try {
+        await saveDirty();
+        showToast(count ? `Saved ${count} frame${count === 1 ? '' : 's'}.` : 'Nothing to save.', count ? 'success' : 'info');
+    }
+    catch (e) {
+        showToast(`Save failed: ${errorText(e)}`, 'error');
+    }
+}
+requireId('save-btn').addEventListener('click', () => void save());
+requireId('accept-btn').addEventListener('click', async () => {
+    if (globals.currentVideoId === null)
+        return;
+    try {
+        await saveDirty();
+        const { accepted } = await api.predictions.accept(projectName, {
+            min_confidence: 0, video_id: globals.currentVideoId,
+        });
+        await reloadAnnotations();
+        showToast(`Accepted ${accepted} tracked box${accepted === 1 ? '' : 'es'}.`, 'success');
+    }
+    catch (e) {
+        showToast(`Could not accept: ${errorText(e)}`, 'error');
     }
 });
+window.addEventListener('beforeunload', e => { if (globals.dirty.size)
+    e.preventDefault(); });
+// ----------------------------------------------------------------- tracking
+let method = null;
+let runningJob = null;
+const methodButtons = queryAll('.method-option');
+/** The range to track: the selection, or the whole video. */
+function trackingRange() {
+    return globals.selectedRange ?? { start: 0, end: globals.frames.length - 1 };
+}
+/** The keyframes in the range: what people drew, never earlier tracker output. */
+function trackingSeeds() {
+    const { start, end } = trackingRange();
+    const seeds = [];
+    for (let i = start; i <= end; i++) {
+        for (const a of globals.annotationMap[i] ?? []) {
+            if (a.isPreannotation)
+                continue;
+            let box = [a.x ?? 0, a.y ?? 0, a.width ?? 0, a.height ?? 0];
+            if (a.type === 'polygon' && a.points?.length) {
+                const xs = a.points.map(p => p.x);
+                const ys = a.points.map(p => p.y);
+                box = [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+            }
+            seeds.push({ label: a.label, bbox: box, keyframe_frame: frameNumber(i) });
+        }
+    }
+    return seeds;
+}
+function asMethod(value) {
+    return value === 'cv2' || value === 'interpolate' || value === 'sam2' ? value : null;
+}
+function selectMethod(next) {
+    method = next;
+    methodButtons.forEach(button => {
+        const on = button.dataset.method === next;
+        button.classList.toggle('selected', on);
+        button.setAttribute('aria-checked', String(on));
+    });
+    queryAll('.vv-options', trackerModal).forEach(panel => { panel.hidden = panel.dataset.for !== next; });
+    startTracking.disabled = next === null || runningJob !== null;
+}
+function fillSelect(select, values, label) {
+    select.replaceChildren(...values.map(value => new Option(label(value), value)));
+}
+async function openTracker() {
+    if (!globals.frames.length)
+        return;
+    pause();
+    await saveDirty().catch((e) => showToast(`Save failed: ${errorText(e)}`, 'error'));
+    trackingOptions ??= await api.videos.trackingOptions();
+    const { start, end } = trackingRange();
+    const keyframes = new Set(trackingSeeds().map(s => s.keyframe_frame)).size;
+    requireId('tracker-range').textContent =
+        `Frames ${frameNumber(start)}–${frameNumber(end)} · ${keyframes} keyframe${keyframes === 1 ? '' : 's'}`
+            + (globals.selectedRange ? '' : ' (no range selected: the whole video)')
+            + (keyframes ? '' : '. Draw a box on a frame in the range first: that frame becomes a keyframe.');
+    for (const button of methodButtons) {
+        const value = asMethod(button.dataset.method);
+        if (value === null)
+            continue;
+        const needs = value === 'interpolate' ? 2 : 1;
+        // Only SAM draws outlines, so a segmentation project tracks with it alone.
+        button.hidden = setupType === 'Video Segmentation' && value !== 'sam2';
+        button.disabled = !trackingOptions.methods.includes(value) || keyframes < needs;
+        button.title = !trackingOptions.methods.includes(value)
+            ? 'Not installed on this server'
+            : keyframes < needs ? `Needs ${needs} keyframe${needs === 1 ? '' : 's'} in the range` : '';
+    }
+    fillSelect(requireId('tracker-type'), trackingOptions.opencv_trackers, v => `${v.toUpperCase()}${TRACKER_NOTES[v] ? ` \u2014 ${TRACKER_NOTES[v]}` : ''}`);
+    fillSelect(requireId('sam-model'), trackingOptions.sam_models, v => v.replace('facebook/sam2.1-hiera-', 'SAM 2.1 ').replace('base-plus', 'base+'));
+    const firstUsable = methodButtons.find(b => !b.disabled && !b.hidden);
+    selectMethod(asMethod(firstUsable?.dataset.method));
+    requireId('tracker-progress').hidden = true;
+    openModal(trackerModal, true);
+}
+function showProgress(percent, text) {
+    requireId('tracker-progress').hidden = false;
+    requireId('tracker-bar').style.width = `${percent}%`;
+    requireId('tracker-status').textContent = text;
+}
+async function runTracking() {
+    if (!method || globals.currentVideoId === null)
+        return;
+    const { start, end } = trackingRange();
+    const body = {
+        method,
+        start_frame: frameNumber(start),
+        end_frame: frameNumber(end),
+        annotations: trackingSeeds(),
+        tracker_type: requireId('tracker-type').value || undefined,
+        use_keyframes: requireId('use-keyframes').checked,
+        output_type: setupType === 'Video Segmentation' ? 'mask' : 'bbox',
+        sam_model: requireId('sam-model').value || undefined,
+        device: requireId('sam-device').value,
+    };
+    startTracking.disabled = true;
+    closeTracking.textContent = 'Cancel';
+    showProgress(0, 'Starting…');
+    try {
+        const job = await api.videos.track(projectName, globals.currentVideoId, body);
+        runningJob = job.id;
+        const final = await waitForJob(job.id, status => {
+            showProgress(status.progress, status.detail ?? `${Math.round(status.progress)}%`);
+        }, 400);
+        if (final.state === 'completed') {
+            await reloadAnnotations();
+            const tracked = final.result?.frames;
+            const frames = typeof tracked === 'number' ? tracked : 0;
+            showToast(`Tracked ${frames} frame${frames === 1 ? '' : 's'}: dashed boxes are proposals until accepted.`, 'success');
+            openModal(trackerModal, false);
+        }
+        else if (final.state === 'cancelled') {
+            showToast('Tracking cancelled; nothing was stored.', 'info');
+            requireId('tracker-progress').hidden = true;
+        }
+        else {
+            showProgress(0, `Failed: ${final.detail ?? 'no detail'}`);
+        }
+    }
+    catch (e) {
+        showProgress(0, `Failed: ${errorText(e)}`);
+    }
+    finally {
+        runningJob = null;
+        closeTracking.textContent = 'Close';
+        startTracking.disabled = method === null;
+    }
+}
+methodButtons.forEach(button => button.addEventListener('click', () => {
+    if (runningJob === null)
+        selectMethod(asMethod(button.dataset.method));
+}));
+startTracking.addEventListener('click', () => void runTracking());
+closeTracking.addEventListener('click', () => {
+    if (runningJob !== null)
+        void api.jobs.cancel(runningJob);
+    else
+        openModal(trackerModal, false);
+});
+requireId('vf-tracker-btn').addEventListener('click', () => void openTracker());
+// ------------------------------------------------------------------- export
+const exportModal = requireId('export-modal');
+const exportStart = requireId('export-start');
+let exportFormat = null;
+queryAll('.format-option', exportModal).forEach(option => option.addEventListener('click', () => {
+    queryAll('.format-option', exportModal).forEach(other => other.classList.toggle('selected', other === option));
+    exportFormat = option.dataset.value ?? null;
+    exportStart.disabled = false;
+}));
+requireId('export-btn').addEventListener('click', () => {
+    const list = requireId('videos-checkboxes');
+    list.replaceChildren(...videoItems.map(item => {
+        const row = document.createElement('label');
+        row.className = 'vv-check';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = item.dataset.filename ?? '';
+        box.checked = true;
+        row.append(box, ` ${item.dataset.filename ?? ''}`);
+        return row;
+    }));
+    openModal(exportModal, true);
+});
+requireId('export-cancel').addEventListener('click', () => openModal(exportModal, false));
+exportStart.addEventListener('click', async () => {
+    const videos = queryAll('#videos-checkboxes input:checked').map(input => input.value);
+    if (!exportFormat || !videos.length) {
+        showToast('Pick a format and at least one video.', 'warning');
+        return;
+    }
+    try {
+        await saveDirty();
+        const response = await api.projects.exportDataset(projectName, {
+            format: exportFormat,
+            videos,
+            extract_frames: requireId('extract-frames').checked,
+        });
+        await downloadResponse(response, `${projectName}_${exportFormat}.zip`);
+        openModal(exportModal, false);
+        showToast('Export ready.', 'success');
+    }
+    catch (e) {
+        showToast(`Export failed: ${errorText(e)}`, 'error');
+    }
+});
+// ----------------------------------------------------------------- toolbar
+byId('rect-mode')?.addEventListener('click', () => setMode('rect'));
+byId('polygon-mode')?.addEventListener('click', () => setMode('polygon'));
+byId('select-mode')?.addEventListener('click', () => setMode('select'));
+requireId('undo-btn').addEventListener('click', undo);
+requireId('delete-btn').addEventListener('click', deleteSelected);
+requireId('duplicate-btn').addEventListener('click', () => {
+    if (globals.selectedAnnotation)
+        addCopy(globals.selectedAnnotation);
+});
+requireId('grid-btn').addEventListener('click', () => setGridEnabled(!globals.gridEnabled));
+requireId('reset-view').addEventListener('click', resetView);
+requireId('zoom-in-btn').addEventListener('click', () => zoomBy(1.2));
+requireId('zoom-out-btn').addEventListener('click', () => zoomBy(1 / 1.2));
+requireId('prev-video-btn').addEventListener('click', () => navigateVideo(-1));
+requireId('next-video-btn').addEventListener('click', () => navigateVideo(1));
+setMode(setupType === 'Video Segmentation' ? 'polygon' : 'rect');
+// ---------------------------------------------------------------- keyboard
+document.addEventListener('keydown', e => {
+    if (isTypingTarget(e.target) || trackerModal.classList.contains('is-open'))
+        return;
+    const key = e.key.toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+    const step = (action) => { e.preventDefault(); action(); };
+    if (ctrl) {
+        if (key === 's')
+            step(() => void save());
+        else if (key === 'z')
+            step(undo);
+        else if (key === 'c' && globals.selectedAnnotation)
+            step(() => { copyBuffer = deepCopy(globals.selectedAnnotation); });
+        else if (key === 'v' && copyBuffer)
+            step(() => { if (copyBuffer)
+                addCopy(copyBuffer); });
+        return;
+    }
+    switch (e.key) {
+        case ' ':
+            step(() => (video.paused ? play() : pause()));
+            return;
+        case 'ArrowLeft':
+            step(() => { pause(); if (e.shiftKey)
+                stepKeyframe(-1);
+            else
+                seek(globals.currentFrameIndex - 1); });
+            return;
+        case 'ArrowRight':
+            step(() => { pause(); if (e.shiftKey)
+                stepKeyframe(1);
+            else
+                seek(globals.currentFrameIndex + 1); });
+            return;
+        case 'Home':
+            step(() => { pause(); seek(0); });
+            return;
+        case 'End':
+            step(() => { pause(); seek(globals.frames.length - 1); });
+            return;
+        case 'Delete':
+        case 'Backspace':
+            if (globals.selectedAnnotation)
+                step(deleteSelected);
+            return;
+        case 'Escape':
+            if (globals.currentAnnotation?.type === 'polygon')
+                step(closeCurrentPolygon);
+            else if (globals.selectedAnnotation)
+                step(() => { globals.selectedAnnotation = null; drawImage(); });
+            else if (globals.selectedRange)
+                step(() => { globals.selectedRange = null; describeRange(); });
+            return;
+        case '+':
+        case '=':
+            step(() => zoomTimeline(1.5));
+            return;
+        case '-':
+            step(() => zoomTimeline(1 / 1.5));
+            return;
+    }
+    if (/^[1-9]$/.test(e.key)) {
+        const tag = classCells[Number(e.key) - 1];
+        if (tag)
+            step(() => selectClass(tag.classList.contains('selected') ? null : tag));
+        return;
+    }
+    const actions = {
+        i: () => markRange('start'),
+        o: () => markRange('end'),
+        t: () => void openTracker(),
+        l: () => loopButton.click(),
+        f: resetView,
+        g: () => setGridEnabled(!globals.gridEnabled),
+        r: () => byId('rect-mode')?.click(),
+        p: () => byId('polygon-mode')?.click(),
+        s: () => setMode('select'),
+    };
+    if (actions[key] && !e.altKey)
+        step(actions[key]);
+});
+// ------------------------------------------------------------------- start
+describeRange();
+for (const item of videoItems) {
+    const img = item.querySelector('img');
+    if (img)
+        thumbnail(img).catch(() => img.removeAttribute('src'));
+}
+if (videoItems.length)
+    void loadVideo(videoItems[0]);
 //# sourceMappingURL=main_video.js.map

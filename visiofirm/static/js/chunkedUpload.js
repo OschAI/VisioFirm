@@ -1,84 +1,121 @@
 import { api } from './api.js';
 /**
- * Resumable uploads.
+ * Uploads of any size, from one video to thousands of photos.
  *
- * Large videos cannot be sent in one request, so files go up as chunks and the
- * server assembles them. The upload id is minted server-side; each file gets a
- * deterministic id derived from its identity, which is what makes resuming
- * work -- the previous version generated a fresh random id per attempt, so the
- * "resume from chunk N" lookup always answered zero and every retry re-sent
- * the whole file.
+ * One request per file is slow for a folder of photos and, behind a proxy,
+ * fragile, so small files travel together in batches of a few megabytes.
+ * A file too big for a batch is sent as chunks the server reassembles, which
+ * keeps every request under a proxy's body limit. A few requests are in flight
+ * at once, each is retried with backoff, and a batch that still fails is
+ * handed back so the caller can offer to send it again.
  */
+const BATCH_BYTES = 8 * 1024 * 1024;
+const BATCH_FILES = 50;
 const CHUNK_BYTES = 8 * 1024 * 1024;
-const MAX_CONCURRENT_CHUNKS = 4;
+const CONCURRENCY = 3;
 const MAX_ATTEMPTS = 4;
 const BACKOFF_MS = 500;
-/** Stable across attempts and page reloads, and valid for the server's id rules. */
+/** Stable across attempts, and valid for the server's id rules. */
 function fileIdFor(file) {
     return `${file.name}-${file.size}-${file.lastModified}`
         .replace(/[^A-Za-z0-9_-]/g, '_')
         .slice(-64);
 }
-async function withRetry(task, describe) {
-    let lastError;
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+async function withRetry(task, signal) {
+    for (let attempt = 1;; attempt++) {
+        signal.throwIfAborted();
         try {
             return await task();
         }
         catch (error) {
-            lastError = error;
-            if (attempt < MAX_ATTEMPTS - 1) {
-                await new Promise((resolve) => setTimeout(resolve, BACKOFF_MS * 2 ** attempt));
+            if (signal.aborted || attempt === MAX_ATTEMPTS)
+                throw error;
+            await new Promise((resolve) => setTimeout(resolve, BACKOFF_MS * 2 ** (attempt - 1)));
+        }
+    }
+}
+/** Run tasks with at most `limit` in flight. */
+async function runPool(tasks, limit) {
+    let next = 0;
+    const worker = async () => {
+        while (next < tasks.length)
+            await tasks[next++]();
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+}
+/** Small files grouped into batches; a large file on its own. */
+function plan(files) {
+    const batches = [];
+    let current = [];
+    let bytes = 0;
+    for (const file of files) {
+        if (file.size > BATCH_BYTES) {
+            batches.push([file]);
+            continue;
+        }
+        if (current.length && (bytes + file.size > BATCH_BYTES || current.length === BATCH_FILES)) {
+            batches.push(current);
+            current = [];
+            bytes = 0;
+        }
+        current.push(file);
+        bytes += file.size;
+    }
+    if (current.length)
+        batches.push(current);
+    return batches;
+}
+async function sendInChunks(uploadId, file, signal, onBytes) {
+    const fileId = fileIdFor(file);
+    const totalChunks = Math.ceil(file.size / CHUNK_BYTES);
+    const chunks = Array.from({ length: totalChunks }, (_, index) => async () => {
+        const blob = file.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES);
+        await withRetry(() => api.uploads.putChunk(uploadId, { fileId, chunkIndex: index, blob, filename: file.name }, signal), signal);
+        onBytes(blob.size);
+    });
+    await runPool(chunks, CONCURRENCY);
+    await withRetry(() => api.uploads.assemble(uploadId, { fileId, filename: file.name, totalChunks }, signal), signal);
+}
+/** Upload every file; resolves once each has been stored, rejected or given up on. */
+export async function uploadFiles(files, options) {
+    const { signal, onProgress } = options;
+    const uploadId = options.uploadId ?? (await api.uploads.create()).upload_id;
+    const outcome = { uploadId, stored: 0, rejected: [], failed: [] };
+    const progress = {
+        filesDone: 0,
+        filesTotal: files.length,
+        bytesDone: 0,
+        bytesTotal: files.reduce((sum, file) => sum + file.size, 0),
+    };
+    onProgress(progress);
+    const tasks = plan(files).map((batch) => async () => {
+        const size = batch.reduce((sum, file) => sum + file.size, 0);
+        let sent = 0;
+        try {
+            if (batch.length === 1 && batch[0].size > BATCH_BYTES) {
+                await sendInChunks(uploadId, batch[0], signal, (bytes) => {
+                    sent += bytes;
+                    progress.bytesDone += bytes;
+                    onProgress(progress);
+                });
+                outcome.stored += 1;
+            }
+            else {
+                const result = await withRetry(() => api.uploads.batch(uploadId, batch, signal), signal);
+                outcome.stored += result.stored.length;
+                outcome.rejected.push(...result.rejected);
             }
         }
-    }
-    const reason = lastError instanceof Error ? lastError.message : String(lastError);
-    throw new Error(`${describe} failed after ${MAX_ATTEMPTS} attempts: ${reason}`);
-}
-/**
- * Upload every file and return the upload id to create or extend a project with.
- * `onProgress` receives a Map of filename to {uploaded, total}.
- */
-export async function uploadFiles(files, onProgress = () => { }) {
-    const { upload_id: uploadId } = await api.uploads.create();
-    const progress = new Map(files.map((file) => [file.name, { uploaded: 0, total: file.size }]));
-    for (const file of files) {
-        if (file.size === 0)
-            continue;
-        const fileId = fileIdFor(file);
-        const totalChunks = Math.ceil(file.size / CHUNK_BYTES);
-        const fileProgress = progress.get(file.name);
-        // Chunks already on the server from an interrupted attempt.
-        let alreadySent = 0;
-        try {
-            const status = await api.uploads.status(uploadId);
-            alreadySent = Math.min(status.pending_chunks?.[fileId] ?? 0, totalChunks);
+        catch (error) {
+            if (signal.aborted)
+                throw error;
+            outcome.failed.push(...batch);
         }
-        catch {
-            // A fresh upload has no status yet; start from the beginning.
-        }
-        if (alreadySent) {
-            fileProgress.uploaded = Math.min(alreadySent * CHUNK_BYTES, file.size);
-            onProgress(progress);
-        }
-        const pending = [];
-        for (let index = alreadySent; index < totalChunks; index++) {
-            const start = index * CHUNK_BYTES;
-            const end = Math.min(start + CHUNK_BYTES, file.size);
-            pending.push(async () => {
-                await withRetry(() => api.uploads.putChunk(uploadId, {
-                    fileId, chunkIndex: index,
-                    blob: file.slice(start, end), filename: file.name,
-                }), `Chunk ${index} of ${file.name}`);
-                fileProgress.uploaded += end - start;
-                onProgress(progress);
-            });
-        }
-        for (let i = 0; i < pending.length; i += MAX_CONCURRENT_CHUNKS) {
-            await Promise.all(pending.slice(i, i + MAX_CONCURRENT_CHUNKS).map((task) => task()));
-        }
-        await withRetry(() => api.uploads.assemble(uploadId, { fileId, filename: file.name, totalChunks }), `Assembling ${file.name}`);
-    }
-    return uploadId;
+        progress.bytesDone += size - sent;
+        progress.filesDone += batch.length;
+        onProgress(progress);
+    });
+    await runPool(tasks, CONCURRENCY);
+    return outcome;
 }
 //# sourceMappingURL=chunkedUpload.js.map

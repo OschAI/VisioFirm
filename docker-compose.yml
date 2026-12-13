@@ -33,6 +33,8 @@ services:
       - VISIOFIRM_MEDIA_ACCEL_PREFIX
       # Turn on behind TLS so session cookies carry the Secure flag.
       - VISIOFIRM_SECURE_COOKIES=${VISIOFIRM_SECURE_COOKIES:-false}
+      # Proxies whose X-Forwarded-For uvicorn believes; see docs/deployment/nginx.md.
+      - FORWARDED_ALLOW_IPS
       - VISIOFIRM_DEVICE=${VISIOFIRM_DEVICE:-auto}
       - VISIOFIRM_JOB_BACKEND=${VISIOFIRM_JOB_BACKEND:-inprocess}
       - VISIOFIRM_REDIS_URL=redis://redis:6379/0

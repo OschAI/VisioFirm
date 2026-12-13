@@ -271,3 +271,24 @@ def test_stale_claims_are_requeued(queue):
     assert queue.requeue_stale() == 1
     assert queue._redis.llen("visiofirm:queue") == 1
     assert queue.get(job.id).state is JobState.PENDING
+
+
+def test_job_router_sends_work_to_pools_and_urgent_work_first(queue, monkeypatch):
+    """The plugin router picks a pool and priority; a worker only sees its pool."""
+    from visiofirm.plugins import registry
+    from visiofirm.services.queue import queue_key
+
+    routes = {"slow-a": ("gpu", 0), "slow-b": ("gpu", 0), "urgent": ("gpu", 10)}
+    monkeypatch.setattr(registry, "job_router", lambda kind, payload: routes[payload["name"]])
+    for name in ("slow-a", "slow-b", "urgent"):
+        queue.submit("echo", f"route-{name}", payload={"name": name})
+    assert queue._redis.llen(queue_key("gpu")) == 3
+    assert queue._redis.llen(queue_key()) == 0
+    assert queue.claim(timeout=1, pool="default") is None  # a default worker sees nothing
+    first = queue.claim(timeout=1, pool="gpu")
+    second = queue.claim(timeout=1, pool="gpu")
+    assert first.key == "route-urgent" and second.key == "route-slow-a"
+
+    monkeypatch.setattr(registry, "job_router", lambda kind, payload: 1 / 0)  # broken router
+    queue.submit("echo", "route-fallback", payload={"name": "x"})
+    assert queue._redis.llen(queue_key()) == 1

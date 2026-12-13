@@ -24,6 +24,7 @@ import hashlib
 import json
 import shutil
 import sys
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,6 +44,17 @@ SUBJECTS = ("cat", "dog", "bird", "horse", "sheep", "cow", "elephant", "zebra", 
 PROMINENT = 0.015
 
 VIDEO_CLASSES = ["car", "person", "truck"]
+
+# The grid and Codex chapters pre-annotate a whole project from nothing: street
+# scenes the hand-labelling chapters do not use, left unlabelled.
+SURVEY_CLASSES = ["car", "person", "bus"]
+SURVEY_SIZE = 12
+
+# The assistant chapters: a zip whose COCO file labels all but the last few images,
+# so the class balance has something to say and something is left to pre-annotate.
+CHAT_SIZE = 16
+CHAT_LABELLED = 12
+SAMPLES = Path(__file__).parent / "samples"
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +151,14 @@ def upload(client: httpx.Client, files: list[Path]) -> str:
     return upload_id
 
 
-def create(client: httpx.Client, name: str, setup_type: str, classes: list[str], files: list[Path]) -> None:
+def create(
+    client: httpx.Client,
+    name: str,
+    setup_type: str,
+    classes: list[str],
+    files: list[Path],
+    org: str | None = None,
+) -> None:
     response = client.post(
         "/projects",
         json={
@@ -148,6 +167,7 @@ def create(client: httpx.Client, name: str, setup_type: str, classes: list[str],
             "setup_type": setup_type,
             "classes": classes,
             "upload_id": upload(client, files),
+            "org": org,
         },
     )
     body = response.json()
@@ -155,6 +175,55 @@ def create(client: httpx.Client, name: str, setup_type: str, classes: list[str],
         f"  {response.status_code}  {name:16} {setup_type:18} "
         f"{body.get('image_count', body.get('video_count', 0))} files"
     )
+
+
+def survey(root: Path, used: set[str]) -> list[Path]:
+    """Unused scenes with a vehicle in them first, then small crowds.
+
+    Every object counts here, however small: the detector finds them, which
+    is what the grid chapter shows.
+    """
+    vehicles: list[Path] = []
+    crowds: list[Path] = []
+    for split in ("val2017", "train2017"):
+        document = json.loads((root / "annotations" / f"instances_{split}.json").read_text())
+        names = {c["id"]: c["name"] for c in document["categories"]}
+        files = {i["id"]: i["file_name"] for i in document["images"]}
+        labels: dict[str, list[str]] = collections.defaultdict(list)
+        for annotation in document["annotations"]:
+            labels[files[annotation["image_id"]]].append(names[annotation["category_id"]])
+        for name, found in sorted(labels.items()):
+            path = root / split / name
+            if name in used or not path.exists():
+                continue
+            if {"car", "bus", "truck"} & set(found):
+                vehicles.append(path)
+            elif found.count("person") >= 2:
+                crowds.append(path)
+    return (vehicles + crowds)[:SURVEY_SIZE]
+
+
+def ground_truth(root: Path, paths: list[Path]) -> dict:
+    """A COCO file holding the ground truth of ``paths`` and nothing else."""
+    wanted = {path.name for path in paths}
+    found: dict = {"images": [], "annotations": [], "categories": []}
+    for split in sorted({path.parent.name for path in paths}):
+        document = json.loads((root / "annotations" / f"instances_{split}.json").read_text())
+        ids = {i["id"] for i in document["images"] if i["file_name"] in wanted}
+        found["images"] += [i for i in document["images"] if i["id"] in ids]
+        found["annotations"] += [
+            a for a in document["annotations"] if a["image_id"] in ids and not a["iscrowd"]
+        ]
+        found["categories"] = document["categories"]
+    return found
+
+
+def chat_zip(root: Path, images: list[Path], target: Path) -> None:
+    """What the chat chapter drops on the assistant: images, and a COCO file for most of them."""
+    with zipfile.ZipFile(target, "w") as archive:
+        for path in images:
+            archive.write(path, f"street/{path.name}")
+        archive.writestr("street/annotations.json", json.dumps(ground_truth(root, images[:CHAT_LABELLED])))
 
 
 def whole_vehicle(path: Path, found: list[Target]) -> float:
@@ -199,6 +268,23 @@ def main() -> int:
     depth = sorted(street, key=lambda path: -whole_vehicle(path, street[path]))[:3]
     create(client, "Street Depth", "3D Bounding Box", ["car", "person", "bus"], depth)
     create(client, "Traffic Clip", "Video Detection", VIDEO_CLASSES, [root / "video.mp4"])
+    used = {path.name for path in (*street, *pets)}
+    city = survey(root, used)
+    create(client, "City Survey", "Bounding Box", SURVEY_CLASSES, city)
+    # The project-settings chapter archives, transfers and deletes this one.
+    # Visibility and transfer need an organisation, so it lives in one.
+    org = client.post("/orgs", json={"name": "Field Team"}).json()["slug"]
+    create(client, "Pilot Run", "Bounding Box", ["car", "person"], list(street)[:3], org=org)
+
+    # The types the assistant chapters work on that no earlier chapter opens.
+    # One kind of animal per picture, however many of them: a classification label fits it.
+    animals = choose(root, SUBJECTS, limit=60, minimum=1)
+    single = {path: found[0].label for path, found in animals.items() if len({t.label for t in found}) == 1}
+    create(client, "Animal Photos", "Classification", sorted(set(single.values())), list(single))
+    create(client, "Harbour", "Oriented Bounding Box", ["boat", "car"], sorted(SAMPLES.glob("aerial_*.jpg")))
+    create(client, "Traffic Masks", "Video Segmentation", ["car"], [root / "video.mp4"])
+    # Street scenes with vehicles, as the zip's name promises; the same pictures as two other projects.
+    chat_zip(root, [*street, *city][:CHAT_SIZE], manifest.parent / "street-cars.zip")
 
     targets = {
         path.name: [
@@ -223,6 +309,9 @@ def main() -> int:
                 "street": [p.name for p in street],
                 "pets": [p.name for p in pets],
                 "depth": [p.name for p in depth],
+                # Vehicles first: survey() puts the scenes holding one at the front.
+                "survey": [p.name for p in city],
+                "chat_zip": str(manifest.parent / "street-cars.zip"),
                 "targets": targets,
             },
             indent=2,

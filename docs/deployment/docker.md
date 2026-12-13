@@ -7,7 +7,7 @@ One `Dockerfile`, two runtime targets, three compose arrangements.
 | Target | Build | Carries | For |
 |---|---|---|---|
 | `platform` (default) | `docker build -t visiofirm:platform .` | the package plus the `queue` and `postgres` extras | the API, the UI and storage |
-| `inference` | `docker build --target inference -t visiofirm:inference .` | the same, plus the `inference` extra: torch, torchvision, ultralytics, transformers | `visiofirm worker`, or an all-in-one server that also runs models |
+| `inference` | `docker build --target inference -t visiofirm:inference .` | the same, plus the `inference` extra: torch, torchvision, transformers. Add the YOLO models with `--build-arg EXTRAS=inference,ultralytics,queue,postgres` | `visiofirm worker`, or an all-in-one server that also runs models |
 
 For CUDA, build the inference target against the matching torch index:
 

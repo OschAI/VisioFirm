@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}{{ settings.name }} settings{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/settings.css">
+{% set owner = settings.role == 'owner' %}
+{% set writer = settings.role in ('owner', 'editor') and not settings.archived %}
+<div class="vf-settings-layout">
+    <nav class="vf-settings-nav" aria-label="Project settings">
+        <p class="vf-settings-nav__title" title="{{ settings.name }}">{{ settings.name }}</p>
+        <a href="#general"><i class="fa-solid fa-circle-info"></i> General</a>
+        <a href="#classes"><i class="fa-solid fa-tags"></i> Classes</a>
+        <a href="#layout"><i class="fa-solid fa-palette"></i> Annotation layout</a>
+        <a href="#preannotation"><i class="fa-solid fa-wand-magic-sparkles"></i> Pre-annotation</a>
+        <a href="#danger" class="vf-settings-nav__danger"><i class="fa-solid fa-triangle-exclamation"></i> Danger zone</a>
+        <hr>
+        <a href="/annotation/{{ settings.project }}"><i class="fa-solid fa-pen-ruler"></i> Open the editor</a>
+        <a href="/settings/preferences"><i class="fa-solid fa-sliders"></i> Your display settings</a>
+    </nav>
+
+    <div class="vf-settings">
+        <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ settings.project }}">{{ settings.name }}</a> / Settings</p>
+        <h1>Project settings</h1>
+        <p class="vf-muted">{{ settings.setup_type }} &middot; in <strong>{{ settings.org_name }}</strong> &middot;
+            you are {{ 'an' if settings.role == 'owner' or settings.role == 'editor' else 'a' }} {{ settings.role }}.</p>
+
+        {% if settings.archived %}
+        <div class="vf-flash vf-flash-note vf-archived-banner"><i class="fa-solid fa-box-archive"></i>
+            This project is archived: it is read-only. Unarchive it in the Danger zone to change it.</div>
+        {% endif %}
+
+        <fieldset class="vf-settings-fields" {% if not writer %}disabled{% endif %}>
+        <section class="vf-card" id="general" aria-labelledby="general-title">
+            <h2 id="general-title"><i class="fa-solid fa-circle-info"></i> General</h2>
+            <form id="general-form" class="vf-form vf-form--plain">
+                <label>Name <input name="name" class="vf-input" required maxlength="255" value="{{ settings.name }}"></label>
+                <p class="vf-hint">Shown on the dashboard. The address, <code>{{ settings.project }}</code>, stays the same.</p>
+                <label>Description <textarea name="description" class="vf-input" rows="2" maxlength="10000">{{ settings.description }}</textarea></label>
+                <label>Labelling guide
+                    <textarea name="labeling_guide" class="vf-input vf-mono" rows="6" maxlength="200000"
+                              placeholder="What each class means, edge cases, what to skip. Annotators and agents read it.">{{ settings.labeling_guide }}</textarea></label>
+                <div class="vf-form-actions">
+                    <button type="submit" class="vf-btn vf-btn--primary">Save</button>
+                    <span id="general-feedback" class="vf-muted" aria-live="polite"></span>
+                </div>
+            </form>
+        </section>
+
+        <section class="vf-card" id="classes" aria-labelledby="classes-title">
+            <h2 id="classes-title"><i class="fa-solid fa-tags"></i> Classes</h2>
+            <p class="vf-muted">The order numbers a YOLO export and the 1&ndash;9 shortcuts. Renaming, merging and deleting
+                change every annotation that uses the class.</p>
+            <ol id="class-list" class="vf-class-list"></ol>
+            <form id="class-add" class="vf-inline">
+                <input name="classes" class="vf-input" placeholder="New classes, comma separated" aria-label="New classes" required>
+                <button type="submit" class="vf-btn">Add</button>
+            </form>
+            <div id="classes-feedback" aria-live="polite"></div>
+        </section>
+
+        <section class="vf-card" id="layout" aria-labelledby="layout-title">
+            <h2 id="layout-title"><i class="fa-solid fa-palette"></i> Annotation layout</h2>
+            <p class="vf-muted">How everyone sees this project's classes. Each person's
+                <a href="/settings/preferences">display settings</a> then fade or thicken it for themselves only.</p>
+            <div id="layout-defaults" class="vf-layout-defaults"></div>
+            <div class="vf-table-wrap">
+                <table class="vf-table">
+                    <thead><tr><th>Class</th><th>Colour</th><th>Line width</th><th>Fill opacity</th><th>Draw</th><th></th></tr></thead>
+                    <tbody id="layout-classes"></tbody>
+                </table>
+            </div>
+            <div class="vf-form-actions">
+                <button type="button" id="layout-save" class="vf-btn vf-btn--primary">Save layout</button>
+                <span id="layout-feedback" class="vf-muted" aria-live="polite"></span>
+            </div>
+        </section>
+
+        <section class="vf-card" id="preannotation" aria-labelledby="preannotation-title">
+            <h2 id="preannotation-title"><i class="fa-solid fa-wand-magic-sparkles"></i> Pre-annotation</h2>
+            <p class="vf-muted">Where the pre-annotation dialog and the editor's prediction filter start for this project.</p>
+            <form id="preannotation-form" class="vf-form vf-form--plain">
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Detection threshold</span>
+                        <span class="vf-pref__hint">Models keep boxes at least this confident.</span></div>
+                    <span class="vf-pref__range"><input type="range" name="box_threshold" min="0.05" max="0.95" step="0.05" value="{{ settings.preannotation.box_threshold }}" aria-label="Detection threshold"><output></output></span>
+                </div>
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Review from</span>
+                        <span class="vf-pref__hint">The editor hides predictions below this confidence until you lower it.</span></div>
+                    <span class="vf-pref__range"><input type="range" name="review_threshold" min="0" max="1" step="0.05" value="{{ settings.preannotation.review_threshold }}" aria-label="Review from"><output></output></span>
+                </div>
+                <div class="vf-form-actions">
+                    <button type="submit" class="vf-btn vf-btn--primary">Save</button>
+                    <span id="preannotation-feedback" class="vf-muted" aria-live="polite"></span>
+                </div>
+            </form>
+        </section>
+        </fieldset>
+
+        <section class="vf-danger" id="danger" aria-labelledby="danger-title">
+            <h2 id="danger-title">Danger zone</h2>
+            {% if not owner %}<p class="vf-muted">Only an owner of {{ settings.org_name }} can do these.</p>{% endif %}
+            <div class="vf-danger__box">
+                <div class="vf-danger__row">
+                    <div>
+                        <strong>Change visibility</strong>
+                        <p id="visibility-text">
+                        {% if settings.personal %}In your personal workspace, so only you see it either way.
+                        {% elif settings.visibility == 'private' %}Private: only the person who created it and the owners of {{ settings.org_name }} see it.
+                        {% else %}Every member of {{ settings.org_name }} sees it, with their role.{% endif %}</p>
+                    </div>
+                    <button type="button" class="vf-btn vf-btn--danger" data-action="visibility" {% if not owner or settings.personal %}disabled{% endif %}>
+                        {{ 'Make visible to the organisation' if settings.visibility == 'private' else 'Make private' }}</button>
+                </div>
+                <div class="vf-danger__row">
+                    <div>
+                        <strong>Transfer ownership</strong>
+                        <p>Move it to an organisation you own, or to another person's workspace. Its members change with it.</p>
+                    </div>
+                    <button type="button" class="vf-btn vf-btn--danger" data-action="transfer" {% if not owner %}disabled{% endif %}>Transfer</button>
+                </div>
+                <div class="vf-danger__row">
+                    <div>
+                        <strong>{{ 'Unarchive this project' if settings.archived else 'Archive this project' }}</strong>
+                        <p>{% if settings.archived %}Make it writable again and show it on the dashboard.
+                        {% else %}Make it read-only and hide it from the dashboard. Nothing is deleted; you can unarchive it.{% endif %}</p>
+                    </div>
+                    <button type="button" class="vf-btn vf-btn--danger" data-action="{{ 'unarchive' if settings.archived else 'archive' }}" {% if not owner %}disabled{% endif %}>
+                        {{ 'Unarchive' if settings.archived else 'Archive' }}</button>
+                </div>
+                <div class="vf-danger__row">
+                    <div>
+                        <strong>Delete this project</strong>
+                        <p>Its images, videos, annotations and history are removed for everyone. This cannot be undone.</p>
+                    </div>
+                    <button type="button" class="vf-btn vf-btn--danger-solid" data-action="delete" {% if not owner %}disabled{% endif %}>Delete</button>
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
+<dialog id="danger-dialog" class="vf-dialog vf-danger-dialog">
+    <form method="dialog" id="danger-form">
+        <h3 id="danger-dialog-title"></h3>
+        <p id="danger-dialog-text"></p>
+        <div id="danger-dialog-fields"></div>
+        <div id="danger-dialog-feedback" aria-live="polite"></div>
+        <div class="vf-form-actions vf-form-actions--end">
+            <button type="button" class="vf-btn vf-btn--ghost" id="danger-cancel">Cancel</button>
+            <button type="submit" class="vf-btn vf-btn--danger-solid" id="danger-confirm"></button>
+        </div>
+    </form>
+</dialog>
+<script id="project-settings" type="application/json">{{ settings|tojson }}</script>
+<script type="module" src="/static/js/projectSettings.js"></script>
+{% endblock %}

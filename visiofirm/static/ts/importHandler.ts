@@ -1,352 +1,262 @@
-import { uploadFiles } from './chunkedUpload.js';
 import { api } from './api.js';
-import type { UploadProgress } from './types.js';
+import { uploadFiles, type UploadProgress } from './chunkedUpload.js';
+import { plural, query } from './dom.js';
+import type { RejectedFile } from './types.js';
 
-/** The upload the dialog last completed, to create or extend a project with. */
-let storedUploadId: string | null = null;
+/**
+ * The import drop zone (templates/_import_zone.html).
+ *
+ * Files start uploading as soon as they are dropped or picked, with one
+ * progress bar for the lot. Dropping more adds them to the same upload. The
+ * dialog that owns the zone is told when the upload is ready to submit.
+ */
 
-function isFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
-    return entry.isFile;
+export type ImportMedia = 'images' | 'videos';
+
+const FORMATS: Record<ImportMedia, { accept: string[]; label: string }> = {
+    images: {
+        accept: ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.zip', '.tar', '.json', '.txt', '.yaml', '.yml'],
+        label: 'JPG, PNG, WebP, AVIF · ZIP or TAR archives · COCO or YOLO annotation files',
+    },
+    videos: {
+        accept: ['.mp4', '.mov', '.avi', '.mkv', '.zip', '.tar'],
+        label: 'MP4, MOV, AVI, MKV · ZIP or TAR archives',
+    },
+};
+
+/** How many skipped files are listed by name; the rest are counted. */
+const LISTED_REJECTIONS = 200;
+
+export interface Importer {
+    /** The upload to create or extend a project with; set once files are up. */
+    readonly uploadId: string | null;
+    setMedia(media: ImportMedia): void;
+    /** Report what the server imported, after the dialog submitted the upload. */
+    showResult(added: number, noun: string, rejected: RejectedFile[]): void;
+    /** Stop any transfer, discard the upload on the server and empty the zone. */
+    reset(): void;
 }
 
-function isDirectoryEntry(entry: FileSystemEntry): entry is FileSystemDirectoryEntry {
-    return entry.isDirectory;
+function formatBytes(bytes: number): string {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
-function readFile(entry: FileSystemFileEntry): Promise<File> {
-    return new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+function readEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
+    return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
 }
 
-/** Every entry of a directory: `readEntries` answers in batches until it answers empty. */
-async function readAllDirectoryEntries(directoryReader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
-    const entries: FileSystemEntry[] = [];
-    try {
-        for (;;) {
-            const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
-                directoryReader.readEntries(resolve, reject)
-            );
-            if (batch.length === 0) break;
-            entries.push(...batch);
-        }
-    } catch (error) {
-        console.error('Error reading directory entries:', error);
+/** Every file under a dropped entry; `readEntries` answers in pages until it answers empty. */
+async function filesUnder(entry: FileSystemEntry): Promise<File[]> {
+    if (entry.isFile) {
+        const fileEntry = entry as FileSystemFileEntry;
+        return [await new Promise<File>((resolve, reject) => fileEntry.file(resolve, reject))];
     }
-    return entries;
-}
-
-/** Walk a dropped entry recursively, keeping each file's path inside the drop. */
-async function processDirectoryEntry(
-    directoryEntry: FileSystemEntry,
-    basePath = '',
-    fileList: File[] = [],
-): Promise<File[]> {
-    const currentPath = basePath ? `${basePath}/${directoryEntry.name}` : directoryEntry.name;
-    try {
-        if (isFileEntry(directoryEntry)) {
-            const file = await readFile(directoryEntry);
-            // Assign webkitRelativePath to preserve folder structure
-            Object.defineProperty(file, 'webkitRelativePath', {
-                value: currentPath,
-                writable: false
-            });
-            fileList.push(file);
-        } else if (isDirectoryEntry(directoryEntry)) {
-            const entries = await readAllDirectoryEntries(directoryEntry.createReader());
-            for (const entry of entries) {
-                await processDirectoryEntry(entry, currentPath, fileList);
-            }
-        }
-    } catch (error) {
-        console.error(`Error processing entry at ${currentPath}:`, error);
-    }
-    return fileList;
-}
-
-/** The drop zone's icon, which the upload flow toggles a class on. */
-function requireIcon(dropZone: HTMLElement): HTMLElement {
-    const icon = dropZone.querySelector<HTMLElement>('.drop-icon');
-    if (!icon) throw new Error('Drop zone is missing its .drop-icon');
-    return icon;
-}
-
-/** The dialog's file picker. Callers look it up by id, which only promises an HTMLElement. */
-function requireFileInput(element: HTMLElement): HTMLInputElement {
-    if (!(element instanceof HTMLInputElement)) throw new Error('Expected the file <input>');
-    return element;
-}
-
-// Collect all files from DataTransfer, handling files and directories
-async function getAllFilesFromTransfer(dataTransfer: DataTransfer): Promise<File[]> {
+    if (!entry.isDirectory) return [];
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
     const files: File[] = [];
-    const items = Array.from(dataTransfer.items);
-
-    await Promise.all(items.map(async (item) => {
-        if (item.kind !== 'file') return;
-        const entry = item.webkitGetAsEntry?.();
-        try {
-            if (entry && isFileEntry(entry)) {
-                files.push(await readFile(entry));
-            } else if (entry && isDirectoryEntry(entry)) {
-                files.push(...await processDirectoryEntry(entry));
-            } else {
-                const file = item.getAsFile();
-                if (file) files.push(file);
-            }
-        } catch (error) {
-            console.warn('Error processing transfer item:', error);
-        }
-    }));
-
-    // Fallback for browsers with limited API support
-    if (files.length === 0 && dataTransfer.files.length > 0) {
-        return Array.from(dataTransfer.files);
+    for (let page = await readEntries(reader); page.length; page = await readEntries(reader)) {
+        for (const child of page) files.push(...await filesUnder(child));
     }
-
     return files;
 }
 
-// Display file list, including images, archives, and annotations
-export function showFileList(
-    files: File[],
-    listElement: HTMLElement,
-    dropIcon: HTMLElement | null,
-    compressMsg: HTMLElement,
-): void {
-    const VALID_EXT = ['.webp', '.jpg', '.jpeg', '.png', '.avif'];
-    const COMPRESSED_EXT = ['.zip', '.tar', '.rar'];
-    const ANNOTATION_EXT = ['.txt', '.json', '.yaml'];
-
-    listElement.innerHTML = '';
-    const hasCompressed = files.some(file =>
-        COMPRESSED_EXT.some(ext => file.name.toLowerCase().endsWith(ext))
-    );
-
-    const validFiles = files.filter(file => {
-        const ext = file.name.toLowerCase().match(/\.[0-9a-z]+$/)?.[0] || '';
-        return VALID_EXT.includes(ext) || COMPRESSED_EXT.includes(ext) || ANNOTATION_EXT.includes(ext);
-    });
-
-    if (validFiles.length > 0) {
-        listElement.style.display = 'block';
-        validFiles.forEach(file => {
-            const div = document.createElement('div');
-            div.textContent = file.webkitRelativePath || file.name;
-            listElement.appendChild(div);
-        });
-        dropIcon?.classList.add('loaded');
-        compressMsg.style.display = hasCompressed ? 'block' : 'none';
-    } else {
-        listElement.style.display = 'none';
-        dropIcon?.classList.remove('loaded');
-        compressMsg.style.display = 'none';
-    }
+/** The files of a drop, folders walked. */
+export async function droppedFiles(transfer: DataTransfer): Promise<File[]> {
+    const entries = Array.from(transfer.items)
+        .map((item) => item.webkitGetAsEntry())
+        .filter((entry): entry is FileSystemEntry => entry !== null);
+    if (!entries.length) return Array.from(transfer.files);
+    return (await Promise.all(entries.map(filesUnder))).flat();
 }
 
-// Initialize drop zone with comprehensive file handling
-export function initDropZone(
-    dropZone: HTMLElement,
-    fileInputElement: HTMLElement,
-    fileList: HTMLElement,
-    dropIcon: HTMLElement | null,
-    compressMsg: HTMLElement,
-    progressContainer: HTMLElement,
-    submitBtn: HTMLElement | null,
-): void {
-    const fileInput = requireFileInput(fileInputElement);
+export function createImporter(root: HTMLElement, onReady: (ready: boolean) => void): Importer {
+    const zone = query('.drop-zone', root);
+    const filesInput = query<HTMLInputElement>('[data-files]', root);
+    const folderInput = query<HTMLInputElement>('[data-folder]', root);
+    const panel = query('.vf-upload', root);
+    const label = query('[data-label]', root);
+    const bytes = query('[data-bytes]', root);
+    const bar = query('[data-bar]', root);
+    const note = query('[data-note]', root);
+    const retryBtn = query<HTMLButtonElement>('[data-retry]', root);
+    const cancelBtn = query<HTMLButtonElement>('[data-cancel]', root);
+    const rejectedBox = query<HTMLDetailsElement>('.vf-upload__rejected', root);
+    const rejectedTitle = query('[data-rejected-title]', root);
+    const rejectedList = query('[data-rejected-list]', root);
 
-    const handleFiles = async (files: File[]) => {
-        if (files.length === 0) {
-            progressContainer.innerHTML = '<p class="error">No files selected</p>';
-            return;
+    let media: ImportMedia = 'images';
+    let uploadId: string | null = null;
+    let controller: AbortController | null = null;
+    let stored = 0;
+    let storedBytes = 0;
+    let rejected: RejectedFile[] = [];
+    let failed: File[] = [];
+    const names = new Set<string>();
+
+    function showRejected(): void {
+        rejectedBox.hidden = rejected.length === 0;
+        rejectedTitle.textContent = `${plural(rejected.length, 'file')} skipped`;
+        rejectedList.replaceChildren(...rejected.slice(0, LISTED_REJECTIONS).map(({ filename, reason }) => {
+            const item = document.createElement('li');
+            const name = document.createElement('strong');
+            name.textContent = filename;
+            item.append(name, ` — ${reason}`);
+            return item;
+        }));
+        if (rejected.length > LISTED_REJECTIONS) {
+            const more = document.createElement('li');
+            more.textContent = `…and ${(rejected.length - LISTED_REJECTIONS).toLocaleString()} more`;
+            rejectedList.append(more);
         }
-        const dt = new DataTransfer();
-        files.forEach(f => dt.items.add(f));
-        fileInput.files = dt.files;
+    }
 
-        await uploadFilesForProject(
-            files,
-            fileList,
-            dropIcon,
-            compressMsg,
-            progressContainer,
-            submitBtn,
-        );
-        showFileList(files, fileList, dropIcon, compressMsg);
-    };
+    function showProgress({ filesDone, filesTotal, bytesDone, bytesTotal }: UploadProgress): void {
+        label.textContent = `Uploading ${filesDone.toLocaleString()} of ${plural(filesTotal, 'file')}`;
+        bytes.textContent = `${formatBytes(bytesDone)} of ${formatBytes(bytesTotal)}`;
+        bar.style.width = `${bytesTotal ? (100 * bytesDone) / bytesTotal : 100}%`;
+    }
 
-    dropZone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropZone.classList.add('dragover');
-    });
+    function showSettled(): void {
+        root.classList.remove('is-busy');
+        label.textContent = stored ? `${plural(stored, 'file')} ready to import` : 'Nothing to import yet';
+        bytes.textContent = stored ? formatBytes(storedBytes) : '';
+        bar.style.width = '100%';
+        bar.parentElement.classList.toggle('is-done', failed.length === 0);
+        note.textContent = failed.length ? `${plural(failed.length, 'file')} could not be sent.` : '';
+        retryBtn.hidden = failed.length === 0;
+        cancelBtn.textContent = 'Clear';
+        showRejected();
+        onReady(stored > 0);
+    }
 
-    dropZone.addEventListener('dragleave', () => {
-        dropZone.classList.remove('dragover');
-    });
-
-    dropZone.addEventListener('drop', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dropZone.classList.remove('dragover');
-
+    async function send(files: File[]): Promise<void> {
+        controller = new AbortController();
+        root.classList.add('is-busy');
+        panel.hidden = false;
+        bar.parentElement.classList.remove('is-done');
+        note.textContent = '';
+        retryBtn.hidden = true;
+        cancelBtn.textContent = 'Cancel';
+        onReady(false);
         try {
-            const files = await getAllFilesFromTransfer(e.dataTransfer);
-            await handleFiles(files);
+            const outcome = await uploadFiles(files, {
+                uploadId, signal: controller.signal, onProgress: showProgress,
+            });
+            uploadId = outcome.uploadId;
+            stored += outcome.stored;
+            storedBytes += files
+                .filter((file) => !outcome.failed.includes(file))
+                .reduce((sum, file) => sum + file.size, 0);
+            rejected.push(...outcome.rejected);
+            failed = outcome.failed;
+            showSettled();
         } catch (error) {
-            console.error('Drop processing error:', error);
-            progressContainer.innerHTML = `<p class="error">Failed to process dropped files: ${error.message}</p>`;
+            if (controller?.signal.aborted) return;
+            failed = files;
+            showSettled();
+            note.textContent = `Upload failed: ${error instanceof Error ? error.message : String(error)}`;
+        } finally {
+            controller = null;
         }
-    });
+    }
 
-    fileInput.addEventListener('change', async () => {
-        if (fileInput.files.length > 0) {
-            await handleFiles(Array.from(fileInput.files));
-        }
-    });
-}
-
-// Initialize import modal with consistent behavior
-export function initImportModal(
-    modal: HTMLElement,
-    _form: HTMLElement,
-    dropZone: HTMLElement,
-    fileInputElement: HTMLElement,
-    fileList: HTMLElement,
-    closeBtn: HTMLElement,
-    compressMsg: HTMLElement,
-    progressContainer: HTMLElement,
-    submitBtn: HTMLElement,
-    enableDragDetection = false,
-): { reset: () => void; getStoredUploadId: () => string | null } {
-    const fileInput = requireFileInput(fileInputElement);
-    const modalState: { openedByDrag: boolean; hasDroppedFiles: boolean; dragTimer?: number } = {
-        openedByDrag: false,
-        hasDroppedFiles: false,
-    };
-
-    initDropZone(
-        dropZone,
-        fileInput,
-        fileList,
-        requireIcon(dropZone),
-        compressMsg,
-        progressContainer,
-        submitBtn,
-    );
-
-    closeBtn.addEventListener('click', () => {
-        modal.style.display = 'none';
-        resetModalState();
-        if (storedUploadId) api.uploads.discard(storedUploadId).catch(() => {});
-    });
-
-    if (enableDragDetection) {
-        document.addEventListener('dragover', (e) => {
-            if (e.dataTransfer.types.includes('Files')) {
-                clearTimeout(modalState.dragTimer);
-                if (modal.style.display !== 'flex') {
-                    modal.style.display = 'flex';
-                    dropZone.classList.add('dragover');
-                    modalState.openedByDrag = true;
-                    modalState.hasDroppedFiles = false;
-                    submitBtn.toggleAttribute('disabled', true);
-                }
+    /** Keep what this import can use; explain the rest. Hidden files are skipped silently. */
+    function accept(files: File[]): void {
+        if (controller) return;
+        const extensions = FORMATS[media].accept;
+        const wanted: File[] = [];
+        for (const file of files) {
+            if (file.name.startsWith('.')) continue;
+            const dot = file.name.lastIndexOf('.');
+            const extension = dot > 0 ? file.name.slice(dot).toLowerCase() : '';
+            if (!extensions.includes(extension)) {
+                rejected.push({ filename: file.name, reason: 'unsupported file type' });
+            } else if (names.has(file.name)) {
+                rejected.push({ filename: file.name, reason: 'another file in this import has the same name' });
+            } else {
+                names.add(file.name);
+                wanted.push(file);
             }
-        });
-
-        document.addEventListener('dragleave', (e) => {
-            if (e.relatedTarget === null && modalState.openedByDrag && !modalState.hasDroppedFiles) {
-                modalState.dragTimer = window.setTimeout(() => {
-                    modal.style.display = 'none';
-                    resetModalState();
-                }, 100);
-            }
-        });
-
-        document.addEventListener('drop', () => {
-            modalState.hasDroppedFiles = true;
-        });
-    }
-
-    function resetModalState() {
-        fileInput.files = new DataTransfer().files;
-        storedUploadId = null;
-        fileList.innerHTML = '';
-        fileList.style.display = 'none';
-        requireIcon(dropZone).classList.remove('loaded');
-        compressMsg.style.display = 'none';
-        progressContainer.innerHTML = '';
-        submitBtn.toggleAttribute('disabled', true);
-        modalState.openedByDrag = false;
-        modalState.hasDroppedFiles = false;
-        dropZone.classList.remove('dragover');
-    }
-
-    return {
-        reset: resetModalState,
-        getStoredUploadId: () => storedUploadId
-    };
-}
-
-// Handle file uploads with progress tracking
-async function uploadFilesForProject(
-    files: File[],
-    fileList: HTMLElement,
-    dropIcon: HTMLElement | null,
-    compressMsg: HTMLElement,
-    progressContainer: HTMLElement,
-    submitBtn: HTMLElement | null,
-): Promise<void> {
-    if (files.length === 0) return;
-
-    submitBtn?.setAttribute('disabled', 'true');
-    createProgressBars(files, progressContainer);
-
-    const hideFileList = () => {
-        fileList.innerHTML = '';
-        fileList.style.display = 'none';
-        dropIcon?.classList.remove('loaded');
-        compressMsg.style.display = 'none';
-    };
-
-    try {
-        storedUploadId = await uploadFiles(files, updateProgress);
-        hideFileList();
-        progressContainer.innerHTML = '<p class="upload-success">Upload complete!</p>';
-        submitBtn?.removeAttribute('disabled');
-    } catch (error) {
-        console.error('Upload failed:', error);
-        progressContainer.innerHTML = '<p class="error">Upload failed. Please try again.</p>';
-        hideFileList();
-        storedUploadId = null;
-        submitBtn?.setAttribute('disabled', 'true');
-    }
-}
-
-function updateProgress(fileProgress: UploadProgress): void {
-    fileProgress.forEach(({ uploaded, total }, fileName) => {
-        const progressElement = document.getElementById(`progress-${fileName.replace(/\W/g, '_')}`);
-        if (progressElement) {
-            progressElement.style.width = `${(uploaded / total) * 100}%`;
         }
+        if (wanted.length) {
+            void send(wanted);
+        } else {
+            panel.hidden = false;
+            showSettled();
+        }
+    }
+
+    function reset(): void {
+        controller?.abort();
+        controller = null;
+        if (uploadId) api.uploads.discard(uploadId).catch(() => {});
+        uploadId = null;
+        stored = 0;
+        storedBytes = 0;
+        rejected = [];
+        failed = [];
+        names.clear();
+        panel.hidden = true;
+        cancelBtn.hidden = false;
+        root.classList.remove('is-busy');
+        onReady(false);
+    }
+
+    zone.addEventListener('click', () => filesInput.click());
+    zone.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        filesInput.click();
     });
-}
+    query('[data-pick-folder]', root).addEventListener('click', (event) => {
+        event.stopPropagation();
+        folderInput.click();
+    });
+    for (const input of [filesInput, folderInput]) {
+        input.addEventListener('change', () => {
+            accept(Array.from(input.files));
+            input.value = '';
+        });
+    }
+    zone.addEventListener('dragover', (event) => {
+        event.preventDefault();
+        zone.classList.add('dragover');
+    });
+    zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+    zone.addEventListener('drop', async (event) => {
+        event.preventDefault();
+        zone.classList.remove('dragover');
+        accept(await droppedFiles(event.dataTransfer));
+    });
+    retryBtn.addEventListener('click', () => {
+        const again = failed;
+        failed = [];
+        void send(again);
+    });
+    cancelBtn.addEventListener('click', reset);
 
-// Create progress bars for uploaded files
-function createProgressBars(files: File[], container: HTMLElement): void {
-    container.innerHTML = files.map(file => `
-        <div class="progress-container">
-            <div class="file-progress">${file.webkitRelativePath || file.name}</div>
-            <div class="progress-bar">
-                <div class="progress" id="progress-${file.name.replace(/\W/g, '_')}"></div>
-            </div>
-        </div>
-    `).join('');
-}
-
-export function getStoredUploadId(): string | null {
-    return storedUploadId;
-}
-
-export function clearStoredData(): void {
-    storedUploadId = null;
+    const importer: Importer = {
+        get uploadId() { return uploadId; },
+        setMedia(next: ImportMedia) {
+            media = next;
+            query('[data-media]', root).textContent = next;
+            query('[data-formats]', root).textContent = FORMATS[next].label;
+            filesInput.accept = FORMATS[next].accept.join(',');
+        },
+        showResult(added: number, noun: string, serverRejected: RejectedFile[]) {
+            panel.hidden = false;
+            label.textContent = `Added ${plural(added, noun)}`;
+            bytes.textContent = '';
+            note.textContent = '';
+            retryBtn.hidden = true;
+            cancelBtn.hidden = true;
+            rejected.push(...serverRejected);
+            showRejected();
+        },
+        reset,
+    };
+    importer.setMedia('images');
+    return importer;
 }

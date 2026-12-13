@@ -2,6 +2,9 @@
 
 import hashlib
 import io
+import os
+import sys
+import tempfile
 import threading
 import time
 
@@ -13,14 +16,31 @@ from PIL import Image, ImageDraw
 import visiofirm
 from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
-PORT = 8940
+# E2E_PORT lets two runs share a machine; the suites read VF_BASE / VF_LLM to match.
+PORT = int(os.environ.get("E2E_PORT", "8940"))
+FAKE_LLM_PORT = PORT + 1
+
+# The assistant session installs MCP clients: keep that in a throwaway home,
+# never the developer's real agent configuration.
+_mcp_home = tempfile.mkdtemp(prefix="vf-e2e-home-")
+os.environ.setdefault("VISIOFIRM_MCP_HOME", _mcp_home)
+for agent_dir in (".qwen", ".hermes"):
+    os.makedirs(os.path.join(os.environ["VISIOFIRM_MCP_HOME"], agent_dir), exist_ok=True)
+
+# A scripted OpenAI-compatible model for the assistant session.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from tests.fake_llm import FakeLLM  # noqa: E402
+
+fake_llm = FakeLLM(port=FAKE_LLM_PORT).__enter__()
+
 init_db()
-# Three accounts: the annotator every session signs in as, plus the two the
-# sharing session invites between.
+# The annotator every session signs in as, the two the sharing session invites
+# between, and one the security session changes the sign-in of.
 for first, last, name in (
     ("Play", "Wright", "pwuser"),
     ("Mate", "Tester", "mate"),
     ("Out", "Sider", "outsider"),
+    ("Key", "Keeper", "secuser"),
 ):
     create_user(first, last, name, f"{name}@test.local", "pw-secret", "acme")
 key = generate_api_key(get_user_by_username("pwuser").id)
@@ -81,8 +101,11 @@ r = c.post(
 )
 
 
-def clip(path: str) -> None:
-    """A short H.264 clip. Chromium will not play OpenCV's mp4v fourcc."""
+def clip(path: str, shade: int = 220) -> None:
+    """A short H.264 clip: a red square moving right, a blue disc standing still.
+
+    Chromium will not play OpenCV's mp4v fourcc.
+    """
     import subprocess
     import tempfile
 
@@ -90,8 +113,9 @@ def clip(path: str) -> None:
 
     frames = tempfile.mkdtemp()
     for i in range(20):
-        frame = np.full((240, 320, 3), 220, dtype=np.uint8)
+        frame = np.full((240, 320, 3), shade, dtype=np.uint8)
         cv2.rectangle(frame, (40 + i * 5, 60), (140 + i * 5, 160), (40, 40, 200), -1)
+        cv2.circle(frame, (275, 200), 26, (200, 110, 30), -1)
         cv2.imwrite(f"{frames}/f{i:03d}.png", frame)
     subprocess.run(
         [
@@ -117,29 +141,34 @@ video_project = "none"
 try:
     import tempfile
 
-    video_path = f"{tempfile.mkdtemp()}/clip.mp4"
-    clip(video_path)
+    # Three clips, so the editor's video list has something to scroll through.
     up = c.post("/uploads").json()["upload_id"]
-    data = open(video_path, "rb").read()
-    c.put(
-        f"/uploads/{up}/chunks", files={"chunk": ("clip.mp4", data)}, data={"file_id": "v0", "chunk_index": 0}
-    )
-    c.post(
-        f"/uploads/{up}/files",
-        data={
-            "file_id": "v0",
-            "filename": "clip.mp4",
-            "total_chunks": 1,
-            "checksum": hashlib.md5(data).hexdigest(),
-        },
-    )
+    for k, name in enumerate(("clip.mp4", "clip2.mp4", "clip3.mp4")):
+        video_path = f"{tempfile.mkdtemp()}/{name}"
+        clip(video_path, shade=220 - 15 * k)
+        data = open(video_path, "rb").read()
+        c.put(
+            f"/uploads/{up}/chunks",
+            files={"chunk": (name, data)},
+            data={"file_id": f"v{k}", "chunk_index": 0},
+        )
+        c.post(
+            f"/uploads/{up}/files",
+            data={
+                "file_id": f"v{k}",
+                "filename": name,
+                "total_chunks": 1,
+                "checksum": hashlib.md5(data).hexdigest(),
+            },
+        )
     v = c.post(
         "/projects",
         json={
             "name": "VideoDemo",
             "description": "video session",
             "setup_type": "Video Detection",
-            "classes": ["box", "blob"],
+            # Enough labels that the list scrolls and the search has work to do.
+            "classes": ["box", "blob", *(f"part {n:02d}" for n in range(38))],
             "upload_id": up,
             "target_fps": 5,
         },
@@ -195,9 +224,30 @@ three_d = (
     .get("name", "failed")
 )
 
+# The scale session: E2E_LARGE=200000 grows a copy of the demo project to that many images.
+large = int(os.environ.get("E2E_LARGE", "0"))
+if large:
+    from tests.e2e.seed_large import seed_large
+
+    up = c.post("/uploads").json()["upload_id"]
+    data = photo(0)
+    c.post(f"/uploads/{up}/batch", files=[("files", ("seed.png", data))])
+    c.post(
+        "/projects",
+        json={
+            "name": "Large",
+            "setup_type": "Bounding Box",
+            "classes": ["circle", "square"],
+            "upload_id": up,
+        },
+    )
+    started = time.perf_counter()
+    seed_large("Large", large)
+    print(f"seeded Large with {large} images in {time.perf_counter() - started:.1f}s", flush=True)
+
 print(
     f"READY project={r.json()['name']} images={r.json()['image_count']} "
-    f"video={video_project} three_d={three_d} port={PORT}",
+    f"video={video_project} three_d={three_d} port={PORT} fake_llm={fake_llm.base_url}",
     flush=True,
 )
 try:

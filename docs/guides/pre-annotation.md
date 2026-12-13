@@ -1,24 +1,64 @@
 # AI pre-annotation
 
 Pre-annotation runs a model over every image a project has not touched yet and
-stores what it finds as **proposals**. You then review them in the editor —
+stores what it finds as **predictions**. You then review them in the editor:
 correcting and approving is several times faster than drawing from scratch,
 and it is the same work either way, so nothing is lost if the model is wrong.
 
-It needs the model stack: `pip install 'visiofirm[inference]'`. A platform-only
-install can still list what backends exist (`GET /api/v1/models`) but cannot
-run one.
+<video src="../videos/assist.webm" poster="../videos/assist.jpg" controls
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="../videos/assist.vtt" srclang="en" label="English" default></video>
 
-Start it from *AI Pre-annotator* in the project header, which opens a dialog with a progress bar for the run, or with
-`POST /api/v1/projects/{name}/predictions`. Either way it returns a job id
-immediately and reports progress at `GET /api/v1/jobs/{id}`.
+It needs the model stack: `pip install "visiofirm[inference]"`. A platform-only
+install can still list what backends exist (`GET /api/v1/models`) but cannot
+run one. Which model does what, their licences, where their weights are kept
+and how to run offline are in [Models](models.md).
+
+## The dialog
+
+*Pre-annotate* in the image browser's toolbar opens it.
+
+1. **Where proposals come from.** Three cards:
+   *Open vocabulary* (your class names as a text prompt),
+   *Pretrained (COCO)* (a fixed-class detector; only detections whose name
+   matches one of your classes are kept) and
+   *Custom model* (an Ultralytics `.pt` you trained, given as an absolute
+   path on the machine running VisioFirm). In an Oriented Bounding Box
+   project the second card reads *Pretrained (DOTA)*. A Classification
+   project has one card instead, *CLIP zero-shot*.
+2. **Model.** A menu for the chosen source, with a line under it on what
+   that model does differently: whether it returns its own masks, what it
+   was trained on.
+3. **Your classes**, as every source matches against them.
+4. **Run on**: *GPU* or *CPU*. GPU is chosen when the server has a CUDA
+   device and disabled when it has none, with a note that the run will be
+   slower.
+5. **Minimum confidence**, from 0.05 to 0.95. It starts at the project's
+   default (0.20 unless changed in
+   [project settings](settings.md#project-settings)).
+6. **Run pre-annotation.** The dialog shows the job's progress in place
+   (*Loading the model…*, then `42% · 84/200 images`); closing it does not
+   stop the run, and reopening it picks the progress up again. When the run
+   finishes, a message gives the number of predictions and images, and the
+   page reloads to show them.
+
+The same run starts with `POST /api/v1/projects/{name}/predictions`, which
+returns a job id at once and reports progress at `GET /api/v1/jobs/{id}`.
 
 ## What gets processed
 
-Only images with **neither annotations nor proposals**. A run you start twice
-does not re-do the first run's work, and it never overwrites a human
-annotation. To redo a project, discard the proposals first
+By default, only images with **neither annotations nor predictions**. A run
+you start twice does not redo the first run's work, and it never overwrites a
+human annotation. To redo a project, discard the predictions first
 (`DELETE /api/v1/projects/{name}/predictions`).
+
+Over the API three fields narrow or widen that:
+
+| Field | Effect |
+|---|---|
+| `images` | Only these files, annotated or not (at most 10,000). Their earlier predictions are replaced; their annotations are kept. |
+| `classes` | Look for only these project classes. |
+| `prompt_map` | A better detector phrase per class, e.g. `{"worker": "person wearing a hard hat"}`; detections are still stored under the class name. |
 
 Video frames are excluded. They are database rows addressed as
 `clip.mp4#137` rather than files on disk, so there is nothing for the detector
@@ -28,27 +68,27 @@ labels through a video is [tracking](video.md#tracking), a different operation.
 
 ## Choosing a model
 
-The dialog asks first where proposals should come from:
-
 | Source | Models | Finds | Sent as |
 |---|---|---|---|
-| **Open vocabulary** | Grounding DINO, YOLOE, YOLO-World | your class names as written, including things never seen in training | `mode: "zero-shot"` |
-| **Pretrained** | YOLO26, YOLO12, YOLO11, YOLOv10 … v3, grouped by training set (COCO first, then Objects365 and Open Images V7) | the fixed classes of that set, kept when the name matches one of yours | `mode: "custom-model"` |
-| **Custom model** | your own Ultralytics `.pt` | your model's classes, kept when the name matches one of yours | `mode: "custom-model"`, `model` = the absolute path |
+| **Open vocabulary** | Grounding DINO; with the `ultralytics` extra also YOLOE and YOLO-World | your class names as written, including things never seen in training | `mode: "zero-shot"` |
+| **Pretrained** | RT-DETRv2 (COCO); with the `ultralytics` extra also YOLO26, YOLO12, YOLO11, YOLOv10 … v3, grouped by training set (COCO first, then Objects365 and Open Images V7) | the fixed classes of that set, kept when the name matches one of yours | `mode: "custom-model"` |
+| **Custom model** | your own Ultralytics `.pt` (`ultralytics` extra) | your model's classes, kept when the name matches one of yours | `mode: "custom-model"`, `model` = the absolute path |
+
+The YOLO models need `pip install "visiofirm[ultralytics]"`, which is
+AGPL-3.0 and kept apart from the rest for that reason; see
+[Models](models.md#ultralytics-an-optional-extra). The *Custom model* card is
+shown either way, but a run with it fails without the extra.
 
 The pretrained list follows the project: segmentation projects get `-seg`
 models, oriented-box projects the DOTA-trained `-obb` models (and is titled
-*Pretrained (DOTA)*). Under the model menu, a line says what the chosen model
-does differently -- whether it returns its own masks, what it was trained on.
-Your project's classes are shown in the dialog, since every source matches
-against them.
+*Pretrained (DOTA)*).
 
 Over the API, `mode` is one of three values:
 
 | `mode` | Model | `model` field means |
 |---|---|---|
 | `zero-shot` | Grounding DINO, YOLOE or YOLO-World | `tiny` / `base` select Grounding DINO; anything else is an open-vocabulary weight name |
-| `custom-model` | ultralytics YOLO | a published weight filename, or an absolute path to your own `.pt` |
+| `custom-model` | RT-DETRv2, or Ultralytics YOLO | `rtdetr-v2-r18`, `-r34`, `-r50` or `-r101`; with the extra, a published YOLO filename or an absolute path to your own `.pt` |
 | `clip` | CLIP | ignored |
 
 A Classification project is forced to `clip` whatever you ask for, because the
@@ -86,9 +126,14 @@ The YOLO26 `-text` weights are not open-vocabulary despite the name: they
 find regions of *writing* in an image, as oriented boxes, and are offered
 with the other oriented-box models.
 
-### `custom-model` — your own or a published YOLO
+### `custom-model` — RT-DETRv2, or your own or a published YOLO
 
-`model` is either a filename ultralytics publishes (`yolo11m.pt`,
+`rtdetr-v2-r18` (the menu's first choice without the `ultralytics` extra;
+with it, `yolo26s.pt`) up to `rtdetr-v2-r101` are
+RT-DETRv2 detectors trained on COCO's 80 classes. They need nothing beyond the
+`inference` extra; r18 takes about 0.3 s per image on a laptop CPU.
+
+With the `ultralytics` extra installed, `model` can also be either a filename ultralytics publishes (`yolo11m.pt`,
 `yolo26s-seg.pt`, `yolov8n-obb.pt`, …) or an absolute path to a `.pt` file you
 trained. Published weights are downloaded on first use into the shared
 `weights/` folder in the cache directory, never into the project folder. An
@@ -134,8 +179,8 @@ polygons:
 
 - a `-seg` YOLO weight already returns masks and they are used directly;
 - anything else — Grounding DINO, a plain detector — has its boxes handed to
-  a promptable segmenter as box prompts: SAM 2.1 tiny (`sam2.1_t.pt`,
-  through ultralytics) unless the request names
+  a promptable segmenter as box prompts: SAM 2.1 tiny
+  (`facebook/sam2.1-hiera-tiny`, through `transformers`) unless the request names
   [EfficientSAM3](annotating.md#efficientsam3). It is loaded only when a
   project needs masks.
 
@@ -160,7 +205,7 @@ segmenter given its box) is lifted into a box fitted to the depth inside it,
 as the [one-click tool](annotating.md#one-click-annotation) does. The image's
 depth map is estimated on the way, once, and cached for the 3D view.
 
-What comes back is a proposal like any other, shown dashed until accepted.
+What comes back is a prediction like any other, shown dashed until accepted.
 Solid objects -- people, cars, crates -- fit well. Thin or open ones -- a
 bicycle, a fence -- take in the ground seen through them, which sits at
 nearly the same depth, and come out too long; shorten them in the panel.
@@ -168,8 +213,9 @@ A detection with no usable depth under its mask is dropped.
 
 ## The confidence threshold
 
-`box_threshold`, 0 to 1, default **0.2**. It is the model's own cut-off, not a
-display filter:
+`box_threshold`, 0 to 1, default **0.2** over the API; the dialog's
+*Minimum confidence* slider starts at the project's default, which is also
+0.2 until changed. It is the model's own cut-off, not a display filter:
 
 | Mode | Where it goes |
 |---|---|
@@ -178,28 +224,43 @@ display filter:
 | `clip` | unused |
 
 Below it, a detection is never stored. Set it low (0.1–0.2) and use the
-editor's confidence slider to sort the result out: a proposal that was never
-produced cannot be recovered without a second run, while a weak proposal you
+editor's predictions filter to sort the result out: a prediction that was never
+produced cannot be recovered without a second run, while a weak one you
 do not want costs one drag of a slider. Set it high only when the run itself is
 expensive.
 
-## Proposals versus annotations
+## Predictions versus annotations
 
 In the database they are rows in the same table, distinguished by one column:
-**a proposal has a confidence, an annotation does not**. That is why accepting
+**a prediction has a confidence, an annotation does not**. That is why accepting
 one is an `UPDATE` — the confidence is cleared and the accepting account's id
 is recorded — rather than a copy between tables.
 
 In the editor they differ in three ways:
 
-- they are drawn with a dashed stroke (10/10) and a lighter fill
-  (`preannotation.fill_opacity`, 0.08 by default);
-- the confidence slider hides the ones below it, and they are skipped by hit
-  testing while hidden;
-- the summary line above the canvas counts them: `AI: 12 predicted | 5 shown`.
+- they are drawn with a dashed outline (or dotted, or solid: the
+  `prediction_outline` [display preference](settings.md#display-preferences))
+  and a lighter fill (the project's prediction fill opacity, 0.08 by default);
+- the predictions filter can hide them, and a hidden prediction cannot be
+  selected or dragged;
+- the header above the canvas counts them: `5 of 12 predictions`.
 
-An image that has proposals but has not been approved shows as *Pre-Annotated*
-in the grid, not *Annotated*.
+### The predictions filter
+
+That count is a button. It opens a panel with:
+
+| Control | Effect |
+|---|---|
+| **Show predictions** | Hides or shows all of them at once. |
+| **Minimum confidence** | A slider from 0 to 1; predictions below it are hidden. It starts at the project's review threshold (0.40 unless changed in [project settings](settings.md#project-settings)). |
+| **Source** | *Model* (a pre-annotation run) and *Assistant* (written by an [agent](assistant.md)), each with its count on this image, told apart by the prediction's `origin`. Shown when the image has both. |
+| **Classes** | One entry per predicted class on this image, with its count. |
+
+The filter decides what *Approve* keeps (see below), so it is more than a
+display setting.
+
+An image that has predictions but has not been approved shows as *To review*
+in the [image browser](image-browser.md), not *Annotated*.
 
 Over the API they are returned in separate lists by
 `GET /api/v1/projects/{name}/images/{filename}/annotations`: `annotations` and
@@ -209,38 +270,50 @@ Over the API they are returned in separate lists by
 
 Two ways, with different consequences.
 
-**Per image, in the editor.** *Approve* keeps the proposals above the
-confidence slider, drops the rest, and marks the image reviewed. See
+**Per image, in the editor.** *Approve* keeps the predictions the filter
+shows, drops the rest, and marks the image reviewed. See
 [Saving](annotating.md#saving-and-the-reviewed-state).
 
-**Whole project, "Blind Trust".** The button beside *AI Pre-annotator* asks for
-a confidence threshold (default 0.5) and promotes every proposal at or above it
-in one statement:
+**Whole project, *Accept predictions*.** The button in the image browser's
+toolbar (called *Blind Trust* in earlier versions) asks for a minimum
+confidence (default 0.5) and turns every prediction at or above it, on every
+image, into an annotation:
 
 ```
 POST /api/v1/projects/{name}/predictions/accept
 {"min_confidence": 0.5}
 ```
 
-Pass `video_id` to limit it to one video's frames. It returns
-`{"accepted": n}`.
+It returns `{"accepted": n}`. Over the API it can be narrowed further:
 
-Blind trust does **not** mark anything reviewed — it only turns proposals into
-annotations. Proposals below the threshold are left in place, so you can accept
-the confident half and review the rest by hand. `DELETE .../predictions`
-discards whatever is still pending.
+| Field | Limits it to |
+|---|---|
+| `images` | predictions on these files |
+| `classes` | predictions of these classes |
+| `annotation_ids` | these predictions |
+| `origin` | one source, e.g. `model:rtdetr`, or `agent:*` for everything agents wrote |
+| `video_id` | one video's frames |
+| `dry_run: true` | nothing: the reply says how many would be accepted (`would_accept`) |
+
+*Accept predictions* does **not** mark anything reviewed; it only turns
+predictions into annotations. Those below the threshold are left in place,
+so you can accept the confident half and review the rest by hand.
+
+To throw predictions away instead, `DELETE .../predictions` discards whatever
+is still pending; `image`, `class`, `annotation_id`, `origin` and
+`max_confidence` query parameters narrow it, and `dry_run=true` only counts.
 
 The video editor's save button does the same accept with `min_confidence: 0`
 for the current video, after saving the frames you edited. That is deliberate:
-tracked shapes are stored as proposals with confidence 1.0, and committing the
-video is the point at which they become the annotation set.
+tracked shapes are stored as predictions with confidence 1.0, and committing
+the video is the point at which they become the annotation set.
 
 ## Where it runs
 
-**Device.** `device` is `auto`, `cpu`, `cuda` or `mps`; the browser form offers
-CPU and GPU, and disables GPU when the server reports no CUDA. `auto` picks
+**Device.** `device` is `auto`, `cpu`, `cuda` or `mps`; the dialog offers
+GPU and CPU, and disables GPU when the server reports no CUDA. `auto` picks
 CUDA, then MPS, then CPU, and a request for a device that is not there falls
-back rather than failing.
+back rather than failing. See [Models](models.md#gpu-or-cpu).
 
 **Precision** is decided with the device, and not by the obvious rule:
 
@@ -270,7 +343,7 @@ accept the confident half.
 
 ```bash
 VF=http://localhost:8000/api/v1
-KEY=...        # from your profile page, or `visiofirm users api-key alice`
+KEY=vfp_...    # an access token from Settings > Security
 
 # Start the run
 JOB=$(curl -s -X POST "$VF/projects/Forklifts/predictions" \
@@ -283,14 +356,16 @@ curl -s "$VF/jobs/$JOB" -H "Authorization: Bearer $KEY"
 # {"id":"8f3a...","kind":"preannotate","state":"running","progress":42.0,
 #  "detail":"84/200 images","result":null}
 
+# Or wait for it: ?wait= holds the request until the job ends (up to 120 s)
+curl -s "$VF/jobs/$JOB?wait=120" -H "Authorization: Bearer $KEY"
 # When it reports "completed", result holds the counters:
-# {"processed": 200, "skipped": 0, "predictions": 713}
+# {"processed": 200, "skipped": 0, "predictions": 713, "by_class": {"forklift": 713}}
 
 # Accept everything at 0.5 or better; review the remainder by hand
 curl -s -X POST "$VF/projects/Forklifts/predictions/accept" \
   -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -d '{"min_confidence":0.5}'
-# {"accepted": 489}
+# {"accepted": 489, "dry_run": false, "would_accept": null}
 ```
 
 The same thing with the [Python SDK](../python-sdk.md):
@@ -298,13 +373,14 @@ The same thing with the [Python SDK](../python-sdk.md):
 ```python
 from visiofirm import Client
 
-vf = Client("http://localhost:8000", api_key="...")
+vf = Client("http://localhost:8000", api_key="vfp_...")
 project = vf.project("Forklifts")
 
 job = project.preannotate(mode="zero-shot", model="base", device="cuda", box_threshold=0.15)
 print(job.wait()["result"])  # blocks, raises if the job failed
 
-print(project.accept_predictions(min_confidence=0.5))  # {'accepted': 489}
+print(project.accept_predictions(min_confidence=0.5))
+# {'accepted': 489, 'dry_run': False, 'would_accept': None}
 
 # What is left, image by image
 for image in project.images(annotated=False):
@@ -317,7 +393,9 @@ remember to check.
 
 ## Related
 
+- [Models](models.md) — every model, its licence, and where its weights live
 - [Annotating](annotating.md) — reviewing what the model proposed
+- [The assistant](assistant.md) — asking for a run in plain words
 - [Video](video.md) — propagating labels through frames instead
 - [REST API](../api/index.md) · [Python SDK](../python-sdk.md)
 - [Configuration](../configuration.md) — the default device and job backend

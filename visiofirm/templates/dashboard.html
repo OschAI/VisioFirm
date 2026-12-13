@@ -1,10 +1,17 @@
 {% extends "base.html" %}
+{% from "_import_zone.html" import import_zone %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <div class="dashboard">
     <div class="header">
         <h2>Projects</h2>
-        <button class="create-btn">Create New Project</button>
+        <nav class="vb-segmented dashboard-tabs" aria-label="Show">
+            <a href="/dashboard/" class="{{ '' if archived else 'is-active' }}" {% if not archived %}aria-current="page"{% endif %}>Active</a>
+            <a href="/dashboard/?archived=1" class="{{ 'is-active' if archived else '' }}" {% if archived %}aria-current="page"{% endif %}>Archived <span data-count>{{ archived_count }}</span></a>
+        </nav>
+        <button type="button" class="vf-btn vf-btn--primary" id="new-project-btn">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> New project
+        </button>
     </div>
     <div class="projects-grid">
         {% for project in projects %}
@@ -12,26 +19,28 @@
                 <div class="project-images">
                     {% if project.setup_type and 'Video' in project.setup_type %}
                         {% if project.videos %}
-                            <video src="{{ project.videos[0] }}" autoplay loop muted playsinline style="width: 100%; height: 100%; object-fit: cover; object-position: center;"></video>
+                            <video src="{{ project.videos[0] }}" autoplay loop muted playsinline></video>
                         {% endif %}
                     {% else %}
                         {% for img in project.images %}
-                            <img src="{{ img }}" alt="Project image">
+                            <img src="{{ img }}" alt="">
                         {% endfor %}
-                    {% endif %}                </div>
+                    {% endif %}
+                </div>
                 <div class="project-info">
                     <span class="project-name" title="{{ project.title or project.name }}">{{ project.title or project.name }}</span>
                     {% if project.org %}<span class="project-org" title="Shared workspace">{{ project.org }}</span>{% endif %}
-                    <button class="menu-btn" aria-label="Project actions">⋮</button>
-                    <div class="menu-dropdown" style="display: none;">
-                        <button class="overview-btn" data-project="{{ project.name }}">Overview</button>
-                        {% if project.can_write %}
-                        <button class="import-btn" data-project="{{ project.name }}">Add Images</button>
-                        <button class="add-classes-btn" data-project="{{ project.name }}">Add Classes</button>
+                    {% if project.archived %}<span class="project-archived" title="Read-only until unarchived">Archived</span>{% endif %}
+                    <a class="project-settings" href="/projects/{{ project.name }}/settings" title="Project settings" aria-label="Settings of {{ project.title or project.name }}"><i class="fa-solid fa-gear" aria-hidden="true"></i></a>
+                    <button type="button" class="menu-btn" aria-label="Project actions" aria-haspopup="menu">&#8942;</button>
+                    <div class="menu-dropdown" role="menu" hidden>
+                        <button type="button" role="menuitem" data-action="overview">Overview</button>
+                        {% if project.can_write and not project.archived %}
+                        <button type="button" role="menuitem" data-action="import"
+                                data-media="{{ 'videos' if 'Video' in project.setup_type else 'images' }}">Import data</button>
+                        <button type="button" role="menuitem" data-action="classes">Add classes</button>
                         {% endif %}
-                        {% if project.can_delete %}
-                        <button class="delete-btn" data-project="{{ project.name }}">Delete</button>
-                        {% endif %}
+                        <a role="menuitem" href="/projects/{{ project.name }}/settings">Settings</a>
                     </div>
                     <div class="project-meta">
                         <span class="project-type">{{ project.setup_type }}</span>
@@ -43,138 +52,124 @@
                     </div>
                 </div>
             </div>
+        {% else %}
+            <div class="vf-empty">
+                {% if archived %}
+                <div class="vf-empty__icon"><i class="fa-solid fa-box-archive" aria-hidden="true"></i></div>
+                <div class="vf-empty__title">No archived projects</div>
+                <div class="vf-empty__body">Archive a project from its settings to keep it read-only and off this list.</div>
+                {% else %}
+                <div class="vf-empty__icon"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></div>
+                <div class="vf-empty__title">No projects yet</div>
+                <div class="vf-empty__body">Create a project, drop in your images or videos, and start labelling.</div>
+                {% endif %}
+            </div>
         {% endfor %}
     </div>
 </div>
 
-<div class="modal">
+<div class="modal" id="create-modal">
     <div class="modal-content">
-        <button class="close-btn">×</button>
-        <h2>Create New Project</h2>
-        <form id="project-form" enctype="multipart/form-data">
-            <div class="tab-headers">
-                <button type="button" class="tab-btn active" data-tab="settings">Project settings</button>
-                <button type="button" class="tab-btn" data-tab="setup">Setup configuration</button>
-                <button type="button" class="tab-btn" data-tab="import">Data import</button>
-                <button type="button" class="tab-btn disabled" data-tab="summary" id="summary-tab">Summary</button>
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
+        <h2 class="modal-title">New project</h2>
+        <form id="project-form" class="vf-modal-form" novalidate>
+            <div class="tab-headers" role="tablist">
+                <button type="button" class="tab-btn active" data-step="details">1. Details</button>
+                <button type="button" class="tab-btn" data-step="type">2. Annotation type</button>
+                <button type="button" class="tab-btn" data-step="data">3. Data</button>
+                <button type="button" class="tab-btn" data-step="review">4. Review</button>
             </div>
-            <div class="tab-content active" id="settings">
+            <div class="tab-content active" data-panel="details">
                 <div class="form-group">
                     <label for="project-name">Project name <span class="req">*</span></label>
-                    <input type="text" id="project-name" name="project_name" value="#VisioFirm" required>
+                    <input type="text" id="project-name" required maxlength="120">
                 </div>
-                <div class="form-group" id="project-org-group" style="display: none;">
+                <div class="form-group" id="project-org-group" hidden>
                     <label for="project-org">Workspace</label>
-                    <span class="vf-hint">Which workspace owns this project. Only you can see
-                        your own; a shared workspace is visible to its members.</span>
-                    <select id="project-org" name="project_org"></select>
+                    <span class="vf-hint">Your own workspace is private; a shared one is visible to its members.</span>
+                    <select id="project-org"></select>
                 </div>
                 <div class="form-group">
                     <label for="description">Description</label>
-                    <span class="vf-hint">Optional. Shown on the project card.</span>
-                    <textarea id="description" name="description"
-                              placeholder="What is in this dataset, and what are you labelling it for?"></textarea>
+                    <textarea id="description" placeholder="Optional: what is in this dataset?"></textarea>
                 </div>
                 <div class="form-group">
                     <label for="class-names">Classes <span class="req">*</span></label>
-                    <span class="vf-hint">What you will be labelling. Separate them with commas,
-                        dots or semicolons &mdash; the order decides their numbering in a YOLO export.</span>
-                    <input type="text" id="class-names" name="class_names"
-                           placeholder="car, truck, person">
-                    <div class="class-suggestions">
+                    <span class="vf-hint">Separate with commas. The order sets their numbering in a YOLO export.</span>
+                    <input type="text" id="class-names" placeholder="car, truck, person" autocomplete="off">
+                    <div class="class-suggestions" id="class-picker">
                         <div class="class-suggestions__head">
-                            <span class="class-suggestions__title">Or pick from the 80 COCO classes</span>
-                            <input type="search" id="class-search" class="class-search"
-                                   placeholder="Filter&hellip;" aria-label="Filter COCO classes">
+                            <span class="class-suggestions__title">COCO classes</span>
+                            <input type="search" class="class-search" placeholder="Filter&hellip;" aria-label="Filter COCO classes">
+                            <button type="button" class="vf-btn vf-btn--sm" data-select-all>Select all</button>
+                            <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" data-clear>Clear</button>
                         </div>
-                        <div id="class-tags" class="class-tags"></div>
+                        <div class="class-tags"></div>
                     </div>
                 </div>
-                <button type="button" class="next-btn" data-next-tab="setup">Next</button>
             </div>
-            <div class="tab-content" id="setup">
-                <div class="form-group">
-                    <label>Annotation type <span class="req">*</span></label>
-                    <span class="vf-hint">This fixes what the editor lets you draw and
-                        which formats you can export to. It cannot be changed later.</span>
-                    <div class="setup-choice">
-                        <button type="button" class="setup-btn" data-type="Bounding Box">
-                            <video src="/static/img/bb_logo.mp4" class="setup-gif" aria-hidden="true"
-                                 autoplay loop muted playsinline></video>
-                            <span class="setup-btn__title">Bounding box</span>
-                            <span class="setup-btn__blurb">Axis-aligned rectangles.</span>
-                        </button>
-                        <button type="button" class="setup-btn" data-type="Oriented Bounding Box">
-                            <video src="/static/img/obb_logo.mp4" class="setup-gif" aria-hidden="true"
-                                 autoplay loop muted playsinline></video>
-                            <span class="setup-btn__title">Oriented box</span>
-                            <span class="setup-btn__blurb">Rectangles with a rotation.</span>
-                        </button>
-                        <button type="button" class="setup-btn" data-type="Segmentation">
-                            <video src="/static/img/seg_logo.mp4" class="setup-gif" aria-hidden="true"
-                                 autoplay loop muted playsinline></video>
-                            <span class="setup-btn__title">Segmentation</span>
-                            <span class="setup-btn__blurb">Polygon outlines.</span>
-                        </button>
-                        <button type="button" class="setup-btn" data-type="Classification">
-                           <video src="/static/img/classif_logo.mp4" class="setup-gif" aria-hidden="true"
-                                 autoplay loop muted playsinline></video>
-                            <span class="setup-btn__title">Classification</span>
-                            <span class="setup-btn__blurb">One label per image.</span>
-                        </button>
-                        <button type="button" class="setup-btn" data-type="3D Bounding Box">
-                            <video src="/static/img/box3d_logo.mp4" class="setup-gif" aria-hidden="true"
-                                 autoplay loop muted playsinline></video>
-                            <span class="setup-btn__title">3D bounding box</span>
-                            <span class="setup-btn__blurb">Metric boxes from estimated depth.</span>
-                        </button>
-                        <button type="button" class="setup-btn" data-type="Video Detection">
-                           <video src="/static/img/video_det_logo.mp4" class="setup-gif" aria-hidden="true"
-                                 autoplay loop muted playsinline></video>
-                            <span class="setup-btn__title">Video detection</span>
-                            <span class="setup-btn__blurb">Boxes across frames, with tracking.</span>
-                        </button>
-                        <button type="button" class="setup-btn" data-type="Video Segmentation">
-                           <video src="/static/img/video_seg_logo.mp4" class="setup-gif" aria-hidden="true"
-                                 autoplay loop muted playsinline></video>
-                            <span class="setup-btn__title">Video segmentation</span>
-                            <span class="setup-btn__blurb">Polygons across frames.</span>
-                        </button>
-                    </div>
-                    <input type="hidden" id="setup-type" name="setup_type" required>
+            <div class="tab-content" data-panel="type">
+                <span class="vf-hint">Decides what you can draw and which formats you can export. It cannot be changed later.</span>
+                <div class="setup-choice">
+                    <button type="button" class="setup-btn" data-type="Bounding Box">
+                        <video src="/static/img/bb_logo.mp4" class="setup-gif" aria-hidden="true"
+                             autoplay loop muted playsinline></video>
+                        <span class="setup-btn__title">Bounding box</span>
+                        <span class="setup-btn__blurb">Axis-aligned rectangles.</span>
+                    </button>
+                    <button type="button" class="setup-btn" data-type="Oriented Bounding Box">
+                        <video src="/static/img/obb_logo.mp4" class="setup-gif" aria-hidden="true"
+                             autoplay loop muted playsinline></video>
+                        <span class="setup-btn__title">Oriented box</span>
+                        <span class="setup-btn__blurb">Rectangles with a rotation.</span>
+                    </button>
+                    <button type="button" class="setup-btn" data-type="Segmentation">
+                        <video src="/static/img/seg_logo.mp4" class="setup-gif" aria-hidden="true"
+                             autoplay loop muted playsinline></video>
+                        <span class="setup-btn__title">Segmentation</span>
+                        <span class="setup-btn__blurb">Polygon outlines.</span>
+                    </button>
+                    <button type="button" class="setup-btn" data-type="Classification">
+                       <video src="/static/img/classif_logo.mp4" class="setup-gif" aria-hidden="true"
+                             autoplay loop muted playsinline></video>
+                        <span class="setup-btn__title">Classification</span>
+                        <span class="setup-btn__blurb">One label per image.</span>
+                    </button>
+                    <button type="button" class="setup-btn" data-type="3D Bounding Box">
+                        <video src="/static/img/box3d_logo.mp4" class="setup-gif" aria-hidden="true"
+                             autoplay loop muted playsinline></video>
+                        <span class="setup-btn__title">3D bounding box</span>
+                        <span class="setup-btn__blurb">Metric boxes from estimated depth.</span>
+                    </button>
+                    <button type="button" class="setup-btn" data-type="Video Detection">
+                       <video src="/static/img/video_det_logo.mp4" class="setup-gif" aria-hidden="true"
+                             autoplay loop muted playsinline></video>
+                        <span class="setup-btn__title">Video detection</span>
+                        <span class="setup-btn__blurb">Boxes across frames, with tracking.</span>
+                    </button>
+                    <button type="button" class="setup-btn" data-type="Video Segmentation">
+                       <video src="/static/img/video_seg_logo.mp4" class="setup-gif" aria-hidden="true"
+                             autoplay loop muted playsinline></video>
+                        <span class="setup-btn__title">Video segmentation</span>
+                        <span class="setup-btn__blurb">Polygons across frames.</span>
+                    </button>
                 </div>
-                <button type="button" class="next-btn" data-next-tab="import">Next</button>
             </div>
-            <div class="tab-content" id="import">
-                <div class="form-group">
-                    <label>Data Import *</label>
-                    <div class="drop-zone" id="drop-zone">
-                        <i class="fa-solid fa-file-arrow-down drop-icon"></i>
-                        <p>Drag and drop images/folders/archives here.</p>
-                        <p><strong>Accepted file formats:</strong></p>
-                        <p>Image: .webp, .jpg, .jpeg, .png, .avif</p>
-                        <p>Compressed file with images: .zip, .tar, .rar</p>
-                        <p>Folder of images</p>
-                        <p id="compress-message" class="compress-message" style="display: none;">Compressed file detected! It will be extracted on submission. If you have annotation they will be added after project creation.</p>
-                    </div>
-                    <input type="file" id="file-input" name="files" multiple 
-                        accept=".webp,.WEBP,.jpg,.JPG,.jpeg,.JPEG,.png,.PNG,.avif,.AVIF,.zip,.ZIP,.tar,.TAR,.rar,.RAR" 
-                        style="display: none;" webkitdirectory directory>
-                    <div id="file-list" class="file-list" style="display: none; max-height: 200px; overflow-y: auto; margin-top: 10px;"></div>
-                    <div id="loading-waiter" class="loading-waiter" style="display: none;">
-                        <div class="spinner"></div>
-                        <p>Processing images...</p>
-                    </div>
+            <div class="tab-content" data-panel="data">
+                {{ import_zone('create-zone') }}
+                <div class="form-group fps-option" id="fps-option" hidden>
+                    <label for="target-fps">Frames to annotate per second: <output id="fps-value">5</output></label>
+                    <input type="range" id="target-fps" min="1" max="30" value="5">
                 </div>
-                <div id="progress-container" style="margin-top: 10px;"></div>
-                <button type="button" class="next-btn" data-next-tab="summary">Next</button>
             </div>
-            <div class="tab-content" id="summary">
-                <h3>Annotation Summary</h3>
+            <div class="tab-content" data-panel="review">
+                <dl class="vf-review" id="review"></dl>
                 <div id="annotation-summary"></div>
-                <div class="create-btn-container">
-                    <button type="submit" class="create-btn">Create Project</button>
-                </div>
+            </div>
+            <div class="vf-modal-actions">
+                <button type="button" class="vf-btn" data-back hidden>Back</button>
+                <button type="button" class="vf-btn vf-btn--primary" data-next>Next</button>
+                <button type="submit" class="vf-btn vf-btn--primary" data-create hidden>Create project</button>
             </div>
         </form>
     </div>
@@ -182,949 +177,61 @@
 
 <div class="modal" id="import-modal">
     <div class="modal-content">
-        <button class="close-btn import-close-btn">×</button>
-        <h2 class="modal-title">Import More Images</h2>
-        <form id="import-form" enctype="multipart/form-data">
-            <div class="form-group">
-                <label class="import-label">Import Images for <span id="import-project-name" class="project-name-highlight"></span></label>
-                <div class="drop-zone" id="import-drop-zone">
-                    <i class="fa-solid fa-file-arrow-down drop-icon"></i>
-                    <p>Drag and drop images/folders/archives here.</p>
-                    <p><strong>Accepted file formats:</strong></p>
-                    <p>Image: .webp, .jpg, .jpeg, .png, .avif</p>
-                    <p>Compressed file with images: .zip, .tar, .rar</p>
-                    <p>Folder of images</p>
-                    <p id="import-compress-message" class="compress-message" style="display: none;">Compressed file detected! It will be extracted on submission.</p>
-                </div>
-                <input type="file" id="import-file-input" name="files" multiple 
-                    accept=".webp,.WEBP,.jpg,.JPG,.jpeg,.JPEG,.png,.PNG,.avif,.AVIF,.zip,.ZIP,.tar,.TAR,.rar,.RAR" 
-                    style="display: none;" webkitdirectory directory>
-                <div id="import-file-list" class="file-list" style="display: none; max-height: 200px; overflow-y: auto; margin-top: 10px;"></div>
-                <div id="import-loading-waiter" class="loading-waiter" style="display: none;">
-                    <div class="spinner"></div>
-                    <p>Processing images...</p>
-                </div>
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
+        <h2 class="modal-title">Import into <span id="import-project-name"></span></h2>
+        <form id="import-form" class="vf-modal-form">
+            <div class="vf-modal-body">{{ import_zone('import-zone') }}</div>
+            <div class="vf-modal-actions">
+                <button type="submit" class="vf-btn vf-btn--primary" disabled>Import</button>
             </div>
-            <div id="import-progress-container" style="margin-top: 10px;"></div>
-            <button type="submit" class="create-btn" disabled>Import Files</button>
         </form>
-    </div>
-</div>
-
-<div class="modal" id="delete-confirm-modal">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h2>⚠️ Confirm Deletion</h2>
-            <button class="close-btn" id="cancel-delete">×</button>
-        </div>
-        <div class="modal-body">
-            <p id="delete-message"></p>
-        </div>
-        <div class="modal-footer">
-            <button class="next-btn" id="confirm-delete">Yes, Delete</button>
-            <button class="close-btn" id="cancel-delete-footer">Cancel</button>
-        </div>
     </div>
 </div>
 
 <div class="modal" id="overview-modal">
     <div class="modal-content">
-        <button class="close-btn overview-close-btn">×</button>
-        <h2 class="modal-title">Project Overview: <span id="overview-project-name"></span></h2>
-        <div id="total-images">Total Images: <span id="total-images-count"></span></div>
-        <div id="overview-charts">
-            <div id="image-stats"></div>
-            <div id="class-distribution"></div>
-            <div id="annotations-per-image"></div>
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
+        <h2 class="modal-title">Overview of <span id="overview-project-name"></span></h2>
+        <div class="vf-modal-body">
+            <p class="overview-total" id="overview-total"></p>
+            <div class="overview-charts">
+                <div id="image-stats"></div>
+                <div id="annotations-per-image"></div>
+            </div>
+            <section class="overview-balance" id="class-balance"></section>
         </div>
     </div>
 </div>
 
-<div class="modal" id="add-classes-modal">
+<div class="modal" id="classes-modal">
     <div class="modal-content">
-        <button class="close-btn add-classes-close-btn">×</button>
-        <h2 class="modal-title">Add Classes to <span id="add-classes-project-name" class="project-name-highlight"></span></h2>
-        <form id="add-classes-form">
-            <div class="form-group">
-                <label class="add-classes-label" for="new-class-names">New classes</label>
-                <span class="vf-hint">Separate them with commas, dots or semicolons.
-                    Existing classes keep their numbering; these are appended.</span>
-                <input type="text" id="new-class-names" name="class_names"
-                       placeholder="drone, bicycle, helmet">
-                <div class="class-suggestions">
-                    <div class="class-suggestions__head">
-                        <span class="class-suggestions__title">Or pick from the 80 COCO classes</span>
-                        <input type="search" id="new-class-search" class="class-search"
-                               placeholder="Filter&hellip;" aria-label="Filter COCO classes">
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
+        <h2 class="modal-title">Add classes to <span id="classes-project-name"></span></h2>
+        <form id="classes-form" class="vf-modal-form">
+            <div class="vf-modal-body">
+                <div class="form-group">
+                    <label for="new-class-names">New classes</label>
+                    <span class="vf-hint" id="existing-classes"></span>
+                    <input type="text" id="new-class-names" placeholder="drone, bicycle, helmet" autocomplete="off">
+                    <div class="class-suggestions" id="new-class-picker">
+                        <div class="class-suggestions__head">
+                            <span class="class-suggestions__title">COCO classes</span>
+                            <input type="search" class="class-search" placeholder="Filter&hellip;" aria-label="Filter COCO classes">
+                            <button type="button" class="vf-btn vf-btn--sm" data-select-all>Select all</button>
+                            <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" data-clear>Clear</button>
+                        </div>
+                        <div class="class-tags"></div>
                     </div>
-                    <div id="new-class-tags" class="class-tags"></div>
                 </div>
-                <p class="existing-classes" id="existing-classes-list" style="margin-top: 10px; font-style: italic; color: #666;"></p>
             </div>
-            <button type="submit" class="create-btn" disabled>Add Classes</button>
+            <div class="vf-modal-actions">
+                <button type="submit" class="vf-btn vf-btn--primary" disabled>Add classes</button>
+            </div>
         </form>
     </div>
 </div>
 
 <link rel="stylesheet" href="/static/css/setup.css">
-<!-- <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script> -->
-<script type="module" src="/static/js/jslib/plotly-2.35.2.min.js"></script>
-
-<!-- Rest of the <style> and <script> blocks remain unchanged; no url_for there -->
-<style>
-.progress-container {
-    margin-bottom: 10px;
-}
-.progress-bar {
-    width: 100%;
-    background-color: #f0f0f0;
-    border-radius: 5px;
-    overflow: hidden;
-}
-.progress {
-    height: 20px;
-    background-color: #4caf50;
-    width: 0%;
-    transition: width 0.3s;
-}
-.file-progress {
-    margin-top: 5px;
-    font-size: 14px;
-}
-.upload-success {
-    color: green;
-    font-weight: bold;
-    margin-top: 10px;
-}
-.create-btn:disabled {
-    background-color: #cccccc;
-    cursor: not-allowed;
-    opacity: 0.6;
-}
-.loading-waiter {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-top: 10px;
-}
-.project-org {
-    display: inline-block;
-    margin-left: 8px;
-    padding: 1px 7px;
-    border-radius: 10px;
-    font-size: 11px;
-    line-height: 16px;
-    vertical-align: middle;
-    background: var(--accent-soft, rgba(99, 102, 241, 0.14));
-    color: var(--accent, #6366f1);
-}
-
-.project-card {
-    cursor: pointer;
-}
-.spinner {
-    border: 4px solid #f3f3f3;
-    border-top: 4px solid #3498db;
-    border-radius: 50%;
-    width: 24px;
-    height: 24px;
-    animation: spin 1s linear infinite;
-    margin-right: 10px;
-}
-@keyframes spin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-}
-.create-btn-container {
-    position: relative;
-}
-
-#annotation-summary {
-    margin-bottom: 20px;
-}
-.summary-section {
-    margin-bottom: 15px;
-}
-.summary-section p {
-    margin: 5px 0;
-}
-.class-mapping {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 15px;
-}
-.class-card {
-    background: #fff;
-    border-radius: 8px;
-    padding: 15px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    flex: 1;
-    min-width: 200px;
-    transition: transform 0.2s;
-}
-.class-card:hover {
-    transform: translateY(-3px);
-}
-.class-card.match {
-    border-left: 4px solid #2ecc71;
-}
-.class-card.no-match {
-    border-left: 4px solid #e74c3c;
-}
-.class-card h5 {
-    margin: 0 0 10px;
-    font-size: 16px;
-    color: #333;
-}
-.class-card p {
-    margin: 5px 0;
-    font-size: 14px;
-}
-.class-card .status {
-    font-weight: bold;
-}
-/* The class picker is styled in theme.css. */
-#overview-modal .modal-content {
-    width: 80%;
-    max-width: 1000px;
-}
-#image-stats, #class-distribution, #annotations-per-image {
-    width: 100%;
-    height: 400px;
-}
-.tab-btn.disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-</style>
-
-<script type="module">
-    import { initDropZone, initImportModal, getStoredUploadId, clearStoredData } from '/static/js/importHandler.js';
-    import { api } from '/static/js/api.js';
-    import { showLoadingOverlay, hideLoadingOverlay } from '/static/js/spinnerLoader.js';
-
-    document.addEventListener('DOMContentLoaded', function() {
-        const modal = document.querySelector('.modal');
-        const createBtn = document.querySelector('.header .create-btn');
-        const closeBtn = document.querySelector('.close-btn');
-        const orgSelect = document.getElementById('project-org');
-        const orgGroup = document.getElementById('project-org-group');
-
-        /** Offer a workspace only when the account belongs to more than its own. */
-        async function loadWorkspaces() {
-            if (orgSelect.options.length) return;
-            try {
-                const orgs = await api.orgs.list();
-                orgSelect.innerHTML = orgs
-                    .map(o => `<option value="${o.slug}">${o.personal ? 'My workspace' : o.name}</option>`)
-                    .join('');
-                orgGroup.style.display = orgs.length > 1 ? '' : 'none';
-            } catch (error) {
-                console.error('Could not load workspaces:', error.message);
-            }
-        }
-
-        const projectForm = document.getElementById('project-form');
-        const dropZone = document.getElementById('drop-zone');
-        const fileInput = document.getElementById('file-input');
-        const progressContainer = document.getElementById('progress-container');
-        const createProjectBtn = document.querySelector('#project-form .create-btn');
-        const tabBtns = document.querySelectorAll('.tab-btn');
-        const tabContents = document.querySelectorAll('.tab-content');
-        const setupBtns = document.querySelectorAll('.setup-btn');
-        const setupInput = document.getElementById('setup-type');
-        const nextBtns = document.querySelectorAll('.next-btn');
-        const importModalElement = document.getElementById('import-modal');
-        const importForm = document.getElementById('import-form');
-        const importProgressContainer = document.getElementById('import-progress-container');
-        const importSubmitBtn = importForm.querySelector('.create-btn');
-        const overviewModal = document.getElementById('overview-modal');
-        const overviewCloseBtn = document.querySelector('.overview-close-btn');
-        let currentImportProject = null;
-        let deleteProjectName = null;
-        let isDataImported = false;
-
-        let projectClasses = '';
-        const classNamesInput = document.getElementById('class-names');
-        const classSearch = document.getElementById('class-search');
-        const classTags = document.getElementById('class-tags');
-        const projectNameInput = document.getElementById('project-name');
-
-        // Disable "Data Import" tab initially
-        const importTabBtn = document.querySelector('.tab-btn[data-tab="import"]');
-        importTabBtn.disabled = true;
-        importTabBtn.classList.add('disabled');
-
-        // COCO classes
-        const cocoClasses = [
-            '__background__', 'person', 'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat',
-            'traffic light', 'fire hydrant', 'stop sign', 'parking meter', 'bench', 'bird', 'cat', 'dog', 'horse', 'sheep',
-            'cow', 'elephant', 'bear', 'zebra', 'giraffe', 'backpack', 'umbrella', 'handbag', 'tie', 'suitcase',
-            'frisbee', 'skis', 'snowboard', 'sports ball', 'kite', 'baseball bat', 'baseball glove', 'skateboard', 'surfboard', 'tennis racket',
-            'bottle', 'wine glass', 'cup', 'fork', 'knife', 'spoon', 'bowl', 'banana', 'apple', 'sandwich',
-            'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'chair', 'couch', 'potted plant',
-            'bed', 'dining table', 'toilet', 'tv', 'laptop', 'mouse', 'remote', 'keyboard', 'cell phone', 'microwave',
-            'oven', 'toaster', 'sink', 'refrigerator', 'book', 'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush'
-        ];
-
-        const addClassesModal = document.getElementById('add-classes-modal');
-        const addClassesForm = document.getElementById('add-classes-form');
-        const addClassesSubmitBtn = addClassesForm.querySelector('.create-btn');
-        let currentAddClassesProject = null;
-        let existingClasses = [];
-
-        // Initialize class tags
-        function renderClassTags(filter = '') {
-            classTags.innerHTML = '';
-            // Normalize current classes for comparison (trim and lowercase)
-            const currentClasses = classNamesInput.value
-                .split(/[,.;]\s*/)
-                .map(c => c.trim().toLowerCase())
-                .filter(c => c);
-            const filteredClasses = cocoClasses.filter(c => c.toLowerCase().includes(filter.toLowerCase()) && c !== '__background__');
-            filteredClasses.forEach(cls => {
-                const tag = document.createElement('span');
-                // Check if the class is in currentClasses (case-insensitive)
-                const isSelected = currentClasses.includes(cls.toLowerCase());
-                tag.className = `class-tag ${isSelected ? 'selected' : ''}`;
-                tag.textContent = cls;
-                tag.addEventListener('click', () => {
-                    let updatedClasses = classNamesInput.value
-                        .split(/[,.;]\s*/)
-                        .filter(c => c.trim());
-                    const clsLower = cls.toLowerCase();
-                    const index = updatedClasses.findIndex(c => c.trim().toLowerCase() === clsLower);
-                    if (index !== -1) {
-                        // Remove the class
-                        updatedClasses.splice(index, 1);
-                    } else {
-                        // Add the class
-                        updatedClasses.push(cls);
-                    }
-                    classNamesInput.value = updatedClasses.join(', ');
-                    projectClasses = classNamesInput.value;
-                    renderClassTags(classSearch.value); // Re-render with current filter
-                });
-                classTags.appendChild(tag);
-            });
-        }
-
-        function renderNewClassTags(filter = '', existingClasses = []) {
-            const newClassTags = document.getElementById('new-class-tags');
-            const newClassNamesInput = document.getElementById('new-class-names');
-            newClassTags.innerHTML = '';
-            // Normalize current classes for comparison (trim and lowercase)
-            const currentClasses = newClassNamesInput.value
-                .split(/[,.;]\s*/)
-                .map(c => c.trim().toLowerCase())
-                .filter(c => c);
-            const filteredClasses = cocoClasses.filter(c => 
-                c.toLowerCase().includes(filter.toLowerCase()) && 
-                c !== '__background__' && 
-                !existingClasses.includes(c.toLowerCase())  // Exclude existing
-            );
-            filteredClasses.forEach(cls => {
-                const tag = document.createElement('span');
-                // Check if the class is in currentClasses (case-insensitive)
-                const isSelected = currentClasses.includes(cls.toLowerCase());
-                tag.className = `class-tag ${isSelected ? 'selected' : ''}`;
-                tag.textContent = cls;
-                tag.addEventListener('click', () => {
-                    let updatedClasses = newClassNamesInput.value
-                        .split(/[,.;]\s*/)
-                        .filter(c => c.trim());
-                    const clsLower = cls.toLowerCase();
-                    const index = updatedClasses.findIndex(c => c.trim().toLowerCase() === clsLower);
-                    if (index !== -1) {
-                        // Remove the class
-                        updatedClasses.splice(index, 1);
-                    } else {
-                        // Add the class
-                        updatedClasses.push(cls);
-                    }
-                    newClassNamesInput.value = updatedClasses.join(', ');
-                    renderNewClassTags(document.getElementById('new-class-search').value, existingClasses); // Re-render with current filter
-                });
-                newClassTags.appendChild(tag);
-            });
-        }
-
-        // Search filter for class tags
-        classSearch.addEventListener('input', () => {
-            renderClassTags(classSearch.value);
-        });
-
-        // Update project classes on input
-        classNamesInput.addEventListener('input', () => {
-            projectClasses = classNamesInput.value;
-            renderClassTags(classSearch.value); // Update tags to reflect manual input
-        });
-
-        // Initial render of class tags
-        renderClassTags();
-
-        // Initialize drop zones
-        initDropZone(
-            dropZone,
-            fileInput,
-            document.getElementById('file-list'),
-            dropZone.querySelector('.drop-icon'),
-            document.getElementById('compress-message'),
-            progressContainer,
-            createProjectBtn,
-            false
-        );
-
-        const importModal = initImportModal(
-            importModalElement,
-            importForm,
-            document.getElementById('import-drop-zone'),
-            document.getElementById('import-file-input'),
-            document.getElementById('import-file-list'),
-            document.querySelector('.import-close-btn'),
-            document.getElementById('import-compress-message'),
-            importProgressContainer,
-            importSubmitBtn,
-            false
-        );
-
-        createBtn.addEventListener('click', async () => {
-            modal.style.display = 'flex';
-            createProjectBtn.disabled = false;
-            isDataImported = false;
-            document.getElementById('summary-tab').classList.add('disabled');
-            try {
-                projectNameInput.value = (await api.projects.suggestName()).name;
-            } catch (error) {
-                console.error('Could not suggest a project name:', error.message);
-                projectNameInput.value = 'VisioFirm';
-            }
-            await loadWorkspaces();
-        });
-
-        const deleteModal = document.getElementById('delete-confirm-modal');
-        const deleteMessage = document.getElementById('delete-message');
-        const confirmDeleteBtn = document.getElementById('confirm-delete');
-        const cancelDeleteBtns = [
-            document.getElementById('cancel-delete'),
-            document.getElementById('cancel-delete-footer')
-        ];
-
-        closeBtn.addEventListener('click', async () => {
-            modal.style.display = 'none';
-            projectForm.reset();
-            tabBtns.forEach(b => b.classList.remove('active'));
-            tabContents.forEach(c => c.classList.remove('active'));
-            document.querySelector('.tab-btn[data-tab="settings"]').classList.add('active');
-            document.getElementById('settings').classList.add('active');
-            setupBtns.forEach(b => b.classList.remove('selected'));
-            setupInput.value = '';
-            progressContainer.innerHTML = '';
-            document.getElementById('file-list').style.display = 'none';
-            document.getElementById('file-list').innerHTML = '';
-            createProjectBtn.disabled = true;
-            isDataImported = false;
-            document.getElementById('summary-tab').classList.add('disabled');
-            clearStoredData();
-            const staleUpload = getStoredUploadId();
-            if (staleUpload) await api.uploads.discard(staleUpload).catch(() => {});
-        });
-
-        tabBtns.forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                if (btn.disabled || btn.classList.contains('disabled')) {
-                    e.preventDefault();
-                    return;
-                }
-                tabBtns.forEach(b => b.classList.remove('active'));
-                tabContents.forEach(c => c.classList.remove('active'));
-                btn.classList.add('active');
-                document.getElementById(btn.dataset.tab).classList.add('active');
-            });
-        });
-
-        createVideoOptions();
-
-        setupBtns.forEach(btn => {
-            btn.addEventListener('click', () => {
-                console.log('Setup button clicked:', btn.dataset.type);
-                setupBtns.forEach(b => b.classList.remove('selected'));
-                btn.classList.add('selected');
-                setupInput.value = btn.dataset.type;
-                console.log('setupInput.value set to:', setupInput.value);
-
-                // Enable "Data Import" tab
-                importTabBtn.disabled = false;
-                importTabBtn.classList.remove('disabled');
-                console.log('Import tab enabled');
-
-                // Video logic
-                const isVideo = setupInput.value.includes('Video');
-                console.log('Is video setup:', isVideo);
-                const dragText = document.querySelector('#drop-zone > p:nth-of-type(1)');
-                const acceptedTitle = document.querySelector('#drop-zone > p:nth-of-type(2)');
-                const formatsP = document.querySelector('#drop-zone > p:nth-of-type(3)');
-                const compressedP = document.querySelector('#drop-zone > p:nth-of-type(4)');
-                const folderP = document.querySelector('#drop-zone > p:nth-of-type(5)');
-                const videoOptions = document.getElementById('video_options');
-                const compressMsg = document.getElementById('compress-message');
-
-                if (isVideo) {
-                    if (dragText) dragText.textContent = 'Drag and drop videos/folders/archives here.';
-                    if (formatsP) formatsP.textContent = '.mp4, .avi, .mov, .mkv';
-                    if (compressedP) compressedP.textContent = 'Compressed file with videos: .zip, .tar, .rar';
-                    if (folderP) folderP.textContent = 'Folder of videos';
-                    if (compressMsg) compressMsg.textContent = 'Compressed file detected! It will be extracted on submission.';
-                    if (videoOptions) videoOptions.style.display = 'block';
-                    fileInput.accept = ".mp4,.MP4,.avi,.AVI,.mov,.MOV,.mkv,.MKV,.zip,.ZIP,.tar,.TAR,.rar,.RAR";
-                    console.log('Video mode activated - text, accept, and slider updated');
-                } else {
-                    if (dragText) dragText.textContent = 'Drag and drop images/folders/archives here.';
-                    if (formatsP) formatsP.textContent = 'Image: .webp, .jpg, .jpeg, .png, .avif';
-                    if (compressedP) compressedP.textContent = 'Compressed file with images: .zip, .tar, .rar';
-                    if (folderP) folderP.textContent = 'Folder of images';
-                    if (compressMsg) compressMsg.textContent = 'Compressed file detected! It will be extracted on submission. If you have annotation they will be added after project creation.';
-                    if (videoOptions) videoOptions.style.display = 'none';
-                    fileInput.accept = ".webp,.WEBP,.jpg,.JPG,.jpeg,.JPEG,.png,.PNG,.avif,.AVIF,.zip,.ZIP,.tar,.TAR,.rar,.RAR";
-                    console.log('Non-video mode - reset to default');
-                }
-            });
-        });
-
-        // Create video options if not exist
-        function createVideoOptions() {
-            console.log('Creating video options slider');
-            const videoOptions = document.createElement('div');
-            videoOptions.id = 'video_options';
-            videoOptions.style.display = 'none';
-            videoOptions.style.marginTop = '10px';
-            videoOptions.innerHTML = `
-                <label for="target_fps">Frames per second (1-30):</label>
-                <input type="range" id="target_fps" name="target_fps" min="1" max="30" value="5">
-                <span id="fps_value">5 FPS</span>
-            `;
-            const dropZone = document.getElementById('drop-zone');
-            dropZone.parentNode.insertBefore(videoOptions, dropZone.nextSibling);  // Insert after drop-zone for "below"
-
-            const fpsSlider = document.getElementById('target_fps');
-            const fpsValue = document.getElementById('fps_value');
-            if (fpsSlider) {
-                fpsSlider.addEventListener('input', function() {
-                    fpsValue.textContent = `${this.value} FPS`;
-                    console.log('FPS slider changed to:', this.value);
-                });
-            }
-            return videoOptions;
-        }
-
-        nextBtns.forEach(btn => {
-            btn.addEventListener('click', async () => {
-                const nextTab = btn.dataset.nextTab;
-                if (nextTab === 'setup') {
-                    const projectName = document.getElementById('project-name').value;
-                    if (!projectName) {
-                        alert('Project name is required');
-                        return;
-                    }
-                } else if (nextTab === 'import') {
-                    if (!setupInput.value) {
-                        alert('Please select a setup type');
-                        return;
-                    }
-                } else if (nextTab === 'summary') {
-                    const uploadId = getStoredUploadId();
-                    if (!uploadId) {
-                        alert('Please upload files first');
-                        return;
-                    }
-                    const classNames = document.getElementById('class-names').value;
-                    if (!classNames) {
-                        alert('Please enter class names');
-                        return;
-                    }
-                    const setupType = setupInput.value;
-                    if (setupType === 'Classification') {
-                        isDataImported = true;
-                        document.getElementById('summary-tab').classList.remove('disabled');
-                        displaySummary({});
-                        tabBtns.forEach(b => b.classList.remove('active'));
-                        tabContents.forEach(c => c.classList.remove('active'));
-                        document.querySelector('.tab-btn[data-tab="summary"]').classList.add('active');
-                        document.getElementById('summary').classList.add('active');
-                    } else {
-                        try {
-                            document.getElementById('loading-waiter').style.display = 'flex';
-                            const summary = await api.uploads.inspectAnnotations(uploadId, classNames);
-                            document.getElementById('loading-waiter').style.display = 'none';
-                            isDataImported = true;
-                            document.getElementById('summary-tab').classList.remove('disabled');
-                            displaySummary(summary);
-                            tabBtns.forEach(b => b.classList.remove('active'));
-                            tabContents.forEach(c => c.classList.remove('active'));
-                            document.querySelector('.tab-btn[data-tab="summary"]').classList.add('active');
-                            document.getElementById('summary').classList.add('active');
-                        } catch (error) {
-                            document.getElementById('loading-waiter').style.display = 'none';
-                            alert(`Failed to read the annotation files: ${error.message}`);
-                        }
-                    }
-                    return;
-                }
-                tabBtns.forEach(b => b.classList.remove('active'));
-                tabContents.forEach(c => c.classList.remove('active'));
-                document.querySelector(`.tab-btn[data-tab="${nextTab}"]`).classList.add('active');
-                document.getElementById(nextTab).classList.add('active');
-            });
-        });
-
-        function displaySummary(summary) {
-            const summaryDiv = document.getElementById('annotation-summary');
-            summaryDiv.innerHTML = '';
-            if (!summary || Object.keys(summary).length === 0) {
-                summaryDiv.innerHTML = '<p>No annotation summary available for this project type.</p>';
-                return;
-            }
-            const filesSection = document.createElement('div');
-            filesSection.className = 'summary-section';
-            if (summary.coco_files.length > 0) {
-                filesSection.innerHTML += `<p><strong>COCO Annotations:</strong> ${summary.coco_files.join(', ')}</p>`;
-            }
-            if (summary.yolo_files.length > 0) {
-                filesSection.innerHTML += `<p><strong>YOLO Annotations:</strong> ${summary.yolo_files.join(', ')}</p>`;
-            }
-            filesSection.innerHTML += `<p><strong>Annotated Images:</strong> ${summary.annotated_images}</p>`;
-            summaryDiv.appendChild(filesSection);
-
-            const mappingSection = document.createElement('div');
-            mappingSection.className = 'summary-section';
-            mappingSection.innerHTML = '<h4>Class Mapping</h4>';
-            const mappingContainer = document.createElement('div');
-            mappingContainer.className = 'class-mapping';
-            for (const [annoClass, projectClass] of Object.entries(summary.class_mapping)) {
-                const card = document.createElement('div');
-                card.className = `class-card ${projectClass ? 'match' : 'no-match'}`;
-                card.innerHTML = `
-                    <h5>${annoClass}</h5>
-                    <p>Mapped to: <span class="status">${projectClass || 'No match'}</span></p>
-                `;
-                mappingContainer.appendChild(card);
-            }
-            mappingSection.appendChild(mappingContainer);
-            summaryDiv.appendChild(mappingSection);
-        }
-
-        projectForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (!setupInput.value) {
-                alert('Please select a setup type');
-                return;
-            }
-            const uploadId = getStoredUploadId();
-            if (!uploadId) {
-                alert('Please import at least one image to create a project');
-                return;
-            }
-        
-            try {
-                createProjectBtn.style.display = 'none';
-                showLoadingOverlay('Creating project...');
-                
-                const classNames = document.getElementById('class-names').value;
-                await api.projects.create({
-                    name: document.getElementById('project-name').value || null,
-                    description: document.getElementById('description').value,
-                    setup_type: setupInput.value,
-                    classes: classNames.replace(/[;.]/g, ',').split(',').map(c => c.trim()).filter(Boolean),
-                    upload_id: uploadId,
-                    org: document.getElementById('project-org')?.value || null,
-                    target_fps: Number(document.getElementById('target_fps')?.value) || 5,
-                });
-
-                progressContainer.innerHTML = '<p>Project created!</p>';
-                setTimeout(() => {
-                    modal.style.display = 'none';
-                    location.reload();
-                }, 1000);
-            } catch (error) {
-                alert(`Project creation failed: ${error.message}`);
-                progressContainer.innerHTML = '';
-                document.getElementById('file-list').style.display = 'none';
-                document.getElementById('file-list').innerHTML = '';
-                createProjectBtn.disabled = true;
-            } finally {
-                createProjectBtn.style.display = 'block';
-                hideLoadingOverlay();
-                clearStoredData();
-            }
-        });    
-
-        document.querySelectorAll('.import-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                currentImportProject = btn.dataset.project;
-                document.getElementById('import-project-name').textContent = currentImportProject;
-                importModalElement.style.display = 'flex';
-                importModal.reset();
-                importSubmitBtn.disabled = true;
-            });
-        });
-
-        importForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (!currentImportProject) {
-                alert('No project selected');
-                return;
-            }
-            const uploadId = importModal.getStoredUploadId();
-            if (!uploadId) {
-                alert('Please select at least one image to import');
-                return;
-            }
-
-            try {
-                document.getElementById('import-loading-waiter').style.display = 'flex';
-                await api.projects.importUpload(currentImportProject, { upload_id: uploadId });
-                document.getElementById('import-loading-waiter').style.display = 'none';
-                importProgressContainer.innerHTML = '<p>Upload complete!</p>';
-                setTimeout(() => {
-                    importModalElement.style.display = 'none';
-                    location.reload();
-                }, 1000);
-            } catch (error) {
-                document.getElementById('import-loading-waiter').style.display = 'none';
-                alert('Failed to import images: ' + error.message);
-                importProgressContainer.innerHTML = '';
-                document.getElementById('import-file-list').innerHTML = '';
-                document.getElementById('import-file-list').style.display = 'none';
-                document.getElementById('import-drop-zone').querySelector('.drop-icon').classList.remove('loaded');
-                document.getElementById('import-compress-message').style.display = 'none';
-                importSubmitBtn.disabled = true;
-            }
-        });
-
-        document.querySelectorAll('.add-classes-btn').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                currentAddClassesProject = btn.dataset.project;
-                document.getElementById('add-classes-project-name').textContent = currentAddClassesProject;
-                addClassesModal.style.display = 'flex';
-                addClassesSubmitBtn.disabled = true;
-
-                // Fetch existing classes
-                try {
-                    const classes = await api.projects.classes(currentAddClassesProject);
-                    existingClasses = classes.map((name) => name.toLowerCase());
-                    document.getElementById('existing-classes-list').textContent = classes.length
-                        ? `Existing classes: ${classes.join(', ')} (new ones will be added below)`
-                        : 'No existing classes.';
-                } catch (error) {
-                    console.error('Could not load existing classes:', error.message);
-                    document.getElementById('existing-classes-list').textContent = 'Could not load existing classes.';
-                    existingClasses = [];
-                }
-
-                // Reset and render tags
-                document.getElementById('new-class-names').value = '';
-                document.getElementById('new-class-search').value = '';
-                renderNewClassTags('', existingClasses);
-                const newClassNamesInput = document.getElementById('new-class-names');
-                const newClassSearchInput = document.getElementById('new-class-search');
-                const inputHandler = () => {
-                    const value = newClassNamesInput.value;
-                    addClassesSubmitBtn.disabled = !value.trim();
-                    renderNewClassTags(newClassSearchInput.value, existingClasses);
-                };
-                const searchHandler = () => {
-                    renderNewClassTags(newClassSearchInput.value, existingClasses);
-                };
-                newClassNamesInput.addEventListener('input', inputHandler);
-                newClassSearchInput.addEventListener('input', searchHandler);
-            });
-        });
-
-        const addClassesCloseBtn = document.querySelector('.add-classes-close-btn');
-        addClassesCloseBtn.addEventListener('click', () => {
-            addClassesModal.style.display = 'none';
-            currentAddClassesProject = null;
-            existingClasses = [];
-            // newClassNamesInput.removeEventListener('input', inputHandler);
-            // newClassSearchInput.removeEventListener('input', searchHandler);
-        });
-
-        addClassesForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (!currentAddClassesProject) {
-                alert('No project selected');
-                return;
-            }
-            const classNames = document.getElementById('new-class-names').value.trim();
-            if (!classNames) {
-                alert('Please enter new class names');
-                return;
-            }
-            const classesToAdd = classNames.split(/[,.;]\s*/).map(c => c.trim()).filter(c => c && !existingClasses.includes(c.toLowerCase()));
-
-            if (classesToAdd.length === 0) {
-                alert('No new classes to add (all entered are already existing).');
-                return;
-            }
-
-            try {
-                addClassesSubmitBtn.disabled = true;
-                await api.projects.addClasses(currentAddClassesProject, classesToAdd);
-                setTimeout(() => {
-                    addClassesModal.style.display = 'none';
-                    location.reload();  // show the new classes in the annotation view
-                }, 1000);
-            } catch (error) {
-                alert(`Failed to add classes: ${error.message}`);
-            } finally {
-                addClassesSubmitBtn.disabled = false;
-            }
-        });
-
-        // Add input listeners for new classes modal
-        document.getElementById('new-class-names').addEventListener('input', () => {
-            const value = document.getElementById('new-class-names').value;
-            addClassesSubmitBtn.disabled = !value.trim();
-            renderNewClassTags(document.getElementById('new-class-search').value, existingClasses);
-        });
-
-        document.getElementById('new-class-search').addEventListener('input', () => {
-            renderNewClassTags(document.getElementById('new-class-search').value, existingClasses);
-        });
-
-        document.querySelectorAll('.menu-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const dropdown = btn.nextElementSibling;
-                dropdown.style.display = dropdown.style.display === 'none' ? 'block' : 'none';
-            });
-        });
-
-        document.querySelectorAll('.delete-btn').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                const card = btn.closest('.project-card');
-                const projectName = btn.dataset.project;
-                const imageCount = card.querySelectorAll('.project-images img').length;
-
-                deleteProjectName = projectName;
-                deleteMessage.textContent = `Are you sure you want to delete project "${projectName}" ?`;
-                deleteModal.style.display = 'block';
-            });
-        });
-
-        document.querySelectorAll('.overview-btn').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                const projectName = btn.dataset.project;
-                document.getElementById('overview-project-name').textContent = projectName;
-                overviewModal.style.display = 'flex';
-
-                try {
-                    const data = await api.projects.statistics(projectName);
-
-                    document.getElementById('total-images-count').textContent = data.total_images;
-
-                    if (data.total_images === 0) {
-                        document.getElementById('image-stats').innerHTML = '<p>No images in this project.</p>';
-                    } else {
-                        var pieData = [{
-                            values: [data.annotated_images, data.non_annotated_images],
-                            labels: ['Annotated', 'Non-annotated'],
-                            type: 'pie'
-                        }];
-                        var pieLayout = { title: 'Image Annotation Status' };
-                        Plotly.newPlot('image-stats', pieData, pieLayout);
-                    }
-
-                    if (Object.keys(data.class_distribution).length === 0) {
-                        document.getElementById('class-distribution').innerHTML = '<p>No annotations in this project.</p>';
-                    } else {
-                        var barData = [{
-                            x: Object.keys(data.class_distribution),
-                            y: Object.values(data.class_distribution),
-                            type: 'bar'
-                        }];
-                        var barLayout = {
-                            title: 'Class Distribution',
-                            xaxis: { title: 'Classes' },
-                            yaxis: { title: 'Number of Annotations' }
-                        };
-                        Plotly.newPlot('class-distribution', barData, barLayout);
-                    }
-
-                    if (data.annotations_per_image.length === 0) {
-                        document.getElementById('annotations-per-image').innerHTML = '<p>No annotations in this project.</p>';
-                    } else {
-                        var histData = [{
-                            x: data.annotations_per_image,
-                            type: 'histogram'
-                        }];
-                        var histLayout = {
-                            title: 'Annotations per Image',
-                            xaxis: { title: 'Number of Annotations' },
-                            yaxis: { title: 'Number of Images' }
-                        };
-                        Plotly.newPlot('annotations-per-image', histData, histLayout);
-                    }
-                } catch (error) {
-                    console.error('Error fetching overview data:', error);
-                    alert('Failed to load project overview');
-                }
-            });
-        });
-
-        document.querySelectorAll('.project-card').forEach(card => {
-            card.addEventListener('click', async (e) => {
-                if (e.target.closest('.menu-btn, .menu-dropdown, .overview-btn, .import-btn, .delete-btn')) {
-                    return;
-                }
-                const projectName = card.dataset.project;
-                const url = `/annotation/${encodeURIComponent(projectName)}`;
-                // Ctrl/Cmd-click opens a new tab, as it does on any link;
-                // a plain click navigates, so the back button still works.
-                if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) {
-                    window.open(url, '_blank');
-                    return;
-                }
-                showLoadingOverlay(`Opening ${projectName}\u2026`);
-                window.location.href = url;
-            });
-        });
-
-        // Add this cleanup on page load
-        hideLoadingOverlay();
-
-        overviewCloseBtn.addEventListener('click', () => {
-            overviewModal.style.display = 'none';
-        });
-
-        document.addEventListener('click', (e) => {
-            document.querySelectorAll('.menu-dropdown').forEach(dropdown => {
-                if (!dropdown.contains(e.target) && !e.target.classList.contains('menu-btn')) {
-                    dropdown.style.display = 'none';
-                }
-            });
-        });
-
-        confirmDeleteBtn.addEventListener('click', async () => {
-            if (!deleteProjectName) return;
-            try {
-                await api.projects.remove(deleteProjectName);
-                location.reload();
-            } catch (error) {
-                alert(`Could not delete the project: ${error.message}`);
-            }
-        });
-
-        cancelDeleteBtns.forEach(btn => {
-            btn.addEventListener('click', () => {
-                deleteModal.style.display = 'none';
-                deleteProjectName = null;
-            });
-        });
-    });
-</script>
+<script src="/static/js/jslib/plotly-2.35.2.min.js" charset="utf-8" defer></script>
+<script type="module" src="/static/js/dashboard.js"></script>
 {% endblock %}

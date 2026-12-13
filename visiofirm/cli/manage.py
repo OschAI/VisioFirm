@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+from pathlib import Path
 
 from visiofirm.cli import console
 from visiofirm.config import get_settings
@@ -40,6 +41,7 @@ def show_project(args: argparse.Namespace) -> int:
         console.error(f"No project named '{args.project}'.")
         return 1
     info, stats = repo.info(), repo.statistics()
+    record = get_account_store().project_record(repo.folder)
     console.heading(info.name)
     console.table(
         ["Field", "Value"],
@@ -48,6 +50,8 @@ def show_project(args: argparse.Namespace) -> int:
             ["Type", str(info.setup_type)],
             ["Description", info.description or "—"],
             ["Created", info.created_at],
+            ["Visibility", record.visibility if record else "—"],
+            ["Archived", "yes" if record and record.archived else "no"],
             ["Classes", ", ".join(repo.classes()) or "—"],
             ["Images", stats.total_images],
             ["Annotated", stats.annotated_images],
@@ -78,6 +82,19 @@ def delete_project(args: argparse.Namespace) -> int:
     repo.delete()
     shutil.rmtree(root, ignore_errors=True)
     console.success(f"Deleted '{args.project}'.")
+    return 0
+
+
+def archive_project(args: argparse.Namespace) -> int:
+    """Archive (read-only, hidden from the dashboard) or unarchive a project."""
+    init_db()
+    store = get_account_store()
+    if store.project_record(args.project) is None:
+        console.error(f"No project named '{args.project}'.")
+        return 1
+    archived = args.action == "archive"
+    store.set_archived(args.project, archived)
+    console.success(f"{'Archived' if archived else 'Unarchived'} '{args.project}'.")
     return 0
 
 
@@ -188,7 +205,7 @@ def doctor(args: argparse.Namespace) -> int:
     return 0
 
 
-def _writable(path) -> bool:
+def _writable(path: Path) -> bool:
     try:
         path.mkdir(parents=True, exist_ok=True)
         probe = path / ".visiofirm-write-test"

@@ -1,21 +1,29 @@
 import logging
 import os
+import warnings
+from pathlib import Path
 
 import cv2
 import numpy as np
 import torch
 from PIL import Image
-from ultralytics import YOLO
 
 from visiofirm.config import WEIGHTS_FOLDER
 from visiofirm.domain import BBox
 from visiofirm.errors import InferenceFailed, ValidationFailed
+from visiofirm.inference.detection import Detection
 from visiofirm.inference.device import DevicePolicy
-from visiofirm.inference.registry import Segmenter
+from visiofirm.inference.hub import DEFAULT_SAM2, sam2_checkpoint
+from visiofirm.inference.registry import ULTRALYTICS_HINT, Segmenter, ultralytics_installed
 from visiofirm.utils.downloader import get_or_download_model
 
 os.makedirs(WEIGHTS_FOLDER, exist_ok=True)
 logger = logging.getLogger(__name__)
+
+# The TorchScript text encoders Ultralytics prompts YOLOE and YOLO-World with,
+# by the model's `text_model` family. CLIP variants come from the `clip`
+# package, which keeps its own cache.
+_TEXT_ENCODERS = {"mobileclip": "mobileclip_blt.ts", "mobileclip2": "mobileclip2_b.ts"}
 
 
 def class_name_map(mapping: dict[str, str], class_name: str) -> str:
@@ -23,13 +31,22 @@ def class_name_map(mapping: dict[str, str], class_name: str) -> str:
     return mapping.get(class_name.lower(), class_name)
 
 
+def _shared_result(detections: list[Detection]) -> dict[str, np.ndarray | list[str]]:
+    """Detections in the result shape every model path returns."""
+    return {
+        "boxes": np.array([d.box.xyxy for d in detections], dtype=np.float32).reshape(-1, 4),
+        "scores": np.array([d.score for d in detections], dtype=np.float32),
+        "labels": [d.label for d in detections],
+    }
+
+
 class ImageProcessor:
     def __init__(
         self,
         model_type: str = "yolo",
         yolo_model_path: str = "yolov10x.pt",
-        sam2_model_path: str = "sam2.1_t.pt",
-        device: str = "cuda",
+        sam2_model_path: str = DEFAULT_SAM2,
+        device: str = "auto",
         box_threshold: float = 0.2,
         text_threshold: float = 0.3,
         segmentation_min_area: int = 100,
@@ -55,7 +72,17 @@ class ImageProcessor:
             # Skip loading YOLO/DINO/SAM for classification
             return
 
-        if self.model_type == "yolo":
+        if self.model_type == "rtdetr":
+            from visiofirm.inference.detection import RTDetrDetector
+
+            self.rtdetr = RTDetrDetector(weights=self.yolo_model_path, device=self.device_str)
+        elif self.model_type == "yolo":
+            if not ultralytics_installed():
+                raise InferenceFailed(
+                    "YOLO models need the Ultralytics extra", model=yolo_model_path, hint=ULTRALYTICS_HINT
+                )
+            from ultralytics import YOLO
+
             self.yolo_model_path = get_or_download_model(self.yolo_model_path)
             self.yolo_model = YOLO(model=self.yolo_model_path)
         elif self.model_type in ["grounding_dino_tiny", "grounding_dino_base"]:
@@ -67,7 +94,7 @@ class ImageProcessor:
             raise ValidationFailed(
                 "Unsupported model type",
                 model_type=model_type,
-                supported=["yolo", "clip", "grounding_dino_tiny", "grounding_dino_base"],
+                supported=["rtdetr", "yolo", "clip", "grounding_dino_tiny", "grounding_dino_base"],
             )
 
     @property
@@ -81,7 +108,7 @@ class ImageProcessor:
         if self._segmenter is None:
             from visiofirm.inference import load
 
-            if self.segmenter_name == "sam2" or self.sam2_model_path != "sam2.1_t.pt":
+            if self.segmenter_name == "sam2" or sam2_checkpoint(self.sam2_model_path) != DEFAULT_SAM2:
                 self._segmenter = load("sam2", weights=self.sam2_model_path, device=self.device_str)
             else:
                 self._segmenter = load(self.segmenter_name, device=self.device_str)
@@ -125,22 +152,44 @@ class ImageProcessor:
             return
         prompt = getattr(self.yolo_model, "set_classes", None)
         if prompt is not None:
+            self._fetch_text_encoder()
             try:
-                prompt(labels)
+                with warnings.catch_warnings():
+                    # Ultralytics loads the encoder with torch.jit, which torch now
+                    # flags as deprecated; there is nothing to act on from here.
+                    warnings.filterwarnings(
+                        "ignore", message=r"`torch\.jit\.load` is deprecated", category=FutureWarning
+                    )
+                    prompt(labels)
             except Exception as exc:  # noqa: BLE001 - some heads refuse a prompt
                 logger.debug("Model %s takes no class prompt: %s", self.yolo_model_path, exc)
         self._prompted = labels
 
+    def _fetch_text_encoder(self) -> None:
+        """Put the model's text encoder in Ultralytics' weights folder, where it looks first.
+
+        Left to itself, Ultralytics downloads the encoder (~600 MB) into the
+        directory the server happened to start in.
+        """
+        from ultralytics.utils import SETTINGS
+        from ultralytics.utils.downloads import attempt_download_asset
+
+        family = str(getattr(self.yolo_model.model, "text_model", "")).split(":")[0]
+        name = _TEXT_ENCODERS.get(family)
+        if name is None:
+            return
+        folder = Path(SETTINGS["weights_dir"])
+        if not (folder / name).exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            attempt_download_asset(folder / name)
+
     def _run_grounding_dino(self, image, class_list, box_threshold, text_threshold):
         """Open-vocabulary detection, returned in the shared result shape."""
-        detections = self.dino_model.detect(
-            image, class_list, box_threshold=box_threshold, text_threshold=text_threshold
+        return _shared_result(
+            self.dino_model.detect(
+                image, class_list, box_threshold=box_threshold, text_threshold=text_threshold
+            )
         )
-        return {
-            "boxes": np.array([d.box.xyxy for d in detections], dtype=np.float32).reshape(-1, 4),
-            "scores": np.array([d.score for d in detections], dtype=np.float32),
-            "labels": [d.label for d in detections],
-        }
 
     def _run_yolo(self, image, class_list, conf_threshold):
         clean_class_set = {c.replace("a ", "").replace("an ", "").strip().lower() for c in class_list}
@@ -295,6 +344,9 @@ class ImageProcessor:
             return {"labels": [label], "scores": [score]}
         if self.model_type in ["grounding_dino_tiny", "grounding_dino_base"]:
             result = self._run_grounding_dino(image, clean_labels, box_threshold, text_threshold)
+            masks = None
+        elif self.model_type == "rtdetr":
+            result = _shared_result(self.rtdetr.detect(image, clean_labels, box_threshold=box_threshold))
             masks = None
         else:
             self._prompt_open_vocabulary(clean_labels)

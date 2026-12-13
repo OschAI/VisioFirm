@@ -23,8 +23,36 @@ changing them:
 | `VISIOFIRM_TOKEN_TTL_DAYS` | 15 | shorten to taste |
 | `VISIOFIRM_DATABASE_URL` | one local SQLite file | PostgreSQL once more than one replica shares the data |
 
-Session cookies are `HttpOnly` and `SameSite=Lax`. API keys are bearer tokens
-with no expiry; rotating one invalidates the previous key immediately.
+Session cookies are `HttpOnly` and `SameSite=Lax`. Passkeys need the site to
+be reached over HTTPS by a domain name, or at `localhost`: browsers refuse
+them at an IP address such as `127.0.0.1`.
+
+## Signing in
+
+Everything below is under **Settings > Security**.
+
+| | How it works |
+|---|---|
+| Passwords | argon2id. Accounts created before 1.4 keep their bcrypt hash until their next sign-in, which re-hashes the password with argon2id. |
+| Passkeys | WebAuthn discoverable credentials with user verification (fingerprint, face or device PIN). "Sign in with a passkey" needs no username or password. A passkey only works on the site that created it, so it cannot be phished. |
+| Two-step sign-in | An authenticator app (TOTP, RFC 6238) after the password, with 10 single-use recovery codes. A code cannot be used twice. Ten wrong codes lock the account's two-step sign-in for 15 minutes. |
+| Sessions | Each sign-in is a session row, listed with its browser, address and last activity. Any of them can be ended, or all but the current one. Changing the password ends every other session. Signing out ends the session on the server, not only in the browser. |
+| Access tokens | Fine-grained: read, read and annotate, or everything; all projects or a chosen few; an expiry (90 days by default). Each shows when it was last used, and is shown once. |
+| API key | One key per account with all of its rights, kept for older scripts. Stored as a SHA-256 hash and shown once. Upgrading hashes existing keys, which keep working. |
+
+Making a token, a key or MCP connection snippets, and any change to how the
+account signs in, needs a signed-in **browser**: a request carrying a token or
+an API key is refused. A leaked token, however narrow, can never mint a broader
+one or turn off two-step sign-in. Turning two-step sign-in off, or replacing the
+recovery codes, also asks for the password again.
+
+An administrator on the server can help someone who is locked out:
+
+```bash
+visiofirm users passwd alice      # new password; signs alice out everywhere
+visiofirm users reset-2fa alice   # lost phone and recovery codes
+visiofirm users sign-out alice    # end every session, e.g. a lost laptop
+```
 
 ## Authorization model
 
@@ -61,4 +89,5 @@ install is the only account.
 - Filenames are sanitised and length-bounded.
 - Unexpected errors are logged with a traceback under an incident id and
   returned without SQL, paths or stack internals.
-- Passwords are bcrypt with a per-password salt.
+- Passwords are argon2id (older bcrypt hashes are upgraded at sign-in); API
+  keys, token secrets and recovery codes are stored only as hashes.

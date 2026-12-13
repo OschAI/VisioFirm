@@ -394,25 +394,15 @@ export async function drag(page, from, to, { steps = 26 } = {}) {
  * The shortcuts table that closes the tutorial.
  *
  * Read off the page rather than retyped, so it cannot drift from what the
- * product actually binds: the sidebar is built by `shortcutsHelp.ts`, and
- * this reuses its markup rather than a second copy of the list.
+ * product actually binds: the editor's Shortcuts card is built by
+ * `shortcutsHelp.ts`, and this reads its markup rather than a second copy.
  */
 export async function shortcutsCard(page, hold = 5000) {
     await page.evaluate(() => {
         const rows = [...document.querySelectorAll('.shortcuts-list .shortcut-item')]
             .map((item) => ({
-                keys: [...item.querySelectorAll('.shortcut-key')].map((k) => {
-                    const icon = k.querySelector('i');
-                    if (!icon) return k.textContent.trim();
-                    const name = [...icon.classList].find((c) => c.startsWith('fa-'));
-                    return ({
-                        'fa-cogs': 'Ctrl', 'fa-arrow-up': 'Shift', 'fa-exchange-alt': 'Alt',
-                        'fa-mouse-pointer': 'Click', 'fa-hand-pointer': 'Right-click',
-                        'fa-scroll': 'Wheel', 'fa-arrow-left': '\u2190',
-                        'fa-arrow-right': '\u2192', 'fa-arrow-down': '\u2193',
-                    })[name] ?? k.textContent.trim();
-                }),
-                what: item.querySelector('.shortcut-desc')?.textContent.trim() ?? '',
+                keys: [...item.querySelectorAll('.shortcut-keys kbd')].map((k) => k.textContent.trim()),
+                what: item.querySelector(':scope > span:not(.shortcut-keys)')?.textContent.trim() ?? '',
             }))
             .filter((row) => row.keys.length && row.what);
 

@@ -70,17 +70,15 @@ def test_every_media_url_resolves(project) -> None:
         assert client.get(image["url"]).status_code == 200, image["url"]
 
 
-def test_the_annotation_page_serves_working_thumbnails(project) -> None:
-    import re
-
-    client, _, _ = project
-    page = client.get(f"/annotation/{AWKWARD}")
-    assert page.status_code == 200
-
-    urls = set(re.findall(r'<img src="(/projects/[^"]+)"', page.text))
-    assert urls, "the page rendered no thumbnails at all"
-    for url in urls:
-        assert client.get(url).status_code == 200, url
+def test_the_image_browser_serves_working_thumbnails(project) -> None:
+    """The browser draws its grid from /images/page: every thumbnail and image URL must load."""
+    client, headers, api = project
+    assert client.get(f"/annotation/{AWKWARD}").status_code == 200
+    items = client.get(api.join(f"projects/{AWKWARD}/images/page"), headers=headers).json()["items"]
+    assert items, "the browser would show no images at all"
+    for item in items:
+        assert client.get(item["thumbnail"], headers=headers).status_code == 200, item["thumbnail"]
+        assert client.get(item["url"]).status_code == 200, item["url"]
 
 
 def test_the_dashboard_card_thumbnails_resolve(project) -> None:
@@ -89,5 +87,7 @@ def test_the_dashboard_card_thumbnails_resolve(project) -> None:
     client, _, _ = project
     page = client.get("/dashboard/", follow_redirects=True)
     assert page.status_code == 200
-    for url in set(re.findall(r'src="(/projects/[^"]+)"', page.text)):
+    urls = set(re.findall(r'src="(/(?:api/v1/)?projects/[^"]+)"', page.text))
+    assert urls, "the card shows no thumbnails"
+    for url in urls:
         assert client.get(url).status_code == 200, url

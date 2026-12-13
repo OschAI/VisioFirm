@@ -98,7 +98,7 @@ class ClickSegmenter:
     def release(self, client: str) -> None:
         with self._lock:
             self._clients.pop(client, None)
-            if not self._clients:
+            if not self._clients and not self.pinned():
                 self.unload()
 
     def unload(self) -> None:
@@ -122,14 +122,26 @@ class ClickSegmenter:
         self._stop.set()
         self.unload()
 
+    def pinned(self) -> bool:
+        """Whether a plugin keeps the model loaded with no editor open (a shared pool)."""
+        from visiofirm.plugins import registry
+
+        return bool(registry.keep_segmenter_loaded and registry.keep_segmenter_loaded())
+
     def reap(self) -> None:
         """Forget editors that stopped calling in; unload if none is left."""
         cutoff = time.monotonic() - self._stale_after
         with self._lock:
             # Stale once stale_after has fully elapsed, even on a coarse clock (Windows ticks ~15 ms).
             self._clients = {c: seen for c, seen in self._clients.items() if seen > cutoff}
-            if not self._clients:
+            if not self._clients and not self.pinned():
                 self.unload()
+
+    def preload(self) -> None:
+        """Load the model now (a pinned pool loads at start-up)."""
+        with self._lock:
+            self._ensure_model()
+        self._ensure_reaper()
 
     def _ensure_reaper(self) -> None:
         if self._reaper is not None and self._reaper.is_alive():

@@ -26,6 +26,7 @@ from PIL import Image
 
 from visiofirm.errors import InferenceFailed, ValidationFailed
 from visiofirm.inference.device import DevicePolicy
+from visiofirm.inference.hub import pretrained
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +48,8 @@ class ClipLabeler:
         self.policy = DevicePolicy.resolve(device)
         self.model_id = model_id
         try:
-            self._model = CLIPModel.from_pretrained(model_id).to(self.policy.torch_device).eval()
-            self._processor = CLIPProcessor.from_pretrained(model_id)
+            self._model = pretrained(CLIPModel, model_id).to(self.policy.torch_device).eval()
+            self._processor = pretrained(CLIPProcessor, model_id)
         except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
             raise InferenceFailed("Could not load CLIP", model=model_id, cause=str(exc)) from exc
         logger.info("CLIP %s ready on %s", model_id, self.policy.describe())

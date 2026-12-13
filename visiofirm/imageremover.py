@@ -96,6 +96,9 @@ class VFImageRemover:
         if removed:
             try:
                 Path(path).unlink(missing_ok=True)
+                from visiofirm.storage import removed
+
+                removed(path)
             except OSError as exc:
                 # The row is gone whatever the filesystem says, so the removal
                 # succeeded; a file left behind is a storage problem to chase

@@ -1,124 +1,44 @@
-{% extends "base.html" %}
+{% extends "_auth.html" %}
 {% block title %}Login{% endblock %}
-{% block content %}
-<!-- Radial gradient background -->
-<div class="radial-background"></div>
-
-<!-- Login form -->
-<div class="login-form">
-    <h2>Login</h2>
+{% block heading %}Sign in{% endblock %}
+{% block card %}
     <form method="post" action="/auth/login">
-        <div class="form-group">
-            <label for="identifier">Username or Email</label>
-            <input type="text" id="identifier" name="identifier" required>
-        </div>
-        <div class="form-group">
-            <label for="password">Password</label>
-            <input type="password" id="password" name="password" required>
-        </div>
-        <button type="submit">Login</button>
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+        <label>Username or email <input type="text" name="identifier" required autocomplete="username webauthn" autofocus></label>
+        <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+        <button type="submit" class="auth-submit">Sign in</button>
     </form>
-    <p>Don't have an account? <a href="{{ url_for('auth.register') }}">Register</a></p>
-    <p><a href="/auth/reset_password">Change password</a></p>
-</div>
+    <div class="auth-or">or</div>
+    <button type="button" id="passkey-sign-in" class="auth-alt" data-next="{{ next_url or '' }}" hidden>
+        <i class="fa-solid fa-fingerprint"></i> Sign in with a passkey
+    </button>
+    {% for provider in sso_providers %}
+    <a class="auth-alt sso-button" href="{{ provider.url }}" data-provider="{{ provider.key }}">
+        <i class="fa-solid fa-right-to-bracket"></i> Sign in with {{ provider.label }}
+    </a>
+    {% endfor %}
+    <p id="passkey-error" class="auth-error" role="alert" hidden></p>
+{% endblock %}
+{% block links %}
+        <p>No account? <a href="{{ url_for('auth.register') }}">Register</a></p>
+        <p><a href="/auth/reset_password">Change password</a></p>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { passkeysSupported, signInWithPasskey } from '/static/js/account.js';
 
-<style>
-    /* Radial gradient background */
-    .radial-background {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background:
-            radial-gradient(circle at 20% 30%, rgba(212, 255, 246, 0.8) 0%, transparent 50%),
-            radial-gradient(circle at 80% 70%, rgba(142, 140, 250, 0.8) 0%, transparent 50%),
-            radial-gradient(circle at 40% 90%, rgba(192, 186, 255, 0.8) 0%, transparent 50%),
-            radial-gradient(circle at 70% 20%, rgba(187, 187, 187, 0.8) 0%, transparent 50%);
-        background-size: 200% 200%;
-        animation: moveBalls 20s ease infinite;
-        filter: blur(80px);
-        z-index: -1;
+const button = document.getElementById('passkey-sign-in');
+const error = document.getElementById('passkey-error');
+button.hidden = !passkeysSupported();
+button.addEventListener('click', async () => {
+    error.hidden = true;
+    try {
+        window.location.assign(await signInWithPasskey(button.dataset.next));
+    } catch (failure) {
+        if (failure instanceof DOMException && failure.name === 'NotAllowedError') return;  // the prompt was closed
+        error.textContent = failure.message;
+        error.hidden = false;
     }
-
-    @keyframes moveBalls {
-        0% {
-            background-position: 0% 0%;
-        }
-        50% {
-            background-position: 100% 100%;
-        }
-        100% {
-            background-position: 0% 0%;
-        }
-    }
-
-    /* Login form styling */
-    .login-form {
-        max-width: 400px;
-        margin: 50px auto;
-        padding: 20px;
-        background: rgba(255, 255, 255, 0.9);
-        box-shadow: 0 4px 8px rgba(0,0,0,0.2);
-        border-radius: 8px;
-        position: relative;
-        z-index: 1;
-    }
-
-    .login-form h2 {
-        text-align: center;
-        margin-bottom: 20px;
-        color: #333;
-    }
-
-    .form-group {
-        margin-bottom: 15px;
-    }
-
-    .form-group label {
-        display: block;
-        margin-bottom: 5px;
-        color: #333;
-    }
-
-    .form-group input {
-        width: 100%;
-        padding: 8px;
-        border: 1px solid #ddd;
-        border-radius: 4px;
-    }
-
-    .form-group input[required] {
-        border-color: #999;
-    }
-
-    button[type="submit"] {
-        width: 100%;
-        padding: 10px;
-        background: #3498db;
-        color: white;
-        border: none;
-        border-radius: 4px;
-        cursor: pointer;
-    }
-
-    button[type="submit"]:hover {
-        background: #2980b9;
-    }
-
-    .login-form p {
-        text-align: center;
-        margin-top: 15px;
-        color: #333;
-    }
-
-    .login-form p a {
-        color: #3498db;
-        text-decoration: none;
-    }
-
-    .login-form p a:hover {
-        text-decoration: underline;
-    }
-</style>
+});
+</script>
 {% endblock %}

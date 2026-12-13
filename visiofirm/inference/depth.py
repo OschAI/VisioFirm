@@ -10,7 +10,7 @@ Two backends qualify, and they are not equivalent:
   intrinsics it inferred for the shot.  Those intrinsics matter: unprojection
   is linear in 1/f, so a wrong focal length shears the cloud and tilts every
   box drawn in it.
-* **YOLO26's depth heads** are small and quick but return depth alone, and
+* **YOLO26's depth heads** (only with the optional ``ultralytics`` extra) are small and quick but return depth alone, and
   measured on `tools/tutorial/samples` they saturate near 51 m -- a road
   running to the horizon comes back as a wall.  They are kept for CPU-bound
   installs and for projects whose cached maps were made with them.
@@ -109,6 +109,13 @@ DEFAULT_MODEL = "moge-2-vitl"
 # getting this wrong shears the cloud along x and y and leaves z untouched --
 # which is why it is adjustable from the viewer rather than baked in.
 DEFAULT_HFOV_DEGREES = 60.0
+
+
+def available_models() -> list[DepthModel]:
+    """The catalogue minus the YOLO depth heads when the Ultralytics extra is absent."""
+    from visiofirm.inference.registry import ultralytics_installed
+
+    return [spec for spec in DEPTH_MODELS if spec.backend != "yolo" or ultralytics_installed()]
 
 
 def model_named(name: str) -> DepthModel:
@@ -260,10 +267,9 @@ def estimate(image: np.ndarray, *, model: str = DEFAULT_MODEL, device: str | Non
     """
     spec = model_named(model)
     try:
-        from visiofirm.config import get_settings
         from visiofirm.inference.device import DevicePolicy
 
-        policy = DevicePolicy.resolve(device or get_settings().device)
+        policy = DevicePolicy.resolve(device or "auto")
     except ImportError as exc:  # torch missing: the platform-only install
         raise InferenceFailed(
             "Depth estimation needs the inference extra: pip install 'visiofirm[inference]'",
@@ -309,6 +315,12 @@ def _load_yolo(model_name: str):
 
 
 def _estimate_yolo(image: np.ndarray, spec: DepthModel, policy: DevicePolicy) -> DepthMap:
+    from visiofirm.inference.registry import ULTRALYTICS_HINT, ultralytics_installed
+
+    if not ultralytics_installed():
+        raise InferenceFailed(
+            "YOLO depth models need the Ultralytics extra", model=spec.name, hint=ULTRALYTICS_HINT
+        )
     try:
         # The same guard every other backend uses: no autograd graph, and the
         # precision the policy chose for this device.

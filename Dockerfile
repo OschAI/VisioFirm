@@ -90,14 +90,18 @@ RUN pip install --no-cache-dir torch torchvision --index-url ${TORCH_INDEX_URL} 
 ENV PIP_CONSTRAINT=/etc/pip-torch-constraints.txt \
     PIP_EXTRA_INDEX_URL=${TORCH_INDEX_URL}
 
+# The default model stack is permissively licensed. Add the AGPL Ultralytics
+# models with --build-arg EXTRAS=inference,ultralytics,queue,postgres.
+ARG EXTRAS=inference,queue,postgres
 # ultralytics declares a hard `opencv-python` requirement, which unpacks into
 # the same cv2/ directory as the contrib build and removes the trackers -- and
 # links against a GUI stack this image deliberately omits. Install order is
 # load-bearing: remove opencv-python first, then reinstall the contrib build,
 # since uninstalling opencv-python afterwards deletes the shared cv2 files.
+# Without the extra there is no opencv-python and the uninstall is a no-op.
 # tests/test_opencv_build.py asserts the result.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-cache-dir ".[inference,queue,postgres]" \
+    pip install --no-cache-dir ".[${EXTRAS}]" \
     && pip uninstall -y opencv-python \
     && pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1" \
     && pip uninstall -y pip setuptools wheel

@@ -108,9 +108,9 @@ class BackendSpec:
 SEGMENTERS: tuple[BackendSpec, ...] = (
     BackendSpec(
         name="sam2",
-        target="visiofirm.inference.segmentation:UltralyticsSAMSegmenter",
-        requires=("torch", "ultralytics"),
-        description="SAM 2.1 tiny through Ultralytics (default)",
+        target="visiofirm.inference.segmentation:Sam2Segmenter",
+        requires=("torch", "transformers"),
+        description="SAM 2.1 tiny (default)",
     ),
     BackendSpec(
         name="efficientsam3",
@@ -127,6 +127,22 @@ SEGMENTERS: tuple[BackendSpec, ...] = (
 PREFERENCE = ("sam2", "efficientsam3")
 
 _BY_NAME = {spec.name: spec for spec in SEGMENTERS}
+
+# Closed-set detectors that need no extra: RT-DETRv2 (Apache-2.0), trained on
+# COCO's 80 classes, through ``transformers``.
+DETECTORS = {
+    "rtdetr-v2-r18": "PekingU/rtdetr_v2_r18vd",
+    "rtdetr-v2-r34": "PekingU/rtdetr_v2_r34vd",
+    "rtdetr-v2-r50": "PekingU/rtdetr_v2_r50vd",
+    "rtdetr-v2-r101": "PekingU/rtdetr_v2_r101vd",
+}
+
+ULTRALYTICS_HINT = "pip install 'visiofirm[ultralytics]'"
+
+
+def ultralytics_installed() -> bool:
+    """Whether the optional, AGPL-licensed Ultralytics models can run here."""
+    return importlib.util.find_spec("ultralytics") is not None
 
 
 def describe() -> list[BackendSpec]:

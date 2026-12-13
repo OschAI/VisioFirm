@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}{% endblock %} - VisioFirm</title>
+    <link rel="icon" href="/static/img/brand/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/static/img/brand/favicon.ico" sizes="32x32">
+    <link rel="apple-touch-icon" href="/static/img/brand/vf-180.png">
     <!-- Tokens first: styles.css and setup.css read them. -->
     <link rel="stylesheet" href="/static/css/theme.css">
     <link rel="stylesheet" href="/static/css/styles.css">
@@ -44,9 +47,13 @@
             flex-shrink: 0;
         }
         
-        .top-bar img {
-            height: 40px;
-            margin-left: 16px;
+        .top-bar__brand {
+            margin: 0 0 0 16px;
+            line-height: 0;
+        }
+
+        .top-bar__brand img {
+            height: 58px;
         }
 
         main {
@@ -57,13 +64,6 @@
             position: relative;
             min-height: 0; 
             width: 100%;
-        }
-
-        .top-bar h1 a {
-            color: var(--primary-color);
-            text-decoration: none;
-            font-size: 2.25rem;
-            font-weight: 600;
         }
 
         .repo-link-center {
@@ -113,134 +113,9 @@
             color: var(--primary-color);
         }
 
-        .sidebar {
-            position: fixed;
-            top: 64px;
-            left: -150px;
-            width: 150px;
-            height: calc(100% - 64px);
-            background: #333333;
-            box-shadow: var(--shadow);
-            z-index: 1001;
-            transition: left 0.3s ease-in-out;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            padding: 20px;
-        }
-
-        .sidebar.open {
-            left: 0;
-        }
-
-        .sidebar-header {
-            display: flex;
-            align-items: center;
-            margin-bottom: 20px;
-        }
-
-        .sidebar-header span {
-            font-weight: 500;
-            font-size: 1.2rem;
-            color: #e0e0e0;
-        }
-
-        .sidebar-menu {
-            flex-grow: 1;
-            display: flex;
-            flex-direction: column;
-            justify-content: flex-end;
-        }
-
-        .sidebar-menu a {
-            display: flex;
-            align-items: center;
-            color: #e0e0e0;
-            text-decoration: none;
-            padding: 10px 0;
-            font-weight: 500;
-            transition: var(--transition);
-        }
-
-        .sidebar-menu a:hover {
-            color: #3498db;
-        }
-
-        .sidebar-menu a i {
-            margin-right: 10px;
-            font-size: 18px;
-            color: #e0e0e0;
-        }
-
-        .sidebar-menu a:hover i {
-            color: #3498db;
-        }
-
-        /* Glitch animation for Profile */
-        @keyframes glitch {
-            0% { transform: translate(0); opacity: 1; }
-            10% { transform: translate(-2px, 2px); opacity: 0.8; }
-            20% { transform: translate(2px, -2px); opacity: 0.6; }
-            30% { transform: translate(-2px, 2px); opacity: 0.8; }
-            40% { transform: translate(2px, -2px); opacity: 1; }
-            100% { transform: translate(0); opacity: 1; }
-        }
-
-        .sidebar-menu a.profile:hover i {
-            animation: glitch 0.3s linear infinite;
-        }
-
-        /* Rotate animation for Settings */
-        @keyframes rotate {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-        }
-
-        .sidebar-menu a.settings:hover i {
-            animation: rotate 1s linear infinite;
-        }
-
-        /* Blink red animation for Logout */
-        @keyframes blink {
-            0% { color: #e0e0e0; }
-            50% { color: #ff0000; }
-            100% { color: #e0e0e0; }
-        }
-
-        .sidebar-menu a.logout:hover i {
-            animation: blink 0.5s step-end infinite;
-        }
-
-        .flash-modal {
-            display: none;
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: #ffffff;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
-            z-index: 1002;
-            max-width: 400px;
-            width: 90%;
-            text-align: center;
-        }
-
-        .flash-modal.success {
-            border-left: 4px solid #28a745;
-        }
-
-        .flash-modal.error {
-            border-left: 4px solid #dc3545;
-        }
-
-        .flash-modal p {
-            margin: 0;
-            font-size: 16px;
-            color: #333;
-        }
-
+        /* Placed and styled with the other toasts in theme.css. */
+        .flash-modal { display: none; }
+        .flash-modal p { margin: 0; }
         .flash-modal.show {
             display: block;
         }
@@ -258,9 +133,8 @@
             <div class="menu-icon">
                 <i class="fa-solid fa-bars"></i>
             </div>
-            <h1>
-                <img src="/static/img/VisioFirm_logo.png" alt="VisioFirm Logo">
-                <a href="/">VisioFirm</a>
+            <h1 class="top-bar__brand">
+                <a href="/"><img src="/static/img/brand/lexend-word.svg" alt="VisioFirm"></a>
             </h1>
             <div class="repo-link-center">
                 <a href="https://github.com/OschAI/VisioFirm" target="_blank" rel="noreferrer">
@@ -272,28 +146,76 @@
                 <a href="/">Dashboard</a>
             </div>
         </nav>
-        <div class="sidebar">
-            <div class="sidebar-header">
-                {% if user %}
-                    <span>{{ user.username }}</span>
-                {% else %}
-                    <span>Guest</span>
-                {% endif %}
-            </div>
+        {% set account = user or current_user %}
+        <nav class="sidebar" aria-label="Account menu">
+            {% if account %}
+            <a class="sidebar-who" href="/settings/account">
+                <span class="sidebar-avatar" aria-hidden="true">{{ account.username[0]|upper }}</span>
+                <span class="sidebar-who__text">
+                    <strong>{{ account.username }}</strong>
+                    <span>{{ account.email }}</span>
+                </span>
+            </a>
             <div class="sidebar-menu">
-                {% if user %}
-                    <a href="/auth/profile" class="profile"><i class="fa-solid fa-user"></i> Profile</a>
-                    <a href="/auth/logout" class="logout"><i class="fa-solid fa-sign-out-alt"></i> Logout</a>
+                <a href="/dashboard/" class="dashboard"><i class="fa-solid fa-table-cells-large"></i> Dashboard</a>
+
+                <p class="sidebar-heading">Your projects</p>
+                {% for recent in vf_recent_projects(account) %}
+                <a href="/annotation/{{ recent.folder }}" class="sidebar-project" title="{{ recent.title }}"><i class="fa-regular fa-folder"></i> <span>{{ recent.title }}</span></a>
                 {% else %}
-                    <a href="/auth/login"><i class="fa-solid fa-sign-in-alt"></i> Sign In</a>
-                    <a href="/auth/register"><i class="fa-solid fa-user-plus"></i> Sign Up</a>
+                <span class="sidebar-empty">No project yet</span>
+                {% endfor %}
+                <a href="/dashboard/" class="sidebar-more">All projects</a>
+
+                {% set orgs = vf_shared_organisations(account) %}
+                <p class="sidebar-heading">Organisations</p>
+                {% for org in orgs %}
+                <a href="/settings/organisations#{{ org.slug }}"><i class="fa-solid fa-people-group"></i> <span>{{ org.name }}</span></a>
+                {% endfor %}
+                <a href="/settings/organisations" class="sidebar-more">{{ 'Manage organisations' if orgs else 'Create an organisation' }}</a>
+
+                <hr>
+                <a href="/settings/preferences" class="settings"><i class="fa-solid fa-gear"></i> Settings</a>
+                <a href="/settings/account" class="profile"><i class="fa-solid fa-user"></i> Account</a>
+                <a href="/settings/security" class="security-settings"><i class="fa-solid fa-shield-halved"></i> Security</a>
+                <a href="/settings/assistant" class="assistant-settings"><i class="vf-crow" aria-hidden="true"></i> Assistant &amp; MCP</a>
+                {% if vf_is_admin(account) %}
+                <a href="/settings/admin" class="admin-settings"><i class="fa-solid fa-screwdriver-wrench"></i> Administration</a>
                 {% endif %}
+                {% for item in plugin_nav_items() %}
+                <a href="{{ item.url }}" class="plugin-nav"><i class="fa-solid fa-{{ item.icon }}"></i> {{ item.label }}</a>
+                {% endfor %}
+
+                <hr>
+                <a href="https://oschai.github.io/VisioFirm/" target="_blank" rel="noreferrer"><i class="fa-solid fa-book"></i> Docs</a>
+                <a href="/api/v1/docs" target="_blank"><i class="fa-solid fa-code"></i> API reference</a>
+                <a href="https://github.com/OschAI/VisioFirm" target="_blank" rel="noreferrer"><i class="fa-brands fa-github"></i> GitHub</a>
+
+                <hr>
+                <a href="/auth/logout" class="logout"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sign out</a>
             </div>
-        </div>
+            {% else %}
+            <div class="sidebar-menu">
+                <a href="/auth/login"><i class="fa-solid fa-right-to-bracket"></i> Sign in</a>
+                <a href="/auth/register"><i class="fa-solid fa-user-plus"></i> Sign up</a>
+                <hr>
+                <a href="https://oschai.github.io/VisioFirm/" target="_blank" rel="noreferrer"><i class="fa-solid fa-book"></i> Docs</a>
+                <a href="https://github.com/OschAI/VisioFirm" target="_blank" rel="noreferrer"><i class="fa-brands fa-github"></i> GitHub</a>
+            </div>
+            {% endif %}
+        </nav>
     </header>
     <main>
         {% block content %}{% endblock %}
     </main>
+    {% if account %}
+    <script id="vf-preferences" type="application/json">{{ vf_preferences(account).model_dump()|tojson }}</script>
+    {% endif %}
+    {% if user %}
+    <link rel="stylesheet" href="/static/css/assistant.css">
+    <div id="vf-assistant" data-project="{{ project_name|default('', true) }}" hidden></div>
+    <script type="module" src="/static/js/assistantPanel.js"></script>
+    {% endif %}
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const menuIcon = document.querySelector('.menu-icon');
@@ -303,6 +225,9 @@
             menuIcon.addEventListener('click', () => {
                 sidebar.classList.toggle('open');
             });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') sidebar.classList.remove('open');
+            });
 
             // Close sidebar when clicking outside
             document.addEventListener('click', (e) => {
@@ -311,7 +236,14 @@
                 }
             });
 
-            // Show and auto-dismiss flash modals
+            // Show and auto-dismiss flash modals; drop the message from the
+            // address so a reload does not show it again.
+            if (flashModals.length) {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('flash');
+                url.searchParams.delete('message');
+                history.replaceState(null, '', url);
+            }
             flashModals.forEach(modal => {
                 modal.classList.add('show');
                 setTimeout(() => {

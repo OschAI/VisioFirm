@@ -36,9 +36,9 @@ takes its depth maps with it.
 
 | Action | How |
 |---|---|
-| Orbit | drag |
-| Zoom | scroll |
-| Pan | right-drag |
+| Orbit | <kbd>Ctrl</kbd>+drag |
+| Pan | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+drag |
+| Zoom | scroll, or middle-drag |
 | Place a box | <kbd>Shift</kbd>-click a point on the cloud |
 | Select a box | <kbd>Shift</kbd>-click it |
 | Adjust it | the numeric panel, top right |
@@ -119,7 +119,8 @@ it could be moving along any of three axes, and choosing one for you would be
 wrong about half the time. A face has one meaning.
 
 In the 3D view the mouse belongs to the boxes too: click one to select it,
-drag to move it. **Ctrl**-drag turns the camera, and the scroll wheel zooms.
+drag to move it. **Ctrl**-drag turns the camera, **Ctrl+Shift**-drag pans it,
+and the scroll wheel zooms. The right mouse button does nothing.
 
 **Yaw, pitch and roll** are all editable, in degrees. In the 3D view the
 panel has a row per axis: ±1° and ±15° buttons around a field you can type
@@ -223,7 +224,7 @@ run on CPU with nothing beyond the `inference` extra.
 | `moge-2-vits` | 35 M | inferred | Quickest MoGe; a few seconds per image on a CPU. |
 | `moge-2-vitb` | 105 M | inferred | A middle step when the large model is too slow to iterate with. |
 | `moge-2-vitl` | 326 M | inferred | **The default.** Best geometry. About 1.3 GB on first use. |
-| `yolo26{n,s,m,l,x}-depth.pt` | 3–68 M | assumed | Tiny and fast, but see the ceiling below. |
+| `yolo26{n,s,m,l,x}-depth.pt` | 3–68 M | assumed | Only with the `ultralytics` extra. Tiny and fast, but see the ceiling below. |
 
 **Prefer MoGe.** The YOLO26 depth heads saturate: measured across the sample
 frames in `tools/tutorial/samples`, their output stops near 51 m, so a road

@@ -34,4 +34,10 @@ export function hslToHex(hue, saturation, lightness) {
     };
     return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
+/** Black or white, whichever reads better on a background colour. */
+export function inkOn(color) {
+    const { r, g, b } = hexToRgb(color);
+    // Perceived brightness (ITU-R BT.601 weights), 0..255.
+    return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#000' : '#fff';
+}
 //# sourceMappingURL=color.js.map

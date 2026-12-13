@@ -54,6 +54,11 @@ def _now() -> datetime:
 _Timestamp = DateTime(timezone=True)
 
 
+def as_utc(value: datetime) -> datetime:
+    """A stored timestamp, aware: SQLite hands ``_Timestamp`` columns back naive."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 users = Table(
     "users",
     metadata,
@@ -65,6 +70,9 @@ users = Table(
     Column("last_name", String(120), nullable=False),
     Column("company", String(255), nullable=False, default=""),
     Column("api_key", String(255), unique=True),
+    # Personal display preferences, as JSON (``visiofirm.schemas.Preferences``):
+    # only the values that differ from the defaults are stored.
+    Column("preferences", Text),
     Column("created_at", _Timestamp, nullable=False, default=_now),
 )
 
@@ -104,6 +112,14 @@ project = Table(
     Column("description", Text, nullable=False, default=""),
     Column("setup_type", String(64), nullable=False),
     Column("annotation_style", Text),
+    # Free text an annotator (or an agent) reads before labelling: class
+    # definitions, edge cases. The newest version; EE keeps the history.
+    Column("labeling_guide", Text, nullable=False, default="", server_default=""),
+    # "organisation": every member of the owning organisation sees it, with
+    # their role there. "private": only its creator and the organisation's owners.
+    Column("visibility", String(16), nullable=False, default="organisation", server_default="organisation"),
+    # Set while the project is archived: readable, but every write is refused.
+    Column("archived_at", _Timestamp),
     Column("created_at", _Timestamp, nullable=False, default=_now),
     Index("ix_project_org", "org_id"),
 )
@@ -131,6 +147,7 @@ image = Table(
     Column("reviewed_at", _Timestamp),
     Column("reviewed_by", Integer),
     UniqueConstraint("project_id", "path", name="uq_image_project_id_path"),
+    Index("ix_image_project_id", "project_id", "id"),
 )
 
 # One table for human annotations and model predictions, separated by a
@@ -154,7 +171,11 @@ annotation = Table(
     # it is always read and written whole, and never filtered on.
     Column("box3d", Text),
     Column("confidence", Float),
+    # Who produced it: "human", "model:<name>", "agent:<session>", "import".
+    # NULL on rows written before provenance existed, read as "human".
+    Column("origin", String(120)),
     Column("created_at", _Timestamp, nullable=False, default=_now),
+    Column("updated_at", _Timestamp),
     CheckConstraint("kind IN ('rect','obbox','polygon','classification','box3d')", name="kind"),
     Index("ix_annotation_image", "image_id"),
     Index("ix_annotation_label", "label"),
@@ -213,7 +234,11 @@ depth_map = Table(
     Column("created_at", _Timestamp, nullable=False, default=_now),
 )
 
+from visiofirm.db.platform_tables import *  # noqa: E402,F403 - one metadata, split for size
+from visiofirm.db.platform_tables import __all__ as _platform_tables  # noqa: E402
+
 __all__ = [
+    *_platform_tables,
     "annotation",
     "depth_map",
     "frame",

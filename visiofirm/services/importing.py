@@ -1,7 +1,7 @@
 """Importing images, videos and third-party annotation files into a project.
 
-The file parsers (``CocoAnnotationParser``, ``YoloAnnotationParser``,
-``NameMatcher``) are unchanged -- they read formats, which has not changed.
+The file parsers (``CocoAnnotationParser``, ``NameMatcher``) are unchanged
+-- they read formats, which has not changed.
 What moves here is the persistence half, which used to be ~200 lines inside
 ``Project.parse_and_add_annotations`` writing SQL directly.
 
@@ -14,19 +14,67 @@ from __future__ import annotations
 import logging
 import math
 import os
+import shutil
+import tarfile
+import zipfile
 from collections.abc import Iterable, Sequence
-from pathlib import Path
+from functools import partial
+from pathlib import Path, PurePosixPath
 
+import yaml
 from PIL import Image
 
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Polygon, SetupType
 from visiofirm.errors import ValidationFailed
-from visiofirm.utils.file_utils import CocoAnnotationParser, NameMatcher, YoloAnnotationParser
+from visiofirm.utils.file_utils import CocoAnnotationParser, NameMatcher
 
 logger = logging.getLogger(__name__)
 
 ANNOTATION_SUFFIXES = {".json", ".yaml", ".yml", ".txt"}
+ARCHIVE_SUFFIXES = {".zip", ".tar"}
+
+
+def _safe_member(name: str) -> PurePosixPath | None:
+    """An archive member's path, or ``None`` when it would land outside the folder."""
+    path = PurePosixPath(name.replace("\\", "/"))
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        return None
+    return path
+
+
+def unpack_archive(archive: Path) -> None:
+    """Extract a ``.zip`` or ``.tar`` next to itself, into a folder named after it, then delete it.
+
+    Members that would escape the folder, links and anything else that is not
+    a regular file are skipped, and the declared size is checked against the
+    free disk before a byte is written.
+    """
+    target = archive.with_suffix("")
+    bundle: zipfile.ZipFile | tarfile.TarFile
+    if archive.suffix.lower() == ".zip":
+        bundle = zipfile.ZipFile(archive)
+        members = [
+            (m.filename, m.file_size, partial(bundle.open, m)) for m in bundle.infolist() if not m.is_dir()
+        ]
+    else:
+        bundle = tarfile.open(archive)
+        members = [
+            (m.name, m.size, partial(bundle.extractfile, m)) for m in bundle.getmembers() if m.isfile()
+        ]
+    with bundle:
+        if sum(size for _, size, _ in members) > shutil.disk_usage(archive.parent).free:
+            raise ValidationFailed("Not enough disk space to extract the archive", archive=archive.name)
+        for name, _, open_member in members:
+            relative = _safe_member(name)
+            source = open_member() if relative is not None else None
+            if source is None:
+                continue
+            destination = target.joinpath(*relative.parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with source, destination.open("wb") as sink:
+                shutil.copyfileobj(source, sink)
+    archive.unlink()
 
 
 def measure(paths: Iterable[str | Path]) -> list[tuple[str, int, int]]:
@@ -75,6 +123,22 @@ def _build(label: str, setup_type: SetupType, *, box=None, polygon=None, rotatio
     except ValidationFailed as exc:
         logger.debug("Dropping imported annotation for %r: %s", label, exc.detail)
         return None
+
+
+def _yolo_names(configs: Iterable[Path]) -> dict[int, str] | None:
+    """The class names of the first YOLO ``data.yaml`` that lists them, by index."""
+    for path in sorted(configs):
+        try:
+            data = yaml.safe_load(path.read_text(errors="replace"))
+        except (OSError, yaml.YAMLError) as exc:
+            logger.warning("Could not read YOLO config %s: %s", path.name, exc)
+            continue
+        names = data.get("names") if isinstance(data, dict) else None
+        if isinstance(names, list):
+            return {index: str(name) for index, name in enumerate(names)}
+        if isinstance(names, dict):
+            return {index: str(name) for index, name in names.items() if isinstance(index, int)}
+    return None
 
 
 def import_annotations(
@@ -128,37 +192,15 @@ def import_annotations(
                 box = BBox.from_sequence(raw["bbox"]) if raw.get("bbox") and len(raw["bbox"]) == 4 else None
                 segmentation = raw.get("segmentation")
                 polygon = None
-                if segmentation:
+                # A crowd's RLE mask (a dict) has no polygon; its bbox still serves box projects.
+                if isinstance(segmentation, list) and segmentation:
                     flat = segmentation[0] if isinstance(segmentation[0], list) else segmentation
                     if len(flat) >= 6:
                         polygon = Polygon.from_flat(flat)
                 collect(image, _build(label, setup_type, box=box, polygon=polygon))
 
-    for path in (f for f in files if f.suffix.lower() in {".yaml", ".yml"}):
-        try:
-            parser = YoloAnnotationParser(str(path), str(source_dir))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Could not read YOLO config %s: %s", path.name, exc)
-            continue
-        for image in by_name.values():
-            for raw in parser.get_annotations_for_image(Path(image.path).name):
-                label = matcher.match(raw.get("category_name", ""))
-                if not label:
-                    continue
-                box = polygon = None
-                rotation = 0.0
-                if raw.get("bbox_norm"):
-                    box = _denormalise_box(raw["bbox_norm"], image.width, image.height)
-                elif raw.get("obbox") and len(raw["obbox"]) == 8:
-                    box, rotation = _obb_to_box(raw["obbox"], image.width, image.height)
-                elif raw.get("segmentation"):
-                    flat = raw["segmentation"]
-                    scaled = [
-                        flat[i] * (image.width if i % 2 == 0 else image.height) for i in range(len(flat))
-                    ]
-                    polygon = Polygon.from_flat(scaled) if len(scaled) >= 6 else None
-                collect(image, _build(label, setup_type, box=box, polygon=polygon, rotation=rotation))
-
+    # A data.yaml names the label files' class indices; without one they index the project's classes.
+    names = _yolo_names(f for f in files if f.suffix.lower() in {".yaml", ".yml"})
     for path in (f for f in files if f.suffix.lower() == ".txt"):
         image = next((img for name, img in by_name.items() if Path(name).stem == path.stem), None)
         if image is None:
@@ -168,9 +210,12 @@ def import_annotations(
             if len(parts) < 5 or not parts[0].lstrip("-").isdigit():
                 continue
             index = int(parts[0])
-            if not 0 <= index < len(classes):
+            if names is None:
+                label = classes[index] if 0 <= index < len(classes) else None
+            else:
+                label = matcher.match(names[index]) if index in names else None
+            if not label:
                 continue
-            label = classes[index]
             values = [float(v) for v in parts[1:]]
             box = polygon = None
             rotation = 0.0

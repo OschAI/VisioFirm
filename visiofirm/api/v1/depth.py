@@ -17,8 +17,10 @@ from fastapi.responses import Response
 
 from visiofirm.api.deps import CurrentUser, Jobs, ReadableProject
 from visiofirm.api.v1.media import media_url
+from visiofirm.db.repository import DepthRecord, ProjectRepository
+from visiofirm.domain import BBox
 from visiofirm.errors import NotFound, VisioFirmError
-from visiofirm.inference.depth import DEFAULT_MODEL, DEPTH_MODELS
+from visiofirm.inference.depth import DEFAULT_MODEL, Intrinsics, available_models
 from visiofirm.schemas import (
     Box3DIn,
     CameraOut,
@@ -27,6 +29,17 @@ from visiofirm.schemas import (
     DepthRequest,
     JobStatus,
     LiftRequest,
+)
+from visiofirm.services.depth import (
+    cloud_for_image,
+    estimate_for_image,
+    intrinsics_for_image,
+    lift_mask,
+    lift_rect,
+    load_cached,
+    pack,
+    preview_png,
+    stored_intrinsics,
 )
 from visiofirm.services.jobs import JobHandle
 
@@ -41,7 +54,7 @@ router = APIRouter(prefix="/projects/{name}", tags=["depth"])
 MAX_POINTS = 600_000
 
 
-def _camera_out(intrinsics, *, inferred: bool) -> CameraOut:
+def _camera_out(intrinsics: Intrinsics, *, inferred: bool) -> CameraOut:
     return CameraOut(
         fx=intrinsics.fx,
         fy=intrinsics.fy,
@@ -52,9 +65,7 @@ def _camera_out(intrinsics, *, inferred: bool) -> CameraOut:
     )
 
 
-def _depth_out(name: str, repo, record) -> DepthOut:
-    from visiofirm.services.depth import stored_intrinsics
-
+def _depth_out(name: str, repo: ProjectRepository, record: DepthRecord) -> DepthOut:
     filename = Path(repo.require_image_by_id(record.image_id).path).name
     inferred = stored_intrinsics(record)
     return DepthOut(
@@ -89,7 +100,7 @@ async def depth_models(name: str, user: CurrentUser, repo: ReadableProject) -> l
             note=spec.note,
             default=spec.name == DEFAULT_MODEL,
         )
-        for spec in DEPTH_MODELS
+        for spec in available_models()
     ]
 
 
@@ -108,14 +119,12 @@ def estimate_depth(
     changes no data -- so a viewer who may look at the photograph may look at
     its depth. The POST is only because it carries a body.
     """
-    from visiofirm.services.depth import estimate_for_image
-
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
+    image = repo.require_image(repo.image_path(filename))
     _, record = estimate_for_image(
         repo,
         image.path,
         model=body.model,
-        device=None if body.device == "auto" else body.device,
+        device=body.device,
         refresh=body.refresh,
     )
     return _depth_out(name, repo, record)
@@ -123,7 +132,7 @@ def estimate_depth(
 
 @router.get("/images/{filename}/depth", response_model=DepthOut, summary="An image's cached depth map")
 async def get_depth(name: str, filename: str, user: CurrentUser, repo: ReadableProject) -> DepthOut:
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
+    image = repo.require_image(repo.image_path(filename))
     record = repo.depth_record(image.image_id)
     if record is None:
         raise NotFound("No depth map for this image yet", image=filename)
@@ -144,17 +153,14 @@ def lift_box(
     measurement from the image and stores no annotation. Saving the box is a
     separate, authenticated write through the annotations endpoint.
     """
-    from visiofirm.domain import BBox
-    from visiofirm.services.depth import lift_mask, lift_rect
-
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
+    image = repo.require_image(repo.image_path(filename))
     if body.polygon is not None:
         box = lift_mask(
             repo,
             image.path,
             body.polygon,
             model=body.model,
-            device=None if body.device == "auto" else body.device,
+            device=body.device,
         )
         return Box3DIn(**box.as_values())
     box = lift_rect(
@@ -162,7 +168,7 @@ def lift_box(
         image.path,
         BBox(x=body.x, y=body.y, width=body.width, height=body.height),
         model=body.model,
-        device=None if body.device == "auto" else body.device,
+        device=body.device,
     )
     return Box3DIn(**box.as_values())
 
@@ -178,9 +184,7 @@ def depth_preview(name: str, filename: str, user: CurrentUser, repo: ReadablePro
     pixels the model could not judge painted flat rather than coloured as if
     it had.
     """
-    from visiofirm.services.depth import load_cached, preview_png
-
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
+    image = repo.require_image(repo.image_path(filename))
     record = repo.depth_record(image.image_id)
     if record is None:
         raise NotFound("No depth map for this image yet", image=filename)
@@ -217,9 +221,7 @@ def point_cloud(
     25 MB as text, and the browser can hand the bytes straight to a
     ``Float32Array``.
     """
-    from visiofirm.services.depth import cloud_for_image, pack
-
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
+    image = repo.require_image(repo.image_path(filename))
     stride = _stride_within_budget(image.width, image.height, stride)
     cloud = cloud_for_image(
         repo,
@@ -271,9 +273,7 @@ async def camera(
     `inferred` tells the viewer which it got, so it can show the field-of-view
     control only when there is nothing better to use.
     """
-    from visiofirm.services.depth import intrinsics_for_image, stored_intrinsics
-
-    image = repo.require_image(str((repo.images_dir / filename).resolve()))
+    image = repo.require_image(repo.image_path(filename))
     record = repo.depth_record(image.image_id)
     inferred = stored_intrinsics(record) is not None if record else False
     intrinsics = intrinsics_for_image(
@@ -296,8 +296,6 @@ async def estimate_all(
     name: str, body: DepthRequest, user: CurrentUser, repo: ReadableProject, jobs: Jobs
 ) -> JobStatus:
     """Run the depth pass over every image that does not have one yet."""
-    from visiofirm.services.depth import estimate_for_image
-
     pending = repo.images() if body.refresh else repo.images_without_depth()
 
     def work(handle: JobHandle) -> dict[str, int]:
@@ -310,7 +308,7 @@ async def estimate_all(
                     repo,
                     image.path,
                     model=body.model,
-                    device=None if body.device == "auto" else body.device,
+                    device=body.device,
                     refresh=body.refresh,
                 )
                 estimated += 1

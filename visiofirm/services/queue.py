@@ -46,6 +46,25 @@ QUEUE_KEY = f"{PREFIX}:queue"
 CLAIMED_KEY = f"{PREFIX}:claimed"
 
 
+def queue_key(pool: str = "default") -> str:
+    return QUEUE_KEY if pool in ("", "default") else f"{QUEUE_KEY}:{pool}"
+
+
+def route(kind: str, payload: Mapping[str, Any] | None) -> tuple[str, int]:
+    """The pool and priority for a job: a plugin's router decides (GPU pools,
+    per-org priorities); without one there is one pool and one priority."""
+    from visiofirm.plugins import registry
+
+    if registry.job_router is None:
+        return "default", 0
+    try:
+        pool, priority = registry.job_router(kind, dict(payload or {}))
+    except Exception:  # noqa: BLE001 - a broken router must not lose the job
+        logger.exception("Job router failed for %s; using the default pool", kind)
+        return "default", 0
+    return pool or "default", int(priority or 0)
+
+
 def _job_key(job_id: str) -> str:
     return f"{PREFIX}:job:{job_id}"
 
@@ -104,6 +123,7 @@ class QueueJobs(JobBackend):
             "result": json.dumps(job.result),
             "created_at": str(job.created_at),
             "finished_at": "" if job.finished_at is None else str(job.finished_at),
+            "owner_id": "" if job.owner_id is None else str(job.owner_id),
         }
         if payload is not None:
             record["payload"] = json.dumps(dict(payload))
@@ -119,6 +139,7 @@ class QueueJobs(JobBackend):
             progress=float(record.get("progress") or 0.0),
             detail=record.get("detail") or None,
             created_at=float(record.get("created_at") or 0.0),
+            owner_id=int(record["owner_id"]) if record.get("owner_id") else None,
         )
         try:
             job.result = json.loads(record.get("result") or "null")
@@ -181,12 +202,15 @@ class QueueJobs(JobBackend):
         # with a typed error naming the kind, which is the right place to learn
         # about a version skew.
 
+        pool, priority = route(kind, payload)
         self._write(job, payload)
         pipe = self._redis.pipeline()
+        pipe.hset(_job_key(job.id), "pool", pool)
         pipe.set(_target_key(key), job.id)
-        pipe.lpush(QUEUE_KEY, job.id)
+        # Workers take from the right: urgent work jumps the line.
+        (pipe.rpush if priority > 0 else pipe.lpush)(queue_key(pool), job.id)
         pipe.execute()
-        logger.info("Queued job %s (%s) for %s", job.id, kind, key)
+        logger.info("Queued job %s (%s) for %s on pool %s", job.id, kind, key, pool)
         return job
 
     def _run_locally(self, job: Job, work: JobWork | None, payload: Mapping[str, Any] | None) -> Job:
@@ -259,16 +283,16 @@ class QueueJobs(JobBackend):
                 self._redis.lrem(CLAIMED_KEY, 1, job_id)
             elif time.time() - started > self.claim_timeout:
                 self._redis.lrem(CLAIMED_KEY, 1, job_id)
-                self._redis.lpush(QUEUE_KEY, job_id)
+                self._redis.lpush(queue_key(record.get("pool") or "default"), job_id)
                 returned += 1
         if returned:
             logger.warning("Requeued %d stale job(s)", returned)
         return returned
 
-    def claim(self, timeout: int = 5) -> Job | None:
-        """Block for a job, moving it to the claim list atomically."""
+    def claim(self, timeout: int = 5, pool: str = "default") -> Job | None:
+        """Block for a job from ``pool``, moving it to the claim list atomically."""
         try:
-            job_id = self._redis.blmove(QUEUE_KEY, CLAIMED_KEY, timeout, "RIGHT", "LEFT")
+            job_id = self._redis.blmove(queue_key(pool), CLAIMED_KEY, timeout, "RIGHT", "LEFT")
         except self._errors as exc:
             logger.error("Redis unreachable while claiming: %s", exc)
             time.sleep(1)
@@ -299,7 +323,7 @@ class QueueJobs(JobBackend):
         return job
 
 
-def run_worker(url: str | None = None, *, poll_timeout: int = 5) -> int:
+def run_worker(url: str | None = None, *, poll_timeout: int = 5, pool: str = "default") -> int:
     """Claim and execute queued jobs until interrupted.
 
     Returns the process exit code, so ``visiofirm worker`` can just return it.
@@ -320,12 +344,12 @@ def run_worker(url: str | None = None, *, poll_timeout: int = 5) -> int:
         signal.signal(sig, stop)
 
     logger.info("Worker ready on %s; tasks: %s", backend.url, ", ".join(registered_tasks()))
-    print(f"VisioFirm worker connected to {backend.url}", flush=True)
+    print(f"VisioFirm worker connected to {backend.url} (pool {pool})", flush=True)
     print(f"Handling: {', '.join(registered_tasks())}", flush=True)
 
     backend.requeue_stale()
     while not stopping.is_set():
-        job = backend.claim(timeout=poll_timeout)
+        job = backend.claim(timeout=poll_timeout, pool=pool)
         if job is None:
             continue
         print(f"  running {job.kind} ({job.id})", flush=True)

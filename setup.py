@@ -16,7 +16,14 @@ PLATFORM_REQUIRES = [
     "SQLAlchemy>=2.0.36",
     "alembic>=1.14",
     "PyJWT>=2.10.0",
+    # Account security: argon2id password hashes (bcrypt still verifies the
+    # hashes earlier versions stored, until each is upgraded at sign-in),
+    # authenticator-app codes and their QR code, and passkeys.
+    "argon2-cffi>=25.1",
     "bcrypt>=4.2.0",
+    "pyotp>=2.9",
+    "segno>=1.6",
+    "webauthn>=2.5",
     "python-multipart>=0.0.20",
     "Werkzeug>=3.1.3",
     "Jinja2>=3.1.4",
@@ -24,8 +31,8 @@ PLATFORM_REQUIRES = [
     "numpy>=1.26",
     # contrib for the legacy trackers, headless because VisioFirm never opens a
     # window.  ultralytics declares a hard `opencv-python` requirement, so
-    # installing [inference] pulls a second build into the same `cv2` package;
-    # the Dockerfile and CI both reinstall contrib last to undo that.
+    # installing the [ultralytics] extra pulls a second build into the same
+    # `cv2` package; the Dockerfile and CI both reinstall contrib last to undo that.
     "opencv-contrib-python-headless>=5.1",
     "requests>=2.31.0",
     "PyYAML>=6.0.2",
@@ -33,13 +40,17 @@ PLATFORM_REQUIRES = [
     "psutil>=7.0.0",
     "rarfile>=4.2",
     "rapidfuzz>=3.13.0",
+    # Licence signatures (Ed25519) and encrypted LLM keys at rest.
+    "cryptography>=42",
+    # The agent chat talks to OpenAI-compatible endpoints.
+    "httpx>=0.27",
     "tqdm>=4.67.1",
 ]
 
 INFERENCE_REQUIRES = [
     "torch>=2.15.0",
     "torchvision>=0.29.2",
-    "ultralytics>=8.4.227",
+    # SAM 2.1 (clicks, masks, video tracking), Grounding DINO, RT-DETRv2, CLIP.
     "transformers>=5.26.0",
     "networkx>=3.4.2",
     # The vendored MoGe-2 depth backend: scipy solves for the focal length and
@@ -49,6 +60,11 @@ INFERENCE_REQUIRES = [
     "scipy>=1.11",
     "huggingface-hub>=0.26",
 ]
+
+# Optional and AGPL-3.0: the YOLO detectors and YOLO26 depth heads. Kept out
+# of [inference] and [all] so the default model stack stays permissively
+# licensed; check its terms before shipping it in a closed product.
+ULTRALYTICS_REQUIRES = ["ultralytics>=8.4.227"]
 
 PLOTS_REQUIRES = ["matplotlib>=3.8.0"]
 
@@ -106,6 +122,7 @@ setup(
     install_requires=PLATFORM_REQUIRES,
     extras_require={
         "inference": INFERENCE_REQUIRES,
+        "ultralytics": INFERENCE_REQUIRES + ULTRALYTICS_REQUIRES,
         "plots": PLOTS_REQUIRES,
         "queue": QUEUE_REQUIRES,
         "postgres": POSTGRES_REQUIRES,

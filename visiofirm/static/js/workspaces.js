@@ -1,23 +1,16 @@
 /**
- * The Workspaces panel on the profile page.
+ * The organisations panel under Settings > Organisations.
  *
  * A single annotator never opens it: their personal workspace needs no
  * management. It exists so a team can create a shared workspace and invite
  * each other without reaching for the API.
  */
 import { api } from './api.js';
+import { h } from './dom.js';
 const ROLES = ['owner', 'editor', 'viewer'];
-function element(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className)
-        node.className = className;
-    if (text !== undefined)
-        node.textContent = text;
-    return node;
-}
 function roleSelect(current, disabled) {
     const select = document.createElement('select');
-    select.className = 'ws-role';
+    select.className = 'ws-role vf-input';
     select.disabled = disabled;
     for (const role of ROLES) {
         const option = document.createElement('option');
@@ -29,9 +22,9 @@ function roleSelect(current, disabled) {
     return select;
 }
 function renderMember(org, member, reload) {
-    const row = element('li', 'ws-member');
-    row.append(element('span', 'ws-member-name', member.username));
-    row.append(element('span', 'ws-member-email', member.email));
+    const row = h('li', { class: 'ws-member' });
+    row.append(h('span', { class: 'ws-member-name' }, member.username));
+    row.append(h('span', { class: 'ws-member-email' }, member.email));
     const readOnly = org.personal || org.role !== 'owner';
     const select = roleSelect(member.role, readOnly);
     select.addEventListener('change', async () => {
@@ -46,7 +39,7 @@ function renderMember(org, member, reload) {
     });
     row.append(select);
     if (!readOnly) {
-        const remove = element('button', 'ws-remove', 'Remove');
+        const remove = h('button', { class: 'ws-remove vf-btn vf-btn--danger vf-btn--sm' }, 'Remove');
         remove.addEventListener('click', async () => {
             if (!confirm(`Remove ${member.username} from ${org.name}?`))
                 return;
@@ -63,23 +56,25 @@ function renderMember(org, member, reload) {
     return row;
 }
 async function renderOrg(org, reload) {
-    const card = element('section', 'ws-card');
-    const head = element('header', 'ws-head');
-    head.append(element('h3', 'ws-name', org.name));
-    head.append(element('span', 'ws-badge', org.personal ? 'personal' : org.role));
+    const card = h('section', { class: 'ws-card vf-card' });
+    card.id = org.slug;
+    const head = h('header', { class: 'ws-head' });
+    head.append(h('h3', { class: 'ws-name' }, org.name));
+    head.append(h('span', { class: 'ws-badge' }, org.personal ? 'personal' : org.role));
     card.append(head);
-    const members = element('ul', 'ws-members');
+    const members = h('ul', { class: 'ws-members' });
     for (const member of await api.orgs.members(org.slug)) {
         members.append(renderMember(org, member, reload));
     }
     card.append(members);
     if (!org.personal && org.role === 'owner') {
-        const form = element('form', 'ws-invite');
+        const form = h('form', { class: 'ws-invite' });
         const input = document.createElement('input');
         input.placeholder = 'Username or email';
+        input.className = 'vf-input';
         input.required = true;
         const select = roleSelect('editor', false);
-        const submit = element('button', 'ws-add', 'Add');
+        const submit = h('button', { class: 'ws-add vf-btn vf-btn--primary vf-btn--sm' }, 'Add');
         submit.type = 'submit';
         form.append(input, select, submit);
         form.addEventListener('submit', async (event) => {
@@ -98,22 +93,25 @@ async function renderOrg(org, reload) {
 }
 export async function mountWorkspaces(container) {
     const reload = () => { void mountWorkspaces(container); };
-    container.textContent = 'Loading workspaces…';
+    container.textContent = 'Loading organisations…';
     try {
         const orgs = await api.orgs.list();
         container.textContent = '';
         for (const org of orgs)
             container.append(await renderOrg(org, reload));
+        if (location.hash)
+            document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
     catch (error) {
-        container.textContent = `Could not load workspaces: ${error.message}`;
+        container.textContent = `Could not load organisations: ${error.message}`;
         return;
     }
-    const form = element('form', 'ws-create');
+    const form = h('form', { class: 'ws-create' });
     const input = document.createElement('input');
-    input.placeholder = 'New shared workspace name';
+    input.placeholder = 'New organisation name';
+    input.className = 'vf-input';
     input.required = true;
-    const submit = element('button', 'ws-add', 'Create');
+    const submit = h('button', { class: 'ws-add vf-btn vf-btn--primary vf-btn--sm' }, 'Create an organisation');
     submit.type = 'submit';
     form.append(input, submit);
     form.addEventListener('submit', async (event) => {
@@ -123,7 +121,7 @@ export async function mountWorkspaces(container) {
             reload();
         }
         catch (error) {
-            alert(`Could not create the workspace: ${error.message}`);
+            alert(`Could not create the organisation: ${error.message}`);
         }
     });
     container.append(form);

@@ -12,7 +12,7 @@
 import { api } from './api.js';
 import { byId, queryAll } from './dom.js';
 import {
-    annotations, confidenceThreshold, currentImageKey, isAnnotationLabelHidden,
+    annotations, isAnnotationVisible, currentImageKey,
     onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setupType,
 } from './globals.js';
 import type { Annotation, Box3D, DepthInfo, DepthModel } from './types.js';
@@ -108,7 +108,7 @@ function wrapDegrees(degrees: number): number {
 }
 
 function filename(): string {
-    return (currentImageKey ?? '').split('/').pop() ?? '';
+    return decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
 }
 
 function setBusy(busy: boolean): void {
@@ -199,18 +199,12 @@ async function loadCloud(name: string): Promise<void> {
     viewer?.setCloud(decodeCloud(buffer));
 }
 
-/** Whether a box passes the same filters the 2D canvas applies. */
-function passesFilters(annotation: Annotation): boolean {
-    if (isAnnotationLabelHidden(annotation.label)) return false;
-    return !annotation.isPreannotation || (annotation.confidence ?? 0) >= confidenceThreshold;
-}
-
 /** Push the annotations into the viewer, splitting off the filtered ones. */
 function pushBoxes(): void {
     if (!viewer) return;
     const all = annotations as Annotation[];
-    withheld = all.filter((annotation) => !passesFilters(annotation));
-    viewer.setBoxes(all.filter(passesFilters));
+    withheld = all.filter((annotation) => !isAnnotationVisible(annotation));
+    viewer.setBoxes(all.filter(isAnnotationVisible));
     const hidden = byId('view3d-hidden');
     if (hidden) {
         const count = withheld.filter((a) => a.type === 'box3d').length;
@@ -394,7 +388,7 @@ function leave3D(): void {
  * Show one representation. Swapping the canvas image is enough for `depth`:
  * every annotation tool keeps working, because the geometry is the same.
  */
-export async function setViewMode(next: ViewMode, redraw: () => void): Promise<void> {
+async function setViewMode(next: ViewMode, redraw: () => void): Promise<void> {
     const name = filename();
     if (!name) return;
     setBusy(true);
@@ -490,6 +484,3 @@ export function resetViewMode(redraw: () => void): void {
     if (mode !== 'image') void setViewMode('image', redraw);
 }
 
-export function currentViewMode(): ViewMode {
-    return mode;
-}

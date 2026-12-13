@@ -15,15 +15,49 @@ python tools/tutorial/seed.py http://127.0.0.1:8951 "$KEY" cocosample /tmp/targe
 
 # 3. Record. One .webm per chapter; omit the names to record all of them.
 VF_BASE=http://127.0.0.1:8951 VF_TARGETS=/tmp/targets.json \
-    node tools/tutorial/record.mjs /tmp/vf-raw create annotate assist segment threeD video
+    node tools/tutorial/record.mjs /tmp/vf-raw create annotate assist segment threeD video \
+    display project security
 
 # 4. Compress and write posters into docs/videos/
 tools/tutorial/encode.sh /tmp/vf-raw docs/videos
 ```
 
 The chapters share one instance and **run in order**: `create` makes the
-project that `annotate` and `assist` work in. Re-recording one on its own
-works only if the earlier ones have already run.
+project that `annotate` and `assist` work in, and `display` needs the
+predictions `assist` left. Re-recording one on its own works only if the
+earlier ones have already run. `project` archives, transfers and deletes the
+seeded "Pilot Run" project, so it records once per seeded instance.
+`security` runs on `localhost` rather than `127.0.0.1` (passkeys refuse an IP
+address), with Chrome's virtual authenticator, and turns two-step sign-in off
+again at the end so the later chapters can still sign in.
+
+## The agent chapters
+
+`assistant`, `mcp`, `grid`, `codex`, `chatProjects`, `chatImages` and
+`chatVideo` use real models, so what they say and how long they take are what
+a user gets:
+
+* `assistant` and `grid` talk to `VF_LLM_URL` / `VF_LLM_MODEL` (Ollama's
+  OpenAI-compatible endpoint by default). `grid` reuses the endpoint the
+  `assistant` chapter added, and pre-annotates the seeded "City Survey".
+* `mcp` needs the server started with `VISIOFIRM_MCP_HOME` pointing at a
+  throwaway directory holding an empty `.claude/` (so Claude Code is detected
+  and the registration lands there, not in your home), and the same path in
+  `VF_MCP_HOME` for the recorder. It runs `claude -p` with only the
+  `mcp__visiofirm` tools allowed. Set `CLAUDE_CONFIG_DIR` to a throwaway copy
+  of your Claude Code credentials to keep the run out of your own profile.
+* `chatProjects`, `chatImages` and `chatVideo` talk to the same endpoint, on
+  the projects `seed.py` adds for them (Animal Photos, Harbour, Traffic Masks)
+  and the earlier ones. `chatProjects` adds the endpoint itself, drops
+  `street-cars.zip` (written beside the manifest: street images and a COCO
+  file for most of them) on the panel, and deletes the project it made, so it
+  can be recorded again on the same instance. The other two use the endpoint
+  it added: record them after it, or add one in Settings first. They were recorded with
+  `VF_LLM_MODEL=deepseek-v4.1-flash:1017-cloud`, which takes images.
+* `codex` replays a terminal session captured beforehand as an asciicast
+  (`VF_CODEX_CAST`, with its captions in `<cast>.markers.json`) through
+  `terminal.html`. Capture it with `CODEX_HOME` pointing at a throwaway
+  profile, and before `grid`, which works on the same project.
 
 ## Where the coordinates come from
 

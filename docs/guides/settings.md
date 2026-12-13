@@ -1,0 +1,136 @@
+# Settings and project settings
+
+Two kinds of setting, kept apart on purpose:
+
+- **Your settings** (`/settings`) belong to your account: how the editor draws
+  for you, your profile, your organisations, how you sign in, the assistant.
+  They follow you to every project and every browser you sign in from.
+- **Project settings** (`/projects/{name}/settings`) belong to a project and
+  apply to everyone working on it: its name, classes, annotation layout,
+  pre-annotation defaults, and the Danger zone.
+
+The menu behind the <i class="fa-solid fa-bars"></i> button at the top left
+leads to both: your recent projects and organisations, Settings, Account,
+Security, Assistant & MCP, Administration (for install administrators), the
+docs, the API reference, and *Sign out*. A gear on every project card, and in
+both editors, opens that project's settings.
+
+## Your settings
+
+| Section | What is there |
+|---|---|
+| Annotation display | The display preferences below, with a live preview |
+| Account | Name, email, company (the old `/auth/profile` address lands here) |
+| Organisations | Your workspaces, their members and roles; create a shared one |
+| Security | Password, passkeys, two-step sign-in, sessions, access tokens, API key |
+| Assistant & MCP | Chat endpoints and MCP access for external agents |
+| Administration | Install administrators only: the agents switch, who administers, the version and account count |
+
+### Display preferences
+
+<video src="../videos/display.webm" poster="../videos/display.jpg" controls
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="../videos/display.vtt" srclang="en" label="English" default></video>
+
+Saved on the server for your account, so they are the same on every device.
+A change shows at once in every open VisioFirm tab, including an editor open
+beside the settings page; the editor's **Display** menu holds the ones you
+tune most often while labelling.
+
+| Preference | Default | Range | Effect |
+|---|---|---|---|
+| `annotation_opacity` | 1.0 | 0.1–1 | Fades your annotations |
+| `annotation_thickness` | 1.0 | 0.25–4 | Multiplies the project's line width |
+| `prediction_opacity` | 1.0 | 0.1–1 | Fades predictions waiting for review |
+| `prediction_thickness` | 1.0 | 0.25–4 | Multiplies the line width of predictions |
+| `prediction_outline` | `dashed` | `dashed`, `dotted`, `solid` | How a prediction is told apart from an annotation |
+| `show_labels` | false | | Write each shape's class beside it, not only on hover |
+| `show_confidence` | true | | Add a prediction's confidence to its label |
+| `label_font_size` | 12 | 9–28 px | Size of labels |
+| `handle_size` | 4 | 2–14 px | Vertices and resize handles of the selected shape |
+| `crosshair` | false | | Guide lines across the image at the pointer |
+| `dim_unselected` | false | | Fade every shape but the selected one |
+| `initial_zoom` | `fit` | `fit`, `actual` | Open each image fitted to the view, or at 100% |
+| `autosave` | false | | Save your edits as a draft when you move to another image |
+| `confirm_delete` | false | | Ask before *Delete* removes a shape |
+| `browser_layout` | `grid` | `grid`, `list` | How the image browser opens |
+| `thumbnail_size` | `medium` | `small`, `medium`, `large` | Thumbnail size in the grid |
+
+A value out of range is refused with the field named, and nothing is changed.
+
+### Project layout and your preferences
+
+The **project owns what a class looks like**: its colour, line width, fill
+opacity and render mode, set in its annotation layout, so everyone labelling
+it sees the same classes the same way. **Your preferences only scale that
+layout, for you**: opacity fades the whole shape, thickness multiplies the
+project's line width, and the outline style marks predictions. At the default
+preferences you see the project's layout exactly as it was set.
+
+A class without a colour of its own takes one from a fixed palette, by its
+position in the class list, so it is the same colour in the image editor, the
+video editor and on the settings pages.
+
+## Project settings
+
+<video src="../videos/project.webm" poster="../videos/project.jpg" controls
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="../videos/project.vtt" srclang="en" label="English" default></video>
+
+Anyone who may write to a project (an owner or an editor) changes these; a
+viewer sees them read-only.
+
+**General.** The display name shown on the dashboard (the address and folder
+never change), a description, and the **labelling guide**: what each class
+means and the edge cases. Annotators read it, and agents read it before they
+label.
+
+**Classes.** Add, rename, reorder and delete. Renaming a class to the name of
+another merges the two. Every change applies to the annotations that use the
+class; deleting asks first and says how many annotations go with it. The
+order numbers a YOLO export and the <kbd>1</kbd>–<kbd>9</kbd> shortcuts. A
+class's layout follows it through a rename.
+
+**Annotation layout.** The defaults (render mode, line width, fill opacity,
+selected line width, prediction fill opacity) and, per class, a colour, line
+width, fill opacity and render mode. An empty cell takes the default.
+
+**Pre-annotation.** Where the pre-annotation dialog's detection threshold
+starts, and the confidence below which the editor's prediction filter hides
+predictions until you lower it.
+
+## Danger zone
+
+Owners of the project's organisation only, and each action asks first.
+Transfer and delete ask you to type the project's folder name, the one in
+its address (`Pilot_Run` for "Pilot Run").
+
+| Action | What it does |
+|---|---|
+| Change visibility | `organisation`: every member of the owning organisation sees it, with their role. `private`: only the person who created it and the organisation's owners. In a personal workspace both mean "just you". There is no public, signed-out access. |
+| Transfer ownership | Move it to another organisation you own, or to another person's personal workspace. Its members change with it: you may lose access. |
+| Archive / unarchive | Archived, a project is read-only for everyone: reads and exports work, every write is refused with `409 archived`. It leaves the dashboard for the **Archived** tab, and its editor says so. Nothing is deleted. |
+| Delete | Removes its media, annotations and history for everyone. Cannot be undone. |
+
+## From a script or an agent
+
+Everything above is in the API, the SDK and the command line, and all but
+the credentials are agent tools.
+
+| | REST | Python SDK | CLI |
+|---|---|---|---|
+| Preferences | `GET`, `PATCH`, `DELETE /api/v1/me/preferences` | `vf.preferences()`, `vf.set_preferences(...)`, `vf.reset_preferences()` | `visiofirm prefs [show\|set\|reset]` |
+| Project settings | `GET`, `PATCH /api/v1/projects/{name}/settings` | `p.settings()`, `p.update_settings(...)` | |
+| Class order | `PUT /api/v1/projects/{name}/classes` | `p.reorder_classes([...])` | |
+| Visibility | `PUT /api/v1/projects/{name}/visibility` | `p.set_visibility("private")` | |
+| Transfer | `POST /api/v1/projects/{name}/transfer` | `p.transfer(org=...)` or `p.transfer(user=...)` | |
+| Archive | `POST /api/v1/projects/{name}/archive`, `/unarchive` | `p.archive()`, `p.unarchive()` | `visiofirm projects archive\|unarchive <name>` |
+| Delete | `DELETE /api/v1/projects/{name}` | `p.delete()` | `visiofirm projects delete <name>` |
+
+The agent tools are `get_preferences`, `set_preferences`,
+`get_project_settings`, `update_project_settings`, `reorder_classes`,
+`set_project_visibility`, `transfer_project`, `archive_project` and
+`delete_project`. The last four are destructive: called without `confirm`
+they only say what would happen, and the chat panel asks you before running
+them. Passwords, passkeys, two-step sign-in, sessions and tokens have no agent
+tool and need a signed-in browser.

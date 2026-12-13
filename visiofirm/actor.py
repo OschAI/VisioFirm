@@ -1,0 +1,72 @@
+"""Who is acting on this request: a person, an agent, or a service account.
+
+Set once at the edge (the auth dependency, the agent loop, the scheduler) and
+read wherever a write records provenance or an event is emitted, so neither
+needs the information threaded through every call.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
+
+from visiofirm.errors import AuthorizationFailed
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    user_id: int | None = None
+    # "human" | "agent" | "service"
+    kind: str = "human"
+    session_id: str | None = None
+    ip: str | None = None
+    # Scopes of the token the request came with; None means unrestricted
+    # (a session cookie or the account's own API key).
+    scopes: frozenset[str] | None = None
+    # Project folders the token may open; None means any the user can.
+    projects: frozenset[str] | None = None
+    extra: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def origin(self) -> str:
+        """The provenance string written on annotations this actor creates."""
+        if self.kind == "agent" and self.session_id:
+            return f"agent:{self.session_id}"
+        if self.kind == "service":
+            return f"service:{self.user_id}"
+        return "human"
+
+    def allows(self, scope: str) -> bool:
+        return self.scopes is None or scope in self.scopes or "admin" in self.scopes
+
+
+_current: ContextVar[Actor] = ContextVar("visiofirm_actor", default=Actor())  # noqa: B039 - immutable
+
+
+def current() -> Actor:
+    return _current.get()
+
+
+def set_actor(actor: Actor) -> None:
+    _current.set(actor)
+
+
+def require_scope(scope: str) -> None:
+    """Refuse a token that was not granted ``scope``; a session or the account's API key has them all."""
+    who = current()
+    if not who.allows(scope):
+        detail = "This token is read-only" if scope == "write" else f"This token lacks the {scope} scope"
+        raise AuthorizationFailed(detail, scopes=sorted(who.scopes or ()))
+
+
+@contextmanager
+def acting_as(actor: Actor | None = None, **changes: object) -> Iterator[Actor]:
+    """Run a block as ``actor``, or as the current actor with ``changes``."""
+    chosen = actor if actor is not None else replace(current(), **changes)
+    token = _current.set(chosen)
+    try:
+        yield chosen
+    finally:
+        _current.reset(token)

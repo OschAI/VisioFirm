@@ -48,7 +48,7 @@ rows are inserted in batches of 5000, and the container healthcheck allows a
 
 | | |
 |---|---|
-| Accounts | **with their ids**, usernames, emails, bcrypt password hashes, names, company and **API keys** |
+| Accounts | **with their ids**, usernames, emails, password hashes (bcrypt, upgraded to argon2id at each person's next sign-in), names, company and **API keys** (stored hashed from 1.4) |
 | Projects | name, description, setup type, annotation style and the original creation date |
 | Classes | names *and* their order, which a YOLO export numbers by |
 | Images | path, dimensions, and `reviewed_at` / `reviewed_by` |

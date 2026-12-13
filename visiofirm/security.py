@@ -11,13 +11,14 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from fastapi import Depends, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Request
 from jwt import PyJWTError
 
+from visiofirm import sessions
 from visiofirm.config import get_settings
 from visiofirm.errors import AuthenticationFailed
 from visiofirm.models.user import User, get_user_by_id
+from visiofirm.sessions import Session
 
 _settings = get_settings()
 
@@ -29,8 +30,6 @@ SECRET_KEY = _settings.resolve_secret_key()
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_DAYS = _settings.token_ttl_days
-
-security = HTTPBearer()
 
 
 def create_access_token(data: dict[str, str], expires_delta: timedelta | None = None) -> str:
@@ -45,34 +44,47 @@ def create_access_token(data: dict[str, str], expires_delta: timedelta | None = 
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def user_from_token(token: str) -> User:
-    """Resolve a signed token to its account, or refuse the request."""
+def session_from_token(token: str) -> tuple[User, Session]:
+    """Resolve a session cookie to its account and live session, or refuse the request.
+
+    A token without a ``sid``, or naming a session that was revoked or has
+    expired, is refused: signing out has to mean it.
+    """
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    except PyJWTError as exc:
-        raise AuthenticationFailed("Invalid or expired credentials") from exc
-
-    try:
         subject = int(payload.get("sub", ""))
-    except (TypeError, ValueError) as exc:
+        sid = str(payload["sid"])
+    except (PyJWTError, KeyError, TypeError, ValueError) as exc:
         raise AuthenticationFailed("Invalid or expired credentials") from exc
 
+    session = sessions.live(sid, subject)
+    if session is None:
+        raise AuthenticationFailed("Signed out; sign in again")
     account = get_user_by_id(subject)
     if account is None:
         raise AuthenticationFailed("Account no longer exists")
-    return User.of(account)
+    return User.of(account), session
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-) -> User:
-    """Authenticate a bearer token."""
-    return user_from_token(credentials.credentials)
+def user_from_token(token: str) -> User:
+    """Resolve a session cookie to its account, or refuse the request."""
+    return session_from_token(token)[0]
+
+
+def sid_from_cookie(request: Request) -> str | None:
+    """The session id the browser's cookie names, verified, or None."""
+    token = request.cookies.get(sessions.COOKIE)
+    if not token:
+        return None
+    try:
+        return str(jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])["sid"])
+    except (PyJWTError, KeyError):
+        return None
 
 
 async def get_current_user_from_cookie(request: Request) -> User:
     """Authenticate the browser's session cookie."""
-    token = request.cookies.get("access_token")
+    token = request.cookies.get(sessions.COOKIE)
     if not token:
         raise AuthenticationFailed("Not signed in")
     return user_from_token(token)

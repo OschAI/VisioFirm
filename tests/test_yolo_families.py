@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+pytest.importorskip("ultralytics", reason="YOLO needs the ultralytics extra")
 
 from visiofirm.domain import AnnotationKind, SetupType  # noqa: E402
 from visiofirm.utils import downloader  # noqa: E402
@@ -112,12 +113,12 @@ def _processor(rows):
 def test_an_oriented_model_keeps_its_angle_in_an_oriented_project() -> None:
     from PIL import Image
 
-    from visiofirm.services.preannotate import _to_annotations
+    from visiofirm.services.preannotate import to_annotations
 
     rows = [(100.0, 80.0, 40.0, 20.0, math.radians(30), 0.9, 0), (50.0, 50.0, 10.0, 10.0, 0.0, 0.8, 1)]
     out = _processor(rows).process_image(Image.new("RGB", (200, 160)), "plane", mode="OrientedBoundingBox")
 
-    annotations = _to_annotations(out, SetupType.ORIENTED_BOUNDING_BOX)
+    annotations = to_annotations(out, SetupType.ORIENTED_BOUNDING_BOX)
     assert [a.label for a in annotations] == ["plane"], "only the project's classes"
     plane = annotations[0]
     assert plane.kind is AnnotationKind.OBBOX
@@ -140,11 +141,11 @@ def test_an_oriented_model_gives_a_box_project_the_enclosing_box() -> None:
 
 def test_every_project_type_can_be_pre_annotated() -> None:
     """A setup type missing here failed the whole job with a bare KeyError."""
-    from visiofirm.services.preannotate import _PROCESSOR_MODE
+    from visiofirm.services.preannotate import PROCESSOR_MODE
 
-    assert set(_PROCESSOR_MODE) == set(SetupType)
-    assert _PROCESSOR_MODE[SetupType.ORIENTED_BOUNDING_BOX] == "OrientedBoundingBox"
-    assert _PROCESSOR_MODE[SetupType.BOUNDING_BOX_3D] == "Segmentation"
+    assert set(PROCESSOR_MODE) == set(SetupType)
+    assert PROCESSOR_MODE[SetupType.ORIENTED_BOUNDING_BOX] == "OrientedBoundingBox"
+    assert PROCESSOR_MODE[SetupType.BOUNDING_BOX_3D] == "Segmentation"
 
 
 def test_a_3d_project_gets_a_box_lifted_from_each_mask(monkeypatch) -> None:
@@ -168,3 +169,40 @@ def test_a_3d_project_gets_a_box_lifted_from_each_mask(monkeypatch) -> None:
 
     assert [(a.kind, a.label, a.confidence) for a in found] == [(AnnotationKind.BOX3D, "person", 0.9)]
     assert found[0].box3d.height == pytest.approx(1.8)
+
+
+def test_open_vocabulary_prompt_keeps_the_encoder_out_of_the_working_directory(tmp_path, monkeypatch):
+    """Ultralytics would download the text encoder into whatever directory the
+    server started in, and warns about torch.jit while loading it."""
+    import warnings
+    from types import SimpleNamespace
+
+    import ultralytics.utils
+    import ultralytics.utils.downloads
+
+    from visiofirm.utils.VFPreAnnotator import ImageProcessor
+
+    fetched: list[str] = []
+    monkeypatch.setitem(ultralytics.utils.SETTINGS, "weights_dir", str(tmp_path / "weights"))
+    monkeypatch.setattr(
+        ultralytics.utils.downloads, "attempt_download_asset", lambda path: fetched.append(str(path))
+    )
+
+    def set_classes(labels: list[str]) -> None:
+        warnings.warn(
+            "`torch.jit.load` is deprecated. Please switch to `torch.export`.", FutureWarning, stacklevel=1
+        )
+        prompted.extend(labels)
+
+    prompted: list[str] = []
+    processor = ImageProcessor.__new__(ImageProcessor)
+    processor._prompted = None
+    processor.yolo_model_path = "yoloe-26s-seg.pt"
+    processor.yolo_model = SimpleNamespace(
+        model=SimpleNamespace(text_model="mobileclip2:b"), set_classes=set_classes
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        processor._prompt_open_vocabulary(["forklift"])
+    assert prompted == ["forklift"]
+    assert fetched == [str(tmp_path / "weights" / "mobileclip2_b.ts")]

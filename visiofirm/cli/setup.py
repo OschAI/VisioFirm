@@ -22,14 +22,11 @@ def show_config(args: argparse.Namespace) -> int:
     console.heading("Configuration")
     console.hint(f"  file: {settings.config_file}" if stored else "  file: (none yet)")
     rows = []
+    fields = settings.model_dump()
     for key, description in settings_file.known_keys().items():
         name = key.removeprefix("VISIOFIRM_").lower()
-        if name == "database_url":
-            value, attribute = settings.database_url, "database_url"
-        else:
-            attribute = name
-            value = getattr(settings, name)
-        if attribute == "secret_key" and value is not None:
+        value = settings.database_url if name == "database_url" else fields[name]
+        if name == "secret_key" and value is not None:
             value = "(set)"
         source = "config file" if key in stored else "default"
         rows.append([key, str(value), source, description[:48]])
@@ -55,7 +52,8 @@ def set_config(args: argparse.Namespace) -> int:
         changes[key] = value.strip()
 
     # Validate before writing, so a typo cannot leave the install unbootable.
-    merged = settings_file.read() | changes
+    # An empty value removes the key, so it is validated as absent.
+    merged = {key: value for key, value in (settings_file.read() | changes).items() if value}
     try:
         Settings(**_as_settings_kwargs(merged))
     except ValidationError as exc:

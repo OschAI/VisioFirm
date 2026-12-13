@@ -41,15 +41,15 @@ class Span:
 
 CLIPS: dict[str, list[Span]] = {
     "overview": [
-        Span("annotate", 23.0, 35.4, 2.4),
-        Span("assist", 31.9, 45.9, 2.4),
-        Span("segment", 30.0, 45.0, 2.4),
-        Span("threeD", 37.1, 59.0, 2.4),
+        Span("annotate", 29.8, 44.0, 2.4),
+        Span("assist", 38.4, 51.5, 2.4),
+        Span("segment", 24.2, 40.0, 2.4),
+        Span("threeD", 36.7, 58.5, 2.4),
     ],
-    "pre-annotation": [Span("assist", 14.8, 66.1)],
-    "one-click": [Span("segment", 13.5, 47.5, 1.5)],
-    "three-d": [Span("threeD", 19.0, 87.5, 2.0)],
-    "tracking": [Span("video", 19.8, 80.1, 2.5)],
+    "pre-annotation": [Span("assist", 14.5, 71.8)],
+    "one-click": [Span("segment", 13.0, 46.9, 1.5)],
+    "three-d": [Span("threeD", 18.4, 87.0, 2.0)],
+    "tracking": [Span("video", 40.8, 83.4, 2.5)],
 }
 
 

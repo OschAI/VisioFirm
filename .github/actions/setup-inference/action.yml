@@ -1,5 +1,5 @@
 name: Set up VisioFirm with the model stack
-description: Python, CPU torch, VisioFirm with every extra, and the contrib OpenCV build.
+description: Python, CPU torch, VisioFirm with every extra (Ultralytics included), and the contrib OpenCV build.
 
 inputs:
   python-version:
@@ -21,7 +21,7 @@ runs:
         python -m pip install --upgrade pip
         # CPU wheels: runners have no GPU, and the CUDA build is ~2.5 GB.
         pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-        pip install -e ".[all,dev]" pytest-github-actions-annotate-failures
+        pip install -e ".[all,ultralytics,dev]" pytest-github-actions-annotate-failures
         # ultralytics requires opencv-python, which shares the cv2 directory with
         # the contrib build. Remove it first, then reinstall the contrib build:
         # the other order deletes cv2's files. tests/test_opencv_build.py checks it.

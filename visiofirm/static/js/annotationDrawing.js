@@ -1,15 +1,28 @@
-import { ctx, setupType, currentImage, viewport, annotations, confidenceThreshold, selectedAnnotation, selectedPointIndex, gridEnabled, gridSize, currentAnnotation, isDrawing, isAnnotationLabelHidden } from './globals.js';
+import { ctx, setupType, currentImage, viewport, annotations, isAnnotationVisible, selectedAnnotation, selectedPointIndex, gridEnabled, gridSize, currentAnnotation, isDrawing } from './globals.js';
 import { toCanvasCoords } from './annotationCore.js';
-import { getResolvedAnnotationStyle } from './annotationStyles.js';
+import { drawLabelTag, getResolvedAnnotationStyle } from './annotationStyles.js';
 import { hexToRgb, hexToRgba } from './color.js';
+import { preferences } from './preferences.js';
 import { EDGES, corners, handles, project } from './camera3d.js';
 let hoveredAnnotation = null;
+/** Where the pointer is over the canvas, for the crosshair; null when it is elsewhere. */
+let pointer = null;
 let dashOffset = 0;
 let neonOffset = 0;
 let lastTimestamp = 0;
 let neonPhase = 0;
 export function setHoveredAnnotation(annotation) {
     hoveredAnnotation = annotation;
+}
+export function setPointer(at) {
+    pointer = at;
+}
+/** The shape's style now: dimmed when another shape is selected and the person wants that. */
+function styleOf(anno) {
+    return getResolvedAnnotationStyle(anno, {
+        selected: anno === selectedAnnotation,
+        dimmed: preferences.dim_unselected && selectedAnnotation !== null && anno !== selectedAnnotation,
+    });
 }
 function animateCanvasEffects(timestamp) {
     if (!lastTimestamp)
@@ -76,15 +89,38 @@ export function drawImage() {
     if (selectedAnnotation) {
         drawSelectionHandles(selectedAnnotation);
     }
-    if (hoveredAnnotation) {
-        drawTooltip(hoveredAnnotation);
+    if (preferences.show_labels) {
+        annotations.filter(anno => anno.type !== 'classification' && isAnnotationVisible(anno)).forEach(drawLabel);
     }
+    else if (hoveredAnnotation) {
+        drawLabel(hoveredAnnotation);
+    }
+    if (preferences.crosshair && pointer)
+        drawCrosshair(pointer);
+}
+/** Guide lines through the pointer, across the image. */
+function drawCrosshair(at) {
+    const right = viewport.x + currentImage.width * viewport.zoom;
+    const bottom = viewport.y + currentImage.height * viewport.zoom;
+    if (at.x < viewport.x || at.x > right || at.y < viewport.y || at.y > bottom)
+        return;
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+    ctx.shadowBlur = 2;
+    ctx.beginPath();
+    ctx.moveTo(viewport.x, at.y);
+    ctx.lineTo(right, at.y);
+    ctx.moveTo(at.x, viewport.y);
+    ctx.lineTo(at.x, bottom);
+    ctx.stroke();
+    ctx.restore();
 }
 function drawAnnotations() {
     annotations
-        .filter(anno => (anno.type !== 'classification' &&
-        (!anno.isPreannotation || (anno.confidence >= confidenceThreshold)) &&
-        !isAnnotationLabelHidden(anno.label)))
+        .filter(anno => (anno.type !== 'classification' && isAnnotationVisible(anno)))
         .forEach(anno => {
         if (anno.type === 'rect' || anno.type === 'obbox') {
             drawRectAnnotation(anno);
@@ -110,7 +146,7 @@ function drawBox3DAnnotation(anno) {
     const flat = corners(anno.box3d).map(project);
     if (flat.some(point => point === null))
         return;
-    const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
+    const style = styleOf(anno);
     const screen = flat.map(point => toCanvasCoords(point.x, point.y));
     ctx.save();
     ctx.setLineDash(style.dash);
@@ -120,14 +156,14 @@ function drawBox3DAnnotation(anno) {
     ctx.lineJoin = 'round';
     // The back face and the uprights, then the front face over them.
     ctx.lineWidth = Math.max(1, style.strokeWidth * 0.7);
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.55 * style.alpha;
     ctx.beginPath();
     for (const [from, to] of EDGES.slice(4)) {
         ctx.moveTo(screen[from].x, screen[from].y);
         ctx.lineTo(screen[to].x, screen[to].y);
     }
     ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = style.alpha;
     ctx.lineWidth = style.strokeWidth;
     ctx.beginPath();
     for (const [from, to] of EDGES.slice(0, 4)) {
@@ -156,7 +192,7 @@ const FACES = [
 function fillBox3DFaces(screen, fillColor) {
     ctx.save();
     ctx.setLineDash([]);
-    ctx.globalAlpha = 0.6;
+    ctx.globalAlpha *= 0.6;
     ctx.fillStyle = fillColor;
     for (const face of FACES) {
         ctx.beginPath();
@@ -302,7 +338,7 @@ function strokeCurrentPath(style, { selected = false, perimeter = 0 } = {}) {
 }
 function drawRectAnnotation(anno) {
     ctx.save();
-    const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
+    const style = styleOf(anno);
     const centerX = anno.x + anno.width / 2;
     const centerY = anno.y + anno.height / 2;
     const canvasCenter = toCanvasCoords(centerX, centerY);
@@ -314,7 +350,7 @@ function drawRectAnnotation(anno) {
     const perimeter = 2 * (size.width + size.height);
     ctx.beginPath();
     ctx.rect(topLeft.x, topLeft.y, size.width, size.height);
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = style.alpha;
     ctx.setLineDash(style.dash);
     if (anno.isPreannotation) {
         ctx.lineDashOffset = dashOffset;
@@ -332,7 +368,7 @@ function drawPolygonAnnotation(anno) {
     if (!anno.points || anno.points.length < 1)
         return;
     ctx.save();
-    const style = getResolvedAnnotationStyle(anno, { selected: anno === selectedAnnotation });
+    const style = styleOf(anno);
     ctx.beginPath();
     const firstPoint = toCanvasCoords(anno.points[0].x, anno.points[0].y);
     ctx.moveTo(firstPoint.x, firstPoint.y);
@@ -348,7 +384,7 @@ function drawPolygonAnnotation(anno) {
         perimeter += Math.hypot(firstPoint.x - previousPoint.x, firstPoint.y - previousPoint.y);
         ctx.closePath();
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = style.alpha;
     ctx.setLineDash(style.dash);
     if (anno.isPreannotation) {
         ctx.lineDashOffset = dashOffset;
@@ -372,50 +408,35 @@ function drawPolygonAnnotation(anno) {
     }
     ctx.restore();
 }
-function drawTooltip(anno) {
-    ctx.save();
-    let x, y;
+/** The shape's top-left corner on screen, where its label goes. */
+function labelAnchor(anno) {
     if (anno.type === 'rect' || anno.type === 'obbox') {
-        const centerX = anno.x + anno.width / 2;
-        const centerY = anno.y + anno.height / 2;
-        const canvasCenter = toCanvasCoords(centerX, centerY);
-        x = canvasCenter.x - (anno.width * viewport.zoom) / 2;
-        y = canvasCenter.y - (anno.height * viewport.zoom) / 2 - 20;
+        const center = toCanvasCoords(anno.x + anno.width / 2, anno.y + anno.height / 2);
+        return { x: center.x - (anno.width * viewport.zoom) / 2, y: center.y - (anno.height * viewport.zoom) / 2 };
     }
-    else if (anno.type === 'polygon') {
-        const firstPoint = toCanvasCoords(anno.points[0].x, anno.points[0].y);
-        x = firstPoint.x;
-        y = firstPoint.y - 20;
+    if (anno.type === 'polygon' && anno.points.length) {
+        const screen = anno.points.map(point => toCanvasCoords(point.x, point.y));
+        return { x: Math.min(...screen.map(p => p.x)), y: Math.min(...screen.map(p => p.y)) };
     }
-    else if (anno.type === 'box3d' && anno.box3d) {
+    if (anno.type === 'box3d' && anno.box3d) {
         // Over the box's highest visible corner, so the label does not sit
         // inside the wireframe.
         const flat = corners(anno.box3d).map(project).filter(Boolean);
-        if (!flat.length) {
-            ctx.restore();
-            return;
-        }
+        if (!flat.length)
+            return null;
         const screen = flat.map(point => toCanvasCoords(point.x, point.y));
-        const top = screen.reduce((best, point) => (point.y < best.y ? point : best), screen[0]);
-        x = top.x;
-        y = top.y - 20;
+        return screen.reduce((best, point) => (point.y < best.y ? point : best), screen[0]);
     }
-    if (x === undefined || y === undefined) {
-        ctx.restore();
-        return;
-    }
-    ctx.fillStyle = 'black';
-    ctx.font = '12px Arial';
-    const textWidth = ctx.measureText(anno.label).width;
-    const padding = 5;
-    ctx.fillRect(x - padding, y - 15, textWidth + 2 * padding, 20);
-    ctx.fillStyle = 'white';
-    ctx.fillText(anno.label, x, y);
-    ctx.restore();
+    return null;
+}
+function drawLabel(anno) {
+    const at = labelAnchor(anno);
+    if (at)
+        drawLabelTag(ctx, anno, at.x, at.y);
 }
 function drawSelectionHandles(anno) {
-    const shakerRadius = 2;
-    const selectedHandleRadius = 14;
+    const shakerRadius = preferences.handle_size;
+    const selectedHandleRadius = shakerRadius + 10;
     if (anno.type === 'rect' || anno.type === 'obbox') {
         ctx.save();
         const centerX = anno.x + anno.width / 2;
@@ -453,7 +474,7 @@ function drawSelectionHandles(anno) {
             const rotationHandle = { x: 0, y: -halfHeight - 20 / viewport.zoom };
             ctx.fillStyle = 'blue';
             ctx.beginPath();
-            ctx.arc(rotationHandle.x, rotationHandle.y, shakerRadius * 2, 0, Math.PI * 2);
+            ctx.arc(rotationHandle.x, rotationHandle.y, shakerRadius + 2, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = 'white';
             ctx.fillStyle = 'white';
@@ -491,8 +512,9 @@ function drawSelectionHandles(anno) {
         });
     }
 }
+/** The image as the person likes it to open: fitted to the view, or at 100%. */
 export function resetView() {
-    viewport.zoom = viewport.fitZoom || viewport.minZoom;
+    viewport.zoom = preferences.initial_zoom === 'actual' ? 1 : viewport.fitZoom || viewport.minZoom;
     viewport.x = (viewport.width - currentImage.width * viewport.zoom) / 2;
     viewport.y = (viewport.height - currentImage.height * viewport.zoom) / 2;
     drawImage();

@@ -16,11 +16,6 @@ import type { Box3D, Camera, Point } from './types.js';
 let camera: Camera | null = null;
 let loadedFor = '';
 
-/** The camera for the image on the canvas, or null before it has arrived. */
-export function currentCamera(): Camera | null {
-    return camera;
-}
-
 /**
  * Fetch the camera for one image. Cheap and idempotent: the server reads it
  * from the depth record rather than re-estimating anything.
@@ -52,7 +47,7 @@ type Vec3 = [number, number, number];
  * server's `Box3D.rotation()`, and three.js's Euler order 'YXZ'. Pitch and
  * roll default to zero, which is what a box stored before they existed means.
  */
-export function basis(box: Box3D): { width: Vec3; height: Vec3; length: Vec3 } {
+function basis(box: Box3D): { width: Vec3; height: Vec3; length: Vec3 } {
     const cy = Math.cos(box.yaw), sy = Math.sin(box.yaw);
     const cp = Math.cos(box.pitch ?? 0), sp = Math.sin(box.pitch ?? 0);
     const cr = Math.cos(box.roll ?? 0), sr = Math.sin(box.roll ?? 0);

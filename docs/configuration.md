@@ -24,7 +24,7 @@ upper case.
 | `VISIOFIRM_SECRET_KEY` | generated | Signs session cookies. Generated once and persisted to `secret.key` with owner-only permissions. **Set it explicitly with more than one replica**, or sessions break as requests move between them. |
 | `VISIOFIRM_TOKEN_TTL_DAYS` | `15` | How long a session cookie stays valid. |
 | `VISIOFIRM_SECURE_COOKIES` | `false` | `true` behind TLS, so cookies carry the `Secure` flag. |
-| `VISIOFIRM_MAX_UPLOAD_BYTES` | `20971520` | Largest single upload chunk. |
+| `VISIOFIRM_MAX_UPLOAD_BYTES` | `20971520` | Largest file sent whole (direct and batched uploads), and largest chunk of a chunked one. A larger file is skipped and listed in the upload summary. |
 
 An empty value means *unset*, not *set to empty* — Docker Compose's map form
 always defines a variable, and an empty `VISIOFIRM_SECRET_KEY` arriving as a
@@ -67,3 +67,19 @@ Precision is chosen per device rather than configured: bfloat16 where it is
 native, float16 on GPUs that only emulate it, and no autocast on CPUs without
 AVX-512, where emulated bfloat16 is slower than float32. `visiofirm doctor`
 prints the decision and its reason.
+
+## Outside the server settings
+
+These are read directly from the environment, not through `visiofirm config`.
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `VISIOFIRM_CREDENTIALS` | `visiofirm login` and the commands that use it | The credentials file, instead of `~/.config/visiofirm/credentials.json`. |
+| `VISIOFIRM_TOKEN` | the same | An access token to use instead of the stored one, e.g. in CI. |
+| `VISIOFIRM_PLUGINS` | the server and the CLI | Extra plugins to load, as comma-separated `module:function` entries, besides installed ones. |
+| `VISIOFIRM_URL`, `VISIOFIRM_API_KEY`, `VISIOFIRM_PROJECT` | `visiofirm-mcp` | The server, the token and a default project; see [MCP](guides/mcp.md). |
+| `HF_HUB_OFFLINE` | the Hugging Face libraries | `1` never contacts the Hub; models must already be cached. See the [FAQ](faq.md#can-it-run-without-internet-access). |
+| `HF_HOME` | the Hugging Face libraries | Where Hugging Face models are cached (default `~/.cache/huggingface`). |
+
+To return a setting to its default, delete its line from the file
+`visiofirm config path` prints.

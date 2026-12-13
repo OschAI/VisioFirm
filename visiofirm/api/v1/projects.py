@@ -3,38 +3,57 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
+import tarfile
+import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, status
 from fastapi.responses import FileResponse
 
+from visiofirm.actor import current, require_scope
 from visiofirm.api.deps import (
     Accounts,
     CurrentUser,
     Projects,
     ReadableProject,
+    authorise_project,
+    open_project,
     project_root,
 )
 from visiofirm.api.v1.uploads import UploadArea
-from visiofirm.config import get_settings
-from visiofirm.db.accounts import Role
+from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS, get_settings
+from visiofirm.db.accounts import Role, get_account_store
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.errors import AuthorizationFailed, Conflict
+from visiofirm.domain import VideoRecord
+from visiofirm.errors import AuthorizationFailed, Conflict, NotFound, ValidationFailed
+from visiofirm.models.user import User
 from visiofirm.schemas import (
     AnnotationStyle,
+    ClassBalance,
     ClassesAdd,
+    ClassesOrder,
     ClassesResult,
     ExportRequest,
     ImportRequest,
     ImportResult,
     ProjectCreate,
     ProjectDetail,
+    ProjectOwner,
+    ProjectSettings,
+    ProjectSettingsUpdate,
     ProjectStatisticsOut,
     ProjectSummary,
+    ProjectTransfer,
+    RejectedFile,
     Saved,
     SuggestedName,
+    VisibilityChange,
 )
+from visiofirm.services import project_settings, versioning
+from visiofirm.services.class_balance import class_balance as compute_balance
+from visiofirm.services.class_policy import check_class_change
 
 logger = logging.getLogger(__name__)
 
@@ -58,9 +77,7 @@ def _detail(repo: ProjectRepository, org: str, role: Role) -> ProjectDetail:
     )
 
 
-def _unique_name(base: str = "VisioFirm") -> str:
-    from visiofirm.db.accounts import get_account_store
-
+def _unique_name(base: str = "Project") -> str:
     projects, store = get_settings().projects_dir, get_account_store()
     name, counter = base, 1
     while (projects / name).exists() or store.project_record(name) is not None:
@@ -68,57 +85,99 @@ def _unique_name(base: str = "VisioFirm") -> str:
     return name
 
 
-def _ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> ImportResult:
-    """Move an upload's contents into a project and attach its annotations."""
-    from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS
-    from visiofirm.domain import VideoRecord
-    from visiofirm.services.importing import import_annotations, measure
+def ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> ImportResult:
+    """Move an upload's contents into a project and attach its annotations.
+
+    Archives are unpacked first, so their images and annotation files are
+    picked up like any others. Every file that does not make it in is
+    reported with the reason, rather than silently dropped.
+    """
+    from visiofirm.services.importing import (
+        ANNOTATION_SUFFIXES,
+        ARCHIVE_SUFFIXES,
+        import_annotations,
+        measure,
+        unpack_archive,
+    )
     from visiofirm.utils.videoutils import get_video_metadata
 
     area = UploadArea.open(upload_id)
     repo.images_dir.mkdir(parents=True, exist_ok=True)
+    rejected: list[RejectedFile] = []
 
-    images, videos = [], []
-    for item in sorted(area.path.iterdir()):
-        if not item.is_file() or item.name.startswith("."):
+    for archive in sorted(area.path.iterdir()):
+        if archive.is_file() and archive.suffix.lower() in ARCHIVE_SUFFIXES:
+            try:
+                unpack_archive(archive)
+            except (ValidationFailed, OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+                reason = exc.detail if isinstance(exc, ValidationFailed) else "not a readable archive"
+                rejected.append(RejectedFile(filename=archive.name, reason=reason))
+                archive.unlink(missing_ok=True)
+
+    image_suffixes = {e.lower() for e in VALID_IMAGE_EXTENSIONS}
+    wanted = VALID_VIDEO_EXTENSIONS if repo.setup_type.is_video else image_suffixes
+    destination = repo.videos_dir if repo.setup_type.is_video else repo.images_dir
+    destination.mkdir(parents=True, exist_ok=True)
+    kind = "video" if repo.setup_type.is_video else "image"
+
+    moved: list[Path] = []
+    for item in sorted(area.path.rglob("*")):
+        relative = item.relative_to(area.path)
+        if not item.is_file() or any(part.startswith(".") for part in relative.parts):
             continue
         suffix = item.suffix.lower()
-        if suffix in {e.lower() for e in VALID_IMAGE_EXTENSIONS} and not repo.setup_type.is_video:
-            target = repo.images_dir / item.name
-            shutil.move(str(item), target)
-            images.append(target)
-        elif suffix in VALID_VIDEO_EXTENSIONS and repo.setup_type.is_video:
-            repo.videos_dir.mkdir(parents=True, exist_ok=True)
-            target = repo.videos_dir / item.name
-            shutil.move(str(item), target)
-            videos.append(target)
-
-    new_images = repo.add_images(measure(images))
-
-    new_videos = 0
-    for path in videos:
-        meta = get_video_metadata(str(path))
-        if not meta:
-            logger.warning("Could not read video metadata for %s", path.name)
+        if suffix in ANNOTATION_SUFFIXES:
             continue
-        video_id = repo.add_video(
-            VideoRecord(
-                video_id=0,
-                path=str(path.resolve()),
-                name=path.name,
-                duration=float(meta["duration"]),
-                fps=float(meta["fps"]),
-                frame_count=int(meta["frame_count"]),
-                width=int(meta["width"]),
-                height=int(meta["height"]),
+        if suffix not in wanted:
+            rejected.append(RejectedFile(filename=str(relative), reason=f"not a supported {kind} format"))
+            continue
+        target = destination / item.name
+        if target.exists():
+            rejected.append(
+                RejectedFile(filename=str(relative), reason="the project already has a file with this name")
             )
-        )
-        repo.register_frames(video_id, target_fps=target_fps)
-        new_videos += 1
+            continue
+        shutil.move(str(item), target)
+        moved.append(target)
+
+    new_images = 0
+    new_videos = 0
+    if repo.setup_type.is_video:
+        for path in moved:
+            meta = get_video_metadata(str(path))
+            if not meta:
+                logger.warning("Could not read video metadata for %s", path.name)
+                rejected.append(RejectedFile(filename=path.name, reason="not a readable video"))
+                path.unlink(missing_ok=True)
+                continue
+            video_id = repo.add_video(
+                VideoRecord(
+                    video_id=0,
+                    path=str(path.resolve()),
+                    name=path.name,
+                    duration=float(meta["duration"]),
+                    fps=float(meta["fps"]),
+                    frame_count=int(meta["frame_count"]),
+                    width=int(meta["width"]),
+                    height=int(meta["height"]),
+                )
+            )
+            repo.register_frames(video_id, target_fps=target_fps)
+            new_videos += 1
+    else:
+        measured = measure(moved)
+        readable = {Path(path).name for path, _, _ in measured}
+        for path in moved:
+            if path.name not in readable:
+                rejected.append(RejectedFile(filename=path.name, reason="not a readable image"))
+                path.unlink(missing_ok=True)
+        new_images = repo.add_images(measured)
 
     annotated = import_annotations(repo, area.path)
     area.discard()
-    return ImportResult(new_images=new_images, new_videos=new_videos, annotated_images=annotated)
+    return ImportResult(
+        new_images=new_images, new_videos=new_videos, annotated_images=annotated, rejected=rejected
+    )
 
 
 @router.get("", response_model=list[ProjectSummary], summary="List projects")
@@ -126,8 +185,11 @@ async def list_projects(user: CurrentUser, accounts: Accounts) -> list[ProjectSu
     """Every project in an organisation the signed-in account belongs to."""
     projects_dir = get_settings().projects_dir
     orgs = {org.org_id: (org, role) for org, role in accounts.organisations_for(user.id)}
+    allowed = current().projects  # a token limited to some projects lists only those
     summaries = []
     for record in accounts.projects_visible_to(user.id):
+        if allowed is not None and record.name not in allowed:
+            continue
         try:
             repo = ProjectRepository.open(projects_dir / record.name)
             info, stats = repo.info(), repo.statistics()
@@ -144,6 +206,8 @@ async def list_projects(user: CurrentUser, accounts: Accounts) -> list[ProjectSu
                 annotated_count=stats.annotated_images,
                 org=org.slug,
                 role=str(role),
+                visibility=record.visibility,
+                archived=record.archived,
             )
         )
     return summaries
@@ -157,7 +221,15 @@ async def suggest_name(user: CurrentUser) -> SuggestedName:
 @router.post(
     "", response_model=ProjectDetail, status_code=status.HTTP_201_CREATED, summary="Create a project"
 )
-async def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accounts) -> ProjectDetail:
+def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accounts) -> ProjectDetail:
+    """Create a project, importing an upload into it when one is given.
+
+    Declared ``def``: importing reads every image, which must not stall the
+    event loop for everyone else.
+    """
+    require_scope("write")
+    if current().projects is not None:
+        raise AuthorizationFailed("This token is limited to existing projects")
     if body.org:
         org = accounts.organisation_by_slug(body.org)
         role = accounts.role_in(org.org_id, user.id)
@@ -189,13 +261,15 @@ async def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accou
         repo.images_dir.mkdir(parents=True, exist_ok=True)
         if body.setup_type.is_video:
             repo.videos_dir.mkdir(parents=True, exist_ok=True)
-        if body.upload_id:
-            _ingest(repo, body.upload_id, body.target_fps)
+        imported = ingest(repo, body.upload_id, body.target_fps) if body.upload_id else None
     except Exception:
         repo.delete()
         shutil.rmtree(root, ignore_errors=True)
         raise
-    return _detail(repo, org.slug, role)
+    detail = _detail(repo, org.slug, role)
+    if imported:
+        detail.rejected = imported.rejected
+    return detail
 
 
 @router.get("/{name}", response_model=ProjectDetail, summary="Project detail")
@@ -208,16 +282,57 @@ async def get_project_detail(
 
 
 @router.delete("/{name}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a project")
-async def delete_project(name: str, user: CurrentUser, accounts: Accounts) -> None:
-    root = project_root(name)
-    record = accounts.authorise(root.name, user.id, write=True)
-    role = accounts.role_in(record.org_id, user.id)
-    if not role.can_administer:
-        raise AuthorizationFailed("Only an owner can delete a project", role=str(role))
-    ProjectRepository.open(root).delete()
-    shutil.rmtree(root, ignore_errors=True)
-    if root.exists():
-        raise Conflict("Project folder is still in use", project=name)
+async def delete_project(name: str, user: CurrentUser) -> None:
+    """Images, videos, annotations and versions, for good. Owners only; works on an archived project."""
+    project_settings.delete(name, user.id)
+
+
+# ------------------------------------------------------------------ settings
+def _settings(name: str, user: User) -> ProjectSettings:
+    return project_settings.read(open_project(name, user, write=False), user.id)
+
+
+@router.get("/{name}/settings", response_model=ProjectSettings, summary="Project settings")
+async def get_project_settings(name: str, user: CurrentUser, repo: ReadableProject) -> ProjectSettings:
+    return project_settings.read(repo, user.id)
+
+
+@router.patch("/{name}/settings", response_model=ProjectSettings, summary="Change project settings")
+async def patch_project_settings(
+    name: str, body: ProjectSettingsUpdate, user: CurrentUser, repo: Projects
+) -> ProjectSettings:
+    """Display name, description, labelling guide, annotation layout, pre-annotation defaults.
+
+    Only the fields sent change. The folder -- the name in every URL -- never does.
+    """
+    project_settings.update(repo, user.id, body)
+    return project_settings.read(repo, user.id)
+
+
+@router.post("/{name}/archive", response_model=ProjectSettings, summary="Archive a project (read-only)")
+async def archive_project(name: str, user: CurrentUser) -> ProjectSettings:
+    """Hidden from the dashboard by default; it can still be read and exported, never changed."""
+    project_settings.set_archived(name, user.id, True)
+    return _settings(name, user)
+
+
+@router.post("/{name}/unarchive", response_model=ProjectSettings, summary="Make an archived project writable")
+async def unarchive_project(name: str, user: CurrentUser) -> ProjectSettings:
+    project_settings.set_archived(name, user.id, False)
+    return _settings(name, user)
+
+
+@router.put("/{name}/visibility", response_model=ProjectSettings, summary="Change who can see a project")
+async def set_visibility(name: str, body: VisibilityChange, user: CurrentUser) -> ProjectSettings:
+    project_settings.set_visibility(name, user.id, body.visibility)
+    return _settings(name, user)
+
+
+@router.post("/{name}/transfer", response_model=ProjectOwner, summary="Transfer a project")
+async def transfer_project(name: str, body: ProjectTransfer, user: CurrentUser) -> ProjectOwner:
+    """To an organisation you own, or to a person's personal workspace. Their members' roles apply from then on."""
+    org = project_settings.transfer(name, user.id, body)
+    return ProjectOwner(org=org.slug, org_name=org.name)
 
 
 @router.get(
@@ -235,6 +350,15 @@ async def project_statistics(name: str, user: CurrentUser, repo: Projects) -> Pr
     )
 
 
+@router.get(
+    "/{name}/class-balance", response_model=ClassBalance, summary="Class balance and what to do about it"
+)
+async def class_balance(name: str, user: CurrentUser, repo: ReadableProject) -> ClassBalance:
+    """Per class: annotations, images, sizes (COCO small/medium/large), share and whether it is short;
+    for video, frames and tracks; then the imbalance ratio and suggested next steps."""
+    return compute_balance(repo)
+
+
 @router.get("/{name}/classes", response_model=list[str], summary="List classes")
 async def list_classes(name: str, user: CurrentUser, repo: Projects) -> list[str]:
     return repo.classes()
@@ -242,7 +366,15 @@ async def list_classes(name: str, user: CurrentUser, repo: Projects) -> list[str
 
 @router.post("/{name}/classes", response_model=ClassesResult, summary="Add classes")
 async def add_classes(name: str, body: ClassesAdd, user: CurrentUser, repo: Projects) -> ClassesResult:
+    check_class_change(repo, "add", {"classes": body.classes})
     return ClassesResult(added=repo.add_classes(body.classes), classes=repo.classes())
+
+
+@router.put("/{name}/classes", response_model=list[str], summary="Reorder classes")
+async def reorder_classes(name: str, body: ClassesOrder, user: CurrentUser, repo: Projects) -> list[str]:
+    """Every class, in the order that numbers them in a YOLO export. Rename, merge and delete are below."""
+    authorise_project(repo.folder, user.id, write=True, action="admin")
+    return repo.reorder_classes(body.classes)
 
 
 @router.put("/{name}/style", response_model=Saved, summary="Save annotation display style")
@@ -252,9 +384,38 @@ async def set_style(name: str, body: AnnotationStyle, user: CurrentUser, repo: P
 
 
 @router.post("/{name}/imports", response_model=ImportResult, summary="Import an upload")
-async def import_upload(name: str, body: ImportRequest, user: CurrentUser, repo: Projects) -> ImportResult:
-    """Add an upload's images, videos and annotations to an existing project."""
-    return _ingest(repo, body.upload_id, body.target_fps)
+def import_upload(name: str, body: ImportRequest, user: CurrentUser, repo: Projects) -> ImportResult:
+    """Add an upload's images, videos and annotations to an existing project.
+
+    Declared ``def`` for the same reason as project creation.
+    """
+    return ingest(repo, body.upload_id, body.target_fps)
+
+
+def build_export(repo: ProjectRepository, body: ExportRequest, directory: Path) -> Path:
+    """Write the dataset archive for ``body`` into ``directory`` and return its path."""
+    from visiofirm.exporter import VFExporter
+
+    source = repo
+    if body.ref and body.ref != "main":
+        source = versioning.snapshot(repo, body.ref)
+    exporter = VFExporter(
+        project=source,
+        path=str(directory),
+        format=body.format,
+        selected_images=body.images or None,
+        split_choices=body.split_choices,
+        split_ratios=body.split_ratios,
+        videos=body.videos or None,
+        extract_frames=body.extract_frames,
+        semantic=body.semantic,
+    )
+    return Path(exporter.export())
+
+
+def kept_exports() -> Path:
+    """Where exports made for a later download (by an agent) wait, one random folder each."""
+    return get_settings().tmp_dir / "exports"
 
 
 @router.post("/{name}/exports", summary="Export annotations")
@@ -271,21 +432,21 @@ def export_project(
     and disk, and Starlette runs a sync handler in its threadpool rather than
     stalling the event loop for everyone else.
     """
-    from visiofirm.exporter import VFExporter
-
     settings = get_settings()
     settings.tmp_dir.mkdir(parents=True, exist_ok=True)
-    exporter = VFExporter(
-        project=repo,
-        path=str(settings.tmp_dir),
-        format=body.format,
-        selected_images=body.images or None,
-        split_choices=body.split_choices,
-        split_ratios=body.split_ratios,
-        videos=body.videos or None,
-        extract_frames=body.extract_frames,
-        semantic=body.semantic,
-    )
-    archive = Path(exporter.export())
+    archive = build_export(repo, body, settings.tmp_dir)
     background.add_task(archive.unlink, missing_ok=True)
+    return FileResponse(archive, media_type="application/zip", filename=archive.name)
+
+
+@router.get("/{name}/exports/{token}/{filename}", summary="Download an export an agent prepared")
+def download_export(
+    name: str, token: str, filename: str, user: CurrentUser, repo: ReadableProject
+) -> FileResponse:
+    """The archive the ``export_dataset`` tool built; readable by anyone who may read the project."""
+    if not re.fullmatch(r"[0-9a-f]{32}", token):
+        raise NotFound("Export not found")
+    archive = kept_exports() / repo.folder / token / Path(filename).name
+    if not archive.is_file():
+        raise NotFound("Export not found", filename=filename)
     return FileResponse(archive, media_type="application/zip", filename=archive.name)

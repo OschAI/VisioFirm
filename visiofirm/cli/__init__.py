@@ -7,7 +7,7 @@
     visiofirm config  show|set|path
     visiofirm users   list|add|passwd|api-key
     visiofirm workspaces list|invite
-    visiofirm projects list|show|delete
+    visiofirm projects list|show|archive|unarchive|delete
     visiofirm db      status|upgrade|import
     visiofirm doctor                check the install
 
@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import TypeAlias
 
-from visiofirm.cli import accounts, console, manage
+from visiofirm.cli import accounts, console, manage, remote
 from visiofirm.cli import serve as serve_module
 from visiofirm.cli import setup as setup_module
 
@@ -36,6 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-V", "--version", action="store_true", help="Print the version and exit.")
     serve_module.add_serve_arguments(parser)
+    parser.set_defaults(run=None)  # each command sets its own
 
     sub = parser.add_subparsers(dest="command", metavar="<command>")
 
@@ -45,10 +47,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     worker_parser = sub.add_parser("worker", help="Claim and execute queued jobs.")
     worker_parser.add_argument("--redis-url", help="Queue URL (default: from settings).")
+    worker_parser.add_argument(
+        "--pool",
+        default="default",
+        help="Queue to take jobs from, e.g. gpu.",
+    )
     worker_parser.set_defaults(run=serve_module.worker)
 
     sub.add_parser("setup", help="Interactive first-run configuration.").set_defaults(run=setup_module.wizard)
     sub.add_parser("doctor", help="Report what is installed and reachable.").set_defaults(run=manage.doctor)
+    # Talking to a server, git-style: login, clone, pull, push, log, diff, commit, tag.
+    remote.add_commands(sub)
+    from visiofirm.plugins import load_plugins, registry
+
+    load_plugins()
+    for add in registry.cli_commands:
+        add(sub)
 
     _add_config(sub)
     _add_users(sub)
@@ -58,13 +72,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _group(sub, name: str, help_text: str):
+Commands: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"
+
+
+def _group(sub: Commands, name: str, help_text: str) -> Commands:
     parser = sub.add_parser(name, help=help_text)
-    return parser, parser.add_subparsers(dest="action", metavar="<action>", required=True)
+    return parser.add_subparsers(dest="action", metavar="<action>", required=True)
 
 
-def _add_config(sub) -> None:
-    _, actions = _group(sub, "config", "Read and write stored settings.")
+def _add_config(sub: Commands) -> None:
+    actions = _group(sub, "config", "Read and write stored settings.")
     actions.add_parser("show", help="Every setting, its value and where it came from.").set_defaults(
         run=setup_module.show_config
     )
@@ -76,8 +93,8 @@ def _add_config(sub) -> None:
     )
 
 
-def _add_users(sub) -> None:
-    _, actions = _group(sub, "users", "Manage accounts.")
+def _add_users(sub: Commands) -> None:
+    actions = _group(sub, "users", "Manage accounts.")
     actions.add_parser("list", help="Every account on this install.").set_defaults(run=accounts.list_users)
 
     add = actions.add_parser("add", help="Create an account and its personal workspace.")
@@ -90,18 +107,28 @@ def _add_users(sub) -> None:
     add.add_argument("--api-key", action="store_true", help="Also issue an API key.")
     add.set_defaults(run=accounts.add_user)
 
-    passwd = actions.add_parser("passwd", help="Set an account's password.")
+    passwd = actions.add_parser("passwd", help="Set an account's password and sign it out everywhere.")
     passwd.add_argument("user", help="Username or email.")
     passwd.add_argument("--password", help="Omit to be prompted without echo.")
     passwd.set_defaults(run=accounts.set_password)
+
+    out = actions.add_parser("sign-out", help="End every browser session of an account.")
+    out.add_argument("user", help="Username or email.")
+    out.set_defaults(run=accounts.sign_out)
+
+    reset = actions.add_parser(
+        "reset-2fa", help="Turn two-step sign-in off for someone who lost their authenticator."
+    )
+    reset.add_argument("user", help="Username or email.")
+    reset.set_defaults(run=accounts.reset_two_factor)
 
     key = actions.add_parser("api-key", help="Issue a new API key, invalidating the old one.")
     key.add_argument("user", help="Username or email.")
     key.set_defaults(run=accounts.rotate_key)
 
 
-def _add_workspaces(sub) -> None:
-    _, actions = _group(sub, "workspaces", "Manage workspaces and who belongs to them.")
+def _add_workspaces(sub: Commands) -> None:
+    actions = _group(sub, "workspaces", "Manage workspaces and who belongs to them.")
     actions.add_parser("list", help="Every workspace and its members.").set_defaults(
         run=accounts.list_workspaces
     )
@@ -112,22 +139,29 @@ def _add_workspaces(sub) -> None:
     invite.set_defaults(run=accounts.invite)
 
 
-def _add_projects(sub) -> None:
-    _, actions = _group(sub, "projects", "Inspect and remove projects.")
+def _add_projects(sub: Commands) -> None:
+    actions = _group(sub, "projects", "Inspect and remove projects.")
     actions.add_parser("list", help="Every project, with its progress.").set_defaults(
         run=manage.list_projects
     )
     show = actions.add_parser("show", help="One project in detail.")
     show.add_argument("project")
     show.set_defaults(run=manage.show_project)
+    for action, text in (
+        ("archive", "Make a project read-only and hide it from the dashboard."),
+        ("unarchive", "Make an archived project writable again."),
+    ):
+        archive = actions.add_parser(action, help=text)
+        archive.add_argument("project")
+        archive.set_defaults(run=manage.archive_project)
     delete = actions.add_parser("delete", help="Delete a project and its media.")
     delete.add_argument("project")
     delete.add_argument("-y", "--yes", action="store_true", help="Do not ask for confirmation.")
     delete.set_defaults(run=manage.delete_project)
 
 
-def _add_db(sub) -> None:
-    _, actions = _group(sub, "db", "Storage: schema state and upgrades.")
+def _add_db(sub: Commands) -> None:
+    actions = _group(sub, "db", "Storage: schema state and upgrades.")
     actions.add_parser("status", help="Backend, schema revision and paths.").set_defaults(
         run=manage.db_status
     )
@@ -164,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        if hasattr(args, "run"):
+        if args.run is not None:
             return args.run(args)
 
         # No subcommand: serve, after offering setup on a fresh install.

@@ -1,5 +1,4 @@
-import { isTypingTarget } from './dom.js';
-// Updated keyboardShortcuts.js with additional check for annotation-view visibility
+import { isTypingTarget, requireId } from './dom.js';
 
 import {
     selectedAnnotation,
@@ -7,8 +6,6 @@ import {
     annotations,
     undoStack,
     currentAnnotation,
-    currentImageIndex,
-    thumbnailImages,
     currentImage,
     viewport,
     currentImageKey,
@@ -20,11 +17,13 @@ import {
     clipboardImageResolution,
     setClipboardImageResolution,
     setIsRotating,
-    isRotating
+    isRotating,
+    gridEnabled,
+    setGridEnabled,
 } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
-import { selectImage } from './imageHandling.js';
-import { pushToUndoStack, scaleAnnotation, duplicateAnnotation } from './annotationCore.js';
+import { stepImage } from './imageBrowser.js';
+import { deleteSelected, duplicateSelected, pushToUndoStack, scaleAnnotation, undo } from './annotationCore.js';
 
 export function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
@@ -82,29 +81,15 @@ export function initKeyboardShortcuts() {
         }
         else if (e.ctrlKey && e.key === 'd') {
             e.preventDefault();
-            if (selectedAnnotation) {
-                pushToUndoStack();
-                const duplicate = duplicateAnnotation(selectedAnnotation);
-                setAnnotations([...annotations, duplicate]);
-                setSelectedAnnotation(duplicate);
-                drawImage();
-            }
+            duplicateSelected();
         }
-        else if (e.ctrlKey && e.key === 'z' && currentImageKey && undoStack[currentImageKey]?.length > 0) {
+        else if (e.ctrlKey && e.key === 'z' && undoStack[currentImageKey]?.length > 0) {
             e.preventDefault();
-            const newStack = undoStack[currentImageKey];
-            const lastState = newStack.pop();
-            setAnnotations(lastState);
-            setSelectedAnnotation(lastState.length > 0 ? lastState[lastState.length - 1] : null);
-            drawImage();
+            undo();
         }
         else if (e.key === 'Delete' && selectedAnnotation) {
             e.preventDefault();
-            pushToUndoStack();
-            const newAnnotations = annotations.filter(a => a !== selectedAnnotation);
-            setAnnotations(newAnnotations);
-            setSelectedAnnotation(newAnnotations.length > 0 ? newAnnotations[newAnnotations.length - 1] : null);
-            drawImage();
+            deleteSelected();
         }
         else if (e.key === 'Escape' && currentAnnotation) {
             e.preventDefault();
@@ -124,23 +109,16 @@ export function initKeyboardShortcuts() {
         }
         else if (e.key === 'r' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            if (setupType !== "Segmentation") {
-                setMode('rect');
-                setCurrentAnnotation(null);
-                drawImage();
-            }
+            // Present only on a project that draws rectangles.
+            document.getElementById('rect-mode')?.click();
         }
         else if (e.ctrlKey && e.key === 's') {
             e.preventDefault();
-            document.getElementById('approve-btn').click();
+            requireId('approve-btn').click();
         }
-        else if (!e.ctrlKey && e.key === 'ArrowRight' && currentImageIndex < thumbnailImages.length - 1) {
+        else if (!e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
             e.preventDefault();
-            selectImage(thumbnailImages[currentImageIndex + 1], currentImageIndex + 1);
-        }
-        else if (!e.ctrlKey && e.key === 'ArrowLeft' && currentImageIndex > 0) {
-            e.preventDefault();
-            selectImage(thumbnailImages[currentImageIndex - 1], currentImageIndex - 1);
+            stepImage(e.key === 'ArrowRight' ? 1 : -1);
         }
         else if (e.ctrlKey && selectedAnnotation && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
             e.preventDefault();
@@ -167,12 +145,7 @@ export function initKeyboardShortcuts() {
         }
         else if (e.key === 'p' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            if (setupType === "Segmentation") {
-                setMode('polygon');
-                setSelectedAnnotation(null);
-                setCurrentAnnotation(null);
-                drawImage();
-            }
+            document.getElementById('polygon-mode')?.click();
         }
         else if (e.key === 's' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
             e.preventDefault();
@@ -185,10 +158,8 @@ export function initKeyboardShortcuts() {
         }
         else if (e.key === 'g' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            import('./globals.js').then(module => {
-                module.setGridEnabled(!module.gridEnabled);
-                drawImage();
-            });
+            setGridEnabled(!gridEnabled);
+            drawImage();
         }
     });
 

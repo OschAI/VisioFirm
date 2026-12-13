@@ -24,6 +24,7 @@ from visiofirm.inference.depth import (
     DepthMap,
     Intrinsics,
 )
+from visiofirm.storage import local_path
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ def _read_image(path: str) -> np.ndarray:
     from PIL import Image, UnidentifiedImageError
 
     try:
-        with Image.open(path) as handle:
+        with Image.open(local_path(path)) as handle:
             return np.asarray(handle.convert("RGB"))
     except (OSError, UnidentifiedImageError) as exc:
         raise NotFound("Image file is missing or unreadable", path=path) from exc
@@ -623,7 +624,8 @@ def lift_mask(
 
     if len(polygon) < 3:
         raise ValidationFailed("An outline needs at least three points", points=len(polygon))
-    width, height = Image.open(image_path).size
+    with Image.open(local_path(image_path)) as handle:
+        width, height = handle.size
     canvas = Image.new("L", (width, height), 0)
     ImageDraw.Draw(canvas).polygon([(float(x), float(y)) for x, y in polygon], fill=255)
     return lift_object(repo, image_path, np.asarray(canvas) > 0, model=model, device=device)

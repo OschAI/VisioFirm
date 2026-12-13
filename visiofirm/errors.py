@@ -77,6 +77,26 @@ class Conflict(VisioFirmError):
     code = "conflict"
 
 
+class ProjectArchived(Conflict):
+    """The project is archived: it can be read, unarchived, transferred or deleted, nothing else."""
+
+    code = "archived"
+
+
+class PreconditionFailed(VisioFirmError):
+    """The client's copy is stale: an If-Match did not match the current ETag."""
+
+    status_code = 412
+    code = "stale"
+
+
+class QuotaExceeded(VisioFirmError):
+    """A budget or rate limit refuses the request."""
+
+    status_code = 429
+    code = "quota_exceeded"
+
+
 class PayloadTooLarge(VisioFirmError):
     status_code = 413
     code = "payload_too_large"

@@ -39,18 +39,19 @@ from visiofirm.utils.video_export_utils import generate_video_export, get_videos
 
 logger = logging.getLogger(__name__)
 
-# Formats each geometry may be written as.  Bounding Box is deliberately
-# unrestricted, matching the long-standing behaviour: a MASK export of a
-# box-only project yields empty masks rather than an error, and callers rely
-# on that rather than special-casing the format list.
+# Formats each geometry may be written as.  Bounding Box takes every 2D
+# format, matching the long-standing behaviour: a MASK export of a box-only
+# project yields empty masks rather than an error, and callers rely on that.
+# The 3D formats are refused: a 2D box has no depth, so they came out empty.
+_FORMATS_3D = {"KITTI_3D", "NUSCENES"}
 _IMAGE_FORMATS: dict[SetupType, set[str]] = {
-    SetupType.BOUNDING_BOX: set(VALID_IMAGE_FORMATS),
+    SetupType.BOUNDING_BOX: VALID_IMAGE_FORMATS - _FORMATS_3D,
     SetupType.ORIENTED_BOUNDING_BOX: {"CSV", "YOLO"},
     SetupType.SEGMENTATION: {"COCO", "YOLO", "MASK"},
     SetupType.CLASSIFICATION: {"CSV"},
     # The 3D formats are the only ones that can carry a box3d; CSV writes the
     # 2D footprint, which is still useful for a sanity check.
-    SetupType.BOUNDING_BOX_3D: {"KITTI_3D", "NUSCENES", "CSV"},
+    SetupType.BOUNDING_BOX_3D: _FORMATS_3D | {"CSV"},
 }
 
 _WRITERS: dict[str, Callable[[ProjectRepository, Splits], BytesIO]] = {

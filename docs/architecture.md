@@ -40,9 +40,9 @@ implementation that a larger deployment swaps in.
 |---|---|---|---|
 | storage | one SQLite file | PostgreSQL | `VISIOFIRM_DATABASE_URL` |
 | `services/jobs.py` `JobBackend` | in-process threads | Redis queue + `visiofirm worker` | `VISIOFIRM_JOB_BACKEND` |
-| `inference/registry.py` `Segmenter` | SAM 2.1 tiny via ultralytics, or EfficientSAM3 | either by name, or your own | `segmenter` on the request |
+| `inference/registry.py` `Segmenter` | SAM 2.1 tiny via `transformers`, or EfficientSAM3 | either by name, or your own | `segmenter` on the request |
 | media transfer | uvicorn streams the file | nginx via `X-Accel-Redirect` | `VISIOFIRM_MEDIA_ACCEL_PREFIX` |
-| model catalogue | ultralytics' asset registry | — | `utils/downloader.catalogue()` |
+| model catalogue | RT-DETRv2 names in `inference/registry.DETECTORS`, plus ultralytics' asset registry when that extra is installed | — | `api/v1/meta.models()` |
 
 Adding a segmentation backend is a dataclass entry plus a class with one
 method; it registers only when its imports resolve, so an optional dependency
