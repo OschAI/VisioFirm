@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 from visiofirm import sessions, tokens
 from visiofirm.actor import Actor, require_scope, set_actor
 from visiofirm.actor import current as current_actor
+from visiofirm.agent import mcp_setup
 from visiofirm.config import get_settings
 from visiofirm.db.accounts import AccountStore, get_account_store
 from visiofirm.db.engine import connection
@@ -137,6 +138,7 @@ def _token_actor(raw: str, ip: str | None) -> tuple[User, Actor] | None:
     if account is None:
         return None
     user = User.of(account)
+    mcp_setup.require_switched_on(user.id, found.client_id)
     kind = "service" if found.kind == "service" else _kind_of(user.id)
     return user, Actor(
         user_id=user.id,

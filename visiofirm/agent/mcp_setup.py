@@ -64,10 +64,18 @@ def enabled(user_id: int) -> bool:
 
 
 def set_enabled(user_id: int, value: bool) -> None:
-    """Off also revokes the tokens MCP clients were given: switching off must stop them now."""
+    """Off blocks the tokens MCP clients were given, at once; on lets them back in.
+
+    The tokens are kept, so switching MCP back on needs no reconnecting:
+    only **Disconnect**, or revoking the token, ends one for good.
+    """
     settings_store.put("user", user_id, ENABLED, value)
-    if not value:
-        _revoke_tokens(user_id)
+
+
+def require_switched_on(user_id: int, client_id: str | None) -> None:
+    """Refuse a token given to an MCP client while its owner has MCP switched off."""
+    if (client_id or "").startswith("mcp:") and not enabled(user_id):
+        raise AuthorizationFailed("MCP is turned off in your VisioFirm settings", setting=ENABLED)
 
 
 def _revoke_tokens(user_id: int, client_id: str | None = None) -> int:

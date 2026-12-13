@@ -307,9 +307,11 @@ makes is recorded with `origin: agent:<session>`. That is what the editor's
 - **Images go where the model is.** With MCP, the images an agent looks at go
   to whichever model that agent uses.
 
-The **MCP** switch in your own settings governs the setup on that page. It
-does not revoke tokens already given to agents: to stop an agent, disconnect
-it or revoke its token.
+The **MCP** switch in your own settings pauses every agent you connected.
+Off, their calls are refused with `403 MCP is turned off in your VisioFirm
+settings`; on again, they work at once, with no reconnecting, because their
+tokens are kept. To stop one agent for good, disconnect it or revoke its
+token.
 
 ## Tools
 

@@ -410,8 +410,9 @@ def test_cloud_models_behind_a_local_gateway_are_not_local():
     assert not provider("https://api.openai.com/v1", "gpt-5.2").is_local
 
 
-def test_turning_mcp_off_revokes_its_tokens(client, browser):
-    """The switch stops MCP clients already connected, not only new connections."""
+def test_turning_mcp_off_pauses_its_tokens_and_on_resumes_them(client, browser):
+    """Off stops MCP clients already connected, at once; on again, the same
+    tokens work with no reconnecting. Other tokens are never affected."""
     from visiofirm import tokens
     from visiofirm.models.user import get_user_by_username
 
@@ -422,8 +423,11 @@ def test_turning_mcp_off_revokes_its_tokens(client, browser):
     for raw in (mcp, script):
         assert client.get("/agent/tools", headers={"Authorization": f"Bearer {raw}"}).status_code == 200
     browser.put("/agent/mcp", json={"enabled": False})
-    assert client.get("/agent/tools", headers={"Authorization": f"Bearer {mcp}"}).status_code == 401
+    paused = client.get("/agent/tools", headers={"Authorization": f"Bearer {mcp}"})
+    assert paused.status_code == 403 and "turned off" in paused.json()["detail"]
     assert client.get("/agent/tools", headers={"Authorization": f"Bearer {script}"}).status_code == 200
+    browser.put("/agent/mcp", json={"enabled": True})
+    assert client.get("/agent/tools", headers={"Authorization": f"Bearer {mcp}"}).status_code == 200
 
 
 def test_a_turn_keeps_the_limits_of_the_token_that_started_it(client, project, llm):
