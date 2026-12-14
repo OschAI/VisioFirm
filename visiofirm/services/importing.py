@@ -25,7 +25,7 @@ import yaml
 from PIL import Image
 
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Annotation, AnnotationKind, BBox, Polygon, SetupType
+from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord, Polygon, SetupType
 from visiofirm.errors import ValidationFailed
 from visiofirm.utils.file_utils import CocoAnnotationParser, NameMatcher
 
@@ -99,13 +99,24 @@ def _denormalise_box(values: Sequence[float], width: int, height: int) -> BBox:
     return BBox((cx - w / 2) * width, (cy - h / 2) * height, w * width, h * height)
 
 
-def _obb_to_box(points: Sequence[float], width: int, height: int) -> tuple[BBox, float]:
-    """Four normalised corners to an axis-aligned box plus a rotation."""
-    xs = [points[i] * width for i in range(0, 8, 2)]
-    ys = [points[i] * height for i in range(1, 8, 2)]
-    box = BBox.from_xyxy(min(xs), min(ys), max(xs), max(ys))
+def _denormalise_points(values: Sequence[float], width: int, height: int) -> Polygon:
+    """Normalised ``x y`` pairs to absolute pixels."""
+    return Polygon.from_flat([v * (width if i % 2 == 0 else height) for i, v in enumerate(values)])
+
+
+def _obb_to_box(corners: Polygon) -> tuple[BBox, float]:
+    """Four corners to the box before it was turned, plus the rotation about its centre.
+
+    This is the inverse of the exporter's ``_corners``. The extents of the
+    turned corners would not do: they are larger than the box, and turning
+    them again on export makes the object grow on every round trip.
+    """
+    xs, ys = corners.points[0::2], corners.points[1::2]
+    sides = [math.hypot(xs[(i + 1) % 4] - xs[i], ys[(i + 1) % 4] - ys[i]) for i in range(4)]
+    # Opposite sides are equal in a rectangle; hand-drawn corners are only close to one.
+    along, across = (sides[0] + sides[2]) / 2, (sides[1] + sides[3]) / 2
     rotation = math.degrees(math.atan2(ys[1] - ys[0], xs[1] - xs[0]))
-    return box, rotation
+    return BBox(sum(xs) / 4 - along / 2, sum(ys) / 4 - across / 2, along, across), rotation
 
 
 def _build(label: str, setup_type: SetupType, *, box=None, polygon=None, rotation=0.0) -> Annotation | None:
@@ -123,6 +134,25 @@ def _build(label: str, setup_type: SetupType, *, box=None, polygon=None, rotatio
     except ValidationFailed as exc:
         logger.debug("Dropping imported annotation for %r: %s", label, exc.detail)
         return None
+
+
+def _from_yolo(
+    label: str, values: Sequence[float], setup_type: SetupType, image: ImageRecord
+) -> Annotation | None:
+    """One row of a YOLO label file, without its class id."""
+    box = polygon = None
+    rotation = 0.0
+    if len(values) == 4:
+        box = _denormalise_box(values, image.width, image.height)
+    elif setup_type.kind is AnnotationKind.POLYGON:
+        polygon = _denormalise_points(values, image.width, image.height)
+    elif len(values) == 8:
+        corners = _denormalise_points(values, image.width, image.height)
+        if setup_type.is_rotated:
+            box, rotation = _obb_to_box(corners)
+        else:
+            box = corners.bbox
+    return _build(label, setup_type, box=box, polygon=polygon, rotation=rotation)
 
 
 def _yolo_names(configs: Iterable[Path]) -> dict[int, str] | None:
@@ -202,10 +232,11 @@ def import_annotations(
     # A data.yaml names the label files' class indices; without one they index the project's classes.
     names = _yolo_names(f for f in files if f.suffix.lower() in {".yaml", ".yml"})
     for path in (f for f in files if f.suffix.lower() == ".txt"):
-        image = next((img for name, img in by_name.items() if Path(name).stem == path.stem), None)
+        stem = path.stem.lower()
+        image = next((img for name, img in by_name.items() if Path(name).stem == stem), None)
         if image is None:
             continue
-        for line in path.read_text(errors="replace").splitlines():
+        for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
             parts = line.split()
             if len(parts) < 5 or not parts[0].lstrip("-").isdigit():
                 continue
@@ -216,19 +247,13 @@ def import_annotations(
                 label = matcher.match(names[index]) if index in names else None
             if not label:
                 continue
-            values = [float(v) for v in parts[1:]]
-            box = polygon = None
-            rotation = 0.0
-            if len(values) == 4:
-                box = _denormalise_box(values, image.width, image.height)
-            elif len(values) == 8:
-                box, rotation = _obb_to_box(values, image.width, image.height)
-            elif len(values) >= 6 and len(values) % 2 == 0:
-                scaled = [
-                    values[i] * (image.width if i % 2 == 0 else image.height) for i in range(len(values))
-                ]
-                polygon = Polygon.from_flat(scaled)
-            collect(image, _build(label, setup_type, box=box, polygon=polygon, rotation=rotation))
+            try:
+                annotation = _from_yolo(label, [float(v) for v in parts[1:]], setup_type, image)
+            except (ValueError, ValidationFailed) as exc:
+                # One bad row must not lose the rest of the dataset.
+                logger.warning("Skipping row %d of %s: %s", number, path.name, exc)
+                continue
+            collect(image, annotation)
 
     for image_id, drawn in pending.items():
         repo.replace_annotations(image_id, drawn, user_id=None, mark_reviewed=False)

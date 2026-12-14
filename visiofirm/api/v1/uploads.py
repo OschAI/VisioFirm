@@ -300,7 +300,9 @@ async def inspect_annotations(
                 logger.warning("Skipping unreadable YOLO config %s: %s", path.name, exc)
                 continue
             summary.yolo_files.append(path.name)
-            for name in parser.classes:
+            # `names` is a list, or a mapping from class id to name.
+            names = parser.classes.values() if isinstance(parser.classes, dict) else parser.classes
+            for name in map(str, names):
                 summary.class_mapping[name] = matcher.match(name)
     return summary
 
