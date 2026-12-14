@@ -17,9 +17,10 @@ import os
 import shutil
 import tarfile
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import yaml
 from PIL import Image
@@ -155,6 +156,21 @@ def _from_yolo(
     return _build(label, setup_type, box=box, polygon=polygon, rotation=rotation)
 
 
+def _from_coco(label: str, raw: Mapping[str, Any], setup_type: SetupType) -> Annotation | None:
+    """One annotation of a COCO file, reading only the geometry the project holds."""
+    if setup_type.kind is not AnnotationKind.POLYGON:
+        bbox = raw.get("bbox")
+        box = BBox.from_sequence(bbox) if bbox and len(bbox) == 4 else None
+        return _build(label, setup_type, box=box)
+
+    # A crowd's RLE mask (a dict) has no polygon; its bbox still serves box projects.
+    segmentation = raw.get("segmentation")
+    if not isinstance(segmentation, list) or not segmentation:
+        return None
+    flat = segmentation[0] if isinstance(segmentation[0], list) else segmentation
+    return _build(label, setup_type, polygon=Polygon.from_flat(flat) if len(flat) >= 6 else None)
+
+
 def _yolo_names(configs: Iterable[Path]) -> dict[int, str] | None:
     """The class names of the first YOLO ``data.yaml`` that lists them, by index."""
     for path in sorted(configs):
@@ -219,15 +235,13 @@ def import_annotations(
                 label = matcher.match(raw.get("category_name", ""))
                 if not label:
                     continue
-                box = BBox.from_sequence(raw["bbox"]) if raw.get("bbox") and len(raw["bbox"]) == 4 else None
-                segmentation = raw.get("segmentation")
-                polygon = None
-                # A crowd's RLE mask (a dict) has no polygon; its bbox still serves box projects.
-                if isinstance(segmentation, list) and segmentation:
-                    flat = segmentation[0] if isinstance(segmentation[0], list) else segmentation
-                    if len(flat) >= 6:
-                        polygon = Polygon.from_flat(flat)
-                collect(image, _build(label, setup_type, box=box, polygon=polygon))
+                try:
+                    annotation = _from_coco(label, raw, setup_type)
+                except (TypeError, ValueError, ValidationFailed) as exc:
+                    # One bad annotation must not lose the rest of the dataset.
+                    logger.warning("Skipping a %r of %s in %s: %s", label, image.path, path.name, exc)
+                    continue
+                collect(image, annotation)
 
     # A data.yaml names the label files' class indices; without one they index the project's classes.
     names = _yolo_names(f for f in files if f.suffix.lower() in {".yaml", ".yml"})

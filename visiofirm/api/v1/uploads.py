@@ -291,7 +291,7 @@ async def inspect_annotations(
                 if parser.images_dict.get(image_id):
                     summary.annotated_images += 1
                 for annotation in annotations:
-                    name = parser.categories.get(annotation["category_id"], "unknown")
+                    name = parser.categories.get(annotation.get("category_id"), "unknown")
                     summary.class_mapping[name] = matcher.match(name)
         elif path.suffix.lower() in {".yaml", ".yml"}:
             try:

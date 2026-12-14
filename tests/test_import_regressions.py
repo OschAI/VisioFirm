@@ -122,6 +122,19 @@ def test_the_preview_reads_yolo_names_given_as_a_mapping(client: TestClient) -> 
     assert preview.json()["class_mapping"] == {"person": "person", "car": "car"}
 
 
+def test_the_preview_passes_over_a_coco_caption_file(client: TestClient) -> None:
+    captions = {
+        "images": [{"id": 1, "file_name": "street.png"}],
+        "annotations": [{"id": 1, "image_id": 1, "caption": "A car in a street."}],
+    }
+    upload_id = client.post("/uploads").json()["upload_id"]
+    file = ("files", ("captions.json", json.dumps(captions).encode()))
+    client.post(f"/uploads/{upload_id}/batch", files=[file])
+    preview = client.get(f"/uploads/{upload_id}/annotations", params={"classes": "car,person"})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["class_mapping"] == {"unknown": None}
+
+
 def test_the_name_cursor_hides_server_paths_and_still_pages(client: TestClient, cache_dir: Path) -> None:
     project = _create(client, "NameCursor", "Bounding Box", [(f"n{i}.png", _png(i)) for i in range(5)])
     walked: list[str] = []
