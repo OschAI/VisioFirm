@@ -6,6 +6,8 @@ from visiofirm.config import Settings, managed_config_file
 
 
 def test_blank_cache_dir_is_the_default_not_the_working_directory(tmp_path, monkeypatch):
+    # Only Linux reads XDG_CACHE_HOME; macOS and Windows keep their cache elsewhere.
+    monkeypatch.setattr("platform.system", lambda: "Linux")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VISIOFIRM_CACHE_DIR", "  ")

@@ -15,8 +15,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import ensure_organisation
 
-from tests.conftest import ensure_organisation
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, SetupType, VideoRecord
 from visiofirm.errors import ValidationFailed
