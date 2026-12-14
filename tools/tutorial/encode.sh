@@ -6,16 +6,31 @@
 # pass targets a size a wiki page can carry while keeping text crisp, and
 # writes a poster frame for each clip, carrying its caption files along.
 #
-#   tools/tutorial/encode.sh <raw-dir> <output-dir>
+#   tools/tutorial/encode.sh <raw-dir> <output-dir> [--trim-idle]
+#
+# --trim-idle shortens the stretches where the capture stands still (software
+# WebGL in headless Chrome), captions shifted to match; see trim_idle.py.
 set -euo pipefail
 
-raw="${1:?usage: encode.sh <raw-dir> <output-dir>}"
-out="${2:?usage: encode.sh <raw-dir> <output-dir>}"
+raw="${1:?usage: encode.sh <raw-dir> <output-dir> [--trim-idle]}"
+out="${2:?usage: encode.sh <raw-dir> <output-dir> [--trim-idle]}"
+trim="${3:-}"
+here="$(dirname "$0")"
 mkdir -p "$out"
 
 for source in "$raw"/*.webm; do
     [ -e "$source" ] || continue
     name="$(basename "$source" .webm)"
+
+    # Captions and chapters stay separate text tracks, so viewers can hide them.
+    keep=""
+    if [ "$trim" = "--trim-idle" ] && [ -e "$raw/$name.vtt" ]; then
+        keep="$(python3 "$here/trim_idle.py" "$source" "$raw/$name.vtt" "$out/$name.vtt")"
+    else
+        for track in "$raw/$name".vtt "$raw/$name".chapters.vtt; do
+            [ -e "$track" ] && cp "$track" "$out/"
+        done
+    fi
 
     # 720p at crf 36, VP9 constant quality. Screencasts are flat colour and
     # sharp edges, so quality holds far above what that number would give for
@@ -23,16 +38,11 @@ for source in "$raw"/*.webm; do
     # -deadline good with two passes would be smaller again, at several times
     # the encode time; this is the balance for files regenerated often.
     ffmpeg -y -loglevel error -i "$source" \
-        -vf "scale=1280:-2:flags=lanczos" \
+        -vf "${keep}scale=1280:-2:flags=lanczos" \
         -c:v libvpx-vp9 -crf 36 -b:v 0 -row-mt 1 -threads 4 \
         -pix_fmt yuv420p -g 120 -an \
         -metadata title="VisioFirm — $name" \
         "$out/$name.webm"
-
-    # Captions and chapters stay separate text tracks, so viewers can hide them.
-    for track in "$raw/$name".vtt "$raw/$name".chapters.vtt; do
-        [ -e "$track" ] && cp "$track" "$out/"
-    done
 
     # A poster so the player shows something before it is pressed.
     ffmpeg -y -loglevel error -ss 2 -i "$out/$name.webm" \

@@ -121,6 +121,13 @@ One 8-bit PNG per image, the size of the image, annotated regions filled white
 indistinguishable afterwards. For per-class values on video, see
 `MASK_SEQUENCE` below.
 
+On a Semantic Segmentation project `MASK` is the label map itself, Pascal VOC
+style: each PNG is indexed, index `i + 1` the project's `i`-th class and 0
+unlabelled, in VOC's palette, and a `classes.json` at the root names each
+index with its colour. `COCO` on such a project is COCO-Stuff's shape: one
+annotation per class per image, its `segmentation` an uncompressed RLE. See
+[Semantic segmentation](semantic-segmentation.md).
+
 ## Which formats a project may use
 
 | Setup type | Allowed |
@@ -128,6 +135,7 @@ indistinguishable afterwards. For per-class values on video, see
 | Bounding Box | `COCO`, `YOLO`, `PASCAL_VOC`, `CSV`, `MASK` |
 | Oriented Bounding Box | `CSV`, `YOLO` |
 | Segmentation | `COCO`, `YOLO`, `MASK` |
+| Semantic Segmentation | `MASK` (label PNGs), `COCO` (RLE) |
 | Classification | `CSV` |
 | Video Detection / Video Segmentation | video formats only |
 

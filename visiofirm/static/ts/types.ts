@@ -14,9 +14,26 @@ export type SetupType =
     | 'Classification'
     | 'Video Detection'
     | 'Video Segmentation'
-    | '3D Bounding Box';
+    | '3D Bounding Box'
+    | '3D Scene'
+    | 'Semantic Segmentation';
 
-export type AnnotationKind = 'rect' | 'obbox' | 'polygon' | 'classification' | 'box3d';
+/** Which axis of a 3D scene's file points up; `auto` goes by its format. */
+export type UpAxis = 'auto' | '+z' | '+y' | '-y';
+/** What a converted scene's view can be levelled on: an axis, the scan's floor again, or the other way up. */
+export type SceneUp = UpAxis | 'flip';
+
+export type AnnotationKind = 'rect' | 'obbox' | 'polygon' | 'classification' | 'box3d' | 'mask';
+
+/**
+ * One class's pixels on an image, as COCO's uncompressed RLE: run lengths
+ * down the columns, alternating unlabelled and labelled, unlabelled first.
+ */
+export interface Mask {
+    /** [height, width]. */
+    size: [number, number];
+    counts: number[];
+}
 
 export type JobState = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
 
@@ -61,6 +78,34 @@ export interface DepthInfo {
     camera: Camera | null;
 }
 
+/** One 3D scene of a `3D Scene` project, as `GET /scenes/{name}` describes it. */
+export interface SceneInfo {
+    scene: string;
+    /** Converted: `data_url` serves it. */
+    ready: boolean;
+    /** Why it could not be converted. */
+    error: string | null;
+    /** The conversion under way. */
+    job: JobStatus | null;
+    points: number;
+    preview_points: number;
+    faces: number;
+    colour: boolean;
+    intensity: boolean;
+    bounds_min: [number, number, number] | null;
+    bounds_max: [number, number, number] | null;
+    up_axis: string | null;
+    /**
+     * 3x3, row-major, levelling the view: levelled = rotation @ (file - origin),
+     * up being the levelled frame's -y. Points and boxes stay in the file's frame.
+     */
+    rotation: number[] | null;
+    /** What the streamed points are offsets from, in the file's frame. */
+    origin: [number, number, number] | null;
+    data_url: string | null;
+    bytes: number;
+}
+
 /** The pinhole camera a point cloud was unprojected with. */
 export interface Camera {
     fx: number;
@@ -92,6 +137,7 @@ export interface WireAnnotation {
     rotation: number;
     segmentation: number[][] | null;
     box3d: Box3D | null;
+    mask: Mask | null;
     confidence: number | null;
     user_id: number | null;
     /** Who made it: `human`, `model:<name>`, `agent:<run>`. */
@@ -114,6 +160,7 @@ export interface Annotation {
     height?: number;
     points?: Point[];
     box3d?: Box3D;
+    mask?: Mask;
     closed?: boolean;
 }
 
@@ -184,6 +231,23 @@ export interface Organisation {
     name: string;
     personal: boolean;
     role: Role;
+    members: number;
+    logo_url: string | null;
+}
+
+export interface Invitation {
+    id: number;
+    org: string;
+    email: string | null;
+    role: Role;
+    created_at: string;
+    expires_at: string;
+}
+
+export interface InvitationCreated {
+    member: Member | null;
+    invitation: Invitation | null;
+    link: string | null;
 }
 
 export interface Member {
@@ -362,6 +426,7 @@ export interface ImportResult {
     new_videos: number;
     annotated_images: number;
     rejected: RejectedFile[];
+    converting_scenes: number;
 }
 
 /** The per-page configuration the server embeds in `#app-config`. */

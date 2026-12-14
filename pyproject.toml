@@ -18,6 +18,9 @@ fallback_version = "0.0.0+unknown"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Tests import shared helpers as tests.*; plain `pytest`, unlike
+# `python -m pytest`, does not put the checkout on sys.path.
+pythonpath = ["."]
 markers = [
     "slow: boots a real server and writes files; deselect with -m 'not slow'",
 ]

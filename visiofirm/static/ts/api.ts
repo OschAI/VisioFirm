@@ -1,8 +1,8 @@
 import type {
-    Account, Annotation, AnnotationFileSummary, AnnotationPage, DeviceInfo, FrameSummary,
-    Box3D, Camera, DepthInfo, DepthModel, ImageCounts, ImagePage, ImageQuery, ImportResult, JobStatus, Member,
+    Account, Annotation, AnnotationFileSummary, Mask, AnnotationPage, DeviceInfo, FrameSummary,
+    Box3D, Camera, DepthInfo, DepthModel, ImageCounts, ImagePage, ImageQuery, ImportResult, Invitation, InvitationCreated, JobStatus, Member,
     ModelCatalog,
-    Organisation, ProjectDetail,
+    Organisation, ProjectDetail, SceneInfo, SceneUp, UpAxis,
     ClassBalance, ProjectStatistics, ProjectSummary, Role, BatchStored, TrackingOptions, TrackRequest, VideoSummary, WireAnnotation,
 } from './types.js';
 
@@ -27,6 +27,8 @@ export interface SegmentResult {
     score: number;
     backend: string;
     box3d: Box3D | null;
+    /** The object's pixels, when the request asked for them. */
+    mask: Mask | null;
 }
 
 export interface RequestOptions {
@@ -91,6 +93,7 @@ function fromServer(annotation: WireAnnotation, isPrediction = false): Annotatio
         Object.assign(out, { x, y, width, height });
     }
     if (annotation.box3d) out.box3d = annotation.box3d;
+    if (annotation.mask) out.mask = annotation.mask;
     if (annotation.segmentation?.length) {
         const flat = annotation.segmentation[0];
         out.points = [];
@@ -109,6 +112,7 @@ export function toServer(annotation: Annotation): Record<string, unknown> {
     // A 3D box is the whole geometry, and the server's 3D path rejects an
     // annotation without one -- so it is written before anything else.
     if (annotation.box3d) out.box3d = annotation.box3d;
+    if (annotation.mask) out.mask = annotation.mask;
     // The editor moves x/y/width/height and points; those are the geometry.
     if (annotation.points?.length) out.points = annotation.points;
     else if (Number.isFinite(annotation.width)) {
@@ -139,6 +143,18 @@ export const api = {
             request<Member>('PUT', `${org(slug)}/members`, { json: { username, role } }),
         removeMember: (slug: string, username: string) =>
             request<null>('DELETE', `${org(slug)}/members/${encodeURIComponent(username)}`),
+        invitations: (slug: string) => request<Invitation[]>('GET', `${org(slug)}/invitations`),
+        invite: (slug: string, email: string | null, role: Role, expiresInDays: number) =>
+            request<InvitationCreated>('POST', `${org(slug)}/invitations`, {
+                json: { email, role, expires_in_days: expiresInDays },
+            }),
+        cancelInvitation: (slug: string, id: number) => request<null>('DELETE', `${org(slug)}/invitations/${id}`),
+        setLogo(slug: string, file: File) {
+            const form = new FormData();
+            form.append('file', file);
+            return request<Organisation>('PUT', `${org(slug)}/logo`, { form });
+        },
+        removeLogo: (slug: string) => request<Organisation>('DELETE', `${org(slug)}/logo`),
     },
 
     uploads: {
@@ -281,6 +297,27 @@ export const api = {
         },
         estimateAll: (name: string, body: Record<string, unknown> = {}) =>
             request<JobStatus>('POST', `${project(name)}/depth`, { json: body }),
+    },
+
+    /** 3D scenes: their state, and boxes fitted to their points. */
+    scenes: {
+        get: (name: string, filename: string) =>
+            request<SceneInfo>('GET', `${project(name)}/scenes/${encodeURIComponent(filename)}`),
+        convert: (name: string, filename: string, upAxis: UpAxis) =>
+            request<JobStatus>('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/convert`,
+                               { json: { up_axis: upAxis } }),
+        /** Level the view on another up; the points and boxes keep their coordinates. */
+        setUp: (name: string, filename: string, up: SceneUp) =>
+            request<SceneInfo>('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/up`,
+                               { json: { up } }),
+        clickBox: (name: string, filename: string, point: [number, number, number]) =>
+            request<Box3D>('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/click-box`,
+                           { json: { point } }),
+        fitBox: (name: string, filename: string, box: Box3D) =>
+            request<Box3D>('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/fit-box`,
+                           { json: box }),
+        /** A converted scene's bytes, as they arrive: `data_url` from `get`. */
+        stream: (dataUrl: string, signal: AbortSignal) => send('GET', dataUrl, { root: '', signal }),
     },
 
     /** One-click segmentation, answered by the server's SAM 2.1. */

@@ -137,6 +137,14 @@ DETECTORS = {
     "rtdetr-v2-r101": "PekingU/rtdetr_v2_r101vd",
 }
 
+# Semantic segmentation through ``transformers``, by the name the API takes.
+# Both learned ADE20K's 150 indoor and outdoor scene classes. UperNet is MIT;
+# SegFormer is far smaller and faster, under NVIDIA's non-commercial licence.
+SEMANTIC_MODELS = {
+    "upernet-convnext-tiny": "openmmlab/upernet-convnext-tiny",
+    "segformer-b0-ade": "nvidia/segformer-b0-finetuned-ade-512-512",
+}
+
 ULTRALYTICS_HINT = "pip install 'visiofirm[ultralytics]'"
 
 

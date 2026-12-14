@@ -17,7 +17,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from visiofirm.errors import ValidationFailed
 
@@ -30,6 +30,8 @@ class AnnotationKind(StrEnum):
     POLYGON = "polygon"
     CLASSIFICATION = "classification"
     BOX3D = "box3d"
+    # The pixels of one class on one image, run-length encoded.
+    MASK = "mask"
 
 
 class SetupType(StrEnum):
@@ -42,6 +44,10 @@ class SetupType(StrEnum):
     VIDEO_DETECTION = "Video Detection"
     VIDEO_SEGMENTATION = "Video Segmentation"
     BOUNDING_BOX_3D = "3D Bounding Box"
+    # Point clouds and meshes imported as they are: no photograph, one 3D view.
+    SCENE_3D = "3D Scene"
+    # A class for every pixel: one mask per class per image, never overlapping.
+    SEMANTIC_SEGMENTATION = "Semantic Segmentation"
 
     @property
     def is_video(self) -> bool:
@@ -62,8 +68,33 @@ class SetupType(StrEnum):
 
     @property
     def is_3d(self) -> bool:
-        return self is SetupType.BOUNDING_BOX_3D
+        """Stores 3D boxes, whether lifted from a photograph or drawn in a scene."""
+        return self in (SetupType.BOUNDING_BOX_3D, SetupType.SCENE_3D)
 
+    @property
+    def is_scene(self) -> bool:
+        """Annotates imported point clouds and meshes rather than images."""
+        return self is SetupType.SCENE_3D
+
+    @property
+    def is_semantic(self) -> bool:
+        """One label map per image, a class for every pixel, rather than separate objects."""
+        return self is SetupType.SEMANTIC_SEGMENTATION
+
+
+# Which axis of a 3D scene's file points up, for levelling its view. "auto"
+# reads it off the scan; see ``visiofirm.services.scenes``.
+UpAxis = Literal["auto", "+z", "+y", "-y"]
+# A converted scene's view can also be flipped, when its up was guessed upside down.
+SceneUp = Literal[UpAxis, "flip"]
+
+# Who may create an account on /auth/register: anyone, only someone holding an
+# invitation, or nobody (accounts then come from the CLI or SSO).
+SignupMode = Literal["open", "invite", "closed"]
+# What an administrator can do to an account.
+UserActionName = Literal[
+    "disable", "enable", "reset_two_factor", "make_admin", "remove_admin", "sign_out_everywhere"
+]
 
 _SETUP_KIND: dict[SetupType, AnnotationKind] = {
     SetupType.BOUNDING_BOX: AnnotationKind.RECT,
@@ -73,6 +104,8 @@ _SETUP_KIND: dict[SetupType, AnnotationKind] = {
     SetupType.VIDEO_DETECTION: AnnotationKind.RECT,
     SetupType.VIDEO_SEGMENTATION: AnnotationKind.POLYGON,
     SetupType.BOUNDING_BOX_3D: AnnotationKind.BOX3D,
+    SetupType.SCENE_3D: AnnotationKind.BOX3D,
+    SetupType.SEMANTIC_SEGMENTATION: AnnotationKind.MASK,
 }
 
 
@@ -187,11 +220,54 @@ class Polygon:
 
 
 @dataclass(frozen=True, slots=True)
+class Mask:
+    """The pixels of one class on one image, as COCO's uncompressed RLE.
+
+    ``counts`` alternate unlabelled and labelled runs, starting with an
+    unlabelled one (zero long when the first pixel is labelled), over the
+    pixels in column-major order -- COCO's order, so a mask is written to a
+    COCO file as it is. A per-image label map is these masks, one per class.
+    """
+
+    height: int
+    width: int
+    counts: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if self.height <= 0 or self.width <= 0:
+            raise ValidationFailed("A mask needs a positive size", height=self.height, width=self.width)
+        if any(run < 0 for run in self.counts) or sum(self.counts) != self.height * self.width:
+            raise ValidationFailed(
+                "Mask runs must be non-negative and cover the image exactly",
+                covered=sum(self.counts),
+                pixels=self.height * self.width,
+            )
+
+    @property
+    def area(self) -> int:
+        """Labelled pixels."""
+        return sum(self.counts[1::2])
+
+    def as_values(self) -> dict[str, list[int]]:
+        """COCO's shape: ``{"size": [height, width], "counts": [...]}``."""
+        return {"size": [self.height, self.width], "counts": list(self.counts)}
+
+    @classmethod
+    def from_values(cls, values: Mapping[str, Sequence[int]]) -> Mask:
+        height, width = values["size"]
+        return cls(int(height), int(width), tuple(int(run) for run in values["counts"]))
+
+
+@dataclass(frozen=True, slots=True)
 class Box3D:
     """An oriented 3D box, in metres, in the camera frame.
 
     The frame is OpenCV's -- +x right, +y down, +z forward -- which is also
     KITTI's camera frame, so an export is a relabelling rather than a rotation.
+    A box drawn in a 3D scene is in that scene's file's own frame instead,
+    whatever way up it is: the scene keeps its coordinates, and only its view
+    is levelled. Only a box lifted from a photograph has to be in front of the
+    camera, and that is checked where such boxes arrive.
     The centre is the true centre of the box, unlike KITTI's on-disk form,
     where ``y`` is the bottom face.
 
@@ -218,8 +294,6 @@ class Box3D:
         for name in ("length", "width", "height"):
             if getattr(self, name) <= 0:
                 raise ValidationFailed("3D box needs a positive extent", field=name)
-        if self.cz <= 0:
-            raise ValidationFailed("3D box must be in front of the camera", cz=self.cz)
 
     @classmethod
     def from_values(cls, values: Mapping[str, float]) -> Box3D:
@@ -303,6 +377,7 @@ class Annotation:
     box: BBox | None = None
     polygon: Polygon | None = None
     box3d: Box3D | None = None
+    mask: Mask | None = None
     rotation: float = 0.0
     confidence: float | None = None
     annotation_id: int | None = None
@@ -318,6 +393,8 @@ class Annotation:
             raise ValidationFailed("Box annotation requires a bbox", label=self.label, kind=self.kind)
         if self.kind is AnnotationKind.BOX3D and self.box3d is None:
             raise ValidationFailed("3D annotation requires a 3D box", label=self.label)
+        if self.kind is AnnotationKind.MASK and self.mask is None:
+            raise ValidationFailed("Mask annotation requires its pixels", label=self.label)
 
     @property
     def is_prediction(self) -> bool:
@@ -341,14 +418,17 @@ class Annotation:
         The ``kind`` column is CHECK-constrained by the schema, so unlike the
         old reader this needs no setup-type argument to guess the geometry.
         """
-        polygon = None
+        polygon = mask = None
         if row["segmentation"]:
             try:
-                flat = json.loads(row["segmentation"])
+                stored = json.loads(row["segmentation"])
             except (TypeError, json.JSONDecodeError):
-                flat = None
-            if isinstance(flat, list) and len(flat) >= 6:
-                polygon = Polygon.from_flat(flat)
+                stored = None
+            # A polygon is stored as its flat points, a mask as COCO's RLE.
+            if isinstance(stored, list) and len(stored) >= 6:
+                polygon = Polygon.from_flat(stored)
+            elif isinstance(stored, dict):
+                mask = Mask.from_values(stored)
 
         box3d = None
         if row.get("box3d"):
@@ -368,6 +448,7 @@ class Annotation:
             box=box,
             polygon=polygon,
             box3d=box3d,
+            mask=mask,
             rotation=float(row["rotation"] or 0.0),
             confidence=float(confidence) if confidence is not None else None,
             annotation_id=row["id"],

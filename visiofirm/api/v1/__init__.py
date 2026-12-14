@@ -22,6 +22,7 @@ from visiofirm.api.v1 import (
     meta,
     orgs,
     projects,
+    scenes,
     segment,
     uploads,
     versions,
@@ -35,6 +36,7 @@ router.include_router(projects.router)
 router.include_router(media.router)
 router.include_router(annotations.router)
 router.include_router(depth.router)
+router.include_router(scenes.router)
 router.include_router(segment.router)
 router.include_router(assist.router)
 router.include_router(versions.router)

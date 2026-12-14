@@ -25,7 +25,12 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, UploadFile, status
 
 from visiofirm.api.deps import CurrentUser, safe_filename
-from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS, get_settings
+from visiofirm.config import (
+    VALID_IMAGE_EXTENSIONS,
+    VALID_SCENE_EXTENSIONS,
+    VALID_VIDEO_EXTENSIONS,
+    get_settings,
+)
 from visiofirm.errors import NotFound, StorageFull, ValidationFailed
 from visiofirm.schemas import (
     AnnotationSummary,
@@ -49,12 +54,13 @@ MAX_BATCH_FILES = 200
 
 
 def accepted_suffixes() -> set[str]:
-    """Everything an import can use: media, annotation files and archives of both."""
+    """Everything an import can use: media, 3D scenes, annotation files and archives of them."""
     from visiofirm.services.importing import ANNOTATION_SUFFIXES, ARCHIVE_SUFFIXES
 
     return (
         {e.lower() for e in VALID_IMAGE_EXTENSIONS}
         | VALID_VIDEO_EXTENSIONS
+        | VALID_SCENE_EXTENSIONS
         | ANNOTATION_SUFFIXES
         | ARCHIVE_SUFFIXES
     )

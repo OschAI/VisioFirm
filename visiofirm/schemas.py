@@ -17,10 +17,22 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from visiofirm.config import DevicePreference
-from visiofirm.domain import Annotation, AnnotationKind, BBox, Box3D, Polygon, SetupType
+from visiofirm.domain import (
+    Annotation,
+    AnnotationKind,
+    BBox,
+    Box3D,
+    Mask,
+    Polygon,
+    SceneUp,
+    SetupType,
+    SignupMode,
+    UpAxis,
+    UserActionName,
+)
 from visiofirm.errors import ValidationFailed
 
 # --------------------------------------------------------------------- shared
@@ -58,7 +70,7 @@ class Box3DIn(Schema):
 
     cx: float
     cy: float
-    cz: float = Field(gt=0, description="Metres in front of the camera.")
+    cz: float = Field(description="Metres in front of the camera; anywhere in a 3D scene.")
     length: float = Field(gt=0, description="Extent along the view direction.")
     width: float = Field(gt=0)
     height: float = Field(gt=0)
@@ -84,6 +96,23 @@ class Box3DIn(Schema):
         return cls(**box.as_values())
 
 
+class MaskIn(Schema):
+    """One class's pixels on one image, as COCO's uncompressed RLE."""
+
+    size: tuple[int, int] = Field(description="[height, width] of the image.")
+    counts: list[int] = Field(
+        description="Alternating unlabelled and labelled run lengths, starting unlabelled, "
+        "over the pixels in column-major order."
+    )
+
+    def to_domain(self) -> Mask:
+        return Mask(self.size[0], self.size[1], tuple(self.counts))
+
+    @classmethod
+    def from_domain(cls, mask: Mask) -> Self:
+        return cls(size=(mask.height, mask.width), counts=list(mask.counts))
+
+
 class AnnotationIn(BaseModel):
     """One annotation as a client sends it."""
 
@@ -102,6 +131,7 @@ class AnnotationIn(BaseModel):
     )
     points: list[dict[str, float]] | None = None
     box3d: Box3DIn | None = None
+    mask: MaskIn | None = Field(default=None, description="Semantic Segmentation: the class's pixels.")
     confidence: Confidence | None = None
     origin: str | None = Field(
         default=None,
@@ -138,6 +168,9 @@ class AnnotationIn(BaseModel):
         if setup_type.is_3d:
             if self.box3d is None:
                 raise ValidationFailed("A 3D project needs a 3D box", label=self.label)
+            if setup_type is SetupType.BOUNDING_BOX_3D and self.box3d.cz <= 0:
+                # Lifted from a photograph, a box behind the camera cannot be seen.
+                raise ValidationFailed("3D box must be in front of the camera", cz=self.box3d.cz)
             # The 2D box rides along when the client sends one: it is the
             # footprint the editor drew on the image, and the exporters want it.
             return Annotation(
@@ -146,6 +179,20 @@ class AnnotationIn(BaseModel):
                 box=box,
                 box3d=self.box3d.to_domain(),
                 confidence=self.confidence,
+            )
+
+        if setup_type.is_semantic:
+            if self.mask is None:
+                raise ValidationFailed("A semantic segmentation project needs a mask", label=self.label)
+            mask = self.mask.to_domain()
+            # The bounds the editor sends ride along; a mask without them gets none.
+            return Annotation(
+                label=self.label,
+                kind=AnnotationKind.MASK,
+                box=box,
+                mask=mask,
+                confidence=self.confidence,
+                origin=self.origin if self.confidence is not None else None,
             )
 
         if setup_type is SetupType.CLASSIFICATION:
@@ -184,6 +231,7 @@ class AnnotationOut(Schema):
     rotation: float = 0.0
     segmentation: list[list[float]] | None = None
     box3d: Box3DIn | None = None
+    mask: MaskIn | None = None
     confidence: Confidence | None = None
     user_id: int | None = None
     origin: str | None = None
@@ -199,6 +247,7 @@ class AnnotationOut(Schema):
             rotation=annotation.rotation,
             segmentation=[list(annotation.polygon.points)] if annotation.polygon else None,
             box3d=Box3DIn.from_domain(annotation.box3d) if annotation.box3d else None,
+            mask=MaskIn.from_domain(annotation.mask) if annotation.mask else None,
             confidence=annotation.confidence,
             user_id=annotation.user_id,
             origin=annotation.origin or ("human" if annotation.confidence is None else "model"),
@@ -253,6 +302,11 @@ class ProjectCreate(Schema):
     classes: list[str] = Field(min_length=1)
     upload_id: str | None = Field(default=None, description="Chunked-upload batch to import.")
     target_fps: float = Field(default=5.0, gt=0, le=120)
+    up_axis: UpAxis = Field(
+        default="auto",
+        description="3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one "
+        "follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame.",
+    )
     org: str | None = Field(
         default=None,
         description="Slug of the owning organisation. Defaults to your personal workspace.",
@@ -508,7 +562,9 @@ class PreannotateRequest(Schema):
     mode: Literal["zero-shot", "custom-model", "clip"] = "zero-shot"
     model: str = Field(
         default="tiny",
-        description="'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' …), or with the ultralytics extra a YOLO weight name or path.",
+        description="'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' …), on a Semantic "
+        "Segmentation project a scene model ('upernet-convnext-tiny', 'segformer-b0-ade'), or with the "
+        "ultralytics extra a YOLO weight name or path.",
     )
     device: DevicePreference = "auto"
     box_threshold: Confidence = 0.2
@@ -588,7 +644,7 @@ class BackendInfo(Schema):
 class ModelCatalog(Schema):
     segmenters: list[BackendInfo]
     detectors: dict[str, list[str]] = Field(
-        description="Published weights per task: detect, segment, obb, classify.",
+        description="Published weights per task: detect, segment, obb, classify, semantic.",
     )
     open_vocabulary: list[str] = Field(
         default_factory=list,
@@ -728,6 +784,12 @@ class Preferences(Schema):
     thumbnail_size: Literal["small", "medium", "large"] = Field(
         default="medium", description="Thumbnail size in the image browser's grid."
     )
+    workspace: str | None = Field(
+        default=None,
+        max_length=120,
+        description="The workspace (organisation slug) the dashboard shows and new projects go to; "
+        "none for all of them.",
+    )
 
 
 class DeviceInfo(Schema):
@@ -768,12 +830,20 @@ class ImportRequest(Schema):
 
     upload_id: str
     target_fps: float = Field(default=5.0, gt=0, le=120)
+    up_axis: UpAxis = Field(
+        default="auto",
+        description="3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one "
+        "follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame.",
+    )
 
 
 class ImportResult(Schema):
     new_images: int
     new_videos: int
     annotated_images: int
+    converting_scenes: int = Field(
+        default=0, description="3D scenes queued for conversion; each opens once its job is done."
+    )
     rejected: list[RejectedFile] = Field(
         default_factory=list, description="Uploaded files that were not imported, with the reason."
     )
@@ -804,6 +874,56 @@ class LiftRequest(Schema):
     )
     model: str | None = Field(default=None, description="Depth model; the cached one by default.")
     device: DevicePreference = "auto"
+
+
+class SceneOut(Schema):
+    """One 3D scene: whether it can be shown yet, and what it holds."""
+
+    scene: str = Field(description="The scene's filename.")
+    ready: bool = Field(description="Converted, so data_url serves it.")
+    error: str | None = Field(default=None, description="Why it could not be converted.")
+    job: JobStatus | None = Field(default=None, description="The conversion under way, if any.")
+    points: int = 0
+    preview_points: int = Field(default=0, description="Points in the level the viewer draws first.")
+    faces: int = Field(default=0, description="Triangles, for a mesh; 0 for a point cloud.")
+    colour: bool = False
+    intensity: bool = False
+    bounds_min: list[float] | None = Field(default=None, description="[x, y, z] in the file's frame.")
+    bounds_max: list[float] | None = None
+    up_axis: str | None = Field(
+        default=None,
+        description="The file axis the view takes as up, or 'levelled' when read off a tilted scan.",
+    )
+    origin: list[float] | None = Field(
+        default=None, description="What the streamed points are offsets from, in the file's frame."
+    )
+    rotation: list[float] | None = Field(
+        default=None,
+        description="3x3, row-major, levelling the view: levelled = rotation @ (file - origin), "
+        "with up along the levelled frame's -y. Points and boxes stay in the file's frame.",
+    )
+    data_url: str | None = None
+    bytes: int = Field(default=0, description="Size of what data_url serves.")
+
+
+class SceneConvert(Schema):
+    """Convert a scene again, taking another axis as up."""
+
+    up_axis: UpAxis = "auto"
+
+
+class SceneUpIn(Schema):
+    """Level a converted scene's view on another up."""
+
+    up: SceneUp = Field(
+        description="A file axis, 'auto' to read it off the scan again, or 'flip' to turn the view over."
+    )
+
+
+class ScenePoint(Schema):
+    """A point in a scene, in its file's frame, as the viewer's click gives it."""
+
+    point: tuple[float, float, float]
 
 
 class SegmentClient(Schema):
@@ -841,6 +961,7 @@ class SegmentRequest(SegmentClient):
         default=False, description="Also fit a 3D box to the mask, from the image's depth map."
     )
     model: str | None = Field(default=None, description="Depth model for box3d; the cached one by default.")
+    mask: bool = Field(default=False, description="Also return the mask itself, as COCO's RLE.")
 
 
 class SegmentOut(Schema):
@@ -852,6 +973,7 @@ class SegmentOut(Schema):
     score: float
     backend: str = Field(description="The segmentation model that answered.")
     box3d: Box3DIn | None = None
+    mask: MaskIn | None = None
 
 
 class DepthModelOut(Schema):
@@ -952,6 +1074,8 @@ class OrganisationOut(Schema):
     name: str
     personal: bool
     role: str
+    members: int = Field(default=1, description="How many accounts belong to it.")
+    logo_url: str | None = Field(default=None, description="The logo an owner uploaded; none for the emblem.")
 
 
 class OrganisationCreate(Schema):
@@ -967,6 +1091,36 @@ class MemberOut(Schema):
 class MemberUpsert(Schema):
     username: str = Field(min_length=1, max_length=120, description="Username or email.")
     role: Literal["owner", "editor", "viewer"] = "editor"
+
+
+class InvitationIn(Schema):
+    """Invite someone into an organisation.
+
+    With ``email`` of an existing account, that account is added at once, as
+    ``PUT /members`` does. Any other address gets an invitation for that
+    address; without ``email`` the invitation is a link anyone holding it may use.
+    """
+
+    email: str | None = Field(default=None, max_length=255, description="Leave out for a link.")
+    role: Literal["owner", "editor", "viewer"] = "editor"
+    expires_in_days: int = Field(default=7, ge=1, le=90)
+
+
+class InvitationOut(Schema):
+    id: int
+    org: str = Field(description="The organisation's slug.")
+    email: str | None = Field(description="None for a link.")
+    role: str
+    created_at: datetime
+    expires_at: datetime
+
+
+class InvitationCreated(Schema):
+    """What an invitation produced: a member added at once, or a link to pass on."""
+
+    member: MemberOut | None = None
+    invitation: InvitationOut | None = None
+    link: str | None = Field(default=None, description="Shown once; the app sends no email.")
 
 
 # --------------------------------------------------------------- agent assists
@@ -1209,3 +1363,176 @@ class TokenOut(Schema):
 
 class TokenCreated(TokenOut):
     token: str = Field(description="The secret. Shown only in this response.")
+
+
+# ------------------------------------------------------------- administration
+class Kpis(Schema):
+    users: int
+    active_users: int = Field(description="Signed in during the last seven days.")
+    disabled_users: int
+    organisations: int = Field(description="Shared organisations; personal workspaces are left out.")
+    projects: int
+    archived_projects: int
+    images: int
+    annotations: int
+    pending_predictions: int
+    storage_bytes: int
+    free_bytes: int
+
+
+class UsageDay(Schema):
+    day: str = Field(description="YYYY-MM-DD, UTC.")
+    people: int = Field(description="Images or frames a person finished (marked reviewed) that day.")
+    accepted: int = Field(description="Model and agent predictions accepted that day.")
+
+
+class OrgUsage(Schema):
+    org: str
+    name: str
+    people: int
+    accepted: int
+
+
+class Usage(Schema):
+    days: int
+    series: list[UsageDay]
+    by_org: list[OrgUsage]
+    note: str = Field(
+        description="What the numbers count. A frame counts on the day it was last reviewed; a "
+        "prediction a person kept by saving the frame counts as that person's frame."
+    )
+
+
+class Count(Schema):
+    key: str
+    count: int
+
+
+class StorageItem(Schema):
+    name: str
+    org: str | None = None
+    bytes: int
+
+
+class Storage(Schema):
+    total_bytes: int = Field(description="Everything under the cache folder.")
+    free_bytes: int
+    projects_bytes: int
+    weights_bytes: int
+    database_bytes: int | None = Field(description="The SQLite file; None on PostgreSQL.")
+    by_org: list[StorageItem]
+    by_project: list[StorageItem]
+
+
+class LiveJob(Schema):
+    id: str
+    kind: str
+    state: str
+    progress: float
+    owner: str | None
+
+
+class ConnectedAgent(Schema):
+    name: str = Field(description="The MCP client the token was made for.")
+    owner: str
+    last_used_at: datetime | None
+
+
+class Live(Schema):
+    jobs: list[LiveJob]
+    sessions: int = Field(description="Browser sessions signed in and not expired.")
+    segmenter_loaded: bool
+    weights: list[StorageItem] = Field(description="Model weights downloaded on this host.")
+    agent_sessions: int = Field(description="Assistant and MCP sessions working right now.")
+    agents: list[ConnectedAgent] = Field(description="MCP clients holding a live token, last used first.")
+
+
+class AuditOut(Schema):
+    id: int
+    ts: datetime
+    username: str | None
+    actor: str
+    channel: str = Field(description="web, api, mcp, agent, cli or system.")
+    action: str
+    target: str | None
+    details: dict[str, JsonValue]
+
+
+class Overview(Schema):
+    kpis: Kpis
+    usage: Usage
+    storage_by_org: list[StorageItem]
+    projects_by_type: list[Count]
+    live: Live
+    attention: list[str] = Field(description="Things an administrator may want to act on.")
+    recent: list[AuditOut]
+
+
+class AdminUser(Schema):
+    id: int
+    username: str
+    email: str
+    name: str
+    created_at: datetime | None
+    last_seen_at: datetime | None
+    admin: bool
+    disabled: bool
+    two_factor: bool
+    organisations: int
+    projects: int = Field(description="Projects this account created.")
+
+
+class AdminOrg(Schema):
+    slug: str
+    name: str
+    personal: bool
+    owners: list[str]
+    members: int
+    projects: int
+    bytes: int
+    created_at: datetime
+
+
+class AdminProject(Schema):
+    name: str = Field(description="The folder, as the API names projects.")
+    title: str
+    org: str
+    setup_type: str
+    images: int
+    bytes: int
+    created_by: str | None
+    created_at: datetime
+    archived: bool
+
+
+class UserAction(Schema):
+    action: UserActionName
+
+
+class SignupIn(Schema):
+    mode: SignupMode = Field(
+        description="open: anyone may sign up; invite: only with an invitation; closed: nobody."
+    )
+    require_two_factor: bool = Field(
+        default=False,
+        description="Everyone must set up two-step sign-in before using the app, from a browser, "
+        "an API key or a token; service accounts are exempt.",
+    )
+
+
+class AdminSettings(Schema):
+    agents_enabled: bool
+    agents_may_administer: bool = Field(
+        description="Whether MCP agents and the assistant may use administrator tools."
+    )
+    install_admins: list[int]
+    signup: SignupIn
+
+
+class AdminTokenIn(Schema):
+    name: str = Field(min_length=1, max_length=120)
+    expires_in_days: int | None = Field(default=90, ge=1, le=365)
+
+
+class AdminToken(TokenOut):
+    owner: str

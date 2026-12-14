@@ -264,6 +264,7 @@ try {
     'Classification': [],
     'Video Detection': ['rect-mode'],
     'Video Segmentation': ['polygon-mode'],
+    'Semantic Segmentation': ['polygon-mode', 'magic-mode'],
   };
   for (const [type, expected] of Object.entries(TOOLS)) {
     const name = `Tools${type.replace(/\W+/g, '')}`;
@@ -275,10 +276,43 @@ try {
     const shown = await page.$$eval('.canvas-controls .control-btn',
       (els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.id));
     const drawing = shown.filter((id) => DRAWING.includes(id));
-    const editing = type === 'Classification' || EDITING.every((id) => shown.includes(id));
+    // A label map has nothing to select or delete: it is painted, erased and undone.
+    const editing = type === 'Classification'
+      || (type === 'Semantic Segmentation'
+        ? ['brush-mode', 'eraser-mode', 'fill-mode', 'undo-btn'].every((id) => shown.includes(id))
+        : EDITING.every((id) => shown.includes(id)));
     step(`${type}: only its drawing tools`, drawing.join() === expected.join() && editing, shown.join(' '));
     await page.evaluate(async (n) => (await fetch(`/api/v1/projects/${n}`, { method: 'DELETE' })).status, name);
   }
+
+  // An oriented box's handles, shared by the canvas and the 3D box views: a
+  // dragged corner or edge leaves the opposite one where it was, the rotation
+  // handle points at the pointer, and the handles are found in the canvas's order.
+  const handles = await page.evaluate(async () => {
+    const obb = await import('/static/js/obbHandles.js');
+    const box = { x: 100, y: 50, width: 80, height: 40, rotation: 30 };
+    const corner = (b, sx, sy) => {
+      const rad = b.rotation * Math.PI / 180, cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      const [dx, dy] = [sx * b.width / 2, sy * b.height / 2];
+      return [cx + dx * Math.cos(rad) - dy * Math.sin(rad), cy + dx * Math.sin(rad) + dy * Math.cos(rad)];
+    };
+    const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
+    const fromCorner = obb.resizeObb(box, 0, { x: 60, y: 20 }, 1);
+    const fromEdge = obb.resizeObb(box, 7, { x: 230, y: 120 }, 1);
+    const [tx, ty] = corner(box, 0, -1);
+    return {
+      corner: near(corner(fromCorner, 1, 1), corner(box, 1, 1)) && fromCorner.rotation === 30,
+      edge: near(corner(fromEdge, -1, 0), corner(box, -1, 0)) && fromEdge.height === box.height,
+      rotation: Math.abs(obb.obbRotationTowards(box, { x: 140 + 10, y: 70 }) - 90) < 1e-9,
+      order: obb.obbHandleAt(box, { x: tx, y: ty }, 5, 20, false) === 4
+        && obb.obbHandleAt(box, { x: tx + 20 * Math.sin(Math.PI / 6), y: ty - 20 * Math.cos(Math.PI / 6) }, 5, 20, true)
+          === obb.ROTATION_HANDLE,
+    };
+  });
+  step('oriented-box handles: a corner keeps its opposite', handles.corner);
+  step('an edge keeps its opposite and the other side', handles.edge);
+  step('the rotation handle points at the pointer, and is found first', handles.rotation && handles.order,
+       JSON.stringify(handles));
 
   // ------------------------------------------------------- export downloads
   const exported = await page.evaluate(async (project) => {

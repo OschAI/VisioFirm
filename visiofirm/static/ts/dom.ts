@@ -56,9 +56,9 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 /**
  * A button that opens a panel below it. The panel closes on a click outside
  * it or on Escape; a drag that starts inside and ends outside (a slider) does
- * not count as outside.
+ * not count as outside. Returns what closes it, for an action in the panel.
  */
-export function initPopover(root: HTMLElement): void {
+export function initPopover(root: HTMLElement): () => void {
     const toggle = query<HTMLButtonElement>(':scope > button', root);
     const panel = query(':scope > .vf-popover__panel', root);
     const setOpen = (open: boolean) => {
@@ -75,6 +75,7 @@ export function initPopover(root: HTMLElement): void {
             toggle.focus();
         }
     });
+    return () => setOpen(false);
 }
 
 /** What to show for a failed request: the server's own message when there is one. */
@@ -104,7 +105,32 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     return element;
 }
 
+/** "512 B", "3.4 MB", "120 GB": binary units, one decimal under a hundred. */
+export function formatBytes(value: number): string {
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let size = value;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit += 1;
+    }
+    return `${size.toFixed(unit === 0 || size >= 100 ? 0 : 1)} ${units[unit]}`;
+}
+
 /** "1 file", "1,200 files". */
 export function plural(count: number, noun: string): string {
     return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * No browser context menu anywhere over an editor's canvas area: the image,
+ * depth and 3D views, and what floats over them. Text fields keep theirs, for
+ * copy and paste.
+ */
+export function blockContextMenu(area: Element | null): void {
+    area?.addEventListener('contextmenu', (event) => {
+        const target = event.target;
+        if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        event.preventDefault();
+    });
 }

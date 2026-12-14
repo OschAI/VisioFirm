@@ -5,6 +5,8 @@
 
 # VisioFirm: fast, mostly automated annotation for computer vision
 
+**English** · [Français](README-fr.md)
+
 [![CI](https://github.com/OschAI/VisioFirm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/OschAI/VisioFirm/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/OschAI/VisioFirm/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/OschAI/VisioFirm/actions/workflows/codeql.yml)
 [![GitHub Stars](https://img.shields.io/github/stars/OschAI/VisioFirm?style=social)](https://github.com/OschAI/VisioFirm/stargazers)
@@ -21,26 +23,92 @@ nginx and PostgreSQL, from the same codebase.
 ![VisioFirm in 25 seconds: drawing a box, AI proposals, one-click segmentation, and a 3D box from a single photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/overview.webp)
 
 > [!NOTE]
-> **New in 1.4**
-> * **3D bounding boxes from ordinary photos.** MoGe-2 estimates metric depth,
->   one click fits a box in metres, and the point cloud can be orbited and
->   annotated. Boxes turn on all three axes and export to KITTI and nuScenes.
-> * **One-click segmentation on the server** with SAM 2.1: better outlines than
->   the old in-browser model, with no download in the browser. The model is
->   unloaded when no editor is open.
-> * **A permissive model stack by default**: SAM 2.1, Grounding DINO, RT-DETRv2
->   and MoGe-2 all run through `transformers` or vendored MIT code. The YOLO
->   family (YOLO26, YOLOE, YOLO-World and your own Ultralytics weights) is an
->   opt-in extra, since Ultralytics is AGPL-3.0. Oriented-box models keep their angles.
-> * **One database instead of a file per project.** The first start after
->   upgrading imports existing projects and accounts automatically (annotations,
->   reviews and API keys included) and keeps the old files as `*.imported`.
-> * **Workspaces** for teams, a REST API with an OpenAPI schema, and a Python SDK.
+> **New in 1.6**
+> * **3D scenes:** annotate point clouds and meshes (PLY, PCD, LAS/LAZ, STL,
+>   OBJ, GLB) with 3D boxes in a levelled viewer, with Top, Side and Front
+>   views. Exports to KITTI and nuScenes.
+> * **Semantic segmentation:** a class for every pixel, painted with a brush,
+>   fill or one SAM click, or pre-annotated with UperNet, SegFormer or YOLO26.
+> * **A new project page** with a searchable catalogue of project types.
+> * **Workspaces** with a switcher in the top bar and invitation links.
+> * **An admin console** for install administrators, also reachable from the
+>   API, SDK, MCP and CLI.
+>
+> See the [changelog](CHANGELOG.md) for everything.
+
+## Install
+
+VisioFirm needs Python 3.11 or newer, or only Docker.
+
+### With a Python package manager
+
+**pip**
+
+```bash
+pip install -U visiofirm
+```
+
+**uv**
+
+```bash
+uv tool install visiofirm        # the visiofirm command, in an environment of its own
+uvx visiofirm                    # or run it once without installing
+uv pip install -U visiofirm      # or into the active environment
+```
+
+**conda** (VisioFirm comes from PyPI inside a conda environment)
+
+```bash
+conda create -n visiofirm python=3.12
+conda activate visiofirm
+pip install -U visiofirm
+```
+
+Pick the extras you need, with any of them, e.g. `pip install -U 'visiofirm[all]'`
+or `uv tool install 'visiofirm[all]'`:
+
+| Extra | Adds | For |
+|---|---|---|
+| *(none)* | the app alone: API, UI and storage | a server that only serves annotation work (about 120 MB) |
+| `inference` | torch, transformers | pre-annotation (Grounding DINO, RT-DETRv2), SAM 2.1 segmentation and tracking, depth (about 1.9 GB) |
+| `ultralytics` | the above plus ultralytics | YOLO26, YOLOE, YOLO-World, your own YOLO weights, YOLO depth heads (AGPL-3.0, not in `all`) |
+| `postgres` | psycopg | PostgreSQL instead of the default SQLite file |
+| `queue` | redis | spreading jobs across `visiofirm worker` processes |
+| `plots` | matplotlib | the plotting helpers in the Python SDK |
+| `all` | everything except `ultralytics` | a workstation |
+
+From a clone, for development:
+
+```bash
+git clone https://github.com/OschAI/VisioFirm.git
+cd VisioFirm
+pip install -e '.[all,dev]'
+```
+
+### With Docker
+
+Nothing to install but Docker itself:
+
+```bash
+docker pull ghcr.io/oschai/visiofirm:latest
+docker run -d -p 8000:8000 -v visiofirm-data:/data ghcr.io/oschai/visiofirm:latest
+```
+
+Then open http://localhost:8000. Projects, accounts and weights live in the
+`visiofirm-data` volume.
+
+| Image | Contents |
+|---|---|
+| `ghcr.io/oschai/visiofirm:latest` | the app: API, UI and storage (amd64, arm64) |
+| `ghcr.io/oschai/visiofirm:latest-inference` | the app plus the CPU model stack (amd64) |
+
+Pin a release with `1.6.0` (or `1.6.0-inference`). See [Docker](docs/deployment/docker.md)
+to keep the data in a folder of your own, or to run with PostgreSQL.
 
 ## What it does
 
-- **Every common annotation type**: bounding boxes, oriented boxes, polygons and
-  classification, on images and on video, in one editor.
+- **Every common annotation type**: bounding boxes, oriented boxes, polygons,
+  semantic label maps and classification, on images and on video, in one editor.
 - **AI pre-annotation**: run a detector over the whole project and get
   proposals, not finished work. Filter them by confidence, class and source
   (model or assistant), and *Accept predictions* takes everything above a
@@ -52,6 +120,8 @@ nginx and PostgreSQL, from the same codebase.
   an editable polygon.
 - **3D bounding boxes from a single photograph**: depth per pixel in metres, a
   box fitted from one click, a point cloud to check it in.
+- **3D point clouds and meshes**: PLY, PCD, LAS/LAZ, OBJ, glTF or STL as they
+  are, with boxes placed on the surface and fitted in top, side and front views.
 - **Video**: annotate one frame and let a tracker carry the boxes through the
   clip (OpenCV trackers, interpolation between keyframes, or SAM 2 propagation).
 - **Exports** to COCO, YOLO, Pascal VOC, CSV, masks, MOT, KITTI and nuScenes,
@@ -89,6 +159,16 @@ and a point cloud to orbit.
 
 ![3D annotation: depth estimation, one click to a 3D box, rotating it, and the point cloud](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/three-d.webp)
 
+**3D point clouds & meshes**: PLY, PCD, LAS, OBJ, glTF or STL as they are,
+boxes placed on the surface and fitted in top, side and front views.
+
+![3D scenes: adding two boxes to a point cloud, selecting one, and fitting it with the handles of the side and top views](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.6.0/docs/media/three-d-scenes.webp)
+
+**Semantic segmentation**: a class for every pixel, painted with a brush, a
+fill or one SAM click, or proposed by a scene model.
+
+![Semantic segmentation: a scene model's label map accepted, then corrected with one-click fills and the brush](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.6.0/docs/media/semantic-segmentation.webp)
+
 **Video tracking**: annotate one frame, track the rest.
 
 ![Video annotation: drawing on one frame and letting a tracker label the rest of the clip](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/tracking.webp)
@@ -96,48 +176,6 @@ and a point cloud to orbit.
 Thirteen full-length tutorials, with captions you can switch off, are in
 [docs/videos.md](docs/videos.md): from creating a project to settings,
 sign-in security, the assistant, Claude Code and Codex.
-
-## Install
-
-VisioFirm needs Python 3.11 or newer.
-
-```bash
-pip install -U 'visiofirm[all]'          # the app plus the model stack (torch, transformers)
-pip install -U visiofirm                 # the app alone: API, UI and storage, no models
-pip install -U 'visiofirm[ultralytics]'  # optional: the YOLO models (AGPL-3.0)
-```
-
-The app alone is about 120 MB of dependencies; the model stack about 1.9 GB.
-Install the light one on a server that only serves annotation work, and
-`visiofirm[inference]` wherever models run.
-
-| Extra | Adds | For |
-|---|---|---|
-| `inference` | torch, transformers | pre-annotation (Grounding DINO, RT-DETRv2), SAM 2.1 segmentation and tracking, depth |
-| `ultralytics` | the above plus ultralytics | YOLO26, YOLOE, YOLO-World, your own YOLO weights, YOLO depth heads (AGPL-3.0, not in `all`) |
-| `postgres` | psycopg | PostgreSQL instead of the default SQLite file |
-| `queue` | redis | spreading jobs across `visiofirm worker` processes |
-| `plots` | matplotlib | the plotting helpers in the Python SDK |
-| `all` | everything except `ultralytics` | a workstation |
-
-With Docker, nothing to install but Docker itself:
-
-```bash
-docker run -d -p 8000:8000 -v visiofirm-data:/data ghcr.io/oschai/visiofirm:latest
-```
-
-Then open http://localhost:8000. Projects, accounts and weights live in the
-`visiofirm-data` volume. Use `ghcr.io/oschai/visiofirm:latest-inference` for the
-model stack, and see [Docker](docs/deployment/docker.md) to keep the data in a
-folder of your own.
-
-From a clone, for development:
-
-```bash
-git clone https://github.com/OschAI/VisioFirm.git
-cd VisioFirm
-pip install -e '.[all,dev]'
-```
 
 ## Quick start
 
@@ -149,8 +187,9 @@ The first run asks where to listen, where to keep data and which device to run
 models on, and offers to create your first account. Then it opens
 `http://localhost:8000`.
 
-1. **Create a project**: pick its type (box, oriented box, polygon,
-   classification, video or 3D) and its classes.
+1. **Create a project**: pick its type (box, oriented box, polygon, semantic
+   segmentation, classification, video, 3D boxes from photos or 3D scenes) and
+   its classes.
 2. **Upload** images, a folder, a video, or an archive. COCO or YOLO labels in
    an archive are imported with the images.
 3. **Pre-annotate**: choose an open-vocabulary, pretrained or custom model and
@@ -186,6 +225,23 @@ The client covers projects, uploads, annotations and pre-annotation jobs, and
 schema, browsable at `/api/v1/docs` on a running server, and in
 [docs/api/](docs/api/index.md).
 
+## Use it from an LLM agent (MCP)
+
+[`visiofirm-mcp`](https://github.com/OschAI/visiofirm-mcp) ([PyPI](https://pypi.org/project/visiofirm-mcp/))
+connects Claude Code, Codex, Claude Desktop and other MCP clients to a
+VisioFirm server, so an agent can list images, propose labels, segment and
+export in plain words. It is a small separate package; the agent's machine
+needs only [uv](https://docs.astral.sh/uv/):
+
+```bash
+uvx visiofirm-mcp --version
+```
+
+In VisioFirm, open **Settings → Assistant & MCP**, turn on **MCP: use your own
+agent** and click **Connect** next to your agent: it gets its own revocable
+token. The agent's labels arrive as predictions, and anything destructive
+waits for your approval. See [MCP](docs/guides/mcp.md).
+
 ## Running it for a team
 
 A laptop install needs nothing more. When several instances share the data,
@@ -210,7 +266,8 @@ scaling workers and upgrading are covered in [docs/deployment/](docs/deployment/
 | Bring data in | [Importing](docs/guides/importing.md) · [Image browser](docs/guides/image-browser.md) |
 | Let a model do the first pass | [AI pre-annotation](docs/guides/pre-annotation.md) · [Models](docs/guides/models.md) |
 | Annotate video | [Video](docs/guides/video.md) |
-| Annotate in 3D from a single photo | [3D bounding boxes](docs/guides/three-d.md) |
+| Label every pixel | [Semantic segmentation](docs/guides/semantic-segmentation.md) |
+| Annotate in 3D | [3D boxes from a photo](docs/guides/three-d.md) · [3D point clouds and meshes](docs/guides/three-d-scenes.md) |
 | Get the data out | [Exporting](docs/guides/exporting.md) |
 | Tune the display, set a project up | [Settings](docs/guides/settings.md) |
 | Secure your account | [Account security](docs/guides/account-security.md) |
@@ -230,7 +287,7 @@ scaling workers and upgrading are covered in [docs/deployment/](docs/deployment/
 
 - Object storage for media, so replicas need no shared volume.
 - More ML frameworks for pre-annotation (mmdetection, detectron2).
-- 3D boxes from lidar or stereo, alongside the single-photo depth model.
+- 3D boxes from stereo pairs, alongside the single-photo depth model and point clouds.
 
 ## License
 
@@ -246,6 +303,8 @@ VisioFirm uses third-party software and models under their own licences:
 | [Ultralytics](https://github.com/ultralytics/ultralytics) (optional extra) | YOLO, YOLOE, YOLO-World | AGPL-3.0 |
 | [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO) | open-vocabulary detection | Apache 2.0 |
 | [OpenAI CLIP](https://github.com/openai/CLIP) | classification proposals | MIT |
+| [UperNet ConvNeXt-T](https://huggingface.co/openmmlab/upernet-convnext-tiny) | semantic segmentation | MIT |
+| [SegFormer-B0](https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512) | semantic segmentation | NVIDIA, non-commercial |
 | [MoGe](https://github.com/microsoft/MoGe) | monocular depth for 3D (vendored code) | MIT; weights per their model card |
 | [EfficientSAM3](https://github.com/SimonZeng7108/efficientsam3) (optional) | alternative segmenter | SAM License |
 

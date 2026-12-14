@@ -30,6 +30,5 @@ export const assistant = {
     connectClients: (clients, project) => call('POST', '/agent/mcp/clients', { clients, project: project || null }),
     disconnectClient: (id) => call('DELETE', `/agent/mcp/clients/${id}`),
     snippets: (body) => call('POST', '/agent/mcp/snippets', body),
-    setAgents: (enabled) => call('PUT', '/admin/settings/agents', { enabled }),
 };
 //# sourceMappingURL=assistantApi.js.map

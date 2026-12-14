@@ -16,11 +16,13 @@ import io
 import math
 from collections.abc import Mapping, Sequence
 
+import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 from visiofirm.domain import Annotation
 from visiofirm.errors import ValidationFailed
 from visiofirm.schemas import AnnotationStyleConfig
+from visiofirm.services import semantic
 
 
 def colour(label: str) -> tuple[int, int, int]:
@@ -73,6 +75,8 @@ def render(
     with Image.open(path) as handle:
         picture = handle.convert("RGB")
     ox = oy = 0.0
+    # What of the image is shown, for masks, which cover all of it.
+    shown = (0, 0, picture.width, picture.height)
     if crop is not None:
         if len(crop) != 4:
             raise ValidationFailed("crop is [x, y, width, height]")
@@ -89,6 +93,7 @@ def render(
             raise ValidationFailed("crop lies outside the image")
         picture = picture.crop(box)
         ox, oy = float(box[0]), float(box[1])
+        shown = box
     max_side = max(64, min(int(max_side), 4096))
     scale = min(1.0, max_side / max(picture.width, picture.height))
     if scale < 1.0:
@@ -105,7 +110,12 @@ def render(
         rgb = palette.get(a.label) or palette.get("") or colour(a.label)
         stroke = width if not a.is_prediction else max(1, width - 1)
         tag_point: tuple[float, float] | None = None
-        if a.polygon is not None:
+        if a.mask is not None and a.box is not None:
+            pixels = Image.fromarray(semantic.decode(a.mask).astype(np.uint8) * 255).crop(shown)
+            alpha = pixels.resize(picture.size, Image.NEAREST).point(lambda v: 110 if v else 0)
+            picture.paste(Image.new("RGB", picture.size, rgb), mask=alpha)
+            tag_point = to_canvas(a.box.x, a.box.y)
+        elif a.polygon is not None:
             flat = a.polygon.points
             points = [to_canvas(px, py) for px, py in zip(flat[0::2], flat[1::2], strict=True)]
             if len(points) >= 3:

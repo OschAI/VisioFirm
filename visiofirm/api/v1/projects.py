@@ -16,6 +16,7 @@ from visiofirm.actor import current, require_scope
 from visiofirm.api.deps import (
     Accounts,
     CurrentUser,
+    Jobs,
     Projects,
     ReadableProject,
     authorise_project,
@@ -23,10 +24,15 @@ from visiofirm.api.deps import (
     project_root,
 )
 from visiofirm.api.v1.uploads import UploadArea
-from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS, get_settings
+from visiofirm.config import (
+    VALID_IMAGE_EXTENSIONS,
+    VALID_SCENE_EXTENSIONS,
+    VALID_VIDEO_EXTENSIONS,
+    get_settings,
+)
 from visiofirm.db.accounts import Role, get_account_store
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import VideoRecord
+from visiofirm.domain import UpAxis, VideoRecord
 from visiofirm.errors import AuthorizationFailed, Conflict, NotFound, ValidationFailed
 from visiofirm.models.user import User
 from visiofirm.schemas import (
@@ -51,9 +57,10 @@ from visiofirm.schemas import (
     SuggestedName,
     VisibilityChange,
 )
-from visiofirm.services import project_settings, versioning
+from visiofirm.services import project_settings, scenes, versioning
 from visiofirm.services.class_balance import class_balance as compute_balance
 from visiofirm.services.class_policy import check_class_change
+from visiofirm.services.jobs import JobBackend
 
 logger = logging.getLogger(__name__)
 
@@ -85,17 +92,27 @@ def _unique_name(base: str = "Project") -> str:
     return name
 
 
-def ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> ImportResult:
+def ingest(
+    repo: ProjectRepository,
+    upload_id: str,
+    target_fps: float,
+    *,
+    up_axis: UpAxis = "auto",
+    jobs: JobBackend | None = None,
+) -> ImportResult:
     """Move an upload's contents into a project and attach its annotations.
 
     Archives are unpacked first, so their images and annotation files are
     picked up like any others. Every file that does not make it in is
-    reported with the reason, rather than silently dropped.
+    reported with the reason, rather than silently dropped. A 3D scene is
+    registered at once and converted by a job each, on ``jobs``; without one
+    the viewer starts the conversion when the scene is first opened.
     """
     from visiofirm.services.importing import (
         ANNOTATION_SUFFIXES,
         ARCHIVE_SUFFIXES,
         import_annotations,
+        is_label_png,
         measure,
         unpack_archive,
     )
@@ -114,11 +131,20 @@ def ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> Import
                 rejected.append(RejectedFile(filename=archive.name, reason=reason))
                 archive.unlink(missing_ok=True)
 
+    setup_type = repo.setup_type
+    if setup_type.is_scene:
+        scenes.require_support()
     image_suffixes = {e.lower() for e in VALID_IMAGE_EXTENSIONS}
-    wanted = VALID_VIDEO_EXTENSIONS if repo.setup_type.is_video else image_suffixes
-    destination = repo.videos_dir if repo.setup_type.is_video else repo.images_dir
+    wanted = (
+        VALID_VIDEO_EXTENSIONS
+        if setup_type.is_video
+        else VALID_SCENE_EXTENSIONS
+        if setup_type.is_scene
+        else image_suffixes
+    )
+    destination = repo.videos_dir if setup_type.is_video else repo.images_dir
     destination.mkdir(parents=True, exist_ok=True)
-    kind = "video" if repo.setup_type.is_video else "image"
+    kind = "video" if setup_type.is_video else "3D" if setup_type.is_scene else "image"
 
     moved: list[Path] = []
     for item in sorted(area.path.rglob("*")):
@@ -126,7 +152,7 @@ def ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> Import
         if not item.is_file() or any(part.startswith(".") for part in relative.parts):
             continue
         suffix = item.suffix.lower()
-        if suffix in ANNOTATION_SUFFIXES:
+        if suffix in ANNOTATION_SUFFIXES or (setup_type.is_semantic and is_label_png(relative)):
             continue
         if suffix not in wanted:
             rejected.append(RejectedFile(filename=str(relative), reason=f"not a supported {kind} format"))
@@ -142,7 +168,17 @@ def ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> Import
 
     new_images = 0
     new_videos = 0
-    if repo.setup_type.is_video:
+    converting = 0
+    if setup_type.is_scene:
+        # Read in the background: a lidar sweep can take longer to read than
+        # a request may last. Size comes from the file, so none is recorded.
+        new_images = repo.add_images([(str(path.resolve()), 0, 0) for path in moved])
+        if jobs is not None:
+            added = repo.images_by_path()
+            for path in moved:
+                scenes.schedule(jobs, repo, added[str(path.resolve())].image_id, up_axis)
+                converting += 1
+    elif setup_type.is_video:
         for path in moved:
             meta = get_video_metadata(str(path))
             if not meta:
@@ -176,7 +212,11 @@ def ingest(repo: ProjectRepository, upload_id: str, target_fps: float) -> Import
     annotated = import_annotations(repo, area.path)
     area.discard()
     return ImportResult(
-        new_images=new_images, new_videos=new_videos, annotated_images=annotated, rejected=rejected
+        new_images=new_images,
+        new_videos=new_videos,
+        annotated_images=annotated,
+        rejected=rejected,
+        converting_scenes=converting,
     )
 
 
@@ -221,7 +261,7 @@ async def suggest_name(user: CurrentUser) -> SuggestedName:
 @router.post(
     "", response_model=ProjectDetail, status_code=status.HTTP_201_CREATED, summary="Create a project"
 )
-def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accounts) -> ProjectDetail:
+def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accounts, jobs: Jobs) -> ProjectDetail:
     """Create a project, importing an upload into it when one is given.
 
     Declared ``def``: importing reads every image, which must not stall the
@@ -238,6 +278,8 @@ def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accounts) -
     else:
         org, role = accounts.personal_organisation(user.id, user.username), Role.OWNER
 
+    if body.setup_type.is_scene:
+        scenes.require_support()
     name = body.name or _unique_name()
     root = project_root(name)
     # Both halves are checked: a folder can outlive its row after a failed
@@ -261,7 +303,11 @@ def create_project(body: ProjectCreate, user: CurrentUser, accounts: Accounts) -
         repo.images_dir.mkdir(parents=True, exist_ok=True)
         if body.setup_type.is_video:
             repo.videos_dir.mkdir(parents=True, exist_ok=True)
-        imported = ingest(repo, body.upload_id, body.target_fps) if body.upload_id else None
+        imported = (
+            ingest(repo, body.upload_id, body.target_fps, up_axis=body.up_axis, jobs=jobs)
+            if body.upload_id
+            else None
+        )
     except Exception:
         repo.delete()
         shutil.rmtree(root, ignore_errors=True)
@@ -384,12 +430,14 @@ async def set_style(name: str, body: AnnotationStyle, user: CurrentUser, repo: P
 
 
 @router.post("/{name}/imports", response_model=ImportResult, summary="Import an upload")
-def import_upload(name: str, body: ImportRequest, user: CurrentUser, repo: Projects) -> ImportResult:
-    """Add an upload's images, videos and annotations to an existing project.
+def import_upload(
+    name: str, body: ImportRequest, user: CurrentUser, repo: Projects, jobs: Jobs
+) -> ImportResult:
+    """Add an upload's images, videos, 3D scenes and annotations to an existing project.
 
     Declared ``def`` for the same reason as project creation.
     """
-    return ingest(repo, body.upload_id, body.target_fps)
+    return ingest(repo, body.upload_id, body.target_fps, up_axis=body.up_axis, jobs=jobs)
 
 
 def build_export(repo: ProjectRepository, body: ExportRequest, directory: Path) -> Path:

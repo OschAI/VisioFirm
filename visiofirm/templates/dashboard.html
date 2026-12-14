@@ -1,18 +1,36 @@
 {% extends "base.html" %}
 {% from "_import_zone.html" import import_zone %}
+{% from "_class_picker.html" import class_picker %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <div class="dashboard">
+    {% set ws_name = ('Personal' if workspace.personal else workspace.name) if workspace else None %}
     <div class="header">
-        <h2>Projects</h2>
+        <div class="dash-title">
+            <h2 id="dash-title">{{ ws_name or 'All projects' }}</h2>
+            <p class="dash-sub" id="dash-sub">{{ projects|length }} project{{ '' if projects|length == 1 else 's' }}
+                {%- if workspace %} · you are {{ 'an' if role == 'owner' else 'a' }} {{ role }}{% else %} across {{ workspaces }} workspace{{ '' if workspaces == 1 else 's' }}{% endif %}</p>
+        </div>
         <nav class="vb-segmented dashboard-tabs" aria-label="Show">
             <a href="/dashboard/" class="{{ '' if archived else 'is-active' }}" {% if not archived %}aria-current="page"{% endif %}>Active</a>
             <a href="/dashboard/?archived=1" class="{{ 'is-active' if archived else '' }}" {% if archived %}aria-current="page"{% endif %}>Archived <span data-count>{{ archived_count }}</span></a>
         </nav>
-        <button type="button" class="vf-btn vf-btn--primary" id="new-project-btn">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i> New project
-        </button>
+        <a class="vf-btn vf-btn--primary" id="new-project-btn" href="/projects/new">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> New project{% if workspace and not workspace.personal %} in {{ workspace.name }}{% endif %}
+        </a>
     </div>
+    {% if workspace and not workspace.personal %}
+    <div class="ws-banner" id="ws-banner">
+        <span data-emblem="{{ workspace.slug }}" data-logo="{{ logos[workspace.slug] or '' }}"></span>
+        <span>Projects here are shared with <b>{{ members|length }} member{{ '' if members|length == 1 else 's' }}</b> of {{ workspace.name }}. New projects go here by default.</span>
+        <span class="ws-banner__members" aria-label="Members">
+            {% for member in members[:5] %}<span title="{{ member.username }}">{{ member.username[:2]|upper }}</span>{% endfor %}
+        </span>
+        {% if role == 'owner' %}
+        <a class="vf-btn vf-btn--sm" id="ws-invite" href="/settings/organisations#{{ workspace.slug }}-invite"><i class="fa-regular fa-envelope" aria-hidden="true"></i> Invite</a>
+        {% endif %}
+    </div>
+    {% endif %}
     <div class="projects-grid">
         {% for project in projects %}
             <div class="project-card" data-project="{{ project.name }}">
@@ -21,6 +39,9 @@
                         {% if project.videos %}
                             <video src="{{ project.videos[0] }}" autoplay loop muted playsinline></video>
                         {% endif %}
+                    {% elif project.setup_type == '3D Scene' and not project.images %}
+                        {# Shown until the first scene's conversion has drawn its thumbnail. #}
+                        <video src="/static/img/scene3d_logo.mp4" autoplay loop muted playsinline aria-hidden="true"></video>
                     {% else %}
                         {% for img in project.images %}
                             <img src="{{ img }}" alt="">
@@ -29,7 +50,7 @@
                 </div>
                 <div class="project-info">
                     <span class="project-name" title="{{ project.title or project.name }}">{{ project.title or project.name }}</span>
-                    {% if project.org %}<span class="project-org" title="Shared workspace">{{ project.org }}</span>{% endif %}
+                    {% if not workspace %}<span class="project-org" title="Workspace"><span data-emblem="{{ user.username if project.org.personal else project.org.slug }}" {% if project.org.personal %}data-personal{% endif %} data-logo="{{ logos[project.org.slug] or '' }}"></span><span>{{ 'Personal' if project.org.personal else project.org.name }}</span></span>{% endif %}
                     {% if project.archived %}<span class="project-archived" title="Read-only until unarchived">Archived</span>{% endif %}
                     <a class="project-settings" href="/projects/{{ project.name }}/settings" title="Project settings" aria-label="Settings of {{ project.title or project.name }}"><i class="fa-solid fa-gear" aria-hidden="true"></i></a>
                     <button type="button" class="menu-btn" aria-label="Project actions" aria-haspopup="menu">&#8942;</button>
@@ -37,7 +58,7 @@
                         <button type="button" role="menuitem" data-action="overview">Overview</button>
                         {% if project.can_write and not project.archived %}
                         <button type="button" role="menuitem" data-action="import"
-                                data-media="{{ 'videos' if 'Video' in project.setup_type else 'images' }}">Import data</button>
+                                data-media="{{ 'videos' if 'Video' in project.setup_type else 'scenes' if project.setup_type == '3D Scene' else 'images' }}">Import data</button>
                         <button type="button" role="menuitem" data-action="classes">Add classes</button>
                         {% endif %}
                         <a role="menuitem" href="/projects/{{ project.name }}/settings">Settings</a>
@@ -65,113 +86,6 @@
                 {% endif %}
             </div>
         {% endfor %}
-    </div>
-</div>
-
-<div class="modal" id="create-modal">
-    <div class="modal-content">
-        <button type="button" class="close-btn" aria-label="Close">&times;</button>
-        <h2 class="modal-title">New project</h2>
-        <form id="project-form" class="vf-modal-form" novalidate>
-            <div class="tab-headers" role="tablist">
-                <button type="button" class="tab-btn active" data-step="details">1. Details</button>
-                <button type="button" class="tab-btn" data-step="type">2. Annotation type</button>
-                <button type="button" class="tab-btn" data-step="data">3. Data</button>
-                <button type="button" class="tab-btn" data-step="review">4. Review</button>
-            </div>
-            <div class="tab-content active" data-panel="details">
-                <div class="form-group">
-                    <label for="project-name">Project name <span class="req">*</span></label>
-                    <input type="text" id="project-name" required maxlength="120">
-                </div>
-                <div class="form-group" id="project-org-group" hidden>
-                    <label for="project-org">Workspace</label>
-                    <span class="vf-hint">Your own workspace is private; a shared one is visible to its members.</span>
-                    <select id="project-org"></select>
-                </div>
-                <div class="form-group">
-                    <label for="description">Description</label>
-                    <textarea id="description" placeholder="Optional: what is in this dataset?"></textarea>
-                </div>
-                <div class="form-group">
-                    <label for="class-names">Classes <span class="req">*</span></label>
-                    <span class="vf-hint">Separate with commas. The order sets their numbering in a YOLO export.</span>
-                    <input type="text" id="class-names" placeholder="car, truck, person" autocomplete="off">
-                    <div class="class-suggestions" id="class-picker">
-                        <div class="class-suggestions__head">
-                            <span class="class-suggestions__title">COCO classes</span>
-                            <input type="search" class="class-search" placeholder="Filter&hellip;" aria-label="Filter COCO classes">
-                            <button type="button" class="vf-btn vf-btn--sm" data-select-all>Select all</button>
-                            <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" data-clear>Clear</button>
-                        </div>
-                        <div class="class-tags"></div>
-                    </div>
-                </div>
-            </div>
-            <div class="tab-content" data-panel="type">
-                <span class="vf-hint">Decides what you can draw and which formats you can export. It cannot be changed later.</span>
-                <div class="setup-choice">
-                    <button type="button" class="setup-btn" data-type="Bounding Box">
-                        <video src="/static/img/bb_logo.mp4" class="setup-gif" aria-hidden="true"
-                             autoplay loop muted playsinline></video>
-                        <span class="setup-btn__title">Bounding box</span>
-                        <span class="setup-btn__blurb">Axis-aligned rectangles.</span>
-                    </button>
-                    <button type="button" class="setup-btn" data-type="Oriented Bounding Box">
-                        <video src="/static/img/obb_logo.mp4" class="setup-gif" aria-hidden="true"
-                             autoplay loop muted playsinline></video>
-                        <span class="setup-btn__title">Oriented box</span>
-                        <span class="setup-btn__blurb">Rectangles with a rotation.</span>
-                    </button>
-                    <button type="button" class="setup-btn" data-type="Segmentation">
-                        <video src="/static/img/seg_logo.mp4" class="setup-gif" aria-hidden="true"
-                             autoplay loop muted playsinline></video>
-                        <span class="setup-btn__title">Segmentation</span>
-                        <span class="setup-btn__blurb">Polygon outlines.</span>
-                    </button>
-                    <button type="button" class="setup-btn" data-type="Classification">
-                       <video src="/static/img/classif_logo.mp4" class="setup-gif" aria-hidden="true"
-                             autoplay loop muted playsinline></video>
-                        <span class="setup-btn__title">Classification</span>
-                        <span class="setup-btn__blurb">One label per image.</span>
-                    </button>
-                    <button type="button" class="setup-btn" data-type="3D Bounding Box">
-                        <video src="/static/img/box3d_logo.mp4" class="setup-gif" aria-hidden="true"
-                             autoplay loop muted playsinline></video>
-                        <span class="setup-btn__title">3D bounding box</span>
-                        <span class="setup-btn__blurb">Metric boxes from estimated depth.</span>
-                    </button>
-                    <button type="button" class="setup-btn" data-type="Video Detection">
-                       <video src="/static/img/video_det_logo.mp4" class="setup-gif" aria-hidden="true"
-                             autoplay loop muted playsinline></video>
-                        <span class="setup-btn__title">Video detection</span>
-                        <span class="setup-btn__blurb">Boxes across frames, with tracking.</span>
-                    </button>
-                    <button type="button" class="setup-btn" data-type="Video Segmentation">
-                       <video src="/static/img/video_seg_logo.mp4" class="setup-gif" aria-hidden="true"
-                             autoplay loop muted playsinline></video>
-                        <span class="setup-btn__title">Video segmentation</span>
-                        <span class="setup-btn__blurb">Polygons across frames.</span>
-                    </button>
-                </div>
-            </div>
-            <div class="tab-content" data-panel="data">
-                {{ import_zone('create-zone') }}
-                <div class="form-group fps-option" id="fps-option" hidden>
-                    <label for="target-fps">Frames to annotate per second: <output id="fps-value">5</output></label>
-                    <input type="range" id="target-fps" min="1" max="30" value="5">
-                </div>
-            </div>
-            <div class="tab-content" data-panel="review">
-                <dl class="vf-review" id="review"></dl>
-                <div id="annotation-summary"></div>
-            </div>
-            <div class="vf-modal-actions">
-                <button type="button" class="vf-btn" data-back hidden>Back</button>
-                <button type="button" class="vf-btn vf-btn--primary" data-next>Next</button>
-                <button type="submit" class="vf-btn vf-btn--primary" data-create hidden>Create project</button>
-            </div>
-        </form>
     </div>
 </div>
 
@@ -213,15 +127,7 @@
                     <label for="new-class-names">New classes</label>
                     <span class="vf-hint" id="existing-classes"></span>
                     <input type="text" id="new-class-names" placeholder="drone, bicycle, helmet" autocomplete="off">
-                    <div class="class-suggestions" id="new-class-picker">
-                        <div class="class-suggestions__head">
-                            <span class="class-suggestions__title">COCO classes</span>
-                            <input type="search" class="class-search" placeholder="Filter&hellip;" aria-label="Filter COCO classes">
-                            <button type="button" class="vf-btn vf-btn--sm" data-select-all>Select all</button>
-                            <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" data-clear>Clear</button>
-                        </div>
-                        <div class="class-tags"></div>
-                    </div>
+                    {{ class_picker('new-class-picker') }}
                 </div>
             </div>
             <div class="vf-modal-actions">

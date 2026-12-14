@@ -1,4 +1,4 @@
-import { isTypingTarget, queryAll, requireId } from './dom.js';
+import { isTypingTarget, plural, queryAll, requireId } from './dom.js';
 import { bindLabelSearch, filterLabels } from './labelSearch.js';
 import {
     classColors,
@@ -23,6 +23,7 @@ import {
 import { switchToAnnotationView, switchToGridView } from './viewManagement.js';
 import { clearSelection, imageCounts, initImageBrowser, reloadImages, selectedImageUrls } from './imageBrowser.js';
 import { initToolControls } from './toolControls.js';
+import { initMaskEditor } from './maskEditor.js';
 import { initAnnotationInteraction } from './annotationInteraction.js';
 import { initKeyboardShortcuts } from './keyboardShortcuts.js';
 import { initShortcutsHelp } from './shortcutsHelp.js';
@@ -226,6 +227,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (setupType !== 'Classification') {
         initToolControls();
     }
+    if (setupType === 'Semantic Segmentation') initMaskEditor();
     initAnnotationInteraction();
     initKeyboardShortcuts();
     initShortcutsHelp();
@@ -362,6 +364,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const importer = createImporter(requireId('import-images-zone'), (ready) => {
         importSubmitBtn.disabled = !ready;
     });
+    const scenes = setupType === '3D Scene';
+    if (scenes) importer.setMedia('scenes');
+    const noun = scenes ? 'scene' : 'image';
     // Set once the server has imported and there is a summary left to read.
     let imported = false;
     const openImport = () => {
@@ -397,10 +402,10 @@ document.addEventListener('DOMContentLoaded', function() {
             await reloadImages();
             if (!result.rejected.length) {
                 importModalElement.style.display = 'none';
-                showBanner(`Imported ${result.new_images.toLocaleString()} images`, true);
+                showBanner(`Imported ${plural(result.new_images, noun)}`, true);
                 return;
             }
-            importer.showResult(result.new_images, 'image', result.rejected);
+            importer.showResult(result.new_images, noun, result.rejected);
             imported = true;
             importSubmitBtn.textContent = 'Done';
         } catch (error) {
@@ -427,6 +432,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let selectedFormat: string | null = null;
     exportBtn.addEventListener('click', () => {
         exportModal.style.display = 'flex';
+        // The format clips load only now, not with every page that has the dialog.
+        queryAll<HTMLVideoElement>('video', exportModal).forEach((clip) => void clip.play().catch(() => {}));
         selectedFormat = null;
         (confirmExportBtn as HTMLInputElement).disabled = true;
         (nextExportBtn as HTMLInputElement).disabled = true;

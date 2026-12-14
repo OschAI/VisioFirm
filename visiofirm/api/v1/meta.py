@@ -13,7 +13,7 @@ from visiofirm import preferences
 from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs
 from visiofirm.errors import NotFound, VisioFirmError
 from visiofirm.inference import describe as describe_segmenters
-from visiofirm.inference.registry import DETECTORS
+from visiofirm.inference.registry import DETECTORS, SEMANTIC_MODELS
 from visiofirm.models.user import User, generate_api_key
 from visiofirm.schemas import (
     Account,
@@ -84,6 +84,7 @@ async def models(user: CurrentUser) -> ModelCatalog:
     imports, rather than failing only once a job is submitted."""
     description, _ = _device_description()
     transformers_ok = importlib.util.find_spec("transformers") is not None
+    hub = {"detect": list(DETECTORS), "semantic": list(SEMANTIC_MODELS)} if transformers_ok else {}
     return ModelCatalog(
         segmenters=[
             BackendInfo(
@@ -94,11 +95,11 @@ async def models(user: CurrentUser) -> ModelCatalog:
             )
             for spec in describe_segmenters()
         ],
-        # RT-DETRv2 needs only transformers; the rest are Ultralytics weights,
-        # listed when that extra is installed.
+        # RT-DETRv2 and the Hub's semantic models need only transformers; the
+        # rest are Ultralytics weights, listed when that extra is installed.
         detectors={
-            task: [*(DETECTORS if task == "detect" and transformers_ok else ()), *catalogue(task)]
-            for task in ("detect", "segment", "obb", "classify")
+            task: [*hub.get(task, []), *catalogue(task)]
+            for task in ("detect", "segment", "obb", "classify", "semantic")
         },
         # Grounding DINO is addressed by size, the rest by weight name.
         open_vocabulary=["tiny", "base", *catalogue("open_vocabulary")],

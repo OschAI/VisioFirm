@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import collections
 import logging
+import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -22,8 +24,14 @@ from visiofirm.domain import Annotation, AnnotationKind, BBox, Polygon, SetupTyp
 from visiofirm.errors import InferenceFailed, ValidationFailed
 from visiofirm.inference.registry import DETECTORS
 from visiofirm.schemas import PreannotateRequest
+from visiofirm.services import semantic
+from visiofirm.services.detect import Prompting, prompting
 from visiofirm.services.jobs import JobHandle
+from visiofirm.services.scenes import require_photographs
 from visiofirm.storage import local_path
+
+if TYPE_CHECKING:  # imports torch
+    from visiofirm.inference.semantic import ClassMap, SemanticModel
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +46,9 @@ PROCESSOR_MODE = {
     # Masks, not boxes: each detection's mask is lifted into a 3D box from the
     # image's depth map (see _to_box3d), as the one-click tool does.
     SetupType.BOUNDING_BOX_3D: "Segmentation",
+    # Each detection's mask is painted into the label map; a semantic model
+    # answers with the label map itself (see _semantic_model).
+    SetupType.SEMANTIC_SEGMENTATION: "Segmentation",
 }
 
 
@@ -91,6 +102,8 @@ def to_annotations(results: dict, setup_type: SetupType) -> list[Annotation]:
     boxes = results.get("boxes", [])
     rotations = results.get("rotations") or []
     masks = results.get("masks")
+    if setup_type.is_semantic:
+        return semantic.from_instances(list(masks) if masks is not None else [], labels, scores)
     want_polygons = setup_type.kind is AnnotationKind.POLYGON
 
     annotations: list[Annotation] = []
@@ -155,6 +168,34 @@ def _to_box3d(repo: ProjectRepository, path: str, results: dict, *, device: str)
     return found
 
 
+def _semantic_model(request: PreannotateRequest, setup_type: SetupType) -> SemanticModel | None:
+    """The semantic model a semantic project's run uses, if it names one.
+
+    Anything else -- an open-vocabulary detector, an instance-segmentation
+    weight -- runs as on an instance project, its masks painted into the map.
+    """
+    if not setup_type.is_semantic:
+        return None
+    from visiofirm.inference.semantic import load
+
+    return load(request.model, device=request.device)
+
+
+def from_class_map(found: ClassMap, plan: Prompting) -> list[Annotation]:
+    """A semantic model's classes, named as the project names them.
+
+    A model class matches a class (or its ``prompt_map`` phrase) of the same
+    name; ADE20K names several classes at once ("person;individual"), and any
+    of them will do.
+    """
+
+    def project_label(name: str) -> str | None:
+        aliases = (alias.strip().lower() for alias in re.split(r"[;,]", name))
+        return next((plan.to_class[a] for a in aliases if a in plan.to_class), None)
+
+    return semantic.from_class_map(found.classes, found.names, found.scores, project_label)
+
+
 def pending_images(repo: ProjectRepository) -> list[tuple[int, str]]:
     """Images with neither human annotations nor predictions yet.
 
@@ -190,10 +231,10 @@ def run_preannotation(
     their earlier predictions replaced -- and ``request.classes`` /
     ``request.prompt_map`` choose what is asked for and how.
     """
-    from visiofirm.services.detect import prompting
     from visiofirm.utils.VFPreAnnotator import ImageProcessor
 
     setup_type = repo.setup_type
+    require_photographs(repo)
     classes = repo.classes()
     if not classes:
         raise ValidationFailed("Project has no classes to detect", project=repo.info().name)
@@ -203,15 +244,20 @@ def run_preannotation(
     if not targets:
         return {"processed": 0, "skipped": 0, "predictions": 0, "by_class": {}}
 
-    processor = ImageProcessor(
-        device=request.device,
-        box_threshold=request.box_threshold,
-        segmenter=request.segmenter,
-        **processor_kwargs(request, setup_type),
+    model = _semantic_model(request, setup_type)
+    processor = (
+        None
+        if model is not None
+        else ImageProcessor(
+            device=request.device,
+            box_threshold=request.box_threshold,
+            segmenter=request.segmenter,
+            **processor_kwargs(request, setup_type),
+        )
     )
     classes_str = plan.caption
     mode = PROCESSOR_MODE[setup_type]
-    origin = f"model:{processor_kwargs(request, setup_type)['model_type']}"
+    origin = f"model:{request.model if model else processor_kwargs(request, setup_type)['model_type']}"
 
     processed = skipped = stored = 0
     # Per class, so a caller (an agent, say) can report the run without
@@ -223,17 +269,20 @@ def run_preannotation(
             try:
                 with Image.open(local_path(path)) as handle_image:
                     image = handle_image.convert("RGB")
-                results = processor.process_image(
-                    image=image,
-                    classes_str=classes_str,
-                    mode=mode,
-                    box_threshold=request.box_threshold,
-                )
-                results["labels"] = [plan.label_of(str(label)) for label in results.get("labels", [])]
-                if setup_type.is_3d:
-                    found = _to_box3d(repo, path, results, device=request.device)
+                if model is not None:
+                    found = from_class_map(model.predict(image), plan)
                 else:
-                    found = to_annotations(results, setup_type)
+                    results = processor.process_image(
+                        image=image,
+                        classes_str=classes_str,
+                        mode=mode,
+                        box_threshold=request.box_threshold,
+                    )
+                    results["labels"] = [plan.label_of(str(label)) for label in results.get("labels", [])]
+                    if setup_type.is_3d:
+                        found = _to_box3d(repo, path, results, device=request.device)
+                    else:
+                        found = to_annotations(results, setup_type)
                 if request.images:
                     repo.discard_predictions(image_ids=[image_id])
                 stored += repo.add_predictions(image_id, found, origin=origin)
@@ -244,7 +293,7 @@ def run_preannotation(
                 skipped += 1
             handle.progress(index / len(targets) * 100, f"{index}/{len(targets)} images")
     finally:
-        processor.policy.release()
+        (model or processor).policy.release()
 
     return {
         "processed": processed,

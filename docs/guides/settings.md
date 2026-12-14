@@ -11,7 +11,7 @@ Two kinds of setting, kept apart on purpose:
 
 The menu behind the <i class="fa-solid fa-bars"></i> button at the top left
 leads to both: your recent projects and organisations, Settings, Account,
-Security, Assistant & MCP, Administration (for install administrators), the
+Security, Assistant & MCP, Admin console (for install administrators), the
 docs, the API reference, and *Sign out*. A gear on every project card, and in
 both editors, opens that project's settings.
 
@@ -21,10 +21,12 @@ both editors, opens that project's settings.
 |---|---|
 | Annotation display | The display preferences below, with a live preview |
 | Account | Name, email, company (the old `/auth/profile` address lands here) |
-| Organisations | Your workspaces, their members and roles; create a shared one |
+| Organisations | Your workspaces, their members and roles; create a shared one, invite people, set its logo |
 | Security | Password, passkeys, two-step sign-in, sessions, access tokens, API key |
 | Assistant & MCP | Chat endpoints and MCP access for external agents |
-| Administration | Install administrators only: the agents switch, who administers, the version and account count |
+
+The workspace the dashboard shows is a setting too (`workspace` in your
+preferences), chosen from the switcher in the top bar rather than this page.
 
 ### Display preferences
 
@@ -134,3 +136,45 @@ The agent tools are `get_preferences`, `set_preferences`,
 they only say what would happen, and the chat panel asks you before running
 them. Passwords, passkeys, two-step sign-in, sessions and tokens have no agent
 tool and need a signed-in browser.
+
+## The admin console
+
+Install administrators open it from the menu, or at `/admin`. Anyone else gets
+a page saying it is for administrators, and the API answers them
+`403 admin_required`.
+
+| Section | What is there |
+|---|---|
+| Overview | Accounts, active accounts, organisations, projects, annotations, storage; work per day; what needs attention; storage by organisation; projects by type; what is running; recent audited actions. Each panel links to its section. |
+| Usage | Work per day over 7 to 365 days, for the install or one organisation, and per organisation |
+| Users | Every account: organisations, two-step sign-in, last seen, projects, state. Disable or enable, reset two-step sign-in, make or remove an administrator, sign out everywhere. |
+| Organisations | Owners, members, projects and disk use of each; personal workspaces together |
+| Projects | Every project's workspace, type, item count, disk use and creator: names and sizes, not data |
+| Access & sign-up | The sign-up policy, the administrators, and admin tokens |
+| Agents & MCP | The install's agents switch, *Agents may use admin tokens*, and the MCP clients holding a token |
+| System & storage | Version, database, disk split, model weights on disk, the click model, background jobs, disk use per project |
+| Audit log | Invitations, members, sign-ups, account actions, administrators, tokens, policy, projects moved or deleted, with the channel each came through |
+
+**Work per day** counts two things, both recorded as they happen: images and
+video frames a person marked finished (on the day of their last review), and
+model or agent predictions accepted in bulk or by an agent. A prediction a
+person keeps by saving the frame counts as that person's work, since saving is
+what reviewing it means.
+
+**Sign-up policy.** *Open*: anyone who reaches the server may register.
+*Invite only*: only through an invitation link. *Closed*: nobody registers,
+not even with an invitation link (existing accounts can still accept one);
+accounts come from `visiofirm users create` or single sign-on. The first
+account on a new install can always register. *Require two-step sign-in*
+sends every browser without an authenticator to **Settings > Security**, and
+until it is set up the API refuses that account's other requests with
+`403 two_factor_required`, whether they come from the browser, an API key or
+an access token (made before the rule or not), so scripts, the SDK and MCP
+agents stop with that message too. Service accounts are exempt: nobody can
+set it up for them.
+
+**Admin tokens** have the `admin` scope and are made here, by an
+administrator, from a browser. One works for the console's API only while its
+owner is still an administrator. An MCP agent, or the assistant, may use the
+console's tools only while *Agents may use admin tokens* is on; it is off by
+default.

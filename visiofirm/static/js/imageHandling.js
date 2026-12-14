@@ -3,7 +3,7 @@ import { readConfig } from './dom.js';
 import { preferences } from './preferences.js';
 import { currentImageKey, mode, currentImage, annotations, annotationCache, undoStack, viewport, canvas, ctx, setupType, isAnnotationVisible, setSelectedLabel, setCurrentImageKey, setCurrentImage, setAnnotations, setAnnotationCache, setUndoStack, setSelectedAnnotation, setCurrentImageIndex, updateTagHighlights, projectName, } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
-import { saveBox3DEdits } from './viewModes.js';
+import { saveBox3DEdits, showScene } from './viewModes.js';
 import { updateClassTags } from './main.js';
 import { updateAnnotationSummary } from './predictionFilter.js';
 import { setImageStatus } from './imageBrowser.js';
@@ -30,7 +30,6 @@ function autosave(imageKey) {
  * for when something else (the assistant) changed it on the server.
  */
 export async function selectImage(url, index, { fresh = false } = {}) {
-    const img = new Image();
     const imageKey = url;
     const filename = decodeURIComponent(url.split('/').pop());
     // Moving on ends any 3D box edit: save it while the current image is
@@ -50,14 +49,18 @@ export async function selectImage(url, index, { fresh = false } = {}) {
             [currentImageKey]: [...annotations]
         });
     }
-    img.onload = async () => {
+    // A 3D scene has no picture to load first: its points stream into the
+    // viewer once its boxes are in.
+    const scene = setupType === '3D Scene';
+    const show = async (img) => {
         setCurrentImageKey(imageKey);
-        if (mode === 'magic') {
+        if (mode === 'magic' && !scene) {
             // The one-click tool is in hand: have the server encode this image.
             void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
         }
         setCurrentImageIndex(index);
-        setCurrentImage(img);
+        if (img)
+            setCurrentImage(img);
         if (setupType === '3D Bounding Box') {
             // The camera is per image, and the 2D canvas needs it to project
             // this image's 3D boxes. Not awaited: the boxes appear as soon as
@@ -94,8 +97,10 @@ export async function selectImage(url, index, { fresh = false } = {}) {
         }
         else {
             setAnnotations(allAnnotations);
-            // Select the first annotation to show handles
-            const firstVisibleAnnotation = allAnnotations.find(isAnnotationVisible) || null;
+            // Select the first annotation to show handles; a scene's are
+            // selected in its viewer, and a label map has none.
+            const firstVisibleAnnotation = scene || setupType === 'Semantic Segmentation'
+                ? null : allAnnotations.find(isAnnotationVisible) || null;
             setSelectedAnnotation(firstVisibleAnnotation);
             updateTagHighlights();
         }
@@ -120,7 +125,8 @@ export async function selectImage(url, index, { fresh = false } = {}) {
             }
             else {
                 setAnnotations(updatedCachedAnnotations);
-                const firstVisibleCachedAnnotation = updatedCachedAnnotations.find(isAnnotationVisible) || null;
+                const firstVisibleCachedAnnotation = scene ? null
+                    : updatedCachedAnnotations.find(isAnnotationVisible) || null;
                 setSelectedAnnotation(firstVisibleCachedAnnotation);
             }
         }
@@ -133,11 +139,21 @@ export async function selectImage(url, index, { fresh = false } = {}) {
         setImageStatus(filename, isAnnotated, loadedPreannotations.length > 0 && !isAnnotated);
         const imageInfoText = document.querySelector('.image-info-text');
         if (imageInfoText) {
-            imageInfoText.textContent = `${filename} \u00b7 ${currentImage.width}\u00d7${currentImage.height}`;
+            imageInfoText.textContent = img
+                ? `${filename} \u00b7 ${img.width}\u00d7${img.height}` : filename;
         }
         updateAnnotationSummary();
-        drawImage();
+        if (scene)
+            void showScene(filename);
+        else
+            drawImage();
     };
+    if (scene) {
+        await show(null);
+        return;
+    }
+    const img = new Image();
+    img.onload = () => void show(img);
     img.src = imageKey;
 }
 export function resizeCanvas() {

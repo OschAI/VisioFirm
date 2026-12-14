@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import argparse
 
-from visiofirm import sessions, twofactor
+from visiofirm import audit, events, sessions, twofactor
+from visiofirm.actor import acting_as
 from visiofirm.cli import console
 from visiofirm.db.accounts import Account, AccountStore, Role, UserUpdate, get_account_store
 from visiofirm.errors import VisioFirmError
@@ -19,6 +20,13 @@ from visiofirm.models.user import init_db
 def _store() -> AccountStore:
     init_db()
     return get_account_store()
+
+
+def _audited(action: str, target: str, *, org_id: int | None = None, **details: object) -> None:
+    """Record an operator's change in the audit trail, as done from the command line."""
+    audit.install()
+    with acting_as(channel="cli"):
+        events.emit(action, org_id=org_id, target=target, **details)
 
 
 def _find(identifier: str) -> Account | None:
@@ -108,6 +116,7 @@ def sign_out(args: argparse.Namespace) -> int:
     if user is None:
         return 1
     console.success(f"Signed '{user.username}' out of {sessions.revoke_all(user.id)} sessions.")
+    _audited("user.sign_out_everywhere", user.username)
     return 0
 
 
@@ -119,6 +128,7 @@ def reset_two_factor(args: argparse.Namespace) -> int:
         console.info(f"'{user.username}' does not use two-step sign-in.")
         return 0
     twofactor.disable(user.id)
+    _audited("user.reset_two_factor", user.username)
     console.success(f"Two-step sign-in is off for '{user.username}'; their recovery codes are void.")
     console.hint(
         "They sign in with their password and can set up a new authenticator under Settings > Security."
@@ -160,5 +170,6 @@ def invite(args: argparse.Namespace) -> int:
     except VisioFirmError as exc:
         console.error(exc.detail)
         return 1
+    _audited("member.added", user.username, org_id=org.org_id, role=args.role)
     console.success(f"'{user.username}' is now {args.role} of '{org.name}'.")
     return 0

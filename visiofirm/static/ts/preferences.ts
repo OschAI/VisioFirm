@@ -27,6 +27,8 @@ export interface Preferences {
     confirm_delete: boolean;
     browser_layout: 'grid' | 'list';
     thumbnail_size: 'small' | 'medium' | 'large';
+    /** The workspace the dashboard shows and new projects go to; null for all. */
+    workspace: string | null;
 }
 
 type KeysOf<V> = { [K in keyof Preferences]: Preferences[K] extends V ? K : never }[keyof Preferences];
@@ -56,7 +58,7 @@ function previewPreferences(changes: Partial<Preferences>): void {
     apply({ ...preferences, ...changes });
 }
 
-async function savePreferences(changes: Partial<Preferences>): Promise<void> {
+export async function savePreferences(changes: Partial<Preferences>): Promise<void> {
     const saved = await call<Preferences>('PATCH', '/me/preferences', changes);
     apply(saved);
     channel.postMessage(saved);

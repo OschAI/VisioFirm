@@ -161,7 +161,14 @@ def test_personal_workspace_exists_for_every_account(api):
     client, keys = api
     orgs = client.get("orgs", headers=_client(keys["carol"])).json()
     assert [o for o in orgs if o["personal"]] == [
-        {"slug": "carol", "name": "carol's workspace", "personal": True, "role": "owner"}
+        {
+            "slug": "carol",
+            "name": "carol's workspace",
+            "personal": True,
+            "role": "owner",
+            "members": 1,
+            "logo_url": None,
+        }
     ]
 
 

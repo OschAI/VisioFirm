@@ -142,6 +142,8 @@ visiofirm workspaces invite lab-team bob --role editor
 `invite WORKSPACE USER [--role owner|editor|viewer]` adds an account to a
 workspace (default role `editor`), or changes its role. `WORKSPACE` is the
 slug `list` shows. Roles are described in [Concepts](concepts.md#workspaces).
+To invite someone without an account, make an invitation link under
+**Settings > Organisations** or with the SDK's `invite`.
 
 ## `visiofirm projects`
 
@@ -300,6 +302,20 @@ visiofirm prefs reset
 Your [display preferences](guides/settings.md#display-preferences), the same
 ones as **Settings > Annotation display**. A value is read as JSON when it
 parses (`0.6`, `true`) and as text otherwise (`dashed`).
+
+### `visiofirm admin`
+
+```bash
+visiofirm admin overview --days 7        # the console's numbers, as JSON
+visiofirm admin users
+visiofirm admin audit --channel mcp --limit 20
+visiofirm admin signup invite --require-two-factor
+```
+
+The [admin console](guides/settings.md#the-admin-console)'s reads: `overview`,
+`users`, `orgs`, `projects`, `storage` and `audit` (tables, or `--json`), and
+`signup open|invite|closed` to set the sign-up policy. For install
+administrators: anyone else gets the API's reason and exit status 1.
 
 ### `visiofirm balance`
 

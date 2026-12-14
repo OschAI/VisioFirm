@@ -10,6 +10,9 @@ survey-grade**: it gets the layout of a scene right and the absolute scale
 approximately right. It is good enough to bootstrap a 3D dataset and far
 faster than drawing boxes from scratch; it is not a replacement for lidar.
 
+For lidar, RGB-D scans and meshes you already have, use a
+[3D Scene](three-d-scenes.md) project instead.
+
 ## Creating one
 
 Pick **3D Bounding Box** as the setup type. Classes work as they always do.
@@ -36,13 +39,22 @@ takes its depth maps with it.
 
 | Action | How |
 |---|---|
-| Orbit | <kbd>Ctrl</kbd>+drag |
-| Pan | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+drag |
-| Zoom | scroll, or middle-drag |
-| Place a box | <kbd>Shift</kbd>-click a point on the cloud |
-| Select a box | <kbd>Shift</kbd>-click it |
-| Adjust it | the numeric panel, top right |
-| Delete it | **Delete box** in the panel |
+| Orbit | drag |
+| Pan | right-drag |
+| Zoom | scroll, middle-drag, or the zoom buttons |
+| Place a box | with the 3D box tool, click a point on the cloud, even over another box |
+| Select a box | with the select tool, click it, left or right; a click on empty space selects nothing |
+| Adjust it | the top, side and front views, the numeric panel, <kbd>Ctrl</kbd>+arrows, <kbd>Z</kbd> / <kbd>X</kbd> |
+
+The mouse in the 3D view only ever moves the camera: a drag that starts on a
+box turns the view, never the box.
+
+The view stands on the floor the photograph shows: the camera orbits about
+the floor's normal, the grid lies on it, and the corner shows the camera's
+own X, Y and Z. With no clear floor in the picture, the camera's own down is
+taken. Only the view is turned; the cloud and the boxes stay in the camera
+frame below.
+| Delete, duplicate, undo | <kbd>Delete</kbd>, <kbd>Ctrl</kbd>+<kbd>D</kbd>, <kbd>Ctrl</kbd>+<kbd>Z</kbd>, or the tool rail |
 
 A new box is placed at the point you clicked, with a default 4.0 × 1.8 ×
 1.5 m extent, and then adjusted by typing. That is deliberate: depth from a
@@ -96,8 +108,8 @@ Three ways, and they produce the same thing:
   box tool. The depth behind those pixels decides how far away the object is,
   and how big it has to be to subtend that rectangle. Its depth and heading
   are a guess, so this suits objects the one-click tool cannot outline.
-* **In the point cloud.** Open the 3D view and shift-click where the object
-  stands.
+* **In the point cloud.** Open the 3D view and, with the 3D box tool, click
+  where the object stands.
 
 Drawn on the photograph, by one click or a rectangle, a box is held to the object: its
 outline may stand off the object's own outline by about a quarter, and never
@@ -121,6 +133,12 @@ wrong about half the time. A face has one meaning.
 In the 3D view the mouse belongs to the boxes too: click one to select it,
 drag to move it. **Ctrl**-drag turns the camera, **Ctrl+Shift**-drag pans it,
 and the scroll wheel zooms. The right mouse button does nothing.
+
+While a box is selected in the 3D view, small **top, side and front** views
+show it square-on. Its face in each has an oriented box's handles: drag a
+corner or an edge to resize, the round handle to turn it about the axis that
+view looks along, the inside to move it. Each such drag is one undo step and
+is saved when you let go. A click on a view turns the main camera that way.
 
 **Yaw, pitch and roll** are all editable, in degrees. In the 3D view the
 panel has a row per axis: ±1° and ±15° buttons around a field you can type

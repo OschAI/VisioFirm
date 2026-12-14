@@ -1,4 +1,5 @@
 import { globals } from './video_globals.js';
+import { blockContextMenu } from './dom.js';
 import {
     toImageCoords,
     clampToImageBounds,
@@ -324,5 +325,5 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
         hooks.draw();
     }, { passive: false });
 
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    blockContextMenu(canvas.closest('.vv-stage'));
 }

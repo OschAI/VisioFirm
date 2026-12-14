@@ -254,6 +254,11 @@ def test_admin_account_commands(server, capsys):
     assert browser.get("/api/v1/me").status_code == 401  # signed out by the reset
     assert main(["users", "reset-2fa", "nobody"]) == 1
 
+    from visiofirm import audit
+
+    via = {(e.action, e.channel) for e in audit.entries(search="lostphone")}
+    assert {("user.reset_two_factor", "cli"), ("user.sign_out_everywhere", "cli")} <= via
+
 
 def test_sdk_downloads_an_export(server):
     """Binary replies come back as bytes: the export archive, not a JSON decode error."""

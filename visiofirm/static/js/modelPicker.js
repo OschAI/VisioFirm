@@ -22,6 +22,8 @@ function taskFor(setupType) {
             return 'obb';
         case 'Classification':
             return 'classify';
+        case 'Semantic Segmentation':
+            return 'semantic';
         default:
             return 'detect';
     }
@@ -31,6 +33,8 @@ const VARIANTS = {
     'text': 'text regions', // finds writing, as oriented boxes -- not text prompts
     'seg-pf': 'prompt-free', // YOLOE's built-in vocabulary
     'objv1-150': '',
+    'sem': '',
+    'sem-ade20k': '',
     'objv1-seg': 'seg',
     'oiv7': '',
     'spp': 'SPP',
@@ -44,6 +48,10 @@ export function label(weight) {
         return 'Grounding DINO Tiny';
     if (weight === 'base')
         return 'Grounding DINO Base';
+    if (weight === 'upernet-convnext-tiny')
+        return 'UperNet ConvNeXt-T';
+    if (weight === 'segformer-b0-ade')
+        return 'SegFormer-B0';
     const detr = weight.match(/^rtdetr-v2-r(\d+)$/);
     if (detr)
         return `RT-DETRv2 R${detr[1]}`;
@@ -71,6 +79,9 @@ function dataset(weight, task) {
         return 'DOTA aerial · 15 classes';
     if (task === 'classify')
         return 'ImageNet · 1000 classes';
+    if (task === 'semantic') {
+        return weight.endsWith('-sem.pt') ? 'Cityscapes streets · 19 classes' : 'ADE20K scenes · 150 classes';
+    }
     return 'COCO · 80 classes';
 }
 function family(weight) {
@@ -78,6 +89,10 @@ function family(weight) {
         return 'Grounding DINO';
     if (weight.startsWith('rtdetr'))
         return 'RT-DETRv2';
+    if (weight.startsWith('upernet'))
+        return 'UperNet';
+    if (weight.startsWith('segformer'))
+        return 'SegFormer';
     const match = weight.match(/^yolo(e-)?(v)?(\d+)/);
     if (!match)
         return 'Other';
@@ -136,6 +151,14 @@ export function describePretrained(weight, setupType) {
     if (weight.endsWith('-text.pt')) {
         return 'Finds regions of written text as rotated boxes, under the class name "text".';
     }
+    if (weight.startsWith('segformer')) {
+        return 'Labels every pixel with one of ADE20K\'s 150 classes; small and fast. NVIDIA\'s licence '
+            + 'allows non-commercial use only.';
+    }
+    if (task === 'semantic') {
+        return `Labels every pixel with one of ${dataset(weight, task).replace(' · ', '\'s ')}. Name your `
+            + 'classes as that dataset does ("road", "sky", "person") for them to be kept.';
+    }
     return `Trained on ${dataset(weight, task).replace(' · ', ' (')}). Name your classes as that dataset does `
         + '("person", "car") for them to be found.';
 }
@@ -146,6 +169,8 @@ export function pretrainedTitle(setupType) {
         return 'Pretrained (DOTA)';
     if (task === 'classify')
         return 'Pretrained (ImageNet)';
+    if (task === 'semantic')
+        return 'Pretrained (scenes)';
     return 'Pretrained (COCO)';
 }
 /** The families a source card advertises: only what this install can run. */
@@ -185,7 +210,8 @@ export async function populateModelMenus(setupType) {
             fill(pretrained, groups);
             pretrained.value = weights.includes(previous)
                 ? previous : preferred(weights.filter((w) => dataset(w, task).startsWith('COCO')
-                || task === 'obb' || task === 'classify'), /^yolo26s/);
+                || task === 'obb' || task === 'classify'
+                || task === 'semantic'), /^(yolo26s|upernet)/);
         }
         if (open) {
             const previous = open.value;

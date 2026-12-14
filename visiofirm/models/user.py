@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from visiofirm.db.accounts import Account, UserUpdate, get_account_store
+from visiofirm.errors import AuthenticationFailed
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +49,13 @@ class User:
     @property
     def avatar(self) -> str:
         return f"{self.first_name[0]}.{self.last_name[0]}" if self.first_name and self.last_name else ""
+
+
+def signed_in(account: Account) -> User:
+    """The account as the caller of a request, refused when an administrator disabled it."""
+    if account.disabled:
+        raise AuthenticationFailed("This account is disabled; ask an administrator")
+    return User.of(account)
 
 
 def init_db() -> None:

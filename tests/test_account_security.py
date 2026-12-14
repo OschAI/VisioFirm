@@ -37,7 +37,10 @@ def app():
     from visiofirm.models.user import init_db
 
     init_db()
-    return visiofirm.create_app()
+    app = visiofirm.create_app()
+    # Started, as a served app is: project creation hands scene files to its jobs.
+    with TestClient(app):
+        yield app
 
 
 def _account(username: str) -> int:

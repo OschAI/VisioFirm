@@ -71,6 +71,14 @@ export function setSelectedAnnotation(value) {
     selectedAnnotation = value;
     selectionListener?.(value);
 }
+let otherView = null;
+export function setOtherView(view) {
+    otherView = view;
+}
+/** The other view, when it is the one showing. */
+export function shownOtherView() {
+    return otherView?.open() ? otherView : null;
+}
 export function setCurrentImage(value) { currentImage = value; }
 export function setCurrentImageIndex(value) { currentImageIndex = value; }
 export function setGridEnabled(value) { gridEnabled = value; }
@@ -124,6 +132,8 @@ export function initGlobals() {
     mode = setupType === 'Segmentation' ? 'polygon' : 'rect';
     if (setupType === 'Classification')
         mode = 'select';
+    if (setupType === 'Semantic Segmentation')
+        mode = 'brush';
 }
 export function updateTagHighlights() {
     document.querySelectorAll('.class-tag').forEach(t => t.classList.remove('highlighted'));

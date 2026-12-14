@@ -215,7 +215,11 @@ def point_cloud(
     ),
     max_depth: float | None = Query(default=None, gt=0, description="Drop points beyond this many metres."),
 ) -> Response:
-    """A packed binary cloud: a 32-byte header, then positions, then colours.
+    """A packed binary cloud: a 64-byte header, then positions, then colours.
+
+    The header holds the camera and the turn that stands the view on the floor
+    seen in the photograph (the camera's own down when there is none); the
+    points stay in the camera frame the boxes are stored in.
 
     Binary rather than JSON because 250 000 points is 3 MB packed and roughly
     25 MB as text, and the browser can hand the bytes straight to a

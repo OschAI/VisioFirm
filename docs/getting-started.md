@@ -53,7 +53,7 @@ Ctrl-C and run `visiofirm setup` whenever you like.
        width="100%" playsinline preload="none"><track kind="captions"
        src="videos/create.vtt" srclang="en" label="English" default></video>
 
-1. **Create a project.** *Create New Project* on the dashboard. Pick a setup
+1. **Create a project.** *New project* on the dashboard. Pick a setup
    type — this fixes what the editor lets you draw, so it cannot be changed
    later:
 
@@ -62,9 +62,11 @@ Ctrl-C and run `visiofirm setup` whenever you like.
    | Bounding Box | axis-aligned rectangles |
    | Oriented Bounding Box | rectangles with a rotation handle |
    | Segmentation | polygons |
+   | Semantic Segmentation | a class for every pixel, with a brush, a fill and one-click SAM |
    | Classification | one label per image, no geometry |
    | Video Detection / Video Segmentation | the same, on video frames |
    | 3D Bounding Box | boxes in metres, on a depth map from the photo |
+   | 3D Scene | boxes in point clouds and meshes you import (needs `visiofirm[scenes]`) |
 
 2. **Add classes.** Comma-separated, or search the COCO list (*Select all* and
    *Clear* act on the classes the search shows). The order matters: a YOLO

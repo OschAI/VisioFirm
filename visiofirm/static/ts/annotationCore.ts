@@ -1,7 +1,9 @@
 import { viewport, currentImage, currentImageKey, undoStack, annotations, gridEnabled, gridSize,
-         selectedAnnotation, setAnnotations, setSelectedAnnotation } from './globals.js';
+         selectedAnnotation, setAnnotations, setSelectedAnnotation, setupType } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { deleteConfirmed } from './preferences.js';
+import { axisDirection } from './camera3d.js';
+import type { Obb } from './obbHandles.js';
 import type { Annotation, Point } from './types.js';
 
 export function toImageCoords(x: number, y: number): Point {
@@ -10,6 +12,21 @@ export function toImageCoords(x: number, y: number): Point {
 
 export function toCanvasCoords(x: number, y: number): Point {
     return { x: viewport.x + x * viewport.zoom, y: viewport.y + y * viewport.zoom };
+}
+
+/** A rectangle or oriented box, in image pixels. */
+export function obbOf(annotation: Annotation): Obb {
+    return {
+        x: annotation.x ?? 0, y: annotation.y ?? 0,
+        width: annotation.width ?? 0, height: annotation.height ?? 0, rotation: annotation.rotation || 0,
+    };
+}
+
+/** A rectangle or oriented box as the canvas shows it, for its handles. */
+export function onCanvas(annotation: Annotation): Obb {
+    const box = obbOf(annotation);
+    const topLeft = toCanvasCoords(box.x, box.y);
+    return { ...box, x: topLeft.x, y: topLeft.y, width: box.width * viewport.zoom, height: box.height * viewport.zoom };
 }
 
 export function clampToImageBounds(point: Point): Point {
@@ -70,20 +87,48 @@ export function clampAnnotationToBounds(annotation: Annotation): void {
     annotation.y += shiftInto(Math.min(...ys), Math.max(...ys), currentImage.height);
 }
 
+/** What undo took back, per image, for redo; any new edit clears it. */
+const redoStack: Record<string, Annotation[][]> = {};
+let historyListener: (() => void) | null = null;
+
+/** Told after an undo or a redo replaced the annotations. */
+export function onHistoryChange(listener: () => void): void {
+    historyListener = listener;
+}
+
+const snapshot = (): Annotation[] => JSON.parse(JSON.stringify(annotations));
+
 export function pushToUndoStack() {
     if (!currentImageKey) return;
     if (!undoStack[currentImageKey]) undoStack[currentImageKey] = [];
     const stack = undoStack[currentImageKey];
     if (stack.length >= 50) stack.shift();
-    stack.push(JSON.parse(JSON.stringify(annotations)));
+    stack.push(snapshot());
+    delete redoStack[currentImageKey];
 }
-/** The editor's undo, delete and duplicate, shared by the toolbar and the keyboard. */
+
+function restore(state: Annotation[]): void {
+    setAnnotations(state);
+    // The last shape, to show its handles; a label map has none.
+    const shapes = setupType !== 'Semantic Segmentation';
+    setSelectedAnnotation(shapes && state.length > 0 ? state[state.length - 1] : null);
+    drawImage();
+    historyListener?.();
+}
+
+/** The editor's undo, redo, delete and duplicate, shared by the toolbar and the keyboard. */
 export function undo(): void {
     const state = undoStack[currentImageKey]?.pop();
     if (!state) return;
-    setAnnotations(state);
-    setSelectedAnnotation(state.length > 0 ? state[state.length - 1] : null);
-    drawImage();
+    (redoStack[currentImageKey] ??= []).push(snapshot());
+    restore(state);
+}
+
+export function redo(): void {
+    const state = redoStack[currentImageKey]?.pop();
+    if (!state) return;
+    undoStack[currentImageKey].push(snapshot());
+    restore(state);
 }
 
 export function deleteSelected(): void {
@@ -128,6 +173,11 @@ export function duplicateAnnotation(annotation: Annotation): Annotation {
         duplicate.y = Math.max(0, Math.min(1.3 * duplicate.y, currentImage.height - duplicate.height));
     } else if (duplicate.type === 'polygon') {
         duplicate.points = duplicate.points.map(clampToImageBounds);
+    } else if (duplicate.box3d) {
+        // Beside the original, along its width: the next chair in a row.
+        const box = duplicate.box3d;
+        const [x, y, z] = axisDirection(box, 'width');
+        duplicate.box3d = { ...box, cx: box.cx + x * box.width, cy: box.cy + y * box.width, cz: box.cz + z * box.width };
     }
     return duplicate;
 }

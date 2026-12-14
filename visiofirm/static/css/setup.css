@@ -246,60 +246,6 @@
     box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.2);
 }
 
-.setup-choice {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
-    margin-top: 8px;
-}
-
-.setup-btn {
-    padding: 12px;
-    background: var(--bg-color);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    cursor: pointer;
-    transition: var(--transition);
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--text-color);
-}
-
-.setup-btn.selected {
-    border-color: var(--primary-color);
-    background: rgba(67, 97, 238, 0.1);
-    color: var(--primary-color);
-}
-
-.setup-btn:hover {
-    background: rgba(0, 195, 255, 0.493);
-    border-color: var(--primary-hover);
-}
-
-.setup-gif {
-    width: 100%;
-    height: 300px; /* Fixed height for consistency */
-    object-fit: cover; /* Crops to fit rather than stretching */
-    border-radius: 4px; /* Slight rounding for aesthetics */
-    display: block;
-}
-
-/* Responsive adjustments */
-@media (max-width: 768px) {
-    .setup-choice {
-        grid-template-columns: 1fr;
-    }
-
-    .setup-gif {
-        height: 100px; /* Slightly larger on mobile for visibility */
-    }
-}
-
 .form-group input, .form-group textarea {
     padding: 8px;
     box-sizing: border-box;
@@ -308,10 +254,6 @@
 @media (max-width: 768px) {
     .projects-grid {
         grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    }
-
-    .setup-choice {
-        grid-template-columns: 1fr;
     }
 }
 

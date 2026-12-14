@@ -11,7 +11,7 @@ Every release is published to GitHub Container Registry:
 | `ghcr.io/oschai/visiofirm:latest` | the platform: API, UI, storage | amd64, arm64 |
 | `ghcr.io/oschai/visiofirm:latest-inference` | the platform plus the CPU model stack | amd64 |
 
-`latest` follows the newest release; pin `1.5.0`, or `1.5` for its patch
+`latest` follows the newest release; pin `1.6.0`, or `1.6` for its patch
 releases, and the same with `-inference`.
 
 ```bash

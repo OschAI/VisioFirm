@@ -74,6 +74,8 @@ users = Table(
     # only the values that differ from the defaults are stored.
     Column("preferences", Text),
     Column("created_at", _Timestamp, nullable=False, default=_now),
+    # Set by an administrator: the account cannot sign in or use its tokens.
+    Column("disabled_at", _Timestamp),
 )
 
 organisation = Table(
@@ -166,6 +168,7 @@ annotation = Table(
     Column("width", Float),
     Column("height", Float),
     Column("rotation", Float, nullable=False, default=0.0),
+    # A polygon's flat points, or a mask's COCO RLE, as JSON.
     Column("segmentation", Text),
     # An oriented 3D box as JSON, the same way a polygon's points are stored:
     # it is always read and written whole, and never filtered on.
@@ -176,7 +179,7 @@ annotation = Table(
     Column("origin", String(120)),
     Column("created_at", _Timestamp, nullable=False, default=_now),
     Column("updated_at", _Timestamp),
-    CheckConstraint("kind IN ('rect','obbox','polygon','classification','box3d')", name="kind"),
+    CheckConstraint("kind IN ('rect','obbox','polygon','classification','box3d','mask')", name="kind"),
     Index("ix_annotation_image", "image_id"),
     Index("ix_annotation_label", "label"),
 )

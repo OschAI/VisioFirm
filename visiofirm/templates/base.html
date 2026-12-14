@@ -129,6 +129,7 @@
         </div>
     {% endif %}
     <header>
+        {% set account = user or current_user %}
         <nav class="top-bar">
             <div class="menu-icon">
                 <i class="fa-solid fa-bars"></i>
@@ -136,6 +137,9 @@
             <h1 class="top-bar__brand">
                 <a href="/"><img src="/static/img/brand/lexend-word.svg" alt="VisioFirm"></a>
             </h1>
+            {% if account %}
+            <div id="vf-workspace" class="vf-popover ws-switch" data-username="{{ account.username }}" hidden></div>
+            {% endif %}
             <div class="repo-link-center">
                 <a href="https://github.com/OschAI/VisioFirm" target="_blank" rel="noreferrer">
                     <i style="font-size:24px" class="fab fa-github"></i>
@@ -146,7 +150,6 @@
                 <a href="/">Dashboard</a>
             </div>
         </nav>
-        {% set account = user or current_user %}
         <nav class="sidebar" aria-label="Account menu">
             {% if account %}
             <a class="sidebar-who" href="/settings/account">
@@ -180,7 +183,7 @@
                 <a href="/settings/security" class="security-settings"><i class="fa-solid fa-shield-halved"></i> Security</a>
                 <a href="/settings/assistant" class="assistant-settings"><i class="vf-crow" aria-hidden="true"></i> Assistant &amp; MCP</a>
                 {% if vf_is_admin(account) %}
-                <a href="/settings/admin" class="admin-settings"><i class="fa-solid fa-screwdriver-wrench"></i> Administration</a>
+                <a href="/admin" class="admin-settings"><i class="fa-solid fa-screwdriver-wrench"></i> Admin console</a>
                 {% endif %}
                 {% for item in plugin_nav_items() %}
                 <a href="{{ item.url }}" class="plugin-nav"><i class="fa-solid fa-{{ item.icon }}"></i> {{ item.label }}</a>
@@ -210,6 +213,7 @@
     </main>
     {% if account %}
     <script id="vf-preferences" type="application/json">{{ vf_preferences(account).model_dump()|tojson }}</script>
+    <script type="module" src="/static/js/workspaceSwitcher.js"></script>
     {% endif %}
     {% if user %}
     <link rel="stylesheet" href="/static/css/assistant.css">

@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import struct
 import zipfile
 from pathlib import Path
 
@@ -24,6 +25,8 @@ from visiofirm.domain import Annotation, AnnotationKind, BBox, Box3D, SetupType
 from visiofirm.errors import ValidationFailed
 from visiofirm.exporter import VFExporter
 from visiofirm.inference.depth import DepthMap, Intrinsics
+from visiofirm.schemas import AnnotationIn
+from visiofirm.services.depth import Cloud, cloud_rotation, pack
 from visiofirm.utils.export_3d import kitti_line, kitti_to_box, nuscenes_record
 
 BOX = Box3D(cx=1.25, cy=-0.4, cz=8.5, length=4.2, width=1.8, height=1.55, yaw=0.73)
@@ -33,8 +36,11 @@ BOX = Box3D(cx=1.25, cy=-0.4, cz=8.5, length=4.2, width=1.8, height=1.55, yaw=0.
 def test_a_box_must_have_extent_and_sit_in_front_of_the_camera() -> None:
     with pytest.raises(ValidationFailed):
         Box3D(cx=0, cy=0, cz=5, length=0, width=1, height=1)
+    behind = {"cx": 0, "cy": 0, "cz": -1, "length": 1, "width": 1, "height": 1}
     with pytest.raises(ValidationFailed):
-        Box3D(cx=0, cy=0, cz=-1, length=1, width=1, height=1)
+        AnnotationIn(label="car", box3d=behind).to_domain(SetupType.BOUNDING_BOX_3D)
+    # A scene has no camera: its boxes go wherever its points are.
+    assert AnnotationIn(label="car", box3d=behind).to_domain(SetupType.SCENE_3D).box3d.cz == -1
 
 
 def test_corners_are_eight_and_respect_yaw() -> None:
@@ -173,6 +179,53 @@ def test_a_wider_field_of_view_spreads_the_cloud_without_moving_it_in_depth() ->
 def test_the_field_of_view_is_bounded() -> None:
     with pytest.raises(ValidationFailed):
         Intrinsics.assumed(100, 100, hfov_degrees=1)
+
+
+def _room_photograph(pitch_degrees: float) -> DepthMap:
+    """The depth a camera 1.5 m up, tipped down by ``pitch_degrees``, sees of a floor and a wall 6 m ahead."""
+    width, height = 320, 240
+    intrinsics = Intrinsics.assumed(width, height, 70)
+    pitch = math.radians(pitch_degrees)
+    up = np.array([0.0, -math.cos(pitch), -math.sin(pitch)])
+    ahead = np.array([0.0, -math.sin(pitch), math.cos(pitch)])
+    columns, rows = np.meshgrid(np.arange(width), np.arange(height))
+    rays = np.stack(
+        [
+            (columns - intrinsics.cx) / intrinsics.fx,
+            (rows - intrinsics.cy) / intrinsics.fy,
+            np.ones(rows.shape),
+        ],
+        axis=-1,
+    )
+    with np.errstate(divide="ignore"):
+        floor = -1.5 / (rays @ up)
+        wall = 6.0 / (rays @ ahead)
+    depth = np.minimum(np.where(floor > 0, floor, np.inf), np.where(wall > 0, wall, np.inf))
+    return DepthMap(data=depth.astype(np.float32), model="test", intrinsics=intrinsics)
+
+
+def test_a_photographs_cloud_is_sent_with_the_turn_onto_its_floor() -> None:
+    """The view stands on the floor the photograph shows; the points stay in the camera frame."""
+    pytest.importorskip("scipy")
+    depth = _room_photograph(20)
+    colours = np.zeros((depth.height, depth.width, 3), dtype=np.uint8)
+    points, rgb = depth.unproject(colours, depth.intrinsics)
+    rotation = cloud_rotation(points)
+    payload = pack(Cloud(points=points, colours=rgb, intrinsics=depth.intrinsics, rotation=rotation))
+
+    magic, version, count = struct.unpack_from("<4sII", payload)
+    assert (magic, version, count) == (b"VFPC", 2, len(points))
+    sent = np.array(struct.unpack_from("<9f", payload, 28)).reshape(3, 3)
+    floor_up = np.array([0.0, -math.cos(math.radians(20)), -math.sin(math.radians(20))])
+    assert math.degrees(math.acos(float(-sent[1] @ floor_up))) < 1.0
+    assert np.array_equal(np.frombuffer(payload, "<f4", len(points) * 3, 64).reshape(-1, 3), points)
+
+
+def test_a_photograph_without_a_floor_keeps_the_cameras_own_down() -> None:
+    pytest.importorskip("scipy")
+    depth = DepthMap(data=np.full((60, 80), 3.0, dtype=np.float32), model="test")
+    points, _ = depth.unproject(np.zeros((60, 80, 3), dtype=np.uint8), Intrinsics.assumed(80, 60))
+    assert np.array_equal(cloud_rotation(points), np.eye(3))
 
 
 # ------------------------------------------------------------------- exports

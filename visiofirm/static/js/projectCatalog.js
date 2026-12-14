@@ -1,0 +1,123 @@
+export const TASKS = {
+    'Bounding Box': {
+        name: 'Object detection',
+        blurb: 'An axis-aligned box around each object.',
+        clip: 'bb_logo',
+        features: [
+            'Rectangle tool with resize handles',
+            'Pre-annotation with Grounding DINO, YOLO or RT-DETRv2',
+            'The assistant and MCP agents can label for you',
+        ],
+        exports: ['COCO', 'YOLO', 'Pascal VOC', 'CSV'],
+    },
+    'Oriented Bounding Box': {
+        name: 'Oriented detection',
+        blurb: 'Rotated boxes, for aerial and document images.',
+        clip: 'obb_logo',
+        features: [
+            'Rectangles with a rotation handle',
+            'Pre-annotation with DOTA-trained YOLO OBB models',
+        ],
+        exports: ['YOLO-OBB', 'CSV'],
+    },
+    Segmentation: {
+        name: 'Instance segmentation',
+        blurb: 'A polygon outline for every object.',
+        clip: 'seg_logo',
+        features: [
+            'Polygon tool with point editing',
+            'One-click masks with SAM 2.1 or EfficientSAM3',
+            'Pre-annotation with segmentation models',
+        ],
+        exports: ['COCO', 'YOLO-seg', 'Masks'],
+    },
+    'Semantic Segmentation': {
+        name: 'Semantic segmentation',
+        blurb: 'A class for every pixel.',
+        clip: 'semseg_logo',
+        features: [
+            'Brush, eraser, fill and polygon fill',
+            'One-click fills with SAM 2.1 or EfficientSAM3',
+            'Pre-annotation with SegFormer, UperNet or YOLO26-sem',
+        ],
+        exports: ['Label PNGs', 'COCO (RLE)'],
+        fresh: true,
+    },
+    Classification: {
+        name: 'Classification',
+        blurb: 'One label per image.',
+        clip: 'classif_logo',
+        features: [
+            'A click or a number key labels the image',
+            'CLIP zero-shot pre-annotation',
+        ],
+        exports: ['CSV'],
+    },
+    '3D Bounding Box': {
+        name: '3D boxes from photos',
+        blurb: 'Metric cuboids lifted from the depth estimated in a photograph.',
+        clip: 'box3d_logo',
+        features: [
+            'Depth from a single photo with MoGe-2',
+            'One-click 3D boxes from a SAM mask',
+            'Cuboids with yaw, pitch and roll; top, side and front views',
+        ],
+        exports: ['KITTI', 'nuScenes', 'CSV'],
+    },
+    '3D Scene': {
+        name: 'Point clouds & meshes',
+        blurb: 'Cuboids in scans and models: PLY, PCD, LAS, OBJ, glTF, STL.',
+        clip: 'scene3d_logo',
+        features: [
+            'PLY, PCD, LAS/LAZ, OBJ, glTF/GLB and STL',
+            'One-click boxes around objects',
+            'Top, side and front views; fit a box to its points',
+            'The file\'s coordinates are kept; only the view is levelled',
+        ],
+        exports: ['KITTI', 'nuScenes'],
+        fresh: true,
+    },
+    'Video Detection': {
+        name: 'Video detection',
+        blurb: 'Boxes across frames, with tracking.',
+        clip: 'video_det_logo',
+        features: [
+            'Boxes on keyframes, filled in between',
+            'Interpolation, OpenCV trackers or SAM 2.1',
+            'Choose how many frames per second to annotate',
+        ],
+        exports: ['COCO video', 'MOT'],
+    },
+    'Video Segmentation': {
+        name: 'Video segmentation',
+        blurb: 'Polygons across frames.',
+        clip: 'video_seg_logo',
+        features: [
+            'Polygons on keyframes, propagated with SAM 2.1',
+            'Choose how many frames per second to annotate',
+        ],
+        exports: ['COCO video', 'Mask sequences', 'Mask videos'],
+    },
+};
+export const DOMAINS = [
+    {
+        name: 'Computer vision',
+        icon: 'eye',
+        groups: [
+            {
+                name: 'Visual perception',
+                types: ['Bounding Box', 'Oriented Bounding Box', 'Segmentation', 'Semantic Segmentation',
+                    'Classification'],
+            },
+            { name: '3D perception', types: ['3D Bounding Box', '3D Scene'] },
+        ],
+    },
+    {
+        name: 'Video streams',
+        icon: 'video',
+        groups: [{ name: 'Tracking', types: ['Video Detection', 'Video Segmentation'] }],
+    },
+    { name: 'Text', icon: 'font', groups: [] },
+    { name: 'Audio', icon: 'wave-square', groups: [] },
+];
+//# sourceMappingURL=projectCatalog.js.map

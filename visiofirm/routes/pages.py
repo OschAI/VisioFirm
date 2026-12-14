@@ -16,15 +16,19 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from visiofirm import preferences
 from visiofirm.api.deps import open_project
-from visiofirm.api.v1.media import media_url, thumbnail_url
+from visiofirm.api.v1.media import media_url, thumbnail_path, thumbnail_url
+from visiofirm.api.v1.orgs import logo_url
 from visiofirm.config import PROJECTS_FOLDER, VALID_VIDEO_EXTENSIONS
 from visiofirm.db.accounts import get_account_store
 from visiofirm.db.repository import ImageFilter
-from visiofirm.errors import AuthenticationFailed, VisioFirmError
+from visiofirm.domain import SetupType
+from visiofirm.errors import AuthenticationFailed, NotFound, VisioFirmError
 from visiofirm.models.user import User
 from visiofirm.security import get_current_user_from_cookie
 from visiofirm.services import project_settings
+from visiofirm.services.scenes import INSTALL_HINT, missing_modules
 from visiofirm.templating import install as install_template_globals
 
 logger = logging.getLogger(__name__)
@@ -65,8 +69,12 @@ async def dashboard(
     archived: bool = Query(
         default=False, description="Show the archived projects instead of the active ones."
     ),
+    workspace: str | None = Query(
+        default=None,
+        description="Switch to this workspace (an organisation's slug, or 'all') and remember it.",
+    ),
 ):
-    """Project grid: the active projects, or with ``?archived=1`` the archived ones."""
+    """Project grid: the active projects, or with ``?archived=1`` the archived ones, in the chosen workspace."""
     if user is None:
         return RedirectResponse(url="/auth/login?next=/dashboard", status_code=status.HTTP_302_FOUND)
 
@@ -75,8 +83,15 @@ async def dashboard(
     # The grid shows what this account may open, not what is on disk, and each
     # card carries the role so the template can hide actions it cannot perform.
     store = get_account_store()
+    store.personal_organisation(user.id, user.username)
     memberships = {org.org_id: (org, role) for org, role in store.organisations_for(user.id)}
-    records = store.projects_visible_to(user.id)
+    if workspace is not None:
+        preferences.update_preferences(user.id, {"workspace": None if workspace == "all" else workspace})
+    chosen = preferences.load(user.id).workspace
+    current = next(((org, role) for org, role in memberships.values() if org.slug == chosen), None)
+    records = [
+        r for r in store.projects_visible_to(user.id) if current is None or r.org_id == current[0].org_id
+    ]
     visible = {r.name: memberships[r.org_id] for r in records if r.archived == archived}
     archived_count = sum(r.archived for r in records)
 
@@ -87,7 +102,7 @@ async def dashboard(
             continue
         org, role = membership
         is_video = "Video" in entry.get("setup_type", "")
-        entry["org"] = None if org.personal else org.name
+        entry["org"] = org
         entry["can_write"] = role.can_write
         entry["archived"] = archived
         entry["videos"], entry["images"] = [], []
@@ -101,6 +116,10 @@ async def dashboard(
                 entry["videos"] = _recent_videos(entry["name"])
             else:
                 recent = repo.image_page(ImageFilter(), order="-id", limit=RECENT_THUMBNAILS)
+                # A scene's thumbnail is drawn by its background conversion, so a
+                # card shown right after the import lists only those already drawn.
+                if entry.get("setup_type") == SetupType.SCENE_3D:
+                    recent = [r for r in recent if thumbnail_path(repo, r.image_id).is_file()]
                 entry["images"] = [thumbnail_url(repo.folder, Path(r.path).name, r.image_id) for r in recent]
             counts = repo.image_counts()
             entry["total"] = counts.total
@@ -112,8 +131,28 @@ async def dashboard(
     return templates.TemplateResponse(
         request,
         "dashboard.html",
-        {"projects": projects, "user": user, "archived": archived, "archived_count": archived_count},
+        {
+            "projects": projects,
+            "user": user,
+            "archived": archived,
+            "archived_count": archived_count,
+            "workspace": current[0] if current else None,
+            "role": str(current[1]) if current else None,
+            "members": store.members(current[0].org_id) if current and not current[0].personal else [],
+            "workspaces": len(memberships),
+            "logos": {org.slug: logo_url(org) for org, _ in memberships.values()},
+        },
     )
+
+
+@router.get("/projects/new", response_class=HTMLResponse, name="new_project")
+async def new_project(request: Request, user: User | None = Depends(current_user_optional)):
+    """The project types side by side, and the form that creates one."""
+    if user is None:
+        return RedirectResponse(url="/auth/login?next=/projects/new", status_code=status.HTTP_302_FOUND)
+    # What to install for 3D scenes, when their extra is missing.
+    scenes_hint = INSTALL_HINT if missing_modules() else None
+    return templates.TemplateResponse(request, "project_new.html", {"user": user, "scenes_hint": scenes_hint})
 
 
 @router.get("/annotation/{project_name}", response_class=HTMLResponse, name="annotation")
@@ -227,22 +266,44 @@ async def organisation_settings(request: Request, user: User = Depends(get_curre
     return _settings_page(request, user, "organisations")
 
 
-@router.get("/settings/admin", response_class=HTMLResponse, name="admin_settings")
-async def admin_settings(request: Request, user: User = Depends(get_current_user_from_cookie)):
-    """Install-wide settings, for install administrators."""
-    from visiofirm import __version__
-    from visiofirm.admin import admins, require_admin
-    from visiofirm.agent.switch import install_enabled
+@router.get("/settings/admin", name="admin_settings")
+async def admin_settings() -> RedirectResponse:
+    """Install settings moved into the admin console; old links land on its agents section."""
+    return RedirectResponse(url="/admin/agents", status_code=status.HTTP_301_MOVED_PERMANENTLY)
 
-    require_admin(user.id)
-    return _settings_page(
+
+ADMIN_SECTIONS = ("overview", "usage", "users", "orgs", "projects", "access", "agents", "system", "audit")
+
+
+@router.get("/admin", response_class=HTMLResponse, name="admin_console")
+@router.get("/admin/{section}", response_class=HTMLResponse, name="admin_section")
+async def admin_console(
+    request: Request, section: str = "overview", user: User | None = Depends(current_user_optional)
+):
+    """The admin console, for install administrators; anyone else gets a page saying why not."""
+    from visiofirm import __version__
+    from visiofirm.admin import require_admin
+    from visiofirm.config import get_settings
+    from visiofirm.errors import AdminRequired
+
+    if user is None:
+        return RedirectResponse(url=f"/auth/login?next={request.url.path}", status_code=status.HTTP_302_FOUND)
+    if section not in ADMIN_SECTIONS:
+        raise NotFound("No such section of the admin console", section=section)
+    try:
+        require_admin(user.id)
+    except AdminRequired as exc:
+        return templates.TemplateResponse(
+            request,
+            "admin_refused.html",
+            {"user": user, "reason": exc.detail},
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    database = "PostgreSQL" if get_settings().database_url.startswith("postgresql") else "SQLite"
+    return templates.TemplateResponse(
         request,
-        user,
-        "admin",
-        accounts=get_account_store().users(),
-        admins=admins(),
-        agents_enabled=install_enabled(),
-        version=__version__,
+        "admin_console.html",
+        {"user": user, "section": section, "version": __version__, "database": database},
     )
 
 

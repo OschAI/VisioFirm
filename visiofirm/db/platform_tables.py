@@ -282,8 +282,30 @@ audit_event = Table(
     Column("target", String(500)),
     Column("details", Text, nullable=False, default="{}"),
     Column("ip", String(64)),
+    # How the request came in: web | api | mcp | agent | cli | system.
+    Column("channel", String(16)),
     Index("ix_audit_event_ts", "ts"),
     Index("ix_audit_event_org", "org_id", "ts"),
+)
+
+# An invitation into an organisation: to one email address, or a link anyone
+# holding it may use until it expires or an owner cancels it. Only the
+# token's hash is kept, as for access tokens.
+invitation = Table(
+    "invitation",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("org_id", Integer, ForeignKey("organisation.id", ondelete="CASCADE"), nullable=False),
+    Column("email", String(255)),  # NULL for a link
+    Column("role", String(16), nullable=False),
+    Column("token_hash", String(64), nullable=False, unique=True),
+    Column("created_by", Integer),
+    Column("created_at", _Timestamp, nullable=False, default=_now),
+    Column("expires_at", _Timestamp, nullable=False),
+    Column("accepted_at", _Timestamp),
+    Column("accepted_by", Integer),
+    Column("cancelled_at", _Timestamp),
+    Index("ix_invitation_org", "org_id"),
 )
 
 sso_identity = Table(
@@ -566,6 +588,7 @@ __all__ = [
     "guide_quiz",
     "guide_version",
     "image_embedding",
+    "invitation",
     "llm_provider",
     "llm_usage",
     "merge_request",

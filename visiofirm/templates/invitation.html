@@ -1,0 +1,14 @@
+{% extends "_auth.html" %}
+{% block title %}Join {{ invited.org.name }}{% endblock %}
+{% block heading %}Join {{ invited.org.name }}{% endblock %}
+{% block card %}
+    <p class="auth-note" id="invite-note">
+        <span data-emblem="{{ invited.org.slug }}" title="{{ invited.org.name }}"></span>
+        {% if inviter %}<strong>{{ inviter }}</strong> invites you{% else %}You are invited{% endif %}
+        to <strong>{{ invited.org.name }}</strong> as <strong>{{ invited.role }}</strong>.
+    </p>
+    <form method="post" action="{{ url_for('invitation_accept', token=token) }}">
+        <button type="submit" class="auth-submit" id="invite-accept">Accept and join</button>
+    </form>
+{% endblock %}
+{% block links %}<p><a href="/dashboard/" id="invite-decline">Decline</a></p>{% endblock %}

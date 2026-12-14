@@ -93,7 +93,7 @@ try {
   step('it lists recent projects', await menu.locator(`a[href="/annotation/${PROJECT}"]`).count() === 1);
   const links = await menu.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
   const wanted = ['/dashboard/', '/settings/preferences', '/settings/account', '/settings/security',
-                  '/settings/assistant', '/settings/admin', '/settings/organisations', '/api/v1/docs', '/auth/logout'];
+                  '/settings/assistant', '/admin', '/settings/organisations', '/api/v1/docs', '/auth/logout'];
   step('it links Settings, Account, Docs and the rest', wanted.every((href) => links.includes(href)),
        wanted.filter((href) => !links.includes(href)).join(' '));
   await page.keyboard.press('Escape');
@@ -102,14 +102,17 @@ try {
   // ----------------------------------------------------------------- settings
   await page.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
   step('/settings opens the display settings', page.url().endsWith('/settings/preferences'), page.url());
-  const sections = await page.locator('.vf-settings-nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  const navLinks = await page.locator('.vf-settings-nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  // The admin console has its own layout; the settings nav only links to it.
+  step('an administrator gets a link to the admin console', navLinks.includes('/admin'));
+  const sections = navLinks.filter((href) => href.startsWith('/settings/'));
   for (const href of sections) {
     await page.goto(`${BASE}${href}`, { waitUntil: 'networkidle' });
     const active = (await page.locator('.vf-settings-nav a.is-active').innerText()).trim();
     const title = (await page.locator('.vf-settings h1').innerText()).trim();
     step(`${href} renders in the settings layout`, title.length > 0 && active.length > 0, `${active} / ${title}`);
   }
-  step('every section is there', sections.length === 6, sections.join(' '));
+  step('every section is there', sections.length === 5, sections.join(' '));
 
   // --------------------------------------------- a preference, live on canvas
   const editor = page;

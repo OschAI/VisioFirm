@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Admin console{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/admin.css">
+<section class="adm-refused" id="admin-refused">
+    <span class="adm-refused__icon" aria-hidden="true"><i class="fa-solid fa-user-shield"></i></span>
+    <h1>The admin console is for install administrators</h1>
+    <p>{{ reason }}. An administrator can make you one under <em>Admin console &rsaquo; Users</em>; an
+        organisation owner manages their own members under <a href="/settings/organisations">Settings &rsaquo; Organisations</a>.</p>
+    <a class="vf-btn vf-btn--primary" href="/dashboard/">Back to the dashboard</a>
+</section>
+{% endblock %}

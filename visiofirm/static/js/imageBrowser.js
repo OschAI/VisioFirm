@@ -1,9 +1,10 @@
 import { api } from './api.js';
 import { query, queryAll, requireId } from './dom.js';
-import { currentImageIndex, setCurrentImageIndex } from './globals.js';
+import { currentImageIndex, setCurrentImageIndex, setupType } from './globals.js';
 import { selectImage } from './imageHandling.js';
 import { onPreferencesChange, preferences } from './preferences.js';
 import { VirtualGrid } from './virtualGrid.js';
+import { prefetchScene } from './viewModes.js';
 /**
  * The image browser: the grid and list of the grid view, and the strip beside
  * the editor.
@@ -214,6 +215,11 @@ export async function showImage(index) {
     // arrow presses walks on from here.
     setCurrentImageIndex(index);
     await selectImage(image.url, index);
+    if (setupType === '3D Scene') {
+        // Scenes are tens of megabytes: start on the next while this one is looked at.
+        // A prefetch that fails costs nothing: the scene loads when opened.
+        source.at(index + 1).then((next) => next && prefetchScene(next.filename)).catch(() => { });
+    }
     strip.scrollToIndex(index);
     strip.refresh();
     grid.refresh();

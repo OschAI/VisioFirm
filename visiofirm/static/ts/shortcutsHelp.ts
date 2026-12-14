@@ -10,6 +10,7 @@ const COMMON: Shortcut[] = [
     [['1\u20139'], 'Pick a label'],
     [['S'], 'Select tool'],
     [['Ctrl', 'Z'], 'Undo'],
+    [['Ctrl', 'Y'], 'Redo'],
     [['Delete'], 'Delete selected'],
     [['Ctrl', 'D'], 'Duplicate selected'],
     [['Ctrl', 'C'], 'Copy annotations'],
@@ -23,7 +24,18 @@ const COMMON: Shortcut[] = [
     [['G'], 'Toggle the grid'],
 ];
 
+/** A 3D box, on the photograph or in the 3D view, and the 3D view's camera. */
+const BOX_3D: Shortcut[] = [
+    [['Ctrl', 'Arrow'], 'Move the 3D box along its sides'],
+    [['Ctrl', 'Shift', '\u2191/\u2193'], 'Raise or lower the 3D box'],
+    [['Z', 'X'], 'Turn the 3D box by 1\u00b0 (Shift: 5\u00b0)'],
+    [['Drag'], 'Orbit the 3D view'],
+    [['Right', 'Drag'], 'Pan the 3D view'],
+];
+
 const BY_SETUP: Record<string, Shortcut[]> = {
+    '3D Bounding Box': BOX_3D,
+    '3D Scene': BOX_3D,
     'Bounding Box': [
         [['R'], 'Rectangle tool'],
     ],
@@ -34,6 +46,14 @@ const BY_SETUP: Record<string, Shortcut[]> = {
     'Segmentation': [
         [['P'], 'Polygon tool'],
         [['Ctrl', 'Click'], 'Add a point to the selected polygon'],
+        [['Esc'], 'Close the polygon'],
+    ],
+    'Semantic Segmentation': [
+        [['B'], 'Brush'],
+        [['E'], 'Eraser'],
+        [['F'], 'Fill an area'],
+        [['P'], 'Polygon fill'],
+        [['[', ']'], 'Smaller or larger brush'],
         [['Esc'], 'Close the polygon'],
     ],
 };

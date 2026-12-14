@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import uuid
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -30,7 +29,7 @@ from visiofirm.schemas import (
     VideoOut,
 )
 from visiofirm.services import versioning
-from visiofirm.storage import local_path, removed
+from visiofirm.storage import atomic_write, local_path, removed
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +226,6 @@ def image_thumbnail(
 def _make_thumbnail(source: Path, target: Path) -> None:
     from PIL import Image, ImageOps, UnidentifiedImageError
 
-    target.parent.mkdir(parents=True, exist_ok=True)
     try:
         with Image.open(source) as image:
             image.draft("RGB", (THUMBNAIL_SIDE * 2, THUMBNAIL_SIDE * 2))
@@ -235,10 +233,8 @@ def _make_thumbnail(source: Path, target: Path) -> None:
             preview.thumbnail((THUMBNAIL_SIDE, THUMBNAIL_SIDE))
             if preview.mode not in ("RGB", "RGBA"):
                 preview = preview.convert("RGBA" if "A" in preview.getbands() else "RGB")
-            # Written aside and renamed, so a concurrent request never serves half a file.
-            partial = target.with_suffix(f".{uuid.uuid4().hex}.part")
-            preview.save(partial, format="WEBP", quality=75, method=4)
-            partial.replace(target)
+            with atomic_write(target) as partial:
+                preview.save(partial, format="WEBP", quality=75, method=4)
     except (FileNotFoundError, UnidentifiedImageError, OSError) as exc:
         raise NotFound("Image file is missing or unreadable", filename=source.name) from exc
 
@@ -359,6 +355,7 @@ async def upload_images(
 def remove_images(repo: ProjectRepository, filenames: list[str]) -> int:
     """Remove images from disk and the database; their annotations cascade."""
     from visiofirm.services.depth import depth_path
+    from visiofirm.services.scenes import converted_path, failure_path
 
     deleted = 0
     for image in images_named(repo, filenames):
@@ -368,6 +365,8 @@ def remove_images(repo: ProjectRepository, filenames: list[str]) -> int:
             removed(path)
             # The depth_map row cascades; the PNG beside it does not.
             depth_path(repo, image.image_id).unlink(missing_ok=True)
+            converted_path(repo, image.image_id).unlink(missing_ok=True)
+            failure_path(repo, image.image_id).unlink(missing_ok=True)
             thumbnail_path(repo, image.image_id).unlink(missing_ok=True)
             deleted += 1
     events.emit("images.deleted", project_id=repo.project_id, count=deleted, images=filenames[:100])

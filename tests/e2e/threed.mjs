@@ -2,8 +2,8 @@
  * The 3D annotation workspace in a real browser.
  *
  * Exercises what nothing else can: that three.js loads from the vendored copy,
- * that a point cloud decodes and renders, that shift-clicking the cloud places
- * a metric box, and that the box survives a save and a reload.
+ * that a point cloud decodes and renders, that clicking the cloud with the 3D
+ * box tool places a metric box, and that the box survives a save and a reload.
  *
  * Expects `tests/e2e/serve.py` running with a `Yard3D` project.
  */
@@ -107,7 +107,17 @@ await page.waitForTimeout(1500);
 
 step('the 3D stage is visible',
     await page.locator('#view3d-stage').isVisible()
-    && await page.locator('#view3d-stage canvas').count() === 1);
+    && await page.locator('#view3d-stage > canvas').count() === 1);
+
+const blocked = await page.evaluate((selectors) => selectors.map((selector) => {
+    const element = document.querySelector(selector);
+    if (!element) return `${selector}: missing`;
+    // dispatchEvent returns false once a listener called preventDefault.
+    const shown = element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    return shown ? `${selector}: menu` : `${selector}: blocked`;
+}), ['#labeling-canvas', '#view3d-stage', '#view3d-stage > canvas', '#view3d-panel input']);
+step('right-click shows no menu over the image or the 3D viewer, only in fields',
+    blocked.slice(0, 3).every((r) => r.endsWith('blocked')) && blocked[3].endsWith('menu'), blocked.join(', '));
 
 const cloud = await page.evaluate(async ([project, name]) => {
     const { api } = await import('/static/js/api.js');
@@ -125,8 +135,45 @@ step('the point cloud decodes', cloud.count > 1000 && cloud.colours === cloud.co
 step('cloud depth is metric and in front of the camera', cloud.zmin > 0 && cloud.zmax > cloud.zmin,
     `z ${cloud.zmin.toFixed(2)}..${cloud.zmax.toFixed(2)} m`);
 
+// The view stands on the floor the photograph shows. The floor's normal is
+// read off the cloud itself, from what the bottom fifth of the picture
+// shows: the plane y = a x + b z + c through it, by least squares.
+const floor = await page.evaluate(async ([project, name]) => {
+    const { api } = await import('/static/js/api.js');
+    const { decodeCloud } = await import('/static/js/view3d.js');
+    const data = decodeCloud(await api.depth.cloud(project, name, { stride: 2 }));
+    const { fy, cy } = data.camera;
+    const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const v = [0, 0, 0];
+    for (let i = 0; i < data.count; i++) {
+        const [x, y, z] = data.points.subarray(i * 3, i * 3 + 3);
+        if ((y / z) * fy + cy < 2 * cy * 0.8) continue;
+        const row = [x, z, 1];
+        for (let r = 0; r < 3; r++) {
+            v[r] += row[r] * y;
+            for (let c = 0; c < 3; c++) m[r][c] += row[r] * row[c];
+        }
+    }
+    const det = (a) => a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+        - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    const solve = (column) => det(m.map((row, r) => row.map((value, c) => (c === column ? v[r] : value)))) / det(m);
+    const [a, b] = [solve(0), solve(1)];
+    const length = Math.hypot(a, 1, b);
+    return {
+        normal: [a / length, -1 / length, b / length],
+        up: JSON.parse(document.getElementById('view3d-stage').dataset.up),
+    };
+}, [PROJECT, depth.name]);
+const degreesApart = (p, q) => Math.acos(Math.min(1, p.reduce((sum, x, i) => sum + x * q[i], 0)
+    / Math.hypot(...p) / Math.hypot(...q))) * 180 / Math.PI;
+// What the yard was drawn with: a camera tipped 15 degrees down.
+const drawn = [0, -Math.cos(15 * Math.PI / 180), -Math.sin(15 * Math.PI / 180)];
+step('the 3D view stands on the floor the photograph shows', degreesApart(floor.up, floor.normal) < 3,
+    `${degreesApart(floor.up, floor.normal).toFixed(2)} degrees from the cloud's floor, `
+    + `${degreesApart(floor.up, drawn).toFixed(1)} from the camera the yard was drawn with`);
+
 const rendered = await page.evaluate(() => {
-    const canvas = document.querySelector('#view3d-stage canvas');
+    const canvas = document.querySelector('#view3d-stage > canvas');
     const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
     return { width: canvas.width, height: canvas.height, hasContext: gl !== null };
 });
@@ -154,10 +201,9 @@ step('the panel says which camera is in use',
 
 // --------------------------------------------------------- placing a box
 await page.locator('#class-tags-container .class-tag-label').first().click();
-const stage = await page.locator('#view3d-stage canvas').boundingBox();
-await page.keyboard.down('Shift');
+const stage = await page.locator('#view3d-stage > canvas').boundingBox();
+// The 3D box tool is the one in hand: a click on the cloud places a box.
 await page.mouse.click(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
-await page.keyboard.up('Shift');
 await page.waitForTimeout(400);
 
 const placed = await page.evaluate(() => {
@@ -168,7 +214,7 @@ const placed = await page.evaluate(() => {
         height: value('box3d-height'), cz: value('box3d-cz'),
     };
 });
-step('shift-click places a box and fills the panel',
+step('a click with the 3D box tool places a box and fills the panel',
     Number.isFinite(placed.cz) && placed.cz > 0 && placed.length > 0,
     `${placed.length}x${placed.width}x${placed.height} m at z=${placed.cz}`);
 
@@ -221,9 +267,18 @@ step('panel edits reached the server',
     && Math.abs((stored[0]?.box3d?.pitch ?? 0) - 16 * Math.PI / 180) < 1e-6
     && Math.abs((stored[0]?.box3d?.roll ?? 0) + 15 * Math.PI / 180) < 1e-6);
 
+// A click with the 3D box tool always makes a new box, even over one.
+await page.mouse.click(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
+await page.waitForTimeout(400);
+const boxes = () => page.evaluate(async () => (await import('/static/js/globals.js')).annotations.length);
+step('a second click there adds a second box rather than selecting the first', await boxes() === 2);
+await page.keyboard.press('Delete');
+await page.waitForTimeout(300);
+step('and Delete takes it away again', await boxes() === 1);
+
 // ------------------------------------------------------------ the camera
-// The right button does nothing; Ctrl-drag orbits, Ctrl+Shift-drag pans.
-const view = await page.locator('#view3d-stage canvas').boundingBox();
+// The mouse only moves the camera: drag orbits, right-drag pans, even on a box.
+const view = await page.locator('#view3d-stage > canvas').boundingBox();
 const shot = async () => (await page.screenshot({ clip: view })).toString('base64');
 // The share of pixels that changed between two shots. WebGL frames are not
 // bit-identical even at rest, so a camera move is a large share, not any change.
@@ -244,31 +299,29 @@ const changed = (a, b) => page.evaluate(async ([pa, pb]) => {
     }
     return differ / (x.length / 4);
 }, [a, b]);
-const drag = async (button, modifiers = []) => {
-    for (const key of modifiers) await page.keyboard.down(key);
-    await page.mouse.move(view.x + view.width * 0.3, view.y + view.height * 0.3);
+// Every drag starts where the box was placed, on it.
+const drag = async (button) => {
+    await page.mouse.move(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
     await page.mouse.down({ button });
-    await page.mouse.move(view.x + view.width * 0.6, view.y + view.height * 0.5, { steps: 8 });
+    await page.mouse.move(view.x + view.width * 0.75, view.y + view.height * 0.35, { steps: 8 });
     await page.mouse.up({ button });
-    for (const key of [...modifiers].reverse()) await page.keyboard.up(key);
     await page.waitForTimeout(900);  // let the damping settle
 };
 await page.waitForTimeout(900);
-const boxField = () => page.evaluate(() => document.getElementById('box3d-cx')?.value);
-const beforeRight = await shot();
-const boxBefore = await boxField();
-await drag('right');
-const afterRight = await shot();
-const rightShare = await changed(beforeRight, afterRight);
-step('a right-drag leaves the 3D view and the box alone',
-    rightShare < 0.01 && boxBefore === await boxField(), `${(rightShare * 100).toFixed(2)}% of pixels changed`);
-await drag('left', ['Control']);
+const boxNow = () => page.evaluate(async () => JSON.stringify(
+    (await import('/static/js/globals.js')).annotations.map((a) => a.box3d)));
+const boxBefore = await boxNow();
+const atRest = await shot();
+await drag('left');
 const afterOrbit = await shot();
-const orbitShare = await changed(afterRight, afterOrbit);
-step('Ctrl-drag turns the camera', orbitShare > 0.05, `${(orbitShare * 100).toFixed(1)}% of pixels changed`);
-await drag('left', ['Control', 'Shift']);
+const orbitShare = await changed(atRest, afterOrbit);
+step('a drag that starts on the box turns the camera', orbitShare > 0.05,
+    `${(orbitShare * 100).toFixed(1)}% of pixels changed`);
+step('and leaves the box where it was', boxBefore === await boxNow());
+await drag('right');
 const panShare = await changed(afterOrbit, await shot());
-step('Ctrl+Shift-drag pans the camera', panShare > 0.05, `${(panShare * 100).toFixed(1)}% of pixels changed`);
+step('a right-drag pans the camera', panShare > 0.05, `${(panShare * 100).toFixed(1)}% of pixels changed`);
+step('and leaves the box alone too', boxBefore === await boxNow());
 
 await page.reload({ waitUntil: 'networkidle' });
 await page.locator('#image-grid .vb-cell').first().click();
@@ -279,7 +332,7 @@ await page.waitForFunction(
     null, { timeout: 180000 },
 );
 await page.waitForTimeout(800);
-const reloaded = await page.evaluate(() => document.querySelectorAll('#view3d-stage canvas').length);
+const reloaded = await page.evaluate(() => document.querySelectorAll('#view3d-stage > canvas').length);
 step('the 3D view reopens after a reload', reloaded === 1);
 
 console.log(`\n--- console errors ---\n  ${consoleErrors.length ? consoleErrors.join('\n  ') : 'none'}`);

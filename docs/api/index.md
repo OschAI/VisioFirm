@@ -86,6 +86,8 @@ Every failure has the same JSON body:
 | 400 | `invalid_request` | the request does not make sense for this project, or a file is over `VISIOFIRM_MAX_UPLOAD_BYTES` |
 | 401 | `unauthenticated` | no credential, an expired or revoked one, or a browser-only endpoint called with a token |
 | 403 | `forbidden` | your role or your token does not allow it |
+| 403 | `admin_required` | an `/admin` route for someone who is not an install administrator; `context.reason` is `not_admin`, `token_scope` or `agents_off` |
+| 403 | `two_factor_required` | the install requires two-step sign-in and this browser session has not set it up |
 | 404 | `not_found` | no such thing, or one you may not see |
 | 409 | `conflict`, `archived` | it exists already, something is already running, or the project is archived |
 | 412 | `stale` | `If-Match` no longer matches: someone changed the annotations since you read them |
@@ -233,7 +235,7 @@ in [Configuration](../configuration.md#background-jobs)).
 | [Projects](reference.md#projects) | create, list, settings, classes, visibility, transfer, archive, delete, export, import | `/projects`, `/projects/{name}`, `.../settings`, `.../exports`, `.../imports` |
 | [Uploads](reference.md#uploads) | resumable, chunked uploads that an import then consumes | `/uploads` |
 | [Media](reference.md#media) | images and videos: list, page, counts, upload, delete, thumbnails, render | `.../images`, `.../videos` |
-| [Annotations](reference.md#annotations) | read and write annotations and predictions, bulk changes, pre-annotation, accepting, tracking | `.../annotations`, `.../predictions`, `.../tracking` |
+| [Annotations](reference.md#annotations) | read and write annotations and predictions, a semantic segmentation image's label map as a PNG, bulk changes, pre-annotation, accepting, tracking | `.../annotations`, `.../mask`, `.../predictions`, `.../tracking` |
 | [Assist](reference.md#assist) | single-image detection, similarity search, the labelling guide, class rename and merge, review flags, undoing an agent session | `.../detect`, `.../similarity`, `.../guide`, `.../flags` |
 | [Segment](reference.md#segment) | one-click segmentation | `.../segment` |
 | [Depth](reference.md#depth) | depth maps, point clouds, 3D boxes | `.../depth`, `.../pointcloud`, `.../box3d` |

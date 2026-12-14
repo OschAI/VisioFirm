@@ -49,6 +49,8 @@ CLIPS: dict[str, list[Span]] = {
     "pre-annotation": [Span("assist", 14.5, 71.8)],
     "one-click": [Span("segment", 13.0, 46.9, 1.5)],
     "three-d": [Span("threeD", 18.4, 87.0, 2.0)],
+    "three-d-scenes": [Span("scenes", 59.5, 96.0, 1.4)],
+    "semantic-segmentation": [Span("semantic", 29.1, 51.9, 1.4)],
     "tracking": [Span("video", 40.8, 83.4, 2.5)],
 }
 

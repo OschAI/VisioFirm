@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 from visiofirm import sessions, tokens
 from visiofirm.actor import Actor, require_scope, set_actor
 from visiofirm.actor import current as current_actor
+from visiofirm.admin import require_two_factor_setup
 from visiofirm.agent import mcp_setup
 from visiofirm.config import get_settings
 from visiofirm.db.accounts import AccountStore, get_account_store
@@ -27,7 +28,7 @@ from visiofirm.errors import (
     ProjectArchived,
     ValidationFailed,
 )
-from visiofirm.models.user import User, get_user_by_api_key
+from visiofirm.models.user import User, get_user_by_api_key, signed_in
 from visiofirm.plugins import registry
 from visiofirm.security import session_from_token, user_from_token
 from visiofirm.services.jobs import JobBackend
@@ -80,7 +81,7 @@ def safe_filename(name: str) -> str:
     return clean
 
 
-def _client_ip(request: Request) -> str | None:
+def client_ip(request: Request) -> str | None:
     # Not X-Forwarded-For: any client can send it. Behind a trusted proxy the
     # server (uvicorn's proxy headers) has already put the real address here.
     return request.client.host if request.client else None
@@ -93,30 +94,36 @@ def authenticate(request: Request, authorization: str | None) -> User:
     plugin recognises (scoped access tokens, OAuth tokens), falling back to the
     browser session cookie, so the same endpoints serve the SDK and the UI.
     """
-    ip = _client_ip(request)
+    ip = client_ip(request)
     token = None
     found: tuple[User, Actor] | None = None
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
         account = get_user_by_api_key(token)
         if account is not None:
-            user = User.of(account)
-            found = (user, Actor(user_id=user.id, kind=_kind_of(user.id), ip=ip))
+            user = signed_in(account)
+            found = (user, Actor(user_id=user.id, kind=_kind_of(user.id), ip=ip, channel="api"))
         else:
             found = _token_actor(token, ip)
         if found is None:
             for authenticator in registry.authenticators:
                 found = authenticator(token, request)
                 if found is not None:
-                    found = (found[0], replace(found[1], ip=ip))
+                    found = (_enabled(found[0]), replace(found[1], ip=ip, channel="api"))
                     break
     if found is None:
         token = token or request.cookies.get(sessions.COOKIE)
         if not token:
             raise AuthenticationFailed("Provide an API key or sign in")
         user = user_from_token(token)
-        found = (user, Actor(user_id=user.id, kind="human", ip=ip))
+        found = (user, Actor(user_id=user.id, kind="human", ip=ip, channel="web"))
     user, who = found
+    # Keys and tokens too: a credential made before the rule must not outlive
+    # it. A service account has nobody to set it up, and is exempt.
+    if who.kind != "service":
+        require_two_factor_setup(user.id, request.url.path)
+    if who.channel == "api" and request.headers.get("user-agent", "").startswith("visiofirm-cli"):
+        who = replace(who, channel="cli")
     # An agent session the caller declares (the MCP endpoint, the chat loop)
     # marks everything written on this request as the agent's.
     session = request.headers.get("x-visiofirm-agent-session")
@@ -129,6 +136,14 @@ def authenticate(request: Request, authorization: str | None) -> User:
     return user
 
 
+def _enabled(user: User) -> User:
+    """A plugin's caller, refused as any other when its account is gone or disabled."""
+    account = get_account_store().by_id(user.id)
+    if account is None:
+        raise AuthenticationFailed("This account no longer exists")
+    return signed_in(account)
+
+
 def _token_actor(raw: str, ip: str | None) -> tuple[User, Actor] | None:
     """A personal, service or OAuth access token, with its scopes and projects."""
     found = tokens.verify(raw)
@@ -137,13 +152,14 @@ def _token_actor(raw: str, ip: str | None) -> tuple[User, Actor] | None:
     account = get_account_store().by_id(found.user_id)
     if account is None:
         return None
-    user = User.of(account)
+    user = signed_in(account)
     mcp_setup.require_switched_on(user.id, found.client_id)
     kind = "service" if found.kind == "service" else _kind_of(user.id)
     return user, Actor(
         user_id=user.id,
         kind=kind,
         ip=ip,
+        channel="mcp" if (found.client_id or "").startswith("mcp:") else "api",
         scopes=frozenset(found.scopes),
         projects=frozenset(found.projects) if found.projects is not None else None,
         extra={"token_id": found.id, "token_kind": found.kind, "client_id": found.client_id},
@@ -178,7 +194,8 @@ def browser_session(request: Request) -> tuple[User, Session]:
     if not raw or request.headers.get("authorization"):
         raise AuthenticationFailed("Sign in with a browser to change how this account signs in")
     user, session = session_from_token(raw)
-    set_actor(Actor(user_id=user.id, kind="human", ip=_client_ip(request)))
+    require_two_factor_setup(user.id, request.url.path)
+    set_actor(Actor(user_id=user.id, kind="human", ip=client_ip(request), channel="web"))
     return user, session
 
 

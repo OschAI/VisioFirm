@@ -19,9 +19,11 @@ from fastapi.responses import Response
 from sqlalchemy import Row, insert, select, update
 
 from visiofirm.config import get_settings
+from visiofirm.db.accounts import get_account_store
 from visiofirm.db.engine import connection, transaction
 from visiofirm.db.tables import as_utc, user_session
 from visiofirm.errors import NotFound
+from visiofirm.models.user import signed_in
 
 COOKIE = "access_token"
 Method = Literal["password", "passkey", "sso"]
@@ -62,8 +64,16 @@ def _client(request: Request) -> tuple[str | None, str | None]:
 
 
 def start(response: Response, request: Request, user_id: int, method: Method) -> None:
-    """Sign ``user_id`` in on this browser: a session row and the cookie naming it."""
+    """Sign ``user_id`` in on this browser: a session row and the cookie naming it.
+
+    Every way of signing in ends here, so this is where a disabled account is refused.
+    """
     from visiofirm.security import create_access_token
+
+    account = get_account_store().by_id(user_id)
+    if account is None:
+        raise NotFound("No such account", user_id=user_id)
+    signed_in(account)
 
     settings = get_settings()
     ttl = timedelta(days=settings.token_ttl_days)

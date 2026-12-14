@@ -15,9 +15,10 @@ from fastapi import Request
 from jwt import PyJWTError
 
 from visiofirm import sessions
+from visiofirm.admin import require_two_factor_setup
 from visiofirm.config import get_settings
 from visiofirm.errors import AuthenticationFailed
-from visiofirm.models.user import User, get_user_by_id
+from visiofirm.models.user import User, get_user_by_id, signed_in
 from visiofirm.sessions import Session
 
 _settings = get_settings()
@@ -63,7 +64,7 @@ def session_from_token(token: str) -> tuple[User, Session]:
     account = get_user_by_id(subject)
     if account is None:
         raise AuthenticationFailed("Account no longer exists")
-    return User.of(account), session
+    return signed_in(account), session
 
 
 def user_from_token(token: str) -> User:
@@ -87,4 +88,6 @@ async def get_current_user_from_cookie(request: Request) -> User:
     token = request.cookies.get(sessions.COOKIE)
     if not token:
         raise AuthenticationFailed("Not signed in")
-    return user_from_token(token)
+    user = user_from_token(token)
+    require_two_factor_setup(user.id, request.url.path)
+    return user

@@ -78,7 +78,9 @@ def _wait_idle(client, session_id: str, timeout: float = 20) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         session = client.get(f"/agent/sessions/{session_id}").json()
-        if session["status"] in ("idle", "waiting"):
+        # A turn is busy from the moment it is accepted; its status only turns
+        # "running" once the worker thread starts, so "idle" alone can be too early.
+        if session["status"] in ("idle", "waiting") and not session["running"]:
             return session
         time.sleep(0.05)
     raise AssertionError("agent did not settle")

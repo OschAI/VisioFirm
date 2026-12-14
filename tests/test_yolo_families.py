@@ -140,10 +140,13 @@ def test_an_oriented_model_gives_a_box_project_the_enclosing_box() -> None:
 
 
 def test_every_project_type_can_be_pre_annotated() -> None:
-    """A setup type missing here failed the whole job with a bare KeyError."""
+    """A setup type missing here failed the whole job with a bare KeyError.
+
+    3D scenes have no image for a model to look at; run_preannotation refuses them.
+    """
     from visiofirm.services.preannotate import PROCESSOR_MODE
 
-    assert set(PROCESSOR_MODE) == set(SetupType)
+    assert set(PROCESSOR_MODE) == {t for t in SetupType if not t.is_scene}
     assert PROCESSOR_MODE[SetupType.ORIENTED_BOUNDING_BOX] == "OrientedBoundingBox"
     assert PROCESSOR_MODE[SetupType.BOUNDING_BOX_3D] == "Segmentation"
 

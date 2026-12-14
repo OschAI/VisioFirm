@@ -63,6 +63,23 @@ class AuthorizationFailed(VisioFirmError):
     code = "forbidden"
 
 
+class AdminRequired(AuthorizationFailed):
+    """Install administration, refused.
+
+    The caller is not an install administrator, came with a token that lacks
+    the ``admin`` scope, or is an agent while agents may not administer.
+    ``context["reason"]`` says which: ``not_admin``, ``token_scope`` or ``agents_off``.
+    """
+
+    code = "admin_required"
+
+
+class TwoFactorRequired(AuthorizationFailed):
+    """The install requires two-step sign-in and this account has not set it up yet."""
+
+    code = "two_factor_required"
+
+
 class NotFound(VisioFirmError):
     """Named resource does not exist."""
 

@@ -1,7 +1,7 @@
-import { mode, gridEnabled, viewport, setupType, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation } from './globals.js';
+import { mode, gridEnabled, viewport, setupType, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation, shownOtherView, } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { stepImage } from './imageBrowser.js';
-import { deleteSelected, duplicateSelected, undo } from './annotationCore.js';
+import { deleteSelected, duplicateSelected, redo, undo } from './annotationCore.js';
 import { requireId } from './dom.js';
 export function initToolControls() {
     // The page renders only the drawing tools the project's type uses.
@@ -11,6 +11,16 @@ export function initToolControls() {
         updateButtonStates();
         drawImage();
     });
+    // A Semantic Segmentation project's label-map tools.
+    for (const tool of ['brush', 'eraser', 'fill']) {
+        document.getElementById(`${tool}-mode`)?.addEventListener('click', () => {
+            setMode(tool);
+            setSelectedAnnotation(null);
+            setCurrentAnnotation(null);
+            updateButtonStates();
+            drawImage();
+        });
+    }
     document.getElementById('polygon-mode')?.addEventListener('click', () => {
         setMode('polygon');
         setSelectedAnnotation(null);
@@ -24,11 +34,13 @@ export function initToolControls() {
             setMode('box3d');
             setSelectedAnnotation(null);
             updateButtonStates();
+            drawImage();
         });
         // A 3D project offers no other drawing tool, so it starts on this one
-        // rather than on a rectangle mode whose button is not even rendered.
-        if (setupType === '3D Bounding Box') {
-            setMode('box3d');
+        // rather than on a rectangle mode whose button is not even rendered;
+        // a 3D scene on the one-click box, which fits itself to what is clicked.
+        if (setupType === '3D Bounding Box' || setupType === '3D Scene') {
+            setMode(setupType === '3D Scene' ? 'magic' : 'box3d');
             updateButtonStates();
         }
     }
@@ -44,10 +56,16 @@ export function initToolControls() {
         resetBtn.addEventListener('click', resetView);
     }
     document.getElementById('undo-btn')?.addEventListener('click', undo);
+    document.getElementById('redo-btn')?.addEventListener('click', redo);
     document.getElementById('delete-btn')?.addEventListener('click', deleteSelected);
     const zoomInBtn = document.getElementById('zoom-in-btn');
     if (zoomInBtn) {
         zoomInBtn.addEventListener('click', () => {
+            const other = shownOtherView();
+            if (other) {
+                other.zoom(1.1);
+                return;
+            }
             viewport.zoom = Math.min(viewport.maxZoom, viewport.zoom * 1.1);
             drawImage();
         });
@@ -55,6 +73,11 @@ export function initToolControls() {
     const zoomOutBtn = document.getElementById('zoom-out-btn');
     if (zoomOutBtn) {
         zoomOutBtn.addEventListener('click', () => {
+            const other = shownOtherView();
+            if (other) {
+                other.zoom(0.9);
+                return;
+            }
             viewport.zoom = Math.max(viewport.minZoom, viewport.zoom * 0.9);
             drawImage();
         });
@@ -63,11 +86,7 @@ export function initToolControls() {
     document.getElementById('save-btn')?.addEventListener('click', () => requireId('approve-btn').click());
     const gridBtn = document.getElementById('grid-btn');
     if (gridBtn) {
-        gridBtn.addEventListener('click', () => {
-            setGridEnabled(!gridEnabled);
-            gridBtn.classList.toggle('active', gridEnabled);
-            drawImage();
-        });
+        gridBtn.addEventListener('click', () => gridBtn.classList.toggle('active', toggleGrid()));
     }
     document.getElementById('prev-image-btn')?.addEventListener('click', () => stepImage(-1));
     document.getElementById('next-image-btn')?.addEventListener('click', () => stepImage(1));
@@ -78,11 +97,22 @@ export function initToolControls() {
             setMode('magic');
             updateButtonStates();
             // Load the server's model and encode this image now, so the
-            // first click does not wait for both.
-            void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
+            // first click does not wait for both. A scene's one click needs
+            // no model: it is fitted to the points.
+            if (setupType !== '3D Scene')
+                void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
         });
     }
     updateButtonStates();
+}
+/** Show or hide the grid of whichever view is showing; true when it is now shown. */
+export function toggleGrid() {
+    const other = shownOtherView();
+    if (other)
+        return other.toggleGrid();
+    setGridEnabled(!gridEnabled);
+    drawImage();
+    return gridEnabled;
 }
 function updateButtonStates() {
     document.querySelectorAll('.control-btn').forEach(btn => {

@@ -10,9 +10,24 @@ of a deployment then needs no shared volume.
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from visiofirm.plugins import registry
+
+
+@contextmanager
+def atomic_write(target: Path) -> Iterator[Path]:
+    """A file to write ``target`` into, renamed over it once complete, so no reader sees half of it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(f".{uuid.uuid4().hex}.part")
+    try:
+        yield partial
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def local_path(path: str | Path) -> str:

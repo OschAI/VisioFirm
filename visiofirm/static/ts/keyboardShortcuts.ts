@@ -12,18 +12,19 @@ import {
     setSelectedAnnotation,
     setSelectedPointIndex,
     setAnnotations,
-    setCurrentAnnotation,
     setMode,
     clipboardImageResolution,
     setClipboardImageResolution,
     setIsRotating,
     isRotating,
-    gridEnabled,
-    setGridEnabled,
 } from './globals.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { stepImage } from './imageBrowser.js';
-import { deleteSelected, duplicateSelected, pushToUndoStack, scaleAnnotation, undo } from './annotationCore.js';
+import { deleteSelected, duplicateSelected, pushToUndoStack, redo, scaleAnnotation, undo } from './annotationCore.js';
+import { resizeBrush } from './maskEditor.js';
+import { commitPolygon } from './annotationInteraction.js';
+import { toggleGrid } from './toolControls.js';
+import { nudgeBox3D, turnBox3D } from './viewModes.js';
 
 export function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
@@ -50,7 +51,10 @@ export function initKeyboardShortcuts() {
             if (selectedAnnotation) {
                 const copyText = JSON.stringify(selectedAnnotation);
                 navigator.clipboard.writeText(copyText).then(() => {
-                    setClipboardImageResolution({ width: currentImage.width, height: currentImage.height });
+                    // A 3D box is in metres and a scene has no picture: there is nothing to scale by.
+                    if (currentImage) {
+                        setClipboardImageResolution({ width: currentImage.width, height: currentImage.height });
+                    }
                     console.log('Annotation copied to clipboard');
                 }).catch(err => {
                     console.error('Failed to copy annotation: ', err);
@@ -64,10 +68,13 @@ export function initKeyboardShortcuts() {
                     const pastedAnnotation = JSON.parse(text);
                     if (pastedAnnotation && pastedAnnotation.type) {
                         pushToUndoStack();
-                        const scaledAnnotation = scaleAnnotation(
-                            pastedAnnotation, clipboardImageResolution, currentImage);
-                        scaledAnnotation.x += 10;
-                        scaledAnnotation.y += 10;
+                        // A 3D box is pasted where it was: its metres mean the same in any scene.
+                        const scaledAnnotation = pastedAnnotation.type === 'box3d' ? pastedAnnotation
+                            : scaleAnnotation(pastedAnnotation, clipboardImageResolution, currentImage);
+                        if (scaledAnnotation.type !== 'box3d') {
+                            scaledAnnotation.x += 10;
+                            scaledAnnotation.y += 10;
+                        }
                         setAnnotations([...annotations, scaledAnnotation]);
                         setSelectedAnnotation(scaledAnnotation);
                         drawImage();
@@ -83,6 +90,10 @@ export function initKeyboardShortcuts() {
             e.preventDefault();
             duplicateSelected();
         }
+        else if (e.ctrlKey && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+            e.preventDefault();
+            redo();
+        }
         else if (e.ctrlKey && e.key === 'z' && undoStack[currentImageKey]?.length > 0) {
             e.preventDefault();
             undo();
@@ -93,14 +104,7 @@ export function initKeyboardShortcuts() {
         }
         else if (e.key === 'Escape' && currentAnnotation) {
             e.preventDefault();
-            if (currentAnnotation.points?.length > 2) {
-                currentAnnotation.closed = true;
-                pushToUndoStack();
-                setAnnotations([...annotations, currentAnnotation]);
-                setSelectedAnnotation(currentAnnotation);
-            }
-            setCurrentAnnotation(null);
-            drawImage();
+            commitPolygon();
         }
         else if (e.key === 'r' && setupType === "Oriented Bounding Box" && selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
             e.preventDefault();
@@ -119,6 +123,15 @@ export function initKeyboardShortcuts() {
         else if (!e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
             e.preventDefault();
             stepImage(e.key === 'ArrowRight' ? 1 : -1);
+        }
+        else if (e.ctrlKey && selectedAnnotation?.type === 'box3d' && e.key.startsWith('Arrow')) {
+            // A 3D box moves along its own axes, in metres; with Shift, up and down.
+            e.preventDefault();
+            nudgeBox3D(e.key, e.shiftKey);
+        }
+        else if (!e.ctrlKey && !e.altKey && selectedAnnotation?.type === 'box3d' && ['z', 'x'].includes(e.key.toLowerCase())) {
+            e.preventDefault();
+            turnBox3D(e.key.toLowerCase() === 'z' ? -1 : 1, e.shiftKey);
         }
         else if (e.ctrlKey && selectedAnnotation && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
             e.preventDefault();
@@ -158,7 +171,16 @@ export function initKeyboardShortcuts() {
         }
         else if (e.key === 'g' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            setGridEnabled(!gridEnabled);
+            document.getElementById('grid-btn')?.classList.toggle('active', toggleGrid());
+        }
+        // The label map's tools; their buttons exist on a Semantic Segmentation project only.
+        else if (['b', 'e', 'f'].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+            const tool = { b: 'brush', e: 'eraser', f: 'fill' }[e.key];
+            document.getElementById(`${tool}-mode`)?.click();
+        }
+        else if ((e.key === '[' || e.key === ']') && setupType === 'Semantic Segmentation') {
+            e.preventDefault();
+            resizeBrush(e.key === ']');
             drawImage();
         }
     });

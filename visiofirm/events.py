@@ -32,6 +32,7 @@ class Event:
     actor: str = "human"
     session_id: str | None = None
     ip: str | None = None
+    channel: str = "system"
     ts: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -69,6 +70,7 @@ def emit(
         actor=who.kind,
         session_id=who.session_id,
         ip=who.ip,
+        channel=who.via,
     )
     for pattern, handler in list(_subscribers):
         if fnmatch.fnmatchcase(action, pattern):

@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { uploadFiles } from './chunkedUpload.js';
-import { plural, query } from './dom.js';
+import { formatBytes, plural, query } from './dom.js';
 const FORMATS = {
     images: {
         accept: ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.zip', '.tar', '.json', '.txt', '.yaml', '.yml'],
@@ -10,16 +10,13 @@ const FORMATS = {
         accept: ['.mp4', '.mov', '.avi', '.mkv', '.zip', '.tar'],
         label: 'MP4, MOV, AVI, MKV · ZIP or TAR archives',
     },
+    scenes: {
+        accept: ['.ply', '.pcd', '.las', '.laz', '.obj', '.glb', '.gltf', '.stl', '.zip', '.tar'],
+        label: 'PLY, PCD, LAS, LAZ, OBJ, GLB, glTF, STL · ZIP or TAR archives',
+    },
 };
 /** How many skipped files are listed by name; the rest are counted. */
 const LISTED_REJECTIONS = 200;
-function formatBytes(bytes) {
-    if (bytes < 1024 * 1024)
-        return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-    if (bytes < 1024 ** 3)
-        return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-}
 function readEntries(reader) {
     return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
 }

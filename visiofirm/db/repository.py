@@ -177,15 +177,16 @@ def _count(conn: Connection, table: Table, *conditions: ColumnElement[bool]) -> 
 
 
 def _geometry(item: Annotation) -> dict[str, float | str | None]:
-    """The geometry columns for one annotation: box, polygon, 3D box, or none."""
+    """The geometry columns for one annotation: box, polygon or mask, 3D box, or none."""
     box = item.box
+    segmentation = list(item.polygon.points) if item.polygon else item.mask.as_values() if item.mask else None
     return {
         "x": box.x if box else None,
         "y": box.y if box else None,
         "width": box.width if box else None,
         "height": box.height if box else None,
         "rotation": item.rotation,
-        "segmentation": json.dumps(list(item.polygon.points)) if item.polygon else None,
+        "segmentation": json.dumps(segmentation) if segmentation is not None else None,
         "box3d": json.dumps(item.box3d.as_values()) if item.box3d else None,
     }
 

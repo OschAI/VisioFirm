@@ -10,10 +10,13 @@
     "e2e:sharing": "node tests/e2e/sharing.mjs",
     "e2e:video": "node tests/e2e/video.mjs",
     "e2e:3d": "node tests/e2e/threed.mjs",
+    "e2e:scenes": "node tests/e2e/scenes.mjs",
     "e2e:assistant": "node tests/e2e/assistant.mjs",
     "e2e:security": "node tests/e2e/security.mjs",
     "e2e:ui": "node tests/e2e/ui.mjs",
-    "e2e:settings": "node tests/e2e/settings.mjs"
+    "e2e:settings": "node tests/e2e/settings.mjs",
+    "e2e:workspaces": "node tests/e2e/workspaces.mjs",
+    "e2e:semantic": "node tests/e2e/semantic.mjs"
   },
   "devDependencies": {
     "@xterm/xterm": "^5.5.0",

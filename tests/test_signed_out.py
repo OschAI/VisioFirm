@@ -25,7 +25,7 @@ def anonymous(cache_dir):
         yield client
 
 
-@pytest.mark.parametrize("path", ["/", "/dashboard/"])
+@pytest.mark.parametrize("path", ["/", "/dashboard/", "/projects/new"])
 def test_pages_redirect_to_the_login_form(anonymous, path: str) -> None:
     response = anonymous.get(path)
     assert response.status_code in (302, 303, 307)
@@ -67,5 +67,20 @@ def test_signing_in_reaches_the_dashboard(anonymous) -> None:
         root = anonymous.get("/")
         assert root.status_code == 303 and root.headers["location"] == "/dashboard"
         assert anonymous.get("/dashboard/").status_code == 200
+    finally:
+        anonymous.cookies.clear()
+
+
+def test_the_new_project_page_greys_out_scenes_without_their_extra(anonymous, monkeypatch) -> None:
+    from visiofirm.services import scenes
+
+    token = anonymous.post("/auth/login", data={"identifier": "signedout", "password": "pw"})
+    anonymous.cookies.set("access_token", token.cookies.get("access_token"))
+    try:
+        assert 'href="/projects/new"' in anonymous.get("/dashboard/").text
+        monkeypatch.setattr(scenes, "REQUIRED_MODULES", ("visiofirm_no_such_module",))
+        page = anonymous.get("/projects/new")
+        assert page.status_code == 200
+        assert "data-scenes-missing=" in page.text and "visiofirm[scenes]" in page.text
     finally:
         anonymous.cookies.clear()

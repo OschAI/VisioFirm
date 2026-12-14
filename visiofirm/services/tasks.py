@@ -50,3 +50,13 @@ def blind_trust(handle: JobHandle, payload: Mapping[str, Any]) -> dict[str, int]
     )
     handle.progress(100, f"{accepted} accepted")
     return {"accepted": accepted}
+
+
+@task("scene")
+def convert_scene(handle: JobHandle, payload: Mapping[str, Any]) -> dict[str, int]:
+    """Convert one imported 3D scene into what the viewer streams."""
+    from visiofirm.services.scenes import convert
+
+    repo = _repository(payload["project"])
+    header = convert(repo, int(payload["image_id"]), payload.get("up_axis", "auto"))
+    return {"points": header.points, "faces": header.faces}

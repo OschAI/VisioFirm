@@ -17,6 +17,7 @@ import { annotations, currentImageKey, selectedClass, setupType, updateTagHighli
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { placeBox3D } from './box3dLift.js';
+import { paintSegment } from './maskEditor.js';
 import { api } from './api.js';
 
 /** This tab, to the server: a random id, made once. */
@@ -80,6 +81,7 @@ export async function segmentArea(point: { x: number; y: number }): Promise<Anno
     if (!filename) return null;
     startHeartbeat();
     const threeD = setupType === '3D Bounding Box';
+    const semantic = setupType === 'Semantic Segmentation';
     const started = performance.now();
     try {
         const result = await api.segment.click(projectName, filename, {
@@ -89,10 +91,17 @@ export async function segmentArea(point: { x: number; y: number }): Promise<Anno
             // A 3D box is for the whole object: a person, not their jacket.
             whole_object: threeD,
             box3d: threeD,
+            // A label map wants the pixels themselves, not their outline.
+            mask: semantic,
         });
         console.log(`One-click: ${result.backend} answered in ${Math.round(performance.now() - started)} ms,`
                     + ` score ${result.score.toFixed(2)}`);
         if (threeD && result.box3d) return await placeBox3D(result.box3d, selectedClass);
+        if (semantic) {
+            if (result.mask) paintSegment(result.mask);
+            drawImage();
+            return null;
+        }
         const annotation = toAnnotation(result);
         if (!annotation) return null;
         pushToUndoStack();

@@ -30,6 +30,7 @@ from visiofirm.utils.export_utils import (
     generate_classification_labels,
     generate_coco_export,
     generate_csv_export,
+    generate_label_map_export,
     generate_mask_export,
     generate_pascal_voc_export,
     generate_yolo_export,
@@ -52,6 +53,10 @@ _IMAGE_FORMATS: dict[SetupType, set[str]] = {
     # The 3D formats are the only ones that can carry a box3d; CSV writes the
     # 2D footprint, which is still useful for a sanity check.
     SetupType.BOUNDING_BOX_3D: _FORMATS_3D | {"CSV"},
+    # A scene has no image plane, so no footprint to write as CSV.
+    SetupType.SCENE_3D: _FORMATS_3D,
+    # Label PNGs, or the masks as COCO-Stuff's RLE.
+    SetupType.SEMANTIC_SEGMENTATION: {"MASK", "COCO"},
 }
 
 _WRITERS: dict[str, Callable[[ProjectRepository, Splits], BytesIO]] = {
@@ -180,6 +185,9 @@ class VFExporter:
         # list instead of the splits mapping and died on `.items()`.
         if self.kind is SetupType.CLASSIFICATION:
             return generate_classification_labels(self.repo, splits, output_format=self.format.lower())
+        # A semantic project's masks are its label maps, not a white-on-black outline.
+        if self.kind.is_semantic and self.format == "MASK":
+            return generate_label_map_export(self.repo, splits)
 
         return _WRITERS[self.format](self.repo, splits)
 

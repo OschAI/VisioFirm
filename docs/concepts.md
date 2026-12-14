@@ -13,10 +13,12 @@ be written as either.
 | `Bounding Box` | axis-aligned rectangles | COCO, YOLO, Pascal VOC, CSV, masks |
 | `Oriented Bounding Box` | rectangles plus a rotation | YOLO-OBB, CSV |
 | `Segmentation` | polygons | COCO, YOLO-seg, masks |
+| `Semantic Segmentation` | a class for every pixel ([guide](guides/semantic-segmentation.md)) | label PNGs, COCO (RLE) |
 | `Classification` | one label per image | CSV |
 | `Video Detection` | boxes on frames | the video formats: COCO video, MOT, masks |
 | `Video Segmentation` | polygons on frames | the video formats except MOT |
 | `3D Bounding Box` | boxes in metres on a depth map | KITTI 3D, nuScenes, CSV |
+| `3D Scene` | boxes in point clouds and meshes ([guide](guides/three-d-scenes.md)) | KITTI 3D, nuScenes |
 
 Each project has a folder under `projects/` holding its media. The annotations
 live in the database, not in that folder.
@@ -58,8 +60,35 @@ can make it **private** (only its creator and the workspace's owners see it),
 is read-only and leaves the dashboard for the *Archived* tab. See the
 [Danger zone](guides/settings.md#danger-zone).
 
+The **workspace switcher** at the top of every page chooses which workspace
+the dashboard shows: *All workspaces*, *Personal*, or one organisation, with
+your role in each. The choice is saved with your account, so it follows you to
+any browser, and it is where a new project goes unless you pick another. In
+*All workspaces* each project card carries its workspace's emblem and name.
+An organisation's emblem is the logo an owner uploaded, or a geometric mark
+drawn from its name; your personal workspace's mark is round.
+
+To bring people in, an owner adds an existing account by username or email,
+or **invites** anyone else: by email (the invitation works for that address
+only) or with a **link** anyone holding it may use, each with a role and an
+expiry of 1 to 90 days. VisioFirm sends no email; the owner copies the link
+and passes it on. Someone without an account signs up through the link and
+lands in the organisation; someone signed in joins at once. Owners see the
+pending invitations and can cancel them.
+
 Manage workspaces under **Settings > Organisations**, or with
-[`visiofirm workspaces`](cli.md#visiofirm-workspaces).
+[`visiofirm workspaces`](cli.md#visiofirm-workspaces) and the SDK's
+[`invite`](python-sdk.md#workspaces-and-invitations).
+
+## Administrators
+
+An **install administrator** runs the whole server; an organisation owner runs
+only their organisation. The first account on an install is its
+administrator until others are named. Administrators have the
+[admin console](guides/settings.md#the-admin-console) at `/admin`: usage,
+accounts, organisations, project sizes, the sign-up policy, agents, storage
+and the audit trail. They see which projects exist and how big they are, but
+open a project's data only by joining its organisation, like anyone else.
 
 ## Jobs
 

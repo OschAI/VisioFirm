@@ -25,7 +25,7 @@ export function onPreferencesChange(listener) {
 function previewPreferences(changes) {
     apply({ ...preferences, ...changes });
 }
-async function savePreferences(changes) {
+export async function savePreferences(changes) {
     const saved = await call('PATCH', '/me/preferences', changes);
     apply(saved);
     channel.postMessage(saved);
