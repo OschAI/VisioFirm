@@ -129,6 +129,9 @@ def delete_session(session_id: str, user_id: int) -> None:
 
 def append(session_id: str, role: str, content: dict[str, Any]) -> int:
     with transaction() as conn:
+        # First, as it makes other writers of this session wait: two of them could otherwise
+        # read the same highest number, and the second message would be lost.
+        conn.execute(update(agent_session).where(agent_session.c.id == session_id).values(updated_at=_now()))
         seq = conn.execute(
             select(func.coalesce(func.max(agent_message.c.seq), 0) + 1).where(
                 agent_message.c.session_id == session_id
@@ -139,7 +142,6 @@ def append(session_id: str, role: str, content: dict[str, Any]) -> int:
                 session_id=session_id, seq=seq, role=role, content=json.dumps(content)
             )
         )
-        conn.execute(update(agent_session).where(agent_session.c.id == session_id).values(updated_at=_now()))
     _wake(session_id)
     return seq
 
@@ -532,18 +534,29 @@ def run(session_id: str, user: User, provider: Provider, jobs: JobBackend, calle
             _wake(session_id)
 
 
-def start(session_id: str, user: User, provider: Provider, jobs: JobBackend) -> None:
+def start(
+    session_id: str, user: User, provider: Provider, jobs: JobBackend, role: str, content: dict[str, Any]
+) -> int:
+    """Store the message that opens a turn and run it; a session already running takes neither."""
     with _lock:
         if session_id in _running:
             raise Conflict("This session is already running")
         _running[session_id] = threading.Event()
-    with transaction() as conn:
-        conn.execute(
-            update(agent_session)
-            .where(agent_session.c.id == session_id)
-            .values(provider=provider.name, model=provider.model)
-        )
-    _executor.submit(run, session_id, user, provider, jobs, actor.current())
+    try:
+        seq = append(session_id, role, content)
+        with transaction() as conn:
+            conn.execute(
+                update(agent_session)
+                .where(agent_session.c.id == session_id)
+                # Already "running": a poll that comes before the worker must not see the old status.
+                .values(provider=provider.name, model=provider.model, status="running")
+            )
+        _executor.submit(run, session_id, user, provider, jobs, actor.current())
+    except BaseException:
+        with _lock:
+            _running.pop(session_id, None)
+        raise
+    return seq
 
 
 def send(
@@ -556,13 +569,12 @@ def send(
     if upload_id:
         # Described by the server from what arrived, not by the browser.
         message["upload"] = tools.upload_summary(upload_id)
-    seq = append(session_id, "user", message)
+    seq = start(session_id, user, provider, jobs, "user", message)
     if not session["title"]:
         with transaction() as conn:
             conn.execute(
                 update(agent_session).where(agent_session.c.id == session_id).values(title=text[:80])
             )
-    start(session_id, user, provider, jobs)
     return seq
 
 
@@ -578,9 +590,9 @@ def decide(
         for m in history
     ):
         raise NotFound("No approval is pending for that call", tool_call_id=tool_call_id)
-    append(session_id, "event", {"type": "approved" if approve else "rejected", "tool_call_id": tool_call_id})
+    answer = {"type": "approved" if approve else "rejected", "tool_call_id": tool_call_id}
+    start(session_id, user, provider, jobs, "event", answer)
     events.emit("agent.approval", target=tool_call_id, approved=approve, session=session_id)
-    start(session_id, user, provider, jobs)
 
 
 def stop(session_id: str, user_id: int) -> bool:
