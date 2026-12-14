@@ -9,11 +9,13 @@ well-formed file full of wrong values, which no smoke test would catch.
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import uuid
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pytest
@@ -110,6 +112,50 @@ def test_csv_header_and_rows(bbox_project, tmp_path):
     rows = _entries(bbox_project, "CSV", tmp_path)["annotation/train.csv"].decode().splitlines()
     assert rows[0] == "image_id,image_name,class_name,x,y,width,height"
     assert any(r.endswith("car,10.0,20.0,40.0,30.0") for r in rows)
+
+
+# Windows refuses a double quote in a file name, so only the class has one.
+AWKWARD_CLASS, AWKWARD_FILE = 'R&D <east>, 12" pipe', "cats & dogs, 1.png"
+
+
+def _awkward(root: Path, setup: SetupType, annotation: Annotation) -> ProjectRepository:
+    repo = _project(root / "fidelity-names", "Cats & dogs", setup, [AWKWARD_CLASS])
+    path = repo.images_dir / AWKWARD_FILE
+    _write_image(path, 2)
+    repo.add_images([(str(path.resolve()), WIDTH, HEIGHT)])
+    image = next(i for i in repo.images() if Path(i.path).name == AWKWARD_FILE)
+    repo.replace_annotations(image.image_id, [annotation], user_id=1)
+    return repo
+
+
+def test_pascal_voc_stays_xml_whatever_the_names(cache_dir, tmp_path):
+    box = Annotation(label=AWKWARD_CLASS, kind=AnnotationKind.RECT, box=BBox(10, 20, 40, 30))
+    entries = _entries(_awkward(cache_dir, SetupType.BOUNDING_BOX, box), "PASCAL_VOC", tmp_path)
+    root = ElementTree.fromstring(entries["VOC2007/Annotations/cats & dogs, 1.xml"].decode())
+    assert root.findtext("folder") == "Cats & dogs"
+    assert root.findtext("filename") == AWKWARD_FILE
+    assert root.findtext("object/name") == AWKWARD_CLASS
+
+
+@pytest.mark.parametrize(
+    "setup, geometry, columns",
+    [
+        (SetupType.BOUNDING_BOX, {"box": BBox(10, 20, 40, 30)}, [10, 20, 40, 30]),
+        (
+            SetupType.ORIENTED_BOUNDING_BOX,
+            {"box": BBox(10, 20, 40, 30), "rotation": 15.0},
+            [30, 35, 40, 30, 15],
+        ),
+        (SetupType.CLASSIFICATION, {}, []),
+    ],
+)
+def test_csv_keeps_a_name_in_its_column(cache_dir, tmp_path, setup, geometry, columns):
+    repo = _awkward(cache_dir, setup, Annotation(label=AWKWARD_CLASS, kind=setup.kind, **geometry))
+    text = _entries(repo, "CSV", tmp_path)["annotation/train.csv"].decode()
+    header, row = csv.reader(io.StringIO(text))
+    assert len(row) == len(header)
+    assert row[1:3] == [AWKWARD_FILE, AWKWARD_CLASS]
+    assert [float(value) for value in row[3:]] == columns
 
 
 def test_oriented_box_corners_are_rotated_about_the_centre(cache_dir, tmp_path):
