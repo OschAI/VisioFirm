@@ -156,6 +156,21 @@ def test_segmentation_polygon_survives_coco_and_mask(cache_dir, tmp_path):
     assert mask[5, 5] == 0, "outside the polygon should stay background"
 
 
+def test_coco_area_is_what_the_polygon_encloses(cache_dir, tmp_path):
+    """Evaluation sorts objects into small, medium and large by this number."""
+    repo = _project(cache_dir / "fidelity-area", "Area", SetupType.SEGMENTATION, ["road"])
+    triangle = Polygon.from_flat([10, 10, 60, 10, 10, 50])
+    repo.replace_annotations(
+        repo.images()[0].image_id,
+        [Annotation(label="road", kind=AnnotationKind.POLYGON, polygon=triangle)],
+        user_id=1,
+    )
+    coco = json.loads(_entries(repo, "COCO", tmp_path)["annotations/instances_train.json"])
+    (annotation,) = coco["annotations"]
+    assert annotation["bbox"] == [10.0, 10.0, 50.0, 40.0]
+    assert annotation["area"] == 50 * 40 / 2
+
+
 def test_classification_csv_exports(cache_dir, tmp_path):
     """Regression: this raised AttributeError because the image list was
     passed where the splits mapping was expected."""
@@ -260,6 +275,20 @@ def test_coco_video_keys_frames_by_number(video_project, tmp_path):
     assert all(image["id"].startswith("clip.mp4_") for image in coco["images"])
     assert coco["annotations"][0]["segmentation"] == [[5.0, 5.0, 50.0, 5.0, 50.0, 40.0, 5.0, 40.0]]
     assert "videos/clip.mp4" in entries
+
+
+def test_coco_video_area_is_what_the_polygon_encloses(video_project, tmp_path):
+    video_id = video_project.videos()[0].video_id
+    triangle = Polygon.from_flat([5, 5, 50, 5, 5, 40])
+    video_project.replace_annotations(
+        video_project.frame_image_id(video_id, 2),
+        [Annotation(label="road", kind=AnnotationKind.POLYGON, polygon=triangle)],
+        user_id=1,
+    )
+    coco = json.loads(_entries(video_project, "COCO_SEG_VIDEO", tmp_path)["annotations/coco_video.json"])
+    frames = {image["id"]: image["frame_index"] for image in coco["images"]}
+    areas = {frames[annotation["image_id"]]: annotation["area"] for annotation in coco["annotations"]}
+    assert areas == {2: 45 * 35 / 2, 4: 45 * 35}
 
 
 def test_mask_sequence_exports(video_project, tmp_path):
