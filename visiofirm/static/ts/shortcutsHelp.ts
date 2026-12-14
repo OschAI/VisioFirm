@@ -54,6 +54,7 @@ const BY_SETUP: Record<string, Shortcut[]> = {
         [['F'], 'Fill an area'],
         [['P'], 'Polygon fill'],
         [['[', ']'], 'Smaller or larger brush'],
+        [['Ctrl', 'Scroll'], 'Brush size, with the brush or eraser'],
         [['Esc'], 'Close the polygon'],
     ],
 };

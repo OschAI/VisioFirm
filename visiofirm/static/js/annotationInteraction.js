@@ -9,7 +9,7 @@ import { axisDirection, handles, project, silhouetteContains, withField } from '
 import { adopt, markBox3DEdited } from './viewModes.js';
 import { liftToBox3D } from './box3dLift.js';
 import { blockContextMenu } from './dom.js';
-import { continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, setMaskPointer, startStroke } from './maskEditor.js';
+import { continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, resizeBrush, setMaskPointer, startStroke, } from './maskEditor.js';
 let box3dDrag = null;
 /** How close to a handle a click counts, in image pixels. */
 const HANDLE_GRAB = 9;
@@ -495,6 +495,11 @@ function handleMouseUp(e) {
 }
 function handleWheel(e) {
     e.preventDefault();
+    if (e.ctrlKey && (mode === 'brush' || mode === 'eraser')) {
+        resizeBrush(e.deltaY < 0, 0.02);
+        drawImage();
+        return;
+    }
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
     let zoomFactor = e.altKey ? (e.deltaY > 0 ? 0.99 : 1.01) : (e.deltaY > 0 ? 0.9 : 1.1);

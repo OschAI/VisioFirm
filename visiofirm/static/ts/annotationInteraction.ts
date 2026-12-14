@@ -36,7 +36,9 @@ import { axisDirection, handles, project, silhouetteContains, withField, type Ha
 import { adopt, markBox3DEdited } from './viewModes.js';
 import { liftToBox3D, type LiftRegion } from './box3dLift.js';
 import { blockContextMenu } from './dom.js';
-import { continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, setMaskPointer, startStroke } from './maskEditor.js';
+import {
+    continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, resizeBrush, setMaskPointer, startStroke,
+} from './maskEditor.js';
 
 /**
  * A drag on one of a 3D box's handles.
@@ -549,6 +551,11 @@ function handleMouseUp(e: MouseEvent): void {
 
 function handleWheel(e: WheelEvent): void {
     e.preventDefault();
+    if (e.ctrlKey && (mode === 'brush' || mode === 'eraser')) {
+        resizeBrush(e.deltaY < 0, 0.02);
+        drawImage();
+        return;
+    }
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
     let zoomFactor = e.altKey ? (e.deltaY > 0 ? 0.99 : 1.01) : (e.deltaY > 0 ? 0.9 : 1.1);

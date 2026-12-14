@@ -12,10 +12,14 @@ export function isPaintTool(mode) {
     return PAINT_TOOLS.some(tool => tool === mode);
 }
 const settings = {
-    /** The brush's radius, in image pixels. */
-    radius: 12,
+    /**
+     * The brush size, 0 to 1. It grows exponentially, from 1 pixel to a tenth
+     * of the image's longer side, so small sizes get fine steps and the
+     * largest brush suits the image whatever its resolution.
+     */
+    size: 0.55,
     onlyUnlabelled: false,
-    opacity: 0.55,
+    opacity: 0.35,
     renderMode: 'outline_fill',
 };
 /** Class indices of the map: `i + 1` is `labels[i]`. The project's classes, then any other label met. */
@@ -30,6 +34,11 @@ let renderKey = '';
 let stroke = null;
 let pointer = null;
 let saving = Promise.resolve();
+/** The brush's radius, in image pixels, for the image being painted. */
+function brushRadius() {
+    const longest = human ? Math.max(human.width, human.height) : 0;
+    return Math.max(1, Math.round(Math.max(2, longest / 10) ** settings.size));
+}
 function indexOf(label) {
     let index = labels.indexOf(label);
     if (index < 0)
@@ -92,6 +101,7 @@ function render(region) {
     const colours = labels.map(label => (isAnnotationLabelHidden(label) ? null : hexToRgb(classColour(label))));
     const fill = settings.renderMode !== 'outline';
     const outline = settings.renderMode !== 'fill';
+    // At full opacity a painted area hides the image; at zero it is invisible.
     const people = settings.opacity * preferences.annotation_opacity * 255;
     const models = settings.opacity * preferences.prediction_opacity * 0.6 * 255;
     const out = pixels.data;
@@ -113,7 +123,7 @@ function render(region) {
             out[o] = colour.r;
             out[o + 1] = colour.g;
             out[o + 2] = colour.b;
-            out[o + 3] = edge ? Math.min(255, strength * 1.8) : fill ? strength * 0.6 : 0;
+            out[o + 3] = edge ? Math.min(255, strength * 1.5) : fill ? strength : 0;
         }
     }
     overlay.getContext('2d').putImageData(pixels, 0, 0, area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
@@ -136,7 +146,7 @@ export function drawMasks(context, mode) {
         const at = toCanvasCoords(pointer.x, pointer.y);
         context.save();
         context.beginPath();
-        context.arc(at.x, at.y, settings.radius * viewport.zoom, 0, Math.PI * 2);
+        context.arc(at.x, at.y, brushRadius() * viewport.zoom, 0, Math.PI * 2);
         context.lineWidth = 1.5;
         context.strokeStyle = mode === 'eraser' ? '#ffffff' : classColour(selectedClass ?? '');
         context.setLineDash(mode === 'eraser' ? [4, 3] : []);
@@ -166,7 +176,7 @@ export function startStroke(tool, at) {
             finish(changed);
         return true;
     }
-    const region = brushLine(human, at, at, settings.radius, value, settings.onlyUnlabelled && tool !== 'eraser');
+    const region = brushLine(human, at, at, brushRadius(), value, settings.onlyUnlabelled && tool !== 'eraser');
     stroke = { tool, last: at, region };
     render(region);
     return true;
@@ -180,7 +190,7 @@ export function continueStroke(at) {
     const value = activeValue(stroke.tool);
     if (value === null)
         return;
-    const region = brushLine(human, stroke.last, at, settings.radius, value, settings.onlyUnlabelled && stroke.tool !== 'eraser');
+    const region = brushLine(human, stroke.last, at, brushRadius(), value, settings.onlyUnlabelled && stroke.tool !== 'eraser');
     render(region);
     stroke.region = union(stroke.region, region);
     stroke.last = at;
@@ -268,20 +278,17 @@ function saveDraft() {
     saving = saving.then(() => api.images.saveAnnotations(projectName, filename, snapshot, { draft: true }))
         .then(() => undefined, (error) => console.error('Could not save the label map:', error));
 }
-function stepRadius(factor) {
-    settings.radius = Math.max(1, Math.min(200, Math.round(settings.radius * factor)));
+/** The brush smaller or larger by `step` (of the 0 to 1 size): `[` and `]` take 0.05, a Ctrl+scroll notch 0.02. */
+export function resizeBrush(larger, step = 0.05) {
+    settings.size = Math.max(0, Math.min(1, settings.size + (larger ? step : -step)));
     const size = byId('mask-size');
     if (size)
-        size.value = String(settings.radius);
-}
-/** `[` and `]`: the brush smaller or larger. */
-export function resizeBrush(larger) {
-    stepRadius(larger ? 1.25 : 0.8);
+        size.value = String(settings.size);
 }
 /** Bind the mask strip's controls, and save the draft again after an undo. */
 export function initMaskEditor() {
     const size = byId('mask-size');
-    size?.addEventListener('input', () => { settings.radius = Number(size.value); });
+    size?.addEventListener('input', () => { settings.size = Number(size.value); });
     const only = byId('mask-only-unlabelled');
     only?.addEventListener('change', () => { settings.onlyUnlabelled = only.checked; });
     const opacity = byId('mask-opacity');

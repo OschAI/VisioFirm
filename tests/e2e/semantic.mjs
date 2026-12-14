@@ -188,10 +188,21 @@ await snap('semantic-editor');
 
 // ------------------------------------------------------------ the eraser and the brush size
 await page.keyboard.press('e');
+const sizeBefore = Number(await page.inputValue('#mask-size'));
 await page.keyboard.press(']');
 await page.keyboard.press(']');
-const radius = Number(await page.inputValue('#mask-size'));
-step('] grows the brush', radius > 12, `${radius} px`);
+const sizeAfter = Number(await page.inputValue('#mask-size'));
+step('] grows the brush', sizeAfter > sizeBefore, `${sizeBefore} -> ${sizeAfter}`);
+await page.mouse.move(300, 300);
+await page.keyboard.down('Control');
+await page.mouse.wheel(0, 100);
+await page.keyboard.up('Control');
+const sizeWheel = Number(await page.inputValue('#mask-size'));
+step('Ctrl+scroll shrinks the brush', sizeWheel < sizeAfter, `${sizeAfter} -> ${sizeWheel}`);
+await page.mouse.move(300, 300);
+await page.keyboard.down('Control');
+await page.mouse.wheel(0, -100);
+await page.keyboard.up('Control');
 await drag([[110, 200], [270, 200]]);
 await settle();
 const erased = await areas();
