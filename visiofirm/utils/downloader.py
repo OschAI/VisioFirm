@@ -36,8 +36,8 @@ def known_models() -> set[str]:
 def catalogue(task: str = "detect") -> list[str]:
     """Published weights for one task, newest family first.
 
-    ``task`` is one of ``detect``, ``segment``, ``obb``, ``classify`` or
-    ``pose``; the suffix convention is ultralytics', not ours.
+    ``task`` is one of ``detect``, ``segment``, ``obb``, ``classify``,
+    ``pose`` or ``semantic``; the suffix convention is ultralytics', not ours.
     """
     if task == "open_vocabulary":
         # Detectors prompted with class names rather than a fixed label set:
@@ -54,6 +54,7 @@ def catalogue(task: str = "detect") -> list[str]:
         "obb": "-obb",
         "classify": "-cls",
         "pose": "-pose",
+        "semantic": "-sem",
     }[task]
 
     names = []
@@ -62,9 +63,8 @@ def catalogue(task: str = "detect") -> list[str]:
             continue
         stem = name[: -len(".pt")]
         # Semantic-segmentation heads (``yolo26n-sem-ade20k``) label every
-        # pixel with a scene class; nothing here consumes that, and as a
-        # "detector" they returned no boxes at all.
-        if "-sem" in stem:
+        # pixel with a scene class: offered to semantic projects only.
+        if ("-sem" in stem) != (task == "semantic"):
             continue
         # Open-vocabulary weights have their own list: they are prompted with
         # the project's class names, the fixed-class ones here are not.
@@ -74,7 +74,9 @@ def catalogue(task: str = "detect") -> list[str]:
         # offered, it failed every run.
         if stem.startswith("yolo_nas"):
             continue
-        if suffix:
+        if task == "semantic":
+            names.append(name)
+        elif suffix:
             # The YOLO26 text-region detectors are oriented-box models.
             if stem.endswith(suffix) or (task == "obb" and stem.endswith("-text")):
                 names.append(name)

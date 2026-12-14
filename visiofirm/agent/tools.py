@@ -24,15 +24,17 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
-from visiofirm.domain import BBox, SetupType
+import numpy as np
+
+from visiofirm.domain import BBox, Box3D, SetupType, UpAxis
 from visiofirm.errors import NotFound, ValidationFailed, VisioFirmError
 from visiofirm.schemas import Preferences
 
 if TYPE_CHECKING:
     from visiofirm.db.repository import ProjectRepository
-    from visiofirm.domain import Annotation, Polygon
+    from visiofirm.domain import Annotation, ImageRecord, Polygon
     from visiofirm.models.user import User
     from visiofirm.services.jobs import JobBackend, JobHandle
 
@@ -101,6 +103,8 @@ class Tool:
     scope: str = "read"
     destructive: bool = False
     feature: str | None = None
+    # Install administration: listed and run only for a caller require_admin accepts.
+    admin: bool = False
 
     def schema(self) -> JSON:
         params = json.loads(json.dumps(self.parameters))
@@ -119,6 +123,7 @@ class Tool:
             "scope": self.scope,
             "destructive": self.destructive,
             "feature": self.feature,
+            "admin": self.admin,
         }
 
 
@@ -128,6 +133,11 @@ IMAGE = {"type": "string", "description": "Image filename within the project."}
 VIDEO = {"type": "integer", "description": "Video id, as list_videos returns it."}
 FRAME = {"type": "integer", "description": "Frame number, from 0."}
 UPLOAD = {"type": "string", "description": "The upload id the user's chat message carries."}
+UP_AXIS = {
+    "type": "string",
+    "enum": list(get_args(UpAxis)),
+    "description": "3D scenes: the files' up axis; auto levels each scan on its floor, -y is a camera frame.",
+}
 
 
 def _obj(required: list[str] | None = None, **props: JSON) -> JSON:
@@ -137,17 +147,25 @@ def _obj(required: list[str] | None = None, **props: JSON) -> JSON:
 GEOMETRY = {
     "type": "object",
     "description": "One annotation: label plus bbox [x, y, width, height] in image pixels, "
-    "or segmentation [x1, y1, x2, y2, ...] for polygons.",
+    "or segmentation [x1, y1, x2, y2, ...] for polygons. Semantic Segmentation projects take mask "
+    "(COCO RLE); paint them with segment(save_as_prediction=...) instead of writing RLE.",
     "properties": {
         "label": {"type": "string"},
         "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
         "segmentation": {"type": "array", "items": {"type": "number"}},
         "rotation": {"type": "number"},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "mask": {
+            "type": "object",
+            "description": "Semantic Segmentation: the class's pixels as COCO's uncompressed RLE, "
+            "{size: [height, width], counts: [...]}, down the columns, unlabelled run first.",
+        },
         "box3d": {
             "type": "object",
-            "description": "3D projects: {cx, cy, cz, length, width, height, yaw} in metres, camera frame "
-            "(+x right, +y down, +z forward). Get one from lift_box3d rather than estimating it.",
+            "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres "
+            "and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in "
+            "a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than "
+            "estimating it.",
         },
     },
     "required": ["label"],
@@ -162,6 +180,14 @@ def _image_id(repo: ProjectRepository, filename: str) -> int:
     return record.image_id
 
 
+def _photograph(repo: ProjectRepository, filename: str) -> ImageRecord:
+    """An image an image model can look at: a 3D scene's file is not one."""
+    from visiofirm.services.scenes import require_photographs
+
+    require_photographs(repo)
+    return repo.require_image_by_id(_image_id(repo, filename))
+
+
 def _brief(a: Annotation) -> JSON:
     out: JSON = {"id": a.annotation_id, "label": a.label}
     if a.box is not None:
@@ -171,6 +197,8 @@ def _brief(a: Annotation) -> JSON:
         out["polygon_points"] = len(a.polygon.points) // 2
     if a.box3d is not None:
         out["box3d"] = {k: round(v, 3) for k, v in a.box3d.as_values().items()}
+    if a.mask is not None:
+        out["pixels"] = a.mask.area
     if a.is_prediction:
         out["confidence"] = round(a.confidence, 3)
     if a.origin and a.origin != "human":
@@ -294,8 +322,8 @@ def view_image(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.storage import local_path
 
     repo = ctx.project(args)
-    image_id = _image_id(repo, args["image"])
-    record = repo.require_image_by_id(image_id)
+    record = _photograph(repo, args["image"])
+    image_id = record.image_id
     overlay = args.get("overlay", "both")
     ref = args.get("ref")
     if ref and ref != versioning.MAIN:
@@ -353,10 +381,22 @@ def get_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
                 "annotations": [_brief(a) for a in versioning.annotations_at(repo, image_id, ref)],
             }
         )
+    annotations = repo.annotations(image_id, predictions=False)
+    coverage: JSON = {}
+    if repo.setup_type.is_semantic:
+        from visiofirm.services import semantic
+
+        record = repo.require_image_by_id(image_id)
+        coverage = {
+            "labelled_fraction": round(
+                sum(semantic.coverage(annotations).values()) / (record.width * record.height), 4
+            )
+        }
     return ToolResult(
         data={
-            "annotations": [_brief(a) for a in repo.annotations(image_id, predictions=False)],
+            "annotations": [_brief(a) for a in annotations],
             "predictions": [_brief(a) for a in repo.annotations(image_id, predictions=True)],
+            **coverage,
             "reviewed": repo.is_reviewed(image_id),
             "etag": etag(repo, image_id),
         }
@@ -369,8 +409,8 @@ def detect(ctx: ToolContext, args: JSON) -> ToolResult:
 
     save = bool(args.get("save_as_predictions"))
     repo = ctx.project(args, write=save)
-    image_id = _image_id(repo, args["image"])
-    record = repo.require_image_by_id(image_id)
+    record = _photograph(repo, args["image"])
+    image_id = record.image_id
     found = _detect_on(repo, local_path(record.path), args)
     saved = 0
     if save:
@@ -495,8 +535,8 @@ def segment(ctx: ToolContext, args: JSON) -> ToolResult:
 
     save = args.get("save_as_prediction")
     repo = ctx.project(args, write=bool(save))
-    image_id = _image_id(repo, args["image"])
-    record = repo.require_image_by_id(image_id)
+    record = _photograph(repo, args["image"])
+    image_id = record.image_id
     points = [tuple(p) for p in args.get("points", [])]
     labels = args.get("labels") or [1] * len(points)
     found = SEGMENTER.click(
@@ -507,6 +547,23 @@ def segment(ctx: ToolContext, args: JSON) -> ToolResult:
         _corners(args.get("box")),
         whole_object=True,
     )
+    if repo.setup_type.is_semantic:
+        from visiofirm.services import semantic
+
+        # A label map takes the pixels themselves; the class is the agent's to name.
+        painted = semantic.from_instances([found.mask], [save or ""], [found.score])
+        if not painted:
+            raise ValidationFailed("Nothing was found there")
+        painted_out: JSON = {
+            "bbox": list(painted[0].box.xywh),
+            "pixels": painted[0].mask.area,
+            "score": round(found.score, 3),
+        }
+        if save:
+            painted_out["saved_as_prediction"], _ = annotating.put_predictions(
+                repo, image_id, painted, replace_existing=False
+            )
+        return ToolResult(data=painted_out)
     polygon = mask_to_polygon(found.mask)
     if polygon is None:
         raise ValidationFailed("Nothing was found there")
@@ -1134,13 +1191,14 @@ def class_balance(ctx: ToolContext, args: JSON) -> ToolResult:
 def upload_summary(upload_id: str) -> JSON:
     """What an upload holds, by kind: what the model is told instead of the files themselves."""
     from visiofirm.api.v1.uploads import UploadArea
-    from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_VIDEO_EXTENSIONS
+    from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_SCENE_EXTENSIONS, VALID_VIDEO_EXTENSIONS
     from visiofirm.services.importing import ANNOTATION_SUFFIXES, ARCHIVE_SUFFIXES
 
     files = UploadArea.open(upload_id).files()
     kinds = {
         "images": {e.lower() for e in VALID_IMAGE_EXTENSIONS},
         "videos": VALID_VIDEO_EXTENSIONS,
+        "scenes": VALID_SCENE_EXTENSIONS,
         "archives": ARCHIVE_SUFFIXES,
         "annotation_files": ANNOTATION_SUFFIXES,
     }
@@ -1154,7 +1212,7 @@ def create_project(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.schemas import ProjectCreate
 
     body = ProjectCreate.model_validate(args)
-    detail = create(body, ctx.user, get_account_store())
+    detail = create(body, ctx.user, get_account_store(), ctx.require_jobs())
     return ToolResult(data=detail.model_dump(mode="json"))
 
 
@@ -1162,7 +1220,13 @@ def import_upload(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.api.v1.projects import ingest
 
     repo = ctx.project(args, write=True)
-    result = ingest(repo, args["upload_id"], float(args.get("target_fps", 5.0)))
+    result = ingest(
+        repo,
+        args["upload_id"],
+        float(args.get("target_fps", 5.0)),
+        up_axis=args.get("up_axis", "auto"),
+        jobs=ctx.jobs,
+    )
     return ToolResult(data=result.model_dump(mode="json"))
 
 
@@ -1236,8 +1300,8 @@ def lift_box3d(ctx: ToolContext, args: JSON) -> ToolResult:
 
     save = args.get("save_as_prediction")
     repo = ctx.project(args, write=bool(save))
-    if not repo.setup_type.is_3d:
-        raise ValidationFailed("3D boxes belong to a 3D Bounding Box project")
+    if repo.setup_type is not SetupType.BOUNDING_BOX_3D:
+        raise ValidationFailed("Lifting a box from a photograph needs a 3D Bounding Box project")
     image = repo.require_image(repo.image_path(args["image"]))
     rect = BBox.from_sequence(args["bbox"])
     if args.get("fit_to_object", True):
@@ -1260,6 +1324,101 @@ def lift_box3d(ctx: ToolContext, args: JSON) -> ToolResult:
             repo, image.image_id, [item], replace_existing=False
         )[0]
     return ToolResult(data=result)
+
+
+def _box3d_out(box: Box3D) -> JSON:
+    return {k: round(v, 3) for k, v in box.as_values().items()}
+
+
+def view_scene(ctx: ToolContext, args: JSON) -> ToolResult:
+    import cv2
+
+    from visiofirm.services import scenes
+
+    repo = ctx.project(args)
+    image, header, positions = scenes.scene_points(repo, args["image"])
+    side = int(args.get("max_side", 1024))
+    view = scenes.top_view(header.levelled(positions[:: max(1, len(positions) // 2_000_000)]), None, side)
+    items = repo.annotations(image.image_id)
+    amber, green = (0, 176, 255), (80, 200, 80)
+    picture = scenes.draw_boxes(
+        view,
+        [
+            (f"#{a.annotation_id} {a.label}", header.level_box(a.box3d), amber if a.is_prediction else green)
+            for a in items
+            if a.box3d is not None
+        ],
+    )
+    encoded = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+    briefs = [_brief(a) for a in items]
+    transform = {"pixels_per_metre": view.scale, "x_at_left": view.left, "z_at_top": view.top}
+    note = (
+        f"{args['image']} from above, levelled on its floor and coloured by height. In this picture "
+        f"x = {view.left:.2f} + column / {view.scale:.2f} and z = {view.top:.2f} - row / {view.scale:.2f} "
+        f"(metres); pass [x, z] to scene_box. Boxes and [x, y, z] points are in the file's own frame. "
+        f"Green boxes are annotations, amber predictions."
+    )
+    return ToolResult(
+        text=note + "\nBoxes: " + json.dumps(briefs),
+        data={
+            "image": args["image"],
+            "points": header.points,
+            "bounds_min": list(header.bounds_min),
+            "bounds_max": list(header.bounds_max),
+            "transform": transform,
+            "annotations": briefs,
+        },
+        images=[(encoded, "image/jpeg")],
+    )
+
+
+def _save_box(repo: ProjectRepository, image: ImageRecord, args: JSON, box: Box3D) -> JSON:
+    from visiofirm.domain import Annotation, AnnotationKind
+    from visiofirm.services import annotating
+
+    result: JSON = {"box3d": _box3d_out(box)}
+    if args.get("save_as_prediction"):
+        item = Annotation(
+            label=args["save_as_prediction"],
+            kind=AnnotationKind.BOX3D,
+            box3d=box,
+            confidence=float(args.get("confidence", 1.0)),
+        )
+        result["saved_as_prediction"] = annotating.put_predictions(
+            repo, image.image_id, [item], replace_existing=False
+        )[0]
+    return result
+
+
+def scene_box(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services.scene_fit import click_in_scene
+    from visiofirm.services.scenes import scene_points
+
+    repo = ctx.project(args, write=bool(args.get("save_as_prediction")))
+    image, header, positions = scene_points(repo, args["image"])
+    given = [float(v) for v in args["point"]]
+    if len(given) == 2:
+        # A point read off view_scene's levelled picture: the highest point in that column.
+        x, z = given
+        points = header.levelled(positions)
+        column = points[np.hypot(points[:, 0] - x, points[:, 2] - z) < 0.05]
+        if not len(column):
+            raise ValidationFailed("No points at that x, z", x=x, z=z)
+        at = np.array([x, float(column[:, 1].min()), z])
+    else:
+        at = header.level_point((given[0], given[1], given[2]))
+    found = header.file_box(click_in_scene(header, positions, at))
+    return ToolResult(data=_save_box(repo, image, args, found))
+
+
+def fit_scene_box(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services.scene_fit import fit_in_scene
+    from visiofirm.services.scenes import scene_points
+
+    repo = ctx.project(args, write=bool(args.get("save_as_prediction")))
+    image, header, positions = scene_points(repo, args["image"])
+    fitted = fit_in_scene(header, positions, header.level_box(Box3D.from_values(args["box3d"])))
+    return ToolResult(data=_save_box(repo, image, args, header.file_box(fitted)))
 
 
 def view_frame(ctx: ToolContext, args: JSON) -> ToolResult:
@@ -1534,7 +1693,12 @@ CORE_TOOLS: list[Tool] = [
             classes={"type": "array", "items": {"type": "string"}},
             prompt_map={"type": "object", "additionalProperties": {"type": "string"}},
             box_threshold={"type": "number", "default": 0.25},
-            model={"type": "string", "default": "tiny"},
+            model={
+                "type": "string",
+                "default": "tiny",
+                "description": "'tiny' or 'base' (Grounding DINO), a YOLO weight, or on a Semantic Segmentation "
+                "project a scene model: 'upernet-convnext-tiny', 'segformer-b0-ade' or a yolo26*-sem weight.",
+            },
         ),
         run_preannotation,
         scope="write",
@@ -1610,7 +1774,8 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "segment",
         "Segment the object at one or more points (x, y in image pixels) or inside a rough box "
-        "[x, y, w, h] with the click model; returns a tight box (and polygon in segmentation projects; "
+        "[x, y, w, h] with the click model; returns a tight box (and polygon in segmentation projects, "
+        "the pixel count in semantic segmentation projects; "
         "in oriented box projects the turned box that fits it best: bbox is that box before turning, about "
         "the object's centre, so it may reach past the image edge; pass bbox and rotation on unchanged). "
         "With save_as_prediction=<label> it is stored as a prediction.",
@@ -1938,7 +2103,8 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "create_project",
         "Create a project. With upload_id (from files the user attached in the chat) its images, videos, "
-        "zip archives and COCO/YOLO annotation files are imported. Video setup types take videos.",
+        "zip archives and COCO/YOLO annotation files are imported. Video setup types take videos; 3D Scene "
+        "takes point clouds and meshes (PLY, PCD, LAS/LAZ, OBJ, GLB, glTF, STL), converted in the background.",
         _obj(
             ["setup_type", "classes"],
             name={"type": "string", "description": "Project name; one is made up when omitted."},
@@ -1947,6 +2113,7 @@ CORE_TOOLS: list[Tool] = [
             description={"type": "string"},
             upload_id=UPLOAD,
             target_fps={"type": "number", "default": 5, "description": "Video: frames sampled per second."},
+            up_axis=UP_AXIS,
             org={"type": "string", "description": "Organisation slug; your personal workspace by default."},
         ),
         create_project,
@@ -1956,7 +2123,13 @@ CORE_TOOLS: list[Tool] = [
         "import_upload",
         "Add the files of an upload (attached in the chat) to an existing project: images or videos, "
         "archives, and annotation files, which are attached to their images.",
-        _obj(["project", "upload_id"], project=PROJECT, upload_id=UPLOAD, target_fps={"type": "number"}),
+        _obj(
+            ["project", "upload_id"],
+            project=PROJECT,
+            upload_id=UPLOAD,
+            target_fps={"type": "number"},
+            up_axis=UP_AXIS,
+        ),
         import_upload,
         scope="write",
     ),
@@ -2004,6 +2177,49 @@ CORE_TOOLS: list[Tool] = [
             confidence={"type": "number", "minimum": 0, "maximum": 1},
         ),
         lift_box3d,
+    ),
+    Tool(
+        "view_scene",
+        "3D Scene projects: look at a point cloud or mesh from above, coloured by height, with each box's "
+        "footprint drawn and labelled '#id label', levelled on its floor. The reply says how pixels map to "
+        "x and z in metres, for scene_box; boxes stay in the file's own frame.",
+        _obj(
+            ["project", "image"],
+            project=PROJECT,
+            image={"type": "string", "description": "Scene filename within the project."},
+            max_side={"type": "integer", "default": 1024},
+        ),
+        view_scene,
+    ),
+    Tool(
+        "scene_box",
+        "3D Scene projects: one click. Give a point on an object -- [x, y, z] in the file's frame, or [x, z] "
+        "read off view_scene, which takes the highest point there -- and get the box fitted round it: the floor or "
+        "table under it is set aside and the points joined to it are boxed. With save_as_prediction=<label> "
+        "it is stored as a prediction.",
+        _obj(
+            ["project", "image", "point"],
+            project=PROJECT,
+            image={"type": "string"},
+            point={"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 3},
+            save_as_prediction={"type": "string", "description": "Class label to store the box under."},
+            confidence={"type": "number", "minimum": 0, "maximum": 1},
+        ),
+        scene_box,
+    ),
+    Tool(
+        "fit_scene_box",
+        "3D Scene projects: shrink or grow a box3d to the points inside it (and a little beyond), keeping its "
+        "orientation. Use it to tighten a box before saving it.",
+        _obj(
+            ["project", "image", "box3d"],
+            project=PROJECT,
+            image={"type": "string"},
+            box3d={"type": "object", "description": "{cx, cy, cz, length, width, height, yaw, pitch, roll}"},
+            save_as_prediction={"type": "string"},
+            confidence={"type": "number", "minimum": 0, "maximum": 1},
+        ),
+        fit_scene_box,
     ),
     Tool(
         "view_frame",
@@ -2121,11 +2337,11 @@ CORE_TOOLS: list[Tool] = [
 ]
 
 
-def catalogue(ctx: ToolContext | None = None) -> list[Tool]:
-    """Every tool available to this caller: the core set, plus plugin tools."""
+def _every_tool(ctx: ToolContext | None) -> list[Tool]:
+    from visiofirm.agent.admin_tools import ADMIN_TOOLS
     from visiofirm.plugins import feature_enabled, registry
 
-    tools = list(CORE_TOOLS)
+    tools = [*CORE_TOOLS, *ADMIN_TOOLS]
     for provider in registry.tool_providers:
         try:
             tools.extend(provider(ctx))
@@ -2134,8 +2350,20 @@ def catalogue(ctx: ToolContext | None = None) -> list[Tool]:
     return [t for t in tools if t.feature is None or feature_enabled(t.feature)]
 
 
+def catalogue(ctx: ToolContext | None = None) -> list[Tool]:
+    """Every tool available to this caller: the core set, plus plugin tools.
+
+    Administrator tools are listed only to a caller who may use them.
+    """
+    from visiofirm.admin import may_administer
+
+    administers = ctx is not None and may_administer(ctx.user.id)
+    return [t for t in _every_tool(ctx) if administers or not t.admin]
+
+
 def find(name: str, ctx: ToolContext | None = None) -> Tool:
-    for tool in catalogue(ctx):
+    """A tool by name, listed or not: an unlisted admin tool is refused with its reason when called."""
+    for tool in _every_tool(ctx):
         if tool.name == name:
             return tool
     raise NotFound("No such tool", tool=name)
@@ -2170,6 +2398,10 @@ def call(ctx: ToolContext, name: str, args: JSON, *, approved: bool = False) -> 
     if policy_for(ctx, tool) == "deny":
         return ToolResult(text=f"Policy does not allow agents to use {name}.", is_error=True)
     try:
+        if tool.admin:
+            from visiofirm.admin import require_admin
+
+            require_admin(ctx.user.id)
         result = tool.handler(ctx, args)
     except VisioFirmError as exc:
         result = ToolResult(

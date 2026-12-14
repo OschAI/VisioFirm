@@ -1,0 +1,12 @@
+{#- The COCO class picker under a classes field; driven by classPicker.ts. -#}
+{% macro class_picker(id) %}
+<div class="class-suggestions" id="{{ id }}">
+    <div class="class-suggestions__head">
+        <span class="class-suggestions__title">COCO classes</span>
+        <input type="search" class="class-search" placeholder="Filter&hellip;" aria-label="Filter COCO classes">
+        <button type="button" class="vf-btn vf-btn--sm" data-select-all>Select all</button>
+        <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" data-clear>Clear</button>
+    </div>
+    <div class="class-tags"></div>
+</div>
+{% endmacro %}

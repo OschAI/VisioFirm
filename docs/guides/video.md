@@ -43,11 +43,8 @@ to annotate — a sampling plan, not a filter. Everything else stays reachable:
 you can annotate, track through and export any frame, flagged or not. Nothing
 is thrown away, so raising the rate later needs no re-import.
 
-!!! note
-    The frames-per-second slider in the *Create New Project* dialog currently
-    has no effect: the form reads an element id that does not exist and falls
-    back to 5. Pass `target_fps` through the API or the SDK to set it — on
-    `POST /api/v1/projects` or `POST /api/v1/projects/{name}/imports`.
+The new-project page sets it with a slider; through the API or the SDK pass
+`target_fps` to `POST /api/v1/projects` or `POST /api/v1/projects/{name}/imports`.
 
 ## The player
 

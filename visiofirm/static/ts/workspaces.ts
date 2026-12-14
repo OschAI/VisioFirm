@@ -2,13 +2,15 @@
  * The organisations panel under Settings > Organisations.
  *
  * A single annotator never opens it: their personal workspace needs no
- * management. It exists so a team can create a shared workspace and invite
- * each other without reaching for the API.
+ * management. It exists so a team can create a shared workspace, invite
+ * each other -- an existing account by name, anyone else by email or with a
+ * link -- and give it a logo, without reaching for the API.
  */
 
 import { api } from './api.js';
-import { h } from './dom.js';
-import type { Member, Organisation, Role } from './types.js';
+import { errorText, h } from './dom.js';
+import { workspaceEmblem } from './emblem.js';
+import type { Invitation, Member, Organisation, Role } from './types.js';
 
 const ROLES: Role[] = ['owner', 'editor', 'viewer'];
 
@@ -60,12 +62,104 @@ function renderMember(org: Organisation, member: Member, reload: () => void): HT
     return row;
 }
 
-async function renderOrg(org: Organisation, reload: () => void): Promise<HTMLElement> {
+function expiry(days: number): HTMLSelectElement {
+    const select = document.createElement('select');
+    select.className = 'ws-expiry vf-input';
+    select.setAttribute('aria-label', 'Expires after');
+    for (const [value, text] of [[1, '1 day'], [7, '7 days'], [30, '30 days'], [90, '90 days']] as const) {
+        select.append(new Option(text, String(value), false, value === days));
+    }
+    return select;
+}
+
+function renderInvitation(org: Organisation, invitation: Invitation, reload: () => void): HTMLElement {
+    const until = new Date(invitation.expires_at).toLocaleDateString();
+    const cancel = h('button', { type: 'button', class: 'ws-cancel vf-btn vf-btn--sm' }, 'Cancel');
+    cancel.addEventListener('click', async () => {
+        try {
+            await api.orgs.cancelInvitation(org.slug, invitation.id);
+            reload();
+        } catch (error) {
+            alert(`Could not cancel the invitation: ${errorText(error)}`);
+        }
+    });
+    return h('li', { class: 'ws-pending' },
+        h('span', { class: 'ws-member-name' }, invitation.email ?? 'Invite link'),
+        h('span', { class: 'ws-member-email' }, `${invitation.role} · until ${until}`),
+        cancel);
+}
+
+/** Invite by email or make a link; an address that already has an account joins at once. */
+function inviteForm(org: Organisation, reload: () => void): HTMLElement {
+    const form = h('form', { class: 'ws-invite-link', id: `${org.slug}-invite` });
+    const email = h('input', { type: 'email', class: 'vf-input', placeholder: 'Email (empty for a link anyone can use)', 'aria-label': 'Email to invite' });
+    const role = roleSelect('editor', false);
+    const days = expiry(7);
+    const submit = h('button', { type: 'submit', class: 'vf-btn vf-btn--primary vf-btn--sm' }, 'Invite');
+    const result = h('div', { class: 'ws-invite-result', 'aria-live': 'polite' });
+    form.append(email, role, days, submit, result);
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        try {
+            const made = await api.orgs.invite(org.slug, email.value.trim() || null, role.value as Role, Number(days.value));
+            if (made.member) {
+                reload();
+                return;
+            }
+            const link = h('input', { class: 'vf-input ws-link-field', readonly: true, value: made.link ?? '', 'aria-label': 'Invitation link' });
+            const copy = h('button', { type: 'button', class: 'vf-btn vf-btn--sm' }, 'Copy');
+            copy.addEventListener('click', () => {
+                link.select();
+                void navigator.clipboard.writeText(link.value).then(() => { copy.textContent = 'Copied'; });
+            });
+            result.replaceChildren(
+                h('p', { class: 'vf-muted' }, made.invitation?.email
+                    ? `Send this link to ${made.invitation.email}; it works for that address only. The app sends no email.`
+                    : 'Anyone with this link can join until it expires. It is shown once.'),
+                h('div', { class: 'ws-link-row' }, link, copy),
+            );
+            email.value = '';
+        } catch (error) {
+            result.replaceChildren(h('p', { class: 'vf-flash vf-flash-error' }, `Could not invite: ${errorText(error)}`));
+        }
+    });
+    return form;
+}
+
+function logoControls(org: Organisation, reload: () => void): HTMLElement {
+    const input = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Logo image' });
+    const upload = h('button', { type: 'button', class: 'vf-btn vf-btn--sm' }, org.logo_url ? 'Change logo' : 'Upload a logo');
+    upload.addEventListener('click', () => input.click());
+    input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        try {
+            await api.orgs.setLogo(org.slug, file);
+            reload();
+        } catch (error) {
+            alert(`Could not set the logo: ${errorText(error)}`);
+        }
+    });
+    const controls = h('span', { class: 'ws-logo' }, input, upload);
+    if (org.logo_url) {
+        const remove = h('button', { type: 'button', class: 'vf-btn vf-btn--sm' }, 'Use the emblem');
+        remove.addEventListener('click', async () => {
+            await api.orgs.removeLogo(org.slug).then(reload, (error) => alert(errorText(error)));
+        });
+        controls.append(remove);
+    }
+    return controls;
+}
+
+async function renderOrg(org: Organisation, username: string, reload: () => void): Promise<HTMLElement> {
     const card = h('section', { class: 'ws-card vf-card' });
     card.id = org.slug;
+    const owner = !org.personal && org.role === 'owner';
     const head = h('header', { class: 'ws-head' });
-    head.append(h('h3', { class: 'ws-name' }, org.name));
+    head.append(workspaceEmblem(org, username));
+    head.append(h('h3', { class: 'ws-name' }, org.personal ? 'Personal' : org.name));
     head.append(h('span', { class: 'ws-badge' }, org.personal ? 'personal' : org.role));
+    if (owner) head.append(logoControls(org, reload));
     card.append(head);
 
     const members = h('ul', { class: 'ws-members' });
@@ -74,7 +168,13 @@ async function renderOrg(org: Organisation, reload: () => void): Promise<HTMLEle
     }
     card.append(members);
 
-    if (!org.personal && org.role === 'owner') {
+    if (owner) {
+        const pending = await api.orgs.invitations(org.slug);
+        if (pending.length) {
+            card.append(h('h4', { class: 'ws-subhead' }, 'Pending invitations'));
+            card.append(h('ul', { class: 'ws-members ws-pending-list' }, ...pending.map((i) => renderInvitation(org, i, reload))));
+        }
+        card.append(h('h4', { class: 'ws-subhead' }, 'Add someone with an account'));
         const form = h('form', { class: 'ws-invite' });
         const input = document.createElement('input');
         input.placeholder = 'Username or email';
@@ -94,24 +194,26 @@ async function renderOrg(org: Organisation, reload: () => void): Promise<HTMLEle
             }
         });
         card.append(form);
+        card.append(h('h4', { class: 'ws-subhead' }, 'Invite someone new'));
+        card.append(inviteForm(org, reload));
     }
     return card;
 }
 
-export async function mountWorkspaces(container: HTMLElement): Promise<void> {
-    const reload = () => { void mountWorkspaces(container); };
+export async function mountWorkspaces(container: HTMLElement, username: string): Promise<void> {
+    const reload = () => { void mountWorkspaces(container, username); };
     container.textContent = 'Loading organisations…';
     try {
         const orgs = await api.orgs.list();
         container.textContent = '';
-        for (const org of orgs) container.append(await renderOrg(org, reload));
+        for (const org of orgs) container.append(await renderOrg(org, username, reload));
         if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
     } catch (error) {
         container.textContent = `Could not load organisations: ${(error as Error).message}`;
         return;
     }
 
-    const form = h('form', { class: 'ws-create' });
+    const form = h('form', { class: 'ws-create', id: 'create' });
     const input = document.createElement('input');
     input.placeholder = 'New organisation name';
     input.className = 'vf-input';

@@ -1,4 +1,5 @@
 import { globals } from './video_globals.js';
+import { blockContextMenu } from './dom.js';
 import { toImageCoords, clampToImageBounds, findAnnotationByPoint, resizeAnnotation, clampAnnotationToBounds, clampPosition, toCanvasCoords, claim, } from './video_utils.js';
 export function setupAnnotationInteractions(hooks) {
     const canvas = globals.canvas;
@@ -298,6 +299,6 @@ export function setupAnnotationInteractions(hooks) {
         hooks.clampView();
         hooks.draw();
     }, { passive: false });
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    blockContextMenu(canvas.closest('.vv-stage'));
 }
 //# sourceMappingURL=videoAnnotationInteraction.js.map

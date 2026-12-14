@@ -10,9 +10,13 @@ import {
     gridEnabled,
     gridSize,
     currentAnnotation,
-    isDrawing
+    isDrawing,
+    mode,
+    shownOtherView,
 } from './globals.js';
-import { toCanvasCoords } from './annotationCore.js';
+import { drawMasks } from './maskEditor.js';
+import { onCanvas, toCanvasCoords } from './annotationCore.js';
+import { ROTATION_LIFT, drawObbHandles } from './obbHandles.js';
 import { drawLabelTag, getResolvedAnnotationStyle, type DrawStyle } from './annotationStyles.js';
 import { hexToRgb, hexToRgba } from './color.js';
 import { preferences } from './preferences.js';
@@ -63,6 +67,11 @@ requestAnimationFrame(animateCanvasEffects);
 // Chrome, which logged a violation on every page load.
 
 export function drawImage() {
+    const other = shownOtherView();
+    if (other) {
+        other.draw();
+        return;
+    }
     if (!currentImage) return;
     ctx.clearRect(0, 0, viewport.width, viewport.height);
     const drawWidth = currentImage.width * viewport.zoom;
@@ -78,6 +87,7 @@ export function drawImage() {
         viewport.y = Math.max(viewport.height - drawHeight, Math.min(0, viewport.y));
     }
     ctx.drawImage(currentImage, viewport.x, viewport.y, drawWidth, drawHeight);
+    if (setupType === 'Semantic Segmentation') drawMasks(ctx, mode);
     drawAnnotations();
     if (currentAnnotation) {
         if (currentAnnotation.type === 'rect' || currentAnnotation.type === 'obbox') {
@@ -448,6 +458,7 @@ function labelAnchor(anno: Annotation): Point | null {
         const center = toCanvasCoords(anno.x + anno.width / 2, anno.y + anno.height / 2);
         return { x: center.x - (anno.width * viewport.zoom) / 2, y: center.y - (anno.height * viewport.zoom) / 2 };
     }
+    if (anno.type === 'mask') return toCanvasCoords(anno.x, anno.y);
     if (anno.type === 'polygon' && anno.points.length) {
         const screen = anno.points.map(point => toCanvasCoords(point.x, point.y));
         return { x: Math.min(...screen.map(p => p.x)), y: Math.min(...screen.map(p => p.y)) };
@@ -472,61 +483,8 @@ function drawSelectionHandles(anno: Annotation): void {
     const shakerRadius = preferences.handle_size;
     const selectedHandleRadius = shakerRadius + 10;
     if (anno.type === 'rect' || anno.type === 'obbox') {
-        ctx.save();
-        const centerX = anno.x + anno.width / 2;
-        const centerY = anno.y + anno.height / 2;
-        const canvasCenter = toCanvasCoords(centerX, centerY);
-        ctx.translate(canvasCenter.x, canvasCenter.y);
-        if (anno.rotation) ctx.rotate(anno.rotation * Math.PI / 180);
-        const halfWidth = anno.width * viewport.zoom / 2;
-        const halfHeight = anno.height * viewport.zoom / 2;
-        const handles = [
-            { x: -halfWidth, y: -halfHeight },
-            { x: halfWidth, y: -halfHeight },
-            { x: -halfWidth, y: halfHeight },
-            { x: halfWidth, y: halfHeight },
-            { x: 0, y: -halfHeight },
-            { x: 0, y: halfHeight },
-            { x: -halfWidth, y: 0 },
-            { x: halfWidth, y: 0 }
-        ];
-        ctx.fillStyle = 'red';
-        handles.forEach((handle, index) => {
-            ctx.beginPath();
-            ctx.arc(handle.x, handle.y, shakerRadius, 0, Math.PI * 2);
-            ctx.fill();
-            if (index === selectedPointIndex) {
-                ctx.beginPath();
-                ctx.arc(handle.x, handle.y, selectedHandleRadius, 0, Math.PI * 2);
-                ctx.strokeStyle = 'blue';
-                ctx.lineWidth = 3;
-                ctx.stroke();
-            }
-        });
-        if (setupType === "Oriented Bounding Box") {
-            const rotationHandle = { x: 0, y: -halfHeight - 20 / viewport.zoom };
-            ctx.fillStyle = 'blue';
-            ctx.beginPath();
-            ctx.arc(rotationHandle.x, rotationHandle.y, shakerRadius + 2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = 'white';
-            ctx.fillStyle = 'white';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(rotationHandle.x, rotationHandle.y, 8, -Math.PI / 2, Math.PI / 3);
-            ctx.stroke();
-            const angle = Math.PI / 3;
-            const arrowSize = 5;
-            const arrowX = rotationHandle.x + 8 * Math.cos(angle);
-            const arrowY = rotationHandle.y + 8 * Math.sin(angle);
-            ctx.beginPath();
-            ctx.moveTo(arrowX, arrowY);
-            ctx.lineTo(arrowX - arrowSize * 0.8, arrowY - arrowSize * 0.6);
-            ctx.lineTo(arrowX - arrowSize * 0.3, arrowY - arrowSize * 0.3);
-            ctx.lineTo(arrowX + arrowSize * 0.4, arrowY - arrowSize * 1.2);
-            ctx.fill();
-        }
-        ctx.restore();
+        drawObbHandles(ctx, onCanvas(anno), selectedPointIndex, shakerRadius, ROTATION_LIFT / viewport.zoom,
+                       setupType === 'Oriented Bounding Box');
     } else if (anno.type === 'polygon') {
         ctx.fillStyle = 'red';
         anno.points.forEach((point, index) => {
@@ -547,6 +505,11 @@ function drawSelectionHandles(anno: Annotation): void {
 
 /** The image as the person likes it to open: fitted to the view, or at 100%. */
 export function resetView() {
+    const other = shownOtherView();
+    if (other) {
+        other.reset();
+        return;
+    }
     viewport.zoom = preferences.initial_zoom === 'actual' ? 1 : viewport.fitZoom || viewport.minZoom;
     viewport.x = (viewport.width - currentImage.width * viewport.zoom) / 2;
     viewport.y = (viewport.height - currentImage.height * viewport.zoom) / 2;

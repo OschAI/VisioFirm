@@ -13,6 +13,76 @@ Every endpoint requires authentication: an API key or a JWT in
 
 ### Admin
 
+#### `GET /api/v1/admin/audit`
+
+The audit trail, newest first
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `days` | query | no | integer |
+| `channel` | query | no | string |
+| `q` | query | no | string |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AuditOut[]` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/live`
+
+Jobs running, models loaded, agents working
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `Live` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/orgs`
+
+Every organisation, with members and size
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminOrg[]` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/overview`
+
+Everything on the console's first page
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `days` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `Overview` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/projects`
+
+Every project's name, organisation and size (not its data)
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminProject[]` |
+| 422 | `HTTPValidationError` |
+
 #### `GET /api/v1/admin/settings`
 
 Install settings
@@ -23,7 +93,7 @@ Install settings
 
 | Status | Returns |
 |---|---|
-| 200 | `InstallSettings` |
+| 200 | `AdminSettings` |
 | 422 | `HTTPValidationError` |
 
 #### `PUT /api/v1/admin/settings/admins`
@@ -54,6 +124,132 @@ Turn agents (chat and MCP) on or off for the whole install
 | Status | Returns |
 |---|---|
 | 200 | `AgentsState` |
+| 422 | `HTTPValidationError` |
+
+#### `PUT /api/v1/admin/settings/agents-administer`
+
+Let agents use administrator tools (off by default)
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `AgentsSwitch`
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminSettings` |
+| 422 | `HTTPValidationError` |
+
+#### `PUT /api/v1/admin/signup`
+
+Who may sign up, and whether two-step sign-in is required
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SignupIn`
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminSettings` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/storage`
+
+Disk use per organisation and project
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `Storage` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/tokens`
+
+Live tokens with the admin scope
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminToken[]` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/admin/tokens`
+
+Create an admin token for yourself (shown once; from a browser session only)
+
+**Body** (`application/json`): `AdminTokenIn`
+
+| Status | Returns |
+|---|---|
+| 201 | `TokenCreated` |
+| 422 | `HTTPValidationError` |
+
+#### `DELETE /api/v1/admin/tokens/{token_id}`
+
+Revoke an admin token
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `token_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminToken` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/usage`
+
+Work per day: by people and by accepted predictions
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `days` | query | no | integer |
+| `org` | query | no | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `Usage` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/admin/users`
+
+Every account on the install
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `q` | query | no | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminUser[]` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/admin/users/{user_id}`
+
+Act on an account
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `user_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `UserAction`
+
+| Status | Returns |
+|---|---|
+| 200 | `AdminUser` |
 | 422 | `HTTPValidationError` |
 
 ### Agent
@@ -532,6 +728,47 @@ Replace an image's annotations
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `AnnotationSave`
+
+| Status | Returns |
+|---|---|
+| 200 | `SaveResult` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/projects/{name}/images/{filename}/mask`
+
+An image's label map, as an indexed PNG
+
+Index ``i + 1`` is the project's ``classes[i]``; 0 is unlabelled. The
+palette is Pascal VOC's, so the PNG opens in colour anywhere.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `predictions` | query | no | boolean |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `object` |
+| 422 | `HTTPValidationError` |
+
+#### `PUT /api/v1/projects/{name}/images/{filename}/mask`
+
+Replace an image's label map
+
+The label map becomes the image's annotations, one mask per class. 0
+and 255 (Pascal VOC's void) are unlabelled.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `draft` | query | no | boolean |
+| `if-match` | header | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`multipart/form-data`): `Body_put_mask_api_v1_projects__name__images__filename__mask_put`
 
 | Status | Returns |
 |---|---|
@@ -1040,7 +1277,11 @@ it had.
 
 Depth unprojected into points
 
-A packed binary cloud: a 32-byte header, then positions, then colours.
+A packed binary cloud: a 64-byte header, then positions, then colours.
+
+The header holds the camera and the turn that stands the view on the floor
+seen in the photograph (the camera's own down when there is none); the
+points stay in the camera frame the boxes are stored in.
 
 Binary rather than JSON because 250 000 points is 3 MB packed and roughly
 25 MB as text, and the browser can hand the bytes straight to a
@@ -1711,6 +1952,99 @@ Create a shared workspace
 | 201 | `OrganisationOut` |
 | 422 | `HTTPValidationError` |
 
+#### `GET /api/v1/orgs/{slug}/invitations`
+
+Pending invitations
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `slug` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `InvitationOut[]` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/orgs/{slug}/invitations`
+
+Invite by email, or make an invite link
+
+An address that already has an account is added at once; any other gets a link to pass on.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `slug` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `InvitationIn`
+
+| Status | Returns |
+|---|---|
+| 201 | `InvitationCreated` |
+| 422 | `HTTPValidationError` |
+
+#### `DELETE /api/v1/orgs/{slug}/invitations/{invitation_id}`
+
+Cancel a pending invitation
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `slug` | path | yes | string |
+| `invitation_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/orgs/{slug}/logo`
+
+The organisation's logo
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `slug` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | — |
+| 422 | `HTTPValidationError` |
+
+#### `PUT /api/v1/orgs/{slug}/logo`
+
+Upload a logo (owners)
+
+Any image Pillow reads, up to 2 MB; stored as a square PNG of 256 pixels at most.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `slug` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`multipart/form-data`): `Body_put_logo_api_v1_orgs__slug__logo_put`
+
+| Status | Returns |
+|---|---|
+| 200 | `OrganisationOut` |
+| 422 | `HTTPValidationError` |
+
+#### `DELETE /api/v1/orgs/{slug}/logo`
+
+Go back to the generated emblem
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `slug` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `OrganisationOut` |
+| 422 | `HTTPValidationError` |
+
 #### `GET /api/v1/orgs/{slug}/members`
 
 List members
@@ -1727,7 +2061,7 @@ List members
 
 #### `PUT /api/v1/orgs/{slug}/members`
 
-Invite or re-role a member
+Add an existing account, or change its role
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1766,6 +2100,36 @@ Root
 |---|---|
 | 200 | `object` |
 
+#### `GET /admin`
+
+Admin Console
+
+The admin console, for install administrators; anyone else gets a page saying why not.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `section` | query | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `string` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /admin/{section}`
+
+Admin Section
+
+The admin console, for install administrators; anyone else gets a page saying why not.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `section` | path | yes | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `string` |
+| 422 | `HTTPValidationError` |
+
 #### `GET /annotation/{project_name}`
 
 Annotation
@@ -1794,6 +2158,21 @@ Auth.Two Factor
 Auth.Two Factor Post
 
 **Body** (`application/x-www-form-urlencoded`): `Body_auth_two_factor_post_auth_2fa_post`
+
+| Status | Returns |
+|---|---|
+| 200 | `object` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /auth/invite/{token}`
+
+Invitation
+
+An invitation link: a signed-in account joins at once; anyone else signs up (or in) first.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `token` | path | yes | string |
 
 | Status | Returns |
 |---|---|
@@ -1875,9 +2254,14 @@ Name, email and company. The password, API key and sign-in methods live under Se
 
 Auth.Register
 
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `invite` | query | no | string |
+
 | Status | Returns |
 |---|---|
 | 200 | `string` |
+| 422 | `HTTPValidationError` |
 
 #### `POST /auth/register`
 
@@ -1919,16 +2303,27 @@ is now reset by an administrator: ``visiofirm users passwd <user>``.
 
 Dashboard
 
-Project grid: the active projects, or with ``?archived=1`` the archived ones.
+Project grid: the active projects, or with ``?archived=1`` the archived ones, in the chosen workspace.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `archived` | query | no | boolean |
+| `workspace` | query | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `string` |
 | 422 | `HTTPValidationError` |
+
+#### `GET /projects/new`
+
+New Project
+
+The project types side by side, and the form that creates one.
+
+| Status | Returns |
+|---|---|
+| 200 | `string` |
 
 #### `GET /projects/{filename}`
 
@@ -1991,11 +2386,11 @@ Name, email and company.
 
 Admin Settings
 
-Install-wide settings, for install administrators.
+Install settings moved into the admin console; old links land on its agents section.
 
 | Status | Returns |
 |---|---|
-| 200 | `string` |
+| 200 | `object` |
 
 #### `GET /settings/assistant`
 
@@ -2242,7 +2637,7 @@ The archive the ``export_dataset`` tool built; readable by anyone who may read t
 
 Import an upload
 
-Add an upload's images, videos and annotations to an existing project.
+Add an upload's images, videos, 3D scenes and annotations to an existing project.
 
 Declared ``def`` for the same reason as project creation.
 
@@ -2370,13 +2765,132 @@ Change who can see a project
 | 200 | `ProjectSettings` |
 | 422 | `HTTPValidationError` |
 
+### Scenes
+
+#### `GET /api/v1/projects/{name}/scenes/{filename}`
+
+A scene's state and contents
+
+Ready, still converting (with the job's progress), or failed (with why).
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `SceneOut` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/projects/{name}/scenes/{filename}/click-box`
+
+One click: the box round an object
+
+The floor or table under the click is set aside, the points joined to it
+are the object, and the box is fitted to them. ``def``: it is numpy and scipy.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ScenePoint`
+
+| Status | Returns |
+|---|---|
+| 200 | `Box3DIn` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/projects/{name}/scenes/{filename}/convert`
+
+Convert a scene again
+
+Retry a conversion that failed or never ran. Boxes stay: they are in the file's frame.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SceneConvert`
+
+| Status | Returns |
+|---|---|
+| 202 | `JobStatus` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /api/v1/projects/{name}/scenes/{filename}/data`
+
+A converted scene, as the viewer streams it
+
+The packed scene: a 112-byte header, the preview level, the rest, the triangles.
+
+Layout in ``visiofirm.services.scenes``. The length is known up front, so
+the browser can show how much of it has arrived.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `object` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/projects/{name}/scenes/{filename}/fit-box`
+
+Fit a box to the points inside it
+
+Shrink or grow a box to the points within it, keeping its orientation.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `Box3DIn`
+
+| Status | Returns |
+|---|---|
+| 200 | `Box3DIn` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /api/v1/projects/{name}/scenes/{filename}/up`
+
+Level a scene's view on another up
+
+Take another file axis as up, read it off the scan again, or flip it.
+
+Only the view changes: the points and every box keep their coordinates.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SceneUpIn`
+
+| Status | Returns |
+|---|---|
+| 200 | `SceneOut` |
+| 422 | `HTTPValidationError` |
+
 ### Segment
 
 #### `POST /api/v1/projects/{name}/images/{filename}/segment`
 
 Segment the object under a click
 
-The object at the clicked points, as an outline and its bounds.
+The object at the clicked points, as an outline and its bounds, and
+with ``mask`` as its pixels too.
 
 The first click on an image encodes it (tens of milliseconds on a GPU,
 about a second on a CPU); later clicks on the same image reuse that.
@@ -2745,6 +3259,81 @@ Delete a tag
 |---|---|---|---|
 | `install_admins` | integer[] | yes |  |
 
+### `AdminOrg`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slug` | string | yes |  |
+| `name` | string | yes |  |
+| `personal` | boolean | yes |  |
+| `owners` | string[] | yes |  |
+| `members` | integer | yes |  |
+| `projects` | integer | yes |  |
+| `bytes` | integer | yes |  |
+| `created_at` | string | yes |  |
+
+### `AdminProject`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The folder, as the API names projects. |
+| `title` | string | yes |  |
+| `org` | string | yes |  |
+| `setup_type` | string | yes |  |
+| `images` | integer | yes |  |
+| `bytes` | integer | yes |  |
+| `created_by` | string | yes |  |
+| `created_at` | string | yes |  |
+| `archived` | boolean | yes |  |
+
+### `AdminSettings`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `agents_enabled` | boolean | yes |  |
+| `agents_may_administer` | boolean | yes | Whether MCP agents and the assistant may use administrator tools. |
+| `install_admins` | integer[] | yes |  |
+| `signup` | SignupIn | yes |  |
+
+### `AdminToken`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `kind` | string | yes |  |
+| `name` | string | yes |  |
+| `scopes` | string[] | yes |  |
+| `projects` | string[] | yes |  |
+| `client_id` | string | yes |  |
+| `expires_at` | string | yes |  |
+| `created_at` | string | yes |  |
+| `last_used_at` | string | yes |  |
+| `revoked` | boolean | yes |  |
+| `owner` | string | yes |  |
+
+### `AdminTokenIn`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `expires_in_days` | integer | no |  |
+
+### `AdminUser`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `username` | string | yes |  |
+| `email` | string | yes |  |
+| `name` | string | yes |  |
+| `created_at` | string | yes |  |
+| `last_seen_at` | string | yes |  |
+| `admin` | boolean | yes |  |
+| `disabled` | boolean | yes |  |
+| `two_factor` | boolean | yes |  |
+| `organisations` | integer | yes |  |
+| `projects` | integer | yes | Projects this account created. |
+
 ### `Admins`
 
 | Field | Type | Required | Description |
@@ -2780,6 +3369,7 @@ One annotation as a client sends it.
 | `segmentation` | number[] | number[][] | no | Flat [x,y,...] or nested [[x,y,...]]. |
 | `points` | object[] | no |  |
 | `box3d` | Box3DIn | no |  |
+| `mask` | MaskIn | no | Semantic Segmentation: the class's pixels. |
 | `confidence` | number | no |  |
 | `origin` | string | no | Provenance of a proposal sent with a confidence, e.g. 'tracker:csrt'. |
 | `keyframe_frame` | integer | no | Frame this was drawn on. Interpolation and keyframe tracking need it. |
@@ -2798,6 +3388,7 @@ One annotation as the API returns it.
 | `rotation` | number | no |  |
 | `segmentation` | number[][] | no |  |
 | `box3d` | Box3DIn | no |  |
+| `mask` | MaskIn | no |  |
 | `confidence` | number | no |  |
 | `user_id` | integer | no |  |
 | `origin` | string | no |  |
@@ -2882,6 +3473,19 @@ What an upload's annotation files contain, before committing to import.
 |---|---|---|---|
 | `api_key` | string | yes |  |
 
+### `AuditOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `ts` | string | yes |  |
+| `username` | string | yes |  |
+| `actor` | string | yes |  |
+| `channel` | string | yes | web, api, mcp, agent, cli or system. |
+| `action` | string | yes |  |
+| `target` | string | yes |  |
+| `details` | object | yes |  |
+
 ### `BackendInfo`
 
 | Field | Type | Required | Description |
@@ -2936,6 +3540,7 @@ Outcome of sending several small files in one request.
 | `email` | string | yes |  |
 | `password` | string | yes |  |
 | `company` | string | no |  |
+| `invite` | string | no |  |
 
 ### `Body_auth_reset_password_post_auth_reset_password_post`
 
@@ -2966,6 +3571,18 @@ Outcome of sending several small files in one request.
 | `chunk_index` | integer | yes |  |
 | `chunk` | string | yes |  |
 
+### `Body_put_logo_api_v1_orgs__slug__logo_put`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `file` | string | yes |  |
+
+### `Body_put_mask_api_v1_projects__name__images__filename__mask_put`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `file` | string | yes | An indexed or greyscale PNG: index i + 1 is classes[i]. |
+
 ### `Body_upload_images_api_v1_projects__name__images_post`
 
 | Field | Type | Required | Description |
@@ -2980,7 +3597,7 @@ An oriented 3D box in metres, in the camera frame.
 |---|---|---|---|
 | `cx` | number | yes |  |
 | `cy` | number | yes |  |
-| `cz` | number | yes | Metres in front of the camera. |
+| `cz` | number | yes | Metres in front of the camera; anywhere in a 3D scene. |
 | `length` | number | yes | Extent along the view direction. |
 | `width` | number | yes |  |
 | `height` | number | yes |  |
@@ -3133,6 +3750,21 @@ have its settings silently dropped by today's server.
 | `origin` | string | no |  |
 | `created_at` | string | yes |  |
 | `stats` | object | no |  |
+
+### `ConnectedAgent`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The MCP client the token was made for. |
+| `owner` | string | yes |  |
+| `last_used_at` | string | yes |  |
+
+### `Count`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes |  |
+| `count` | integer | yes |  |
 
 ### `DecisionIn`
 
@@ -3353,6 +3985,7 @@ Add an existing upload's contents to a project already created.
 |---|---|---|---|
 | `upload_id` | string | yes |  |
 | `target_fps` | number | no |  |
+| `up_axis` | `auto` | `+z` | `+y` | `-y` | no | 3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame. |
 
 ### `ImportResult`
 
@@ -3361,14 +3994,43 @@ Add an existing upload's contents to a project already created.
 | `new_images` | integer | yes |  |
 | `new_videos` | integer | yes |  |
 | `annotated_images` | integer | yes |  |
+| `converting_scenes` | integer | no | 3D scenes queued for conversion; each opens once its job is done. |
 | `rejected` | RejectedFile[] | no | Uploaded files that were not imported, with the reason. |
 
-### `InstallSettings`
+### `InvitationCreated`
+
+What an invitation produced: a member added at once, or a link to pass on.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `install_admins` | integer[] | yes |  |
-| `agents_enabled` | boolean | yes |  |
+| `member` | MemberOut | no |  |
+| `invitation` | InvitationOut | no |  |
+| `link` | string | no | Shown once; the app sends no email. |
+
+### `InvitationIn`
+
+Invite someone into an organisation.
+
+With ``email`` of an existing account, that account is added at once, as
+``PUT /members`` does. Any other address gets an invitation for that
+address; without ``email`` the invitation is a link anyone holding it may use.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `email` | string | no | Leave out for a link. |
+| `role` | `owner` | `editor` | `viewer` | no |  |
+| `expires_in_days` | integer | no |  |
+
+### `InvitationOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `org` | string | yes | The organisation's slug. |
+| `email` | string | yes | None for a link. |
+| `role` | string | yes |  |
+| `created_at` | string | yes |  |
+| `expires_at` | string | yes |  |
 
 ### `JobStatus`
 
@@ -3384,6 +4046,22 @@ Add an existing upload's contents to a project already created.
 ### `JsonValue`
 
 _No fields._
+
+### `Kpis`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `users` | integer | yes |  |
+| `active_users` | integer | yes | Signed in during the last seven days. |
+| `disabled_users` | integer | yes |  |
+| `organisations` | integer | yes | Shared organisations; personal workspaces are left out. |
+| `projects` | integer | yes |  |
+| `archived_projects` | integer | yes |  |
+| `images` | integer | yes |  |
+| `annotations` | integer | yes |  |
+| `pending_predictions` | integer | yes |  |
+| `storage_bytes` | integer | yes |  |
+| `free_bytes` | integer | yes |  |
 
 ### `LabelingGuide`
 
@@ -3404,6 +4082,36 @@ A 2D rectangle to stand a 3D box in, or an object's outline to fit one to.
 | `polygon` | object[][] | no | The object's outline in image pixels, as a one-click segmentation gives it. When present the box is fitted to the depth inside it, turned to face the way the object does; the rectangle is then only its bounds. |
 | `model` | string | no | Depth model; the cached one by default. |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
+
+### `Live`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `jobs` | LiveJob[] | yes |  |
+| `sessions` | integer | yes | Browser sessions signed in and not expired. |
+| `segmenter_loaded` | boolean | yes |  |
+| `weights` | StorageItem[] | yes | Model weights downloaded on this host. |
+| `agent_sessions` | integer | yes | Assistant and MCP sessions working right now. |
+| `agents` | ConnectedAgent[] | yes | MCP clients holding a live token, last used first. |
+
+### `LiveJob`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `kind` | string | yes |  |
+| `state` | string | yes |  |
+| `progress` | number | yes |  |
+| `owner` | string | yes |  |
+
+### `MaskIn`
+
+One class's pixels on one image, as COCO's uncompressed RLE.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `size` | object[] | yes | [height, width] of the image. |
+| `counts` | integer[] | yes | Alternating unlabelled and labelled run lengths, starting unlabelled, over the pixels in column-major order. |
 
 ### `McpConnect`
 
@@ -3454,9 +4162,18 @@ A 2D rectangle to stand a 3D box in, or an object's outline to fit one to.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `segmenters` | BackendInfo[] | yes |  |
-| `detectors` | object | yes | Published weights per task: detect, segment, obb, classify. |
+| `detectors` | object | yes | Published weights per task: detect, segment, obb, classify, semantic. |
 | `open_vocabulary` | string[] | no | Zero-shot detectors addressed by name rather than a weight file. |
 | `device` | string | yes | Resolved device and precision for this host. |
+
+### `OrgUsage`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `org` | string | yes |  |
+| `name` | string | yes |  |
+| `people` | integer | yes |  |
+| `accepted` | integer | yes |  |
 
 ### `OrganisationCreate`
 
@@ -3474,6 +4191,20 @@ A workspace the signed-in account belongs to.
 | `name` | string | yes |  |
 | `personal` | boolean | yes |  |
 | `role` | string | yes |  |
+| `members` | integer | no | How many accounts belong to it. |
+| `logo_url` | string | no | The logo an owner uploaded; none for the emblem. |
+
+### `Overview`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kpis` | Kpis | yes |  |
+| `usage` | Usage | yes |  |
+| `storage_by_org` | StorageItem[] | yes |  |
+| `projects_by_type` | Count[] | yes |  |
+| `live` | Live | yes |  |
+| `attention` | string[] | yes | Things an administrator may want to act on. |
+| `recent` | AuditOut[] | yes |  |
 
 ### `PasskeyCreate`
 
@@ -3524,7 +4255,7 @@ Re-entering the password guards changes to how the account signs in.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `mode` | `zero-shot` | `custom-model` | `clip` | no |  |
-| `model` | string | no | 'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' …), or with the ultralytics extra a YOLO weight name or path. |
+| `model` | string | no | 'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' …), on a Semantic Segmentation project a scene model ('upernet-convnext-tiny', 'segformer-b0-ade'), or with the ultralytics extra a YOLO weight name or path. |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `box_threshold` | number | no |  |
 | `segmenter` | string | no | Segmentation backend; see GET /api/v1/models. 'auto' is SAM 2.1 tiny. |
@@ -3577,6 +4308,7 @@ project's layout unchanged.
 | `confirm_delete` | boolean | no | Ask before the Delete key removes a shape. |
 | `browser_layout` | `grid` | `list` | no | How the image browser opens. |
 | `thumbnail_size` | `small` | `medium` | `large` | no | Thumbnail size in the image browser's grid. |
+| `workspace` | string | no | The workspace (organisation slug) the dashboard shows and new projects go to; none for all of them. |
 
 ### `ProjectCreate`
 
@@ -3588,6 +4320,7 @@ project's layout unchanged.
 | `classes` | string[] | yes |  |
 | `upload_id` | string | no | Chunked-upload batch to import. |
 | `target_fps` | number | no |  |
+| `up_axis` | `auto` | `+z` | `+y` | `-y` | no | 3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame. |
 | `org` | string | no | Slug of the owning organisation. Defaults to your personal workspace. |
 
 ### `ProjectDetail`
@@ -3757,6 +4490,53 @@ Acknowledgement for a write with nothing else to report.
 |---|---|---|---|
 | `saved` | boolean | no |  |
 
+### `SceneConvert`
+
+Convert a scene again, taking another axis as up.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `up_axis` | `auto` | `+z` | `+y` | `-y` | no |  |
+
+### `SceneOut`
+
+One 3D scene: whether it can be shown yet, and what it holds.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `scene` | string | yes | The scene's filename. |
+| `ready` | boolean | yes | Converted, so data_url serves it. |
+| `error` | string | no | Why it could not be converted. |
+| `job` | JobStatus | no | The conversion under way, if any. |
+| `points` | integer | no |  |
+| `preview_points` | integer | no | Points in the level the viewer draws first. |
+| `faces` | integer | no | Triangles, for a mesh; 0 for a point cloud. |
+| `colour` | boolean | no |  |
+| `intensity` | boolean | no |  |
+| `bounds_min` | number[] | no | [x, y, z] in the file's frame. |
+| `bounds_max` | number[] | no |  |
+| `up_axis` | string | no | The file axis the view takes as up, or 'levelled' when read off a tilted scan. |
+| `origin` | number[] | no | What the streamed points are offsets from, in the file's frame. |
+| `rotation` | number[] | no | 3x3, row-major, levelling the view: levelled = rotation @ (file - origin), with up along the levelled frame's -y. Points and boxes stay in the file's frame. |
+| `data_url` | string | no |  |
+| `bytes` | integer | no | Size of what data_url serves. |
+
+### `ScenePoint`
+
+A point in a scene, in its file's frame, as the viewer's click gives it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `point` | object[] | yes |  |
+
+### `SceneUpIn`
+
+Level a converted scene's view on another up.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `up` | `auto` | `+z` | `+y` | `-y` | `flip` | yes | A file axis, 'auto' to read it off the scan again, or 'flip' to turn the view over. |
+
 ### `SegmentClient`
 
 Which open editor is asking; the click model stays loaded while any is.
@@ -3777,6 +4557,7 @@ Which open editor is asking; the click model stays loaded while any is.
 | `score` | number | yes |  |
 | `backend` | string | yes | The segmentation model that answered. |
 | `box3d` | Box3DIn | no |  |
+| `mask` | MaskIn | no |  |
 
 ### `SegmentRequest`
 
@@ -3791,6 +4572,7 @@ One click (or several, or a box) on an image, to segment the object there.
 | `whole_object` | boolean | no | Prefer the whole object over SAM's best-scored part -- a person rather than their jacket. 3D projects always do. |
 | `box3d` | boolean | no | Also fit a 3D box to the mask, from the image's depth map. |
 | `model` | string | no | Depth model for box3d; the cached one by default. |
+| `mask` | boolean | no | Also return the mask itself, as COCO's RLE. |
 
 ### `SessionIn`
 
@@ -3823,6 +4605,13 @@ What a project asks its annotators to produce.
 
 _No fields._
 
+### `SignupIn`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `mode` | `open` | `invite` | `closed` | yes | open: anyone may sign up; invite: only with an invitation; closed: nobody. |
+| `require_two_factor` | boolean | no | Everyone must set up two-step sign-in before using the app. |
+
 ### `SimilarImage`
 
 | Field | Type | Required | Description |
@@ -3849,6 +4638,26 @@ Annotations by area, with COCO's thresholds: small < 32², medium < 96² pixels,
 | `small` | integer | no |  |
 | `medium` | integer | no |  |
 | `large` | integer | no |  |
+
+### `Storage`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `total_bytes` | integer | yes | Everything under the cache folder. |
+| `free_bytes` | integer | yes |  |
+| `projects_bytes` | integer | yes |  |
+| `weights_bytes` | integer | yes |  |
+| `database_bytes` | integer | yes | The SQLite file; None on PostgreSQL. |
+| `by_org` | StorageItem[] | yes |  |
+| `by_project` | StorageItem[] | yes |  |
+
+### `StorageItem`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `org` | string | no |  |
+| `bytes` | integer | yes |  |
 
 ### `SuggestedName`
 
@@ -3997,6 +4806,29 @@ Scan ``qr_svg`` (or type ``secret``) into an authenticator app, then confirm wit
 | `upload_id` | string | yes |  |
 | `files` | object | yes | Assembled filename to byte size. |
 | `pending_chunks` | object | no | file_id to chunks received. |
+
+### `Usage`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `days` | integer | yes |  |
+| `series` | UsageDay[] | yes |  |
+| `by_org` | OrgUsage[] | yes |  |
+| `note` | string | yes | What the numbers count. A frame counts on the day it was last reviewed; a prediction a person kept by saving the frame counts as that person's frame. |
+
+### `UsageDay`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `day` | string | yes | YYYY-MM-DD, UTC. |
+| `people` | integer | yes | Images or frames a person finished (marked reviewed) that day. |
+| `accepted` | integer | yes | Model and agent predictions accepted that day. |
+
+### `UserAction`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `action` | `disable` | `enable` | `reset_two_factor` | `make_admin` | `remove_admin` | `sign_out_everywhere` | yes |  |
 
 ### `ValidationError`
 

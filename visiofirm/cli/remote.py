@@ -28,13 +28,15 @@ import shutil
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import requests
 from pydantic import BaseModel, Field, JsonValue
 
+from visiofirm.actor import Via
 from visiofirm.cli import console
 from visiofirm.client import Client, Project
+from visiofirm.domain import SignupMode
 from visiofirm.errors import AuthenticationFailed, ValidationFailed, VisioFirmError
 
 CLONE_DIR = ".visiofirm"
@@ -515,6 +517,55 @@ def track(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------- parser
+# ---------------------------------------------------------------------- admin
+def _size(n: JsonValue) -> str:
+    value = float(n) if isinstance(n, int | float) else 0.0
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return ""
+
+
+def admin(args: argparse.Namespace) -> int:
+    """The admin console's reads, for install administrators; anyone else exits 1 with the reason."""
+    console_admin = _remote(args).admin
+    if args.what == "signup":
+        if args.mode is None:
+            raise ValidationFailed("Say the sign-up mode: open, invite or closed")
+        found: JsonValue = console_admin.set_signup(args.mode, require_two_factor=args.require_two_factor)
+    elif args.what == "overview":
+        found = console_admin.overview(days=args.days)
+    elif args.what == "users":
+        found = console_admin.users()
+    elif args.what == "orgs":
+        found = console_admin.orgs()
+    elif args.what == "projects":
+        found = console_admin.projects()
+    elif args.what == "storage":
+        found = console_admin.storage()
+    else:
+        found = console_admin.audit(days=args.days, channel=args.channel, limit=args.limit)
+    if args.json or not isinstance(found, list):
+        print(json.dumps(found, indent=2))
+        return 0
+    columns = {
+        "users": ["username", "email", "admin", "disabled", "two_factor", "organisations", "last_seen_at"],
+        "orgs": ["slug", "name", "members", "projects", "bytes"],
+        "projects": ["name", "org", "setup_type", "images", "bytes", "archived"],
+        "audit": ["ts", "username", "channel", "action", "target"],
+    }[args.what]
+    console.table(
+        columns,
+        [
+            [_size(row.get(c)) if c == "bytes" else row.get(c) for c in columns]
+            for row in found
+            if isinstance(row, dict)
+        ],
+    )
+    return 0
+
+
 def add_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     def common(parser: argparse.ArgumentParser, project: bool = True) -> None:
         parser.add_argument("--server", help="Server URL (default: the one you last signed in to).")
@@ -541,7 +592,7 @@ def add_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
     p.add_argument("project")
     p.add_argument("directory", nargs="?")
     p.add_argument("--ref", help="Tag, branch or commit (default: the live annotations).")
-    p.add_argument("--format", default="YOLO", help="Export format (YOLO, COCO, PASCAL_VOC, CSV...).")
+    p.add_argument("--format", default="YOLO", help="Export format (YOLO, COCO, PASCAL_VOC, CSV, MASK...).")
     p.set_defaults(run=clone)
 
     p = sub.add_parser("pull", help="Refresh a clone, or move it to another version with --ref.")
@@ -615,3 +666,14 @@ def add_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
     p.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
     p.add_argument("--no-wait", action="store_true", help="Print the job id and return at once.")
     p.set_defaults(run=track)
+
+    p = sub.add_parser("admin", help="The admin console (install administrators): overview, users, audit...")
+    common(p, project=False)
+    p.add_argument("what", choices=["overview", "users", "orgs", "projects", "storage", "audit", "signup"])
+    p.add_argument("mode", nargs="?", choices=get_args(SignupMode), help="signup: the new policy.")
+    p.add_argument("--require-two-factor", action="store_true", help="signup: require two-step sign-in.")
+    p.add_argument("--days", type=int, default=30, help="overview, audit: how many days back.")
+    p.add_argument("--channel", choices=get_args(Via), help="audit only.")
+    p.add_argument("--limit", type=int, default=50, help="audit: at most this many entries.")
+    p.add_argument("--json", action="store_true", help="Print the JSON the API returned.")
+    p.set_defaults(run=admin)

@@ -30,6 +30,7 @@ from visiofirm.db.repository import ProjectRepository
 from visiofirm.db.tables import _now, agent_message, agent_session, annotation_flag, prediction_decision
 from visiofirm.domain import Annotation
 from visiofirm.errors import NotFound, PreconditionFailed, ValidationFailed
+from visiofirm.services import semantic
 
 
 # ------------------------------------------------------------------------- etags
@@ -188,6 +189,14 @@ def undo_session(
 
 
 # ------------------------------------------------------------------------ writes
+def _settled(repo: ProjectRepository, image_id: int, annotations: Sequence[Annotation]) -> list[Annotation]:
+    """A semantic image's masks as one per class, none overlapping; other kinds as they are."""
+    if not repo.setup_type.is_semantic:
+        return list(annotations)
+    record = repo.require_image_by_id(image_id)
+    return semantic.disjoint(annotations, record.height, record.width)
+
+
 def save_annotations(
     repo: ProjectRepository,
     image_id: int,
@@ -199,6 +208,7 @@ def save_annotations(
 ) -> tuple[int, str]:
     who = current_actor()
     check_etag(repo, image_id, if_match)
+    annotations = _settled(repo, image_id, annotations)
     with _journalled(repo, [image_id]):
         saved = repo.replace_annotations(
             image_id,
@@ -233,7 +243,9 @@ def put_predictions(
     origin = origin or current_actor().origin
     if origin == "human":
         origin = "model:manual"
-    proposals = [a if a.confidence is not None else replace(a, confidence=1.0) for a in annotations]
+    proposals = _settled(
+        repo, image_id, [a if a.confidence is not None else replace(a, confidence=1.0) for a in annotations]
+    )
     with _journalled(repo, [image_id]):
         if replace_existing:
             repo.discard_predictions(image_ids=[image_id])
@@ -258,11 +270,19 @@ def patch_annotation(
         "rotation": current.rotation,
         "segmentation": list(current.polygon.points) if current.polygon else None,
         "box3d": current.box3d.as_values() if current.box3d else None,
+        "mask": current.mask.as_values() if current.mask else None,
         "confidence": current.confidence,
     }
     unknown = set(changes) - set(payload)
     if unknown:
         raise ValidationFailed("Unknown fields", fields=sorted(unknown))
+    if repo.setup_type.is_semantic:
+        # A label map is one mask per class, sized to the image, none
+        # overlapping; only saving the image's annotations as a whole keeps it so.
+        raise ValidationFailed(
+            "A semantic mask is changed by saving the image's annotations, not one at a time",
+            annotation_id=annotation_id,
+        )
     payload.update(changes)
     updated = AnnotationIn.model_validate(payload).to_domain(repo.setup_type)
     # A prediction stays one: clearing its confidence would silently accept it.

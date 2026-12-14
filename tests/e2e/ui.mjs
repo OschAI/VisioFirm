@@ -1,6 +1,6 @@
 /**
  * The interface's own behaviour, against the seeded server (tests/e2e/serve.py):
- * picking every class at once, a large import in batches, the label buttons,
+ * the new-project page, picking every class at once, a large import in batches, the label buttons,
  * the predictions filter, and a header where nothing overlaps.
  *
  * Any console error, page error or failed request fails the run.
@@ -75,15 +75,73 @@ try {
   await page.fill('input[name="password"]', 'pw-secret');
   await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit"]')]);
 
-  // ------------------------------------------- 1. select every class at once
+  // ------------------------------------------------- 1. the new-project page
   await page.click('#new-project-btn');
+  await page.waitForURL(/\/projects\/new$/);
+  await page.locator('#task-hero [data-title]', { hasText: 'Object detection' }).waitFor();
+  step('"New project" opens its page, object detection chosen',
+       (await page.getAttribute('.np-row[data-type="Bounding Box"]', 'aria-pressed')) === 'true');
+  step('the breadcrumb leads back to the projects', (await page.textContent('.np-stage .vf-crumbs')).includes('Projects / New project'));
+  const muted = await page.$$eval('#new-project video', (videos) => videos.every((v) => v.muted));
+  step('every clip on the page is muted', muted);
+  step('the "no match" note is hidden while something matches', await page.isHidden('#task-none'));
+  step('semantic segmentation can be chosen',
+       await page.locator('.np-row[data-type="Semantic Segmentation"]').isEnabled());
+
+  await page.fill('#task-search', 'point cloud');
+  const matched = await page.$$eval('.np-row:not([hidden])', (rows) => rows.map((r) => r.dataset.type ?? r.textContent));
+  step('the search filters the list as you type', matched.length === 1 && matched[0] === '3D Scene', matched.join(' | '));
+  await page.fill('#task-search', 'zzz');
+  step('a search with no match says so', await page.isVisible('#task-none'));
+  await page.fill('#task-search', '');
+
+  const seen = new Set();
+  const hints = new Set();
+  const types = await page.$$eval('.np-row[data-type]:not(:disabled)', (rows) => rows.map((r) => r.dataset.type));
+  for (const type of types) {
+    await page.click(`.np-row[data-type="${type}"]`);
+    seen.add(await page.textContent('#task-hero [data-title]'));
+    hints.add(await page.textContent('#create-zone [data-formats]'));
+  }
+  step('each type shows its own preview', seen.size === types.length, `${seen.size}/${types.length}`);
+  step('the upload hint follows the type (images, videos, scenes)', hints.size === 3, [...hints].join(' | '));
+  step('the frame rate shows for video', await page.isVisible('#fps-option'));
+  await page.click('.np-row[data-type="3D Scene"]');
+  step('the up axis shows for scenes', await page.isVisible('#up-axis-option') && await page.isHidden('#fps-option'));
+  await page.click('.np-row[data-type="Bounding Box"]');
+  step('neither shows for images', await page.isHidden('#fps-option') && await page.isHidden('#up-axis-option'));
+
+  await page.focus('.np-row[data-type="Bounding Box"]');
+  await page.keyboard.press('ArrowDown');
+  step('arrow keys walk the list and choose', (await page.getAttribute('.np-row[data-type="Oriented Bounding Box"]', 'aria-pressed')) === 'true');
+  await page.keyboard.press('ArrowUp');
+
   await page.fill('#class-picker .class-search', 'car');
   await page.click('#class-picker [data-select-all]');
   const picked = await page.inputValue('#class-names');
   step('"Select all" adds every class the filter shows', picked.includes('car') && picked.split(',').length >= 2, picked);
   await page.click('#class-picker [data-clear]');
   step('"Clear" empties the class list', (await page.inputValue('#class-names')) === '');
-  await page.click('#create-modal .close-btn');
+
+  step('creating waits for a name, classes and data', await page.isDisabled('#create-btn'));
+  await page.fill('#project-name', 'Fresh page');
+  await page.fill('#class-names', 'dot');
+  await page.setInputFiles('#create-zone input[data-files]',
+                           [{ name: 'dot.png', mimeType: 'image/png', buffer: png(9001) }]);
+  await page.locator('#create-zone [data-label]', { hasText: /ready to import/ }).waitFor();
+  await page.locator('#annotation-summary p').waitFor();
+  step('the upload is checked for annotation files', (await page.textContent('#annotation-summary')).includes('unlabelled'));
+  if (process.env.VF_SHOTS) {
+    await page.screenshot({ path: `${process.env.VF_SHOTS}/new-project-desktop.png`, fullPage: true });
+    await page.setViewportSize({ width: 420, height: 900 });
+    await page.screenshot({ path: `${process.env.VF_SHOTS}/new-project-narrow.png`, fullPage: true });
+    await page.locator('#project-form').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.VF_SHOTS}/new-project-narrow-form.png` });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await Promise.all([page.waitForURL(/\/dashboard\/$/), page.click('#create-btn')]);
+  step('the project is created and shown on the dashboard',
+       (await page.locator('.project-card', { hasText: 'Fresh page' }).count()) === 1);
 
   // ------------------------------------- the overview: class balance table
   await page.locator('.project-card', { hasText: PROJECT }).locator('.menu-btn').click();

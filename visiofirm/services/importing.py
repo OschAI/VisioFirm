@@ -11,6 +11,7 @@ stores normalised centre-form, and both have to land as absolute ``xywh``.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -21,18 +22,29 @@ from collections.abc import Iterable, Sequence
 from functools import partial
 from pathlib import Path, PurePosixPath
 
+import cv2
+import numpy as np
 import yaml
 from PIL import Image
 
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord, Polygon, SetupType
+from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord, Mask, Polygon, SetupType
 from visiofirm.errors import ValidationFailed
+from visiofirm.services import semantic
 from visiofirm.utils.file_utils import CocoAnnotationParser, NameMatcher
 
 logger = logging.getLogger(__name__)
 
 ANNOTATION_SUFFIXES = {".json", ".yaml", ".yml", ".txt"}
 ARCHIVE_SUFFIXES = {".zip", ".tar"}
+# Where label PNGs sit beside a semantic dataset's images: VisioFirm's own
+# export and Pascal VOC's ``SegmentationClass``. They are annotations, not images.
+LABEL_FOLDERS = {"labels", "masks", "segmentationclass"}
+
+
+def is_label_png(relative: Path) -> bool:
+    """A PNG under a label folder of an upload: a semantic label map, not an image."""
+    return relative.suffix.lower() == ".png" and any(p.lower() in LABEL_FOLDERS for p in relative.parts[:-1])
 
 
 def _safe_member(name: str) -> PurePosixPath | None:
@@ -191,6 +203,8 @@ def import_annotations(
     by_name = {Path(image.path).name.lower(): image for image in repo.images()}
     if not by_name:
         return 0
+    if setup_type.is_semantic:
+        return _import_label_maps(repo, Path(source_dir), matcher, by_name)
 
     files = [
         Path(root) / name
@@ -259,4 +273,114 @@ def import_annotations(
         repo.replace_annotations(image_id, drawn, user_id=None, mark_reviewed=False)
 
     logger.info("Imported annotations for %d images", len(pending))
+    return len(pending)
+
+
+# ------------------------------------------------------------------ semantic
+def _label_names(source_dir: Path) -> dict[int, str] | None:
+    """Index to class name from a ``classes.json`` (VisioFirm's export writes one)."""
+    for path in sorted(source_dir.rglob("classes.json")):
+        try:
+            entries = json.loads(path.read_text(errors="replace"))
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Could not read %s: %s", path.name, exc)
+            continue
+        if isinstance(entries, list):
+            return {
+                int(e["id"]): str(e["name"])
+                for e in entries
+                if isinstance(e, dict) and isinstance(e.get("id"), int) and "name" in e
+            }
+    return None
+
+
+def _coco_masks(raw: dict[str, object], label: str, height: int, width: int) -> np.ndarray | None:
+    """A COCO annotation's pixels: its uncompressed RLE, or its polygons filled.
+
+    A malformed one (runs that miss pixels, a polygon with an odd number of
+    coordinates) is skipped with a warning, as an unreadable label PNG is.
+    """
+    segmentation = raw.get("segmentation")
+    try:
+        if isinstance(segmentation, dict) and isinstance(segmentation.get("counts"), list):
+            found = Mask.from_values(segmentation)
+            return semantic.decode(found) if (found.height, found.width) == (height, width) else None
+        if isinstance(segmentation, list) and segmentation:
+            rings = segmentation if isinstance(segmentation[0], list) else [segmentation]
+            canvas = np.zeros((height, width), dtype=np.uint8)
+            polygons = [
+                np.asarray(r, dtype=np.float32).reshape(-1, 2).round().astype(np.int32) for r in rings
+            ]
+            cv2.fillPoly(canvas, [p for p in polygons if len(p) >= 3], 1)
+            return canvas.astype(bool)
+    except (ValidationFailed, ValueError) as exc:
+        logger.warning("Skipped a malformed COCO %r: %s", label, exc)
+        return None
+    logger.debug("No pixels for a COCO %r (compressed RLE is not read)", label)
+    return None
+
+
+def _import_label_maps(
+    repo: ProjectRepository, source_dir: Path, matcher: NameMatcher, by_name: dict[str, ImageRecord]
+) -> int:
+    """Label PNGs, and COCO files whose masks are RLE or polygons, onto a semantic project.
+
+    A PNG's index ``i`` names the class ``classes.json`` gives it, matched to
+    the project's by name; without one, index ``i + 1`` is the project's
+    ``classes[i]``. 0 and 255 are unlabelled.
+    """
+    classes = repo.classes()
+    by_stem = {Path(name).stem: image for name, image in by_name.items()}
+    names = _label_names(source_dir)
+    pending: dict[int, list[Annotation]] = {}
+
+    # A PNG index to the project's: its class by name, or by position without classes.json.
+    lookup = np.zeros(256, dtype=np.uint16)
+    for index in range(1, semantic.VOID):
+        name = (
+            names.get(index) if names is not None else (classes[index - 1] if index <= len(classes) else None)
+        )
+        label = matcher.match(name) if name else None
+        lookup[index] = classes.index(label) + 1 if label else 0
+
+    for path in sorted(source_dir.rglob("*")):
+        relative = path.relative_to(source_dir)
+        image = by_stem.get(path.stem.lower())
+        if image is None or not path.is_file() or not is_label_png(relative):
+            continue
+        try:
+            indices = semantic.read_label_png(path.read_bytes(), image.height, image.width)
+        except ValidationFailed as exc:
+            logger.warning("Skipping %s: %s", relative, exc.detail)
+            continue
+        pending[image.image_id] = semantic.split(lookup[indices], classes)
+
+    for path in sorted(source_dir.rglob("*.json")):
+        if path.name == "classes.json":
+            continue
+        try:
+            parser = CocoAnnotationParser(str(path))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not read COCO file %s: %s", path.name, exc)
+            continue
+        # Only the images the file annotates, and a map only once a mask lands on one.
+        for coco_id, file_name in parser.images_dict.items():
+            image = by_name.get(Path(file_name).name.lower())
+            if image is None or coco_id not in parser.annotations_by_image:
+                continue
+            label_map: np.ndarray | None = None
+            for raw in parser.get_annotations_for_image(file_name):
+                label = matcher.match(raw.get("category_name", ""))
+                pixels = _coco_masks(raw, label, image.height, image.width) if label else None
+                if pixels is None:
+                    continue
+                if label_map is None:
+                    label_map = np.zeros((image.height, image.width), dtype=np.uint16)
+                label_map[pixels & (label_map == 0)] = classes.index(label) + 1
+            if label_map is not None and label_map.any():
+                pending[image.image_id] = semantic.split(label_map, classes)
+
+    for image_id, masks in pending.items():
+        repo.replace_annotations(image_id, masks, user_id=None, mark_reviewed=False)
+    logger.info("Imported label maps for %d images", len(pending))
     return len(pending)

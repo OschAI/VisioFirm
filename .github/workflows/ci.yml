@@ -190,12 +190,12 @@ jobs:
           for _ in $(seq 1 60); do
             curl -fsS http://127.0.0.1:8940/api/v1/health >/dev/null && break || sleep 2
           done
-      - name: Browser sessions (annotate, video, 3D, sharing)
+      - name: Browser sessions (annotate, video, 3D, scenes, sharing)
         # Every suite runs even after one fails; failing steps become annotations.
         # The 3D suite uses SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
         run: |
           failed=""
-          for suite in e2e e2e:video e2e:3d e2e:sharing e2e:assistant e2e:security e2e:ui e2e:settings; do
+          for suite in e2e e2e:video e2e:3d e2e:scenes e2e:sharing e2e:assistant e2e:security e2e:ui e2e:settings e2e:workspaces e2e:semantic; do
             echo "::group::$suite"
             npm run "$suite" 2>&1 | tee "$RUNNER_TEMP/$suite.log" || failed="$failed $suite"
             echo "::endgroup::"

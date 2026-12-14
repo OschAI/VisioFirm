@@ -58,6 +58,16 @@ A polygon from a single click, segmented by SAM 2.1 on the server. See
        width="100%" playsinline preload="none"><track kind="captions"
        src="videos/segment.vtt" srclang="en" label="English" default></video>
 
+#### Semantic segmentation
+
+A class for every pixel: UperNet labels four street photographs, and the map
+is corrected with one-click fills, the brush with **Unlabelled only**, and the
+fill bucket. See [Semantic segmentation](guides/semantic-segmentation.md).
+
+<video src="videos/semantic.webm" poster="videos/semantic.jpg" controls
+       width="100%" playsinline preload="none"><track kind="captions"
+       src="videos/semantic.vtt" srclang="en" label="English" default></video>
+
 ### 5. Annotating in 3D
 
 Depth from one photograph with MoGe-2, a one-click 3D box in metres, turning

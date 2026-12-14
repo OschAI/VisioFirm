@@ -79,6 +79,42 @@ Upgrading an install that predates this model adopts every existing project
 into the personal workspace of the oldest account, which on a single-user
 install is the only account.
 
+## Install administration
+
+Install administrators are a separate role from organisation owners, kept in
+the install settings. Every route under `/api/v1/admin` and the `/admin`
+console refuse anyone else with `403` and the code `admin_required`;
+`context.reason` says why:
+
+| Reason | When |
+|---|---|
+| `not_admin` | The account is not an install administrator, or no longer is: an admin token stops working the moment its owner is removed from the administrators |
+| `token_scope` | An administrator's token without the `admin` scope |
+| `agents_off` | An MCP agent or the assistant, while *Agents may use admin tokens* is off (the default) |
+
+There is always at least one administrator, and an administrator cannot
+disable their own account. An administrator sees project names and sizes but
+opens a project only by joining its organisation; the 404 rule above still
+applies to them.
+
+A disabled account cannot sign in, its sessions end, and its API key and
+tokens are refused until an administrator enables it again. Invitation links
+are stored only as hashes, expire after 1 to 90 days, and an emailed
+invitation works only for an account with that address. Opening a link joins
+nobody: a signed-in account sees who invites it, to what and as which role,
+and joins only by pressing *Accept* (a `POST`, which a `SameSite=Lax` cookie
+does not follow from another site). With the two-step sign-in rule on, an
+account without it is refused from its API key and tokens as well as its
+browser, with `403 two_factor_required`; service accounts are exempt.
+
+The **audit trail** is an append-only table of administrator-relevant actions:
+invitations and their use, members added, re-roled or removed, organisations
+created, sign-ups, accounts disabled, enabled, signed out or reset,
+administrators named or removed, admin tokens made, revoked and used, policy
+changes, and projects transferred, archived or deleted. Each entry records who,
+when, from which address, and the channel: `web`, `api` (scripts and the SDK),
+`cli`, `mcp` or `agent` (the assistant).
+
 ## What is enforced
 
 - Project media requires a session, and paths are resolved before containment is

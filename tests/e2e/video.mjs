@@ -49,6 +49,14 @@ await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit
 await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
 step('video workspace renders', await page.locator('#video-canvas').count() === 1);
 step('the video list is populated', (await page.locator('.video-item').count()) > 0);
+const blocked = await page.evaluate((selectors) => selectors.map((selector) => {
+    const element = document.querySelector(selector);
+    if (!element) return `${selector}: missing`;
+    // dispatchEvent returns false once a listener called preventDefault.
+    const shown = element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    return shown ? `${selector}: menu` : `${selector}: blocked`;
+}), ['#video-canvas', '.vv-stage']);
+step('right-click shows no menu over the video', blocked.every((r) => r.endsWith('blocked')), blocked.join(', '));
 
 await page.locator('.video-item').first().click();
 await page.waitForFunction(() => {

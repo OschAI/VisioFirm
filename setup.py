@@ -5,6 +5,7 @@ from setuptools import find_packages, setup
 #
 #   pip install visiofirm               platform + UI + API
 #   pip install 'visiofirm[inference]'  adds the model stack
+#   pip install 'visiofirm[scenes]'     adds 3D point cloud and mesh import
 #   pip install 'visiofirm[all]'        everything
 PLATFORM_REQUIRES = [
     "fastapi>=0.165.0",
@@ -66,6 +67,17 @@ INFERENCE_REQUIRES = [
 # licensed; check its terms before shipping it in a closed product.
 ULTRALYTICS_REQUIRES = ["ultralytics>=8.4.227"]
 
+# 3D Scene projects: one reader per family of formats, each the library made
+# for it, and scipy for the one-click box's k-d tree, graph and rotations.
+# About 100 MB, nearly all of it scipy, and no torch: a server can annotate
+# point clouds without the model stack.
+SCENES_REQUIRES = [
+    "trimesh>=4.5",  # PLY, OBJ, glTF/GLB, STL
+    "laspy[lazrs]>=2.5",  # LAS, and LAZ through the lazrs decompressor
+    "pypcd4>=1.1",  # PCD: ASCII, binary and LZF-compressed
+    "scipy>=1.11",
+]
+
 PLOTS_REQUIRES = ["matplotlib>=3.8.0"]
 
 # Only needed to spread jobs across processes; the default in-process backend
@@ -123,12 +135,13 @@ setup(
     extras_require={
         "inference": INFERENCE_REQUIRES,
         "ultralytics": INFERENCE_REQUIRES + ULTRALYTICS_REQUIRES,
+        "scenes": SCENES_REQUIRES,
         "plots": PLOTS_REQUIRES,
         "queue": QUEUE_REQUIRES,
         "postgres": POSTGRES_REQUIRES,
         "docs": DOCS_REQUIRES,
         "dev": DEV_REQUIRES,
-        "all": INFERENCE_REQUIRES + PLOTS_REQUIRES + QUEUE_REQUIRES + POSTGRES_REQUIRES,
+        "all": INFERENCE_REQUIRES + SCENES_REQUIRES + PLOTS_REQUIRES + QUEUE_REQUIRES + POSTGRES_REQUIRES,
     },
     entry_points={
         "console_scripts": [

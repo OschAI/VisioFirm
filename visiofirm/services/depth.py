@@ -24,11 +24,14 @@ from visiofirm.inference.depth import (
     DepthMap,
     Intrinsics,
 )
+from visiofirm.services.scenes import estimated_up, levelled_on
 from visiofirm.storage import local_path
 
 logger = logging.getLogger(__name__)
 
 DEPTH_DIRECTORY = "depth"
+# Up in the camera frame, OpenCV's: y points down the picture.
+CAMERA_UP = np.array([0.0, -1.0, 0.0])
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +41,9 @@ class Cloud:
     points: np.ndarray  # (N, 3) float32 metres
     colours: np.ndarray  # (N, 3) uint8
     intrinsics: Intrinsics
+    # Turns the camera frame onto the floor seen in it, for the view only;
+    # see :func:`visiofirm.services.scenes.levelled_on`.
+    rotation: np.ndarray  # (3, 3)
 
     def __len__(self) -> int:
         return int(self.points.shape[0])
@@ -192,7 +198,14 @@ def cloud_for_image(
     else:
         intrinsics = depth.intrinsics or Intrinsics.assumed(depth.width, depth.height, DEFAULT_HFOV_DEGREES)
     points, rgb = depth.unproject(colours, intrinsics, stride=stride, max_depth=max_depth)
-    return Cloud(points=points, colours=rgb, intrinsics=intrinsics)
+    return Cloud(points=points, colours=rgb, intrinsics=intrinsics, rotation=cloud_rotation(points))
+
+
+def cloud_rotation(points: np.ndarray) -> np.ndarray:
+    """The turn that stands a photograph's cloud on the floor it shows, or on the camera's own up."""
+    up = estimated_up(points.astype(np.float64), prior=CAMERA_UP)
+    # Not snapped onto the camera's axes: a camera tipped a few degrees is tipped.
+    return np.eye(3) if up is None else levelled_on(up, snap_degrees=0.0)
 
 
 # A compact turbo. Nine anchors interpolated per channel land within a few
@@ -696,25 +709,25 @@ def pack(cloud: Cloud) -> bytes:
 
     A binary payload rather than JSON: 250 000 points is 3 MB packed and about
     25 MB as text, and ``Float32Array`` can take the bytes as they arrive.
-    Layout is a 32-byte header, then the positions, then the colours.
+    Layout is a 64-byte header -- the camera, then the turn that levels the
+    view, row-major -- then the positions, then the colours.
     """
     import struct
 
     header = struct.pack(
-        "<4sIIffff",
+        "<4sIIffff9f",
         b"VFPC",  # magic, so a stale response fails loudly
-        1,  # layout version
+        2,  # layout version
         len(cloud),
         cloud.intrinsics.fx,
         cloud.intrinsics.fy,
         cloud.intrinsics.cx,
         cloud.intrinsics.cy,
+        *cloud.rotation.ravel(),
     )
-    padding = b"\x00" * (32 - len(header))
     return b"".join(
         (
             header,
-            padding,
             np.ascontiguousarray(cloud.points, dtype="<f4").tobytes(),
             np.ascontiguousarray(cloud.colours, dtype=np.uint8).tobytes(),
         )

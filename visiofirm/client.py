@@ -29,7 +29,10 @@ from typing import Any, Literal, TypeVar
 import requests
 from pydantic import JsonValue
 
+from visiofirm.actor import Via
+from visiofirm.domain import SceneUp, SignupMode, UserActionName
 from visiofirm.errors import (
+    AdminRequired,
     AuthenticationFailed,
     AuthorizationFailed,
     Conflict,
@@ -38,6 +41,7 @@ from visiofirm.errors import (
     PreconditionFailed,
     QuotaExceeded,
     StorageFull,
+    TwoFactorRequired,
     ValidationFailed,
     VisioFirmError,
 )
@@ -53,6 +57,12 @@ _ERROR_BY_STATUS: dict[int, type[VisioFirmError]] = {
     413: PayloadTooLarge,
     422: ValidationFailed,
     507: StorageFull,
+}
+
+# A refusal precise enough to have its own type, by the envelope's ``error`` code.
+_ERROR_BY_CODE: dict[str, type[VisioFirmError]] = {
+    AdminRequired.code: AdminRequired,
+    TwoFactorRequired.code: TwoFactorRequired,
 }
 
 T = TypeVar("T")
@@ -78,6 +88,7 @@ class Client:
         self._session = requests.Session()
         if api_key:
             self._session.headers["Authorization"] = f"Bearer {api_key}"
+        self.admin = Admin(self)
 
     # ------------------------------------------------------------- transport
     def request(self, method: str, path: str, **kwargs: Any) -> Any:
@@ -99,7 +110,9 @@ class Client:
             payload = response.json()
         except ValueError:
             payload = {}
-        error = _ERROR_BY_STATUS.get(response.status_code, VisioFirmError)
+        error = _ERROR_BY_CODE.get(payload.get("error", "")) or _ERROR_BY_STATUS.get(
+            response.status_code, VisioFirmError
+        )
         detail = payload.get("detail") or response.text[:200] or response.reason
         context = payload.get("context") or {}
         if payload.get("incident"):
@@ -239,6 +252,33 @@ class Client:
     def jobs(self) -> list[Job]:
         return [Job(self, item["id"]) for item in self.request("GET", "/jobs")]
 
+    # ------------------------------------------------------------- workspaces
+    def orgs(self) -> list[dict[str, JsonValue]]:
+        """The workspaces you belong to: your personal one and each organisation, with your role."""
+        return self.request("GET", "/orgs")
+
+    def invite(
+        self,
+        org: str,
+        *,
+        email: str | None = None,
+        role: Literal["owner", "editor", "viewer"] = "editor",
+        expires_in_days: int = 7,
+    ) -> dict[str, JsonValue]:
+        """Invite someone into ``org`` (its slug); without ``email``, make a link anyone holding it may use.
+
+        An address that already has an account joins at once (``member``);
+        otherwise the answer carries the ``link`` to pass on, shown once.
+        """
+        body = {"email": email, "role": role, "expires_in_days": expires_in_days}
+        return self.request("POST", f"/orgs/{org}/invitations", json=body)
+
+    def invitations(self, org: str) -> list[dict[str, JsonValue]]:
+        return self.request("GET", f"/orgs/{org}/invitations")
+
+    def cancel_invitation(self, org: str, invitation_id: int) -> None:
+        self.request("DELETE", f"/orgs/{org}/invitations/{invitation_id}")
+
     # ------------------------------------------------------------------ agents
     def tools(self) -> list[dict[str, JsonValue]]:
         """The assistant's tool catalogue, as MCP clients see it."""
@@ -250,6 +290,82 @@ class Client:
         Destructive tools answer with a dry run unless ``confirm=True``.
         """
         return self.request("POST", f"/agent/tools/{tool}", json={"arguments": arguments})
+
+
+class Admin:
+    """The admin console, for install administrators: ``client.admin.overview()``.
+
+    Anyone else gets :class:`~visiofirm.errors.AdminRequired` (a subclass of
+    ``AuthorizationFailed``) whose ``context["reason"]`` is ``not_admin``,
+    ``token_scope`` (the token lacks the ``admin`` scope) or ``agents_off``.
+    """
+
+    def __init__(self, client: Client) -> None:
+        self.client = client
+
+    def settings(self) -> dict[str, JsonValue]:
+        return self.client.request("GET", "/admin/settings")
+
+    def overview(self, *, days: int = 30) -> dict[str, JsonValue]:
+        """Counts, usage per day, storage per organisation, live jobs, and what needs attention."""
+        return self.client.request("GET", "/admin/overview", params={"days": days})
+
+    def usage(self, *, days: int = 30, org: str | None = None) -> dict[str, JsonValue]:
+        return self.client.request("GET", "/admin/usage", params={"days": days, "org": org})
+
+    def storage(self) -> dict[str, JsonValue]:
+        return self.client.request("GET", "/admin/storage")
+
+    def live(self) -> dict[str, JsonValue]:
+        return self.client.request("GET", "/admin/live")
+
+    def users(self, search: str | None = None) -> list[dict[str, JsonValue]]:
+        return self.client.request("GET", "/admin/users", params={"q": search})
+
+    def orgs(self) -> list[dict[str, JsonValue]]:
+        return self.client.request("GET", "/admin/orgs")
+
+    def projects(self) -> list[dict[str, JsonValue]]:
+        """Every project's name, organisation, type and size; opening one still needs membership."""
+        return self.client.request("GET", "/admin/projects")
+
+    def audit(
+        self,
+        *,
+        days: int | None = None,
+        channel: Via | None = None,
+        search: str | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, JsonValue]]:
+        params = {"days": days, "channel": channel, "q": search, "limit": limit}
+        return self.client.request("GET", "/admin/audit", params=params)
+
+    def act(
+        self,
+        user_id: int,
+        action: UserActionName,
+    ) -> dict[str, JsonValue]:
+        """Disable or enable an account, reset its two-step sign-in, change administrators, or sign it out."""
+        return self.client.request("POST", f"/admin/users/{user_id}", json={"action": action})
+
+    def set_signup(self, mode: SignupMode, *, require_two_factor: bool = False) -> dict[str, JsonValue]:
+        body = {"mode": mode, "require_two_factor": require_two_factor}
+        return self.client.request("PUT", "/admin/signup", json=body)
+
+    def set_agents(self, enabled: bool) -> dict[str, JsonValue]:
+        """Turn the assistant and MCP on or off for the whole install."""
+        return self.client.request("PUT", "/admin/settings/agents", json={"enabled": enabled})
+
+    def set_agents_may_administer(self, allowed: bool) -> dict[str, JsonValue]:
+        """Whether agents may use administrator tools; off by default."""
+        return self.client.request("PUT", "/admin/settings/agents-administer", json={"enabled": allowed})
+
+    def tokens(self) -> list[dict[str, JsonValue]]:
+        """Live tokens with the admin scope; one stops working for the console when its owner stops being an admin."""
+        return self.client.request("GET", "/admin/tokens")
+
+    def revoke_token(self, token_id: int) -> dict[str, JsonValue]:
+        return self.client.request("DELETE", f"/admin/tokens/{token_id}")
 
 
 class Project:
@@ -420,6 +536,24 @@ class Project:
             "PUT",
             f"{self._base}/images/{filename}/annotations",
             json={"annotations": annotations, "mark_reviewed": mark_reviewed},
+        )
+
+    def label_map(self, filename: str, *, predictions: bool = False) -> bytes:
+        """A Semantic Segmentation image's label map as an indexed PNG: index ``i + 1`` is
+        ``classes[i]``, 0 unlabelled; ``predictions`` for the model's instead."""
+        return self.client.request(
+            "GET", f"{self._base}/images/{filename}/mask", params={"predictions": predictions}
+        )
+
+    def set_label_map(self, filename: str, png: bytes | str | Path, *, draft: bool = False) -> dict[str, int]:
+        """Replace a Semantic Segmentation image's annotations with a label PNG (indexed or
+        greyscale, the image's size; 0 and 255 unlabelled). ``draft`` keeps it unreviewed."""
+        data = png if isinstance(png, bytes) else Path(png).read_bytes()
+        return self.client.request(
+            "PUT",
+            f"{self._base}/images/{filename}/mask",
+            files={"file": ("labels.png", data, "image/png")},
+            params={"draft": draft},
         )
 
     def delete_annotations(
@@ -659,11 +793,18 @@ class Project:
         labels: list[int] | None = None,
         box: tuple[float, float, float, float] | None = None,
         box3d: bool = False,
+        mask: bool = False,
     ) -> dict[str, JsonValue]:
         """The object under clicks (``labels`` 1 keep, 0 exclude) or in a box ``(x1, y1, x2, y2)``;
-        with ``box3d`` also its metric 3D box from the depth map."""
+        with ``box3d`` also its metric 3D box from the depth map, with ``mask`` its pixels as RLE."""
         points = points or []
-        body = {"points": points, "labels": labels or [1] * len(points), "box": box, "box3d": box3d}
+        body = {
+            "points": points,
+            "labels": labels or [1] * len(points),
+            "box": box,
+            "box3d": box3d,
+            "mask": mask,
+        }
         return self.client.request("POST", f"{self._base}/images/{filename}/segment", json=body)
 
     def depth(
@@ -686,6 +827,39 @@ class Project:
         x, y, width, height = bbox
         body = {"x": x, "y": y, "width": width, "height": height, "polygon": polygon}
         return self.client.request("POST", f"{self._base}/images/{filename}/box3d", json=body)
+
+    # -------------------------------------------------------------- 3D scenes
+    def scene(self, filename: str, *, timeout: float = 600.0, poll: float = 1.0) -> dict[str, JsonValue]:
+        """A 3D scene once it is converted: its points, bounds, and the up its view stands on.
+
+        A scene is converted in the background after it is imported; this
+        waits for that, and raises with the reason when the file could not be read.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            info = self.client.request("GET", f"{self._base}/scenes/{filename}")
+            if info["ready"]:
+                return info
+            if info["error"]:
+                raise ValidationFailed(info["error"], scene=filename)
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"{filename} was not converted within {timeout}s")
+            time.sleep(poll)
+
+    def click_box(self, filename: str, point: tuple[float, float, float]) -> dict[str, float]:
+        """The box one click at ``point``, in the scene file's coordinates, makes round the object there."""
+        return self.client.request("POST", f"{self._base}/scenes/{filename}/click-box", json={"point": point})
+
+    def fit_box(self, filename: str, box3d: dict[str, float]) -> dict[str, float]:
+        """``box3d`` shrunk or grown to the scene's points inside it, keeping its orientation."""
+        return self.client.request("POST", f"{self._base}/scenes/{filename}/fit-box", json=box3d)
+
+    def set_scene_up(self, filename: str, up: SceneUp) -> dict[str, JsonValue]:
+        """Stand the scene's view on a file axis, on its floor again (``auto``), or ``flip`` it.
+
+        Only the view turns: its points and boxes keep their coordinates.
+        """
+        return self.client.request("POST", f"{self._base}/scenes/{filename}/up", json={"up": up})
 
     def flags(self, *, include_resolved: bool = False) -> list[dict[str, JsonValue]]:
         return self.client.request("GET", f"{self._base}/flags", params={"open": not include_resolved})

@@ -9,7 +9,6 @@ in it -- while a shared install invites people into one.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import secrets
 from dataclasses import dataclass
@@ -22,9 +21,10 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.sql import ColumnElement
 
 from visiofirm.db.engine import connection, transaction
-from visiofirm.db.tables import membership, organisation, project, users
+from visiofirm.db.tables import _now, membership, organisation, project, users
 from visiofirm.errors import AuthorizationFailed, Conflict, NotFound, ValidationFailed
 from visiofirm.passwords import hash_password
+from visiofirm.tokens import hash_secret
 
 
 class Role(StrEnum):
@@ -76,6 +76,7 @@ class Account:
     company: str
     api_key: str | None
     created_at: datetime | None = None
+    disabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +160,7 @@ def _account(row: RowMapping) -> Account:
         company=row["company"] or "",
         api_key=row["api_key"],
         created_at=row["created_at"],
+        disabled=row["disabled_at"] is not None,
     )
 
 
@@ -254,6 +256,16 @@ class AccountStore:
                 .all()
             )
         return [Member(r["id"], r["username"], r["email"], Role(r["role"])) for r in rows]
+
+    def member_counts(self, org_ids: list[int]) -> dict[int, int]:
+        """How many members each of ``org_ids`` has, in one query."""
+        with connection() as conn:
+            rows = conn.execute(
+                select(membership.c.org_id, func.count())
+                .where(membership.c.org_id.in_(org_ids))
+                .group_by(membership.c.org_id)
+            ).all()
+        return {org_id: count for org_id, count in rows}
 
     def add_member(self, org_id: int, user_id: int, role: Role) -> None:
         with transaction() as conn:
@@ -405,7 +417,7 @@ class AccountStore:
         return self._account(users.c.email, email)
 
     def by_api_key(self, api_key: str) -> Account | None:
-        return self._account(users.c.api_key, _key_hash(api_key))
+        return self._account(users.c.api_key, hash_secret(api_key))
 
     def users(self) -> list[Account]:
         with connection() as conn:
@@ -436,17 +448,20 @@ class AccountStore:
         """
         key = "vfk_" + secrets.token_urlsafe(32)
         with transaction() as conn:
-            conn.execute(update(users).where(users.c.id == user_id).values(api_key=_key_hash(key)))
+            conn.execute(update(users).where(users.c.id == user_id).values(api_key=hash_secret(key)))
         return key
+
+    def set_disabled(self, user_id: int, disabled: bool) -> None:
+        """Stop an account signing in and using its tokens, or let it again."""
+        with transaction() as conn:
+            conn.execute(
+                update(users).where(users.c.id == user_id).values(disabled_at=_now() if disabled else None)
+            )
 
     def set_password_hash(self, user_id: int, password_hash: str) -> None:
         """Store an already computed hash (an argon2id upgrade at sign-in)."""
         with transaction() as conn:
             conn.execute(update(users).where(users.c.id == user_id).values(password_hash=password_hash))
-
-
-def _key_hash(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()
 
 
 _store = AccountStore()

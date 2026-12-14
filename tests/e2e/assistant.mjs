@@ -292,7 +292,7 @@ try {
 
   // ------------------------------------------------------------ admin switch
   allowedStatus.add(403);
-  await page.goto(`${BASE}/settings/admin`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE}/admin/agents`, { waitUntil: 'networkidle' });
   await page.locator('label.vf-switch:has(#agents-toggle)').click();
   await waitForText(page.locator('#agents-feedback'), 'Agents are off');
   await page.goto(`${BASE}/settings/assistant`, { waitUntil: 'networkidle' });
@@ -301,7 +301,7 @@ try {
   await page.waitForTimeout(600);
   step('no assistant at all while agents are off',
        await page.locator('.vf-assistant-launcher').count() === 0 && await page.locator('.vf-assistant-panel').count() === 0);
-  await page.goto(`${BASE}/settings/admin`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE}/admin/agents`, { waitUntil: 'networkidle' });
   await page.locator('label.vf-switch:has(#agents-toggle)').click();
   await waitForText(page.locator('#agents-feedback'), 'Agents are on');
   await page.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });

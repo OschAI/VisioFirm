@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Admin console{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/admin.css">
+{% set sections = [
+    ('overview', 'fa-gauge', 'Overview'),
+    ('usage', 'fa-chart-column', 'Usage'),
+    ('users', 'fa-user', 'Users'),
+    ('orgs', 'fa-people-group', 'Organisations'),
+    ('projects', 'fa-table-cells-large', 'Projects'),
+    ('access', 'fa-key', 'Access & sign-up'),
+    ('agents', 'fa-robot', 'Agents & MCP'),
+    ('system', 'fa-server', 'System & storage'),
+    ('audit', 'fa-list', 'Audit log'),
+] %}
+<div class="adm" id="admin-console" data-section="{{ section }}" data-version="{{ version }}" data-database="{{ database }}" data-me="{{ user.id }}">
+    <nav class="adm-side" aria-label="Admin console">
+        <div class="adm-who"><span class="adm-shield" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
+            <span><b>Install administrator</b><small>{{ user.username }}</small></span></div>
+        {% for slug, icon, label in sections %}
+        <a class="adm-nav{% if slug == section %} is-on{% endif %}" href="/admin/{{ slug }}" data-section="{{ slug }}"
+           {% if slug == section %}aria-current="page"{% endif %}><i class="fa-solid {{ icon }}" aria-hidden="true"></i> {{ label }}</a>
+        {% endfor %}
+        <p class="adm-foot">VisioFirm {{ version }} &middot; {{ database }}<br>Everything here is also in the API, the Python SDK,
+            the CLI and the MCP tools, for an administrator's token with the <b>admin</b> scope.</p>
+    </nav>
+    <div class="adm-main" id="admin-main" aria-live="polite"></div>
+</div>
+<script type="module" src="/static/js/adminConsole.js"></script>
+{% endblock %}

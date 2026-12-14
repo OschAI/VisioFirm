@@ -16,7 +16,8 @@ from fastapi import APIRouter, status
 
 from visiofirm.api.deps import CurrentUser, ReadableProject
 from visiofirm.errors import InferenceFailed, ValidationFailed
-from visiofirm.schemas import Box3DIn, SegmentClient, SegmentOut, SegmentRequest
+from visiofirm.schemas import Box3DIn, MaskIn, SegmentClient, SegmentOut, SegmentRequest
+from visiofirm.services import semantic
 from visiofirm.services.click_segment import SEGMENTER
 from visiofirm.services.depth import lift_object
 from visiofirm.services.preannotate import mask_to_polygon
@@ -42,7 +43,8 @@ def _client(body: SegmentClient, user) -> str:  # noqa: ANN001
 def segment(
     name: str, filename: str, body: SegmentRequest, user: CurrentUser, repo: ReadableProject
 ) -> SegmentOut:
-    """The object at the clicked points, as an outline and its bounds.
+    """The object at the clicked points, as an outline and its bounds, and
+    with ``mask`` as its pixels too.
 
     The first click on an image encodes it (tens of milliseconds on a GPU,
     about a second on a CPU); later clicks on the same image reuse that.
@@ -83,6 +85,7 @@ def segment(
         score=found.score,
         backend=found.backend,
         box3d=box3d,
+        mask=MaskIn.from_domain(semantic.encode(found.mask)) if body.mask else None,
     )
 
 

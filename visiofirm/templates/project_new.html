@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_import_zone.html" import import_zone %}
+{% from "_class_picker.html" import class_picker %}
+{% block title %}New project{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/new_project.css">
+<div class="np-layout" id="new-project"
+     {% if scenes_hint %}data-scenes-missing="{{ scenes_hint }}"{% endif %}>
+    <aside class="np-list" aria-label="Project types">
+        <div class="np-search">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" class="vf-input" id="task-search" aria-label="Search project types"
+                   placeholder="Search: &ldquo;3D&rdquo;, &ldquo;video&rdquo;, &ldquo;polygon&rdquo;&hellip;" autocomplete="off">
+        </div>
+        <div id="task-list"></div>
+        <p class="vf-hint np-none" id="task-none" hidden>No project type matches.</p>
+    </aside>
+
+    <div class="np-stage">
+        <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / New project</p>
+        <section class="np-hero" id="task-hero" aria-live="polite">
+            <div class="np-hero__media"></div>
+            <div class="np-hero__info">
+                <span class="np-hero__kicker" data-kicker></span>
+                <h1 data-title></h1>
+                <p data-blurb></p>
+                <ul data-features></ul>
+                <div class="np-hero__exports" data-exports></div>
+            </div>
+        </section>
+
+        <form id="project-form" class="np-form" novalidate>
+            <h2>Set up your project</h2>
+            <div class="form-group np-name">
+                <label for="project-name">Project name <span class="req">*</span></label>
+                <input type="text" id="project-name" required maxlength="120">
+            </div>
+            <div class="form-group" id="project-org-group" hidden>
+                <label for="project-org">Workspace</label>
+                <select id="project-org"></select>
+                <span class="vf-hint">Your own workspace is private; a shared one is visible to its members.</span>
+            </div>
+            <div class="form-group np-full">
+                <label for="description">Description</label>
+                <textarea id="description" placeholder="Optional: what is in this dataset?"></textarea>
+            </div>
+            <div class="form-group np-full">
+                <label for="class-names">Classes <span class="req">*</span></label>
+                <span class="vf-hint">Separate with commas. The order sets their numbering in a YOLO export.</span>
+                <input type="text" id="class-names" placeholder="car, truck, person" autocomplete="off">
+                {{ class_picker('class-picker') }}
+            </div>
+            <div class="form-group np-full">
+                <span class="np-label">Data <span class="req">*</span></span>
+                {{ import_zone('create-zone') }}
+                <div id="annotation-summary"></div>
+            </div>
+            <div class="form-group np-full fps-option" id="fps-option" hidden>
+                <label for="target-fps">Frames to annotate per second: <output id="fps-value">5</output></label>
+                <input type="range" id="target-fps" min="1" max="30" value="5">
+            </div>
+            <div class="form-group np-full fps-option" id="up-axis-option" hidden>
+                <label for="up-axis">Which way is up in the files</label>
+                <select id="up-axis">
+                    <option value="auto">From the floor in the scan (else the format: +Z, or +Y for OBJ and glTF)</option>
+                    <option value="+z">+Z (lidar, surveying, CAD)</option>
+                    <option value="+y">+Y (glTF, most meshes)</option>
+                    <option value="-y">-Y (a camera frame: RGB-D scans, OpenCV)</option>
+                </select>
+            </div>
+            <div class="np-actions">
+                <span class="vf-hint" id="create-blocker"></span>
+                <a class="vf-btn" href="/dashboard/">Cancel</a>
+                <button type="submit" class="vf-btn vf-btn--primary" id="create-btn">Create project</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script type="module" src="/static/js/projectNew.js"></script>
+{% endblock %}

@@ -57,6 +57,10 @@ request, in seconds.
 | `upload(sources)` | stage files and folders for an import, in batches and chunks as the browser does; returns `upload_id`, `stored`, `rejected` | `POST /uploads`, `/uploads/{id}/batch`, `/chunks`, `/files` |
 | `job(job_id)` | a `Job` handle for an id | none until you call it |
 | `jobs()` | active jobs | `GET /jobs` |
+| `orgs()` | your workspaces: personal and each organisation, your role, member count, logo | `GET /orgs` |
+| `invite(org, *, email=None, role="editor", expires_in_days=7)` | invite into an organisation you own: an existing account joins at once (`member`), anyone else gets a `link` to pass on, shown once; no `email` makes a link anyone may use | `POST /orgs/{slug}/invitations` |
+| `invitations(org)` / `cancel_invitation(org, id)` | pending invitations, and cancelling one | `GET`, `DELETE /orgs/{slug}/invitations` |
+| `admin` | the [admin console](#the-admin-console-clientadmin), for install administrators | `/admin/...` |
 | `tools()` | the assistant's tool catalogue, as MCP clients see it | `GET /agent/tools` |
 | `call_tool(tool, **arguments)` | run one tool; destructive ones return a dry run unless `confirm=True` | `POST /agent/tools/{tool}` |
 | `request(method, path, **kwargs)` | any JSON endpoint under `/api/v1`, with errors raised as exceptions | the one you name |
@@ -96,9 +100,13 @@ request, in seconds.
 | `accept_predictions(*, min_confidence=0.5, video_id, images, classes, dry_run=False)` | turn predictions into annotations | `POST /projects/{name}/predictions/accept` |
 | `discard_predictions(*, images, classes, max_confidence, dry_run=False)` | throw predictions away | `DELETE /projects/{name}/predictions` |
 | `detect(filename, *, prompt, classes, prompt_map, model, box_threshold, save_as_predictions)` | the detector on one image now (CLIP in a classification project) | `POST /projects/{name}/images/{file}/detect` |
-| `segment(filename, *, points, labels, box, box3d=False)` | the object under clicks or in a box; with `box3d` its 3D box too | `POST /projects/{name}/images/{file}/segment` |
+| `segment(filename, *, points, labels, box, box3d=False, mask=False)` | the object under clicks or in a box; with `box3d` its 3D box too, with `mask` its pixels as RLE | `POST /projects/{name}/images/{file}/segment` |
+| `label_map(filename, *, predictions=False)` · `set_label_map(filename, png, *, draft=False)` | a [semantic segmentation](guides/semantic-segmentation.md) image's label map as an indexed PNG (index `i + 1` is `classes[i]`, 0 unlabelled), or replace it with one | `GET`, `PUT /projects/{name}/images/{file}/mask` |
 | `depth(filename, *, model, refresh)` | estimate or read an image's depth map | `POST /projects/{name}/images/{file}/depth` |
 | `lift_box3d(filename, bbox, *, polygon=None)` | a metric 3D box standing in a 2D box | `POST /projects/{name}/images/{file}/box3d` |
+| `scene(filename, *, timeout=600)` | a [3D scene](guides/three-d-scenes.md) once converted (waits; raises if unreadable) | `GET /projects/{name}/scenes/{file}` |
+| `click_box(filename, point)` · `fit_box(filename, box3d)` | one click at a point of a scene; a box fitted to the points inside it | `POST /projects/{name}/scenes/{file}/click-box`, `/fit-box` |
+| `set_scene_up(filename, up)` | stand a scene's view on `+z`, `+y`, `-y`, its floor (`auto`), or `flip` it | `POST /projects/{name}/scenes/{file}/up` |
 | `flags(*, include_resolved=False)` · `flag(filename, reason)` · `resolve_flag(flag_id, resolution)` | review flags | `/projects/{name}/flags`, `/images/{file}/flags` |
 | `build_similarity_index()` · `similar(*, image, text, k=10)` | CLIP index (a `Job`), and search by image or text | `/projects/{name}/similarity/…` |
 | `version_status(branch)` · `commit(message)` · `log()` · `refs()` · `tag(name, ref)` · `delete_tag(name)` · `diff(base, target)` | [dataset versions](guides/versions.md) | `/projects/{name}/versions/…` |
@@ -156,6 +164,8 @@ A failed request raises the exception the server raised, from
 | `ValidationFailed` | 400, 422 | a bad argument; `.context["problems"]` names each field on a 422 |
 | `AuthenticationFailed` | 401 | no credential, an expired or revoked one, or a browser-only endpoint |
 | `AuthorizationFailed` | 403 | a viewer writing, or a read-only token |
+| `AdminRequired` | 403 | an `AuthorizationFailed` from `client.admin`: `.context["reason"]` is `not_admin`, `token_scope` or `agents_off` |
+| `TwoFactorRequired` | 403 | the install requires two-step sign-in and this browser session has not set it up |
 | `NotFound` | 404 | no such thing, or one you may not see |
 | `Conflict` | 409 | it exists already, or the project is archived |
 | `PreconditionFailed` | 412 | the annotations changed since you read them |
@@ -168,6 +178,52 @@ try:
     vf.project("Nope")
 except NotFound as error:
     print(error.detail)  # Project not found
+```
+
+### The admin console: `client.admin`
+
+For an install administrator, with an API key or a token that has the `admin`
+scope. Everyone else gets `AdminRequired`, a subclass of `AuthorizationFailed`.
+
+| Method | Does | REST call |
+|---|---|---|
+| `overview(*, days=30)` | the console's first page: counts, work per day, storage by organisation, live jobs, what needs attention, recent audit entries | `GET /admin/overview` |
+| `usage(*, days=30, org=None)` | work per day by people and by accepted predictions, and per organisation | `GET /admin/usage` |
+| `users(search=None)` | every account: administrator, disabled, two-step sign-in, organisations, last seen | `GET /admin/users` |
+| `orgs()` / `projects()` | every organisation, and every project's workspace, type and size | `GET /admin/orgs`, `/admin/projects` |
+| `storage()` / `live()` | disk use per organisation and project; jobs, sessions, agents, the click model | `GET /admin/storage`, `/admin/live` |
+| `audit(*, days=None, channel=None, search=None, limit=200)` | the audit trail, newest first | `GET /admin/audit` |
+| `act(user_id, action)` | `disable`, `enable`, `reset_two_factor`, `make_admin`, `remove_admin` or `sign_out_everywhere` | `POST /admin/users/{id}` |
+| `set_signup(mode, *, require_two_factor=False)` | `open`, `invite` or `closed` | `PUT /admin/signup` |
+| `set_agents(enabled)` / `set_agents_may_administer(allowed)` | the install's agents switch, and whether agents may use admin tools | `PUT /admin/settings/agents`, `/agents-administer` |
+| `settings()`, `tokens()`, `revoke_token(id)` | install settings, live admin tokens, revoking one | `GET /admin/settings`, `/admin/tokens`, `DELETE /admin/tokens/{id}` |
+
+```python
+from visiofirm import Client
+from visiofirm.errors import AdminRequired
+
+admin = Client("https://labels.example", api_key="vfp_...").admin
+week = admin.overview(days=7)
+print(week["kpis"]["active_users"], week["attention"])
+no_2fa = [u["username"] for u in admin.users() if not u["two_factor"]]
+admin.set_signup("invite", require_two_factor=True)
+
+try:
+    Client("https://labels.example", api_key=a_members_key).admin.users()
+except AdminRequired as refused:
+    print(refused.detail, refused.context["reason"])  # Only an install administrator can do this not_admin
+```
+
+### Workspaces and invitations
+
+```python
+vf.orgs()
+# [{'slug': 'alice', 'name': "alice's workspace", 'personal': True, 'role': 'owner', 'members': 1, ...},
+#  {'slug': 'robotics-lab', 'name': 'Robotics lab', 'personal': False, 'role': 'owner', 'members': 6, ...}]
+made = vf.invite("robotics-lab", role="viewer", expires_in_days=7)
+print(made["link"])  # https://labels.example/auth/invite/... : pass it on; the app sends no email
+vf.invite("robotics-lab", email="maria@example.org")  # an existing account joins at once
+vf.cancel_invitation("robotics-lab", made["invitation"]["id"])
 ```
 
 ## Worked examples
@@ -396,6 +452,14 @@ rooms = vf.create_project("Rooms", setup_type="3D Bounding Box", classes=["chair
 x, y, w, h = rooms.detect("room_01.jpg", prompt="chair")["detections"][0]["bbox"]
 box3d = rooms.lift_box3d("room_01.jpg", (x, y, w, h))
 rooms.save_predictions("room_01.jpg", [{"label": "chair", "bbox": [x, y, w, h], "box3d": box3d}])
+
+# Semantic segmentation: a scene model labels every pixel; read the result as a label PNG.
+streets = vf.create_project(
+    "Streets", setup_type="Semantic Segmentation", classes=["road", "sky"], files=["./roads"]
+)
+streets.preannotate(mode="custom-model", model="upernet-convnext-tiny").wait()
+streets.accept_predictions()
+Path("road_01.png").write_bytes(streets.label_map("road_01.jpg"))
 ```
 
 ### Tokens and sessions

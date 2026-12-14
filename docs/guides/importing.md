@@ -1,7 +1,7 @@
 # Importing data
 
-Images and videos get into a project in one of two places: the **Data** step
-of the new-project wizard, or the **Import** dialog of a project that already
+Images and videos get into a project in one of two places: the **Data** field
+of the new-project page, or the **Import** dialog of a project that already
 exists. Both use the same drop zone and the same upload, and both can carry
 annotation files made elsewhere, so a dataset labelled in another tool
 arrives with its labels.
@@ -16,8 +16,10 @@ arrives with its labels.
 |---|---|---|
 | Images | `.jpg`, `.jpeg`, `.png`, `.webp`, `.avif` | image projects |
 | Videos | `.mp4`, `.mov`, `.avi`, `.mkv` | Video Detection and Video Segmentation projects |
+| 3D scenes | `.ply`, `.pcd`, `.las`, `.laz`, `.obj`, `.glb`, `.gltf`, `.stl` | 3D Scene projects ([how they are read](three-d-scenes.md#importing)) |
 | Archives | `.zip`, `.tar` (uncompressed) | both: unpacked on the server, their contents judged like loose files |
 | Annotation files | `.json` (COCO), `.yaml` / `.yml` and `.txt` (YOLO) | image projects other than Classification |
+| Label maps | `.png` under a `labels/`, `masks/` or `SegmentationClass/` folder, with an optional `classes.json` | Semantic Segmentation projects ([how they are read](semantic-segmentation.md#importing-and-exporting)) |
 
 Extensions are matched without regard to case. Anything else is skipped and
 reported (see [Skipped files](#skipped-files)). A `.tar.gz` or `.tgz` is not
@@ -30,21 +32,22 @@ dropped on an image project is skipped with *not a supported image format*.
 
 ### A new project
 
-*New project* on the dashboard opens a wizard of four steps:
+*New project* on the dashboard opens the new-project page (`/projects/new`).
+On the left, every project type, grouped by domain and searchable; arrow keys
+walk the list. The chosen type is shown on the right with what it can do and
+the formats it exports. It is fixed for the life of the project; see
+[Concepts](../concepts.md#projects).
 
-1. **Details**: name, description, classes (typed, or picked from the 80
-   COCO classes), and the workspace if you belong to more than one.
-2. **Annotation type**: fixed for the life of the project; see
-   [Concepts](../concepts.md#projects).
-3. **Data**: the drop zone. A video type also shows the frame rate frames are
-   sampled at (`target_fps`, default 5; see
-   [Video](video.md#frames-and-target_fps)).
-4. **Review**: what you chose, and what the annotation files in the upload
-   contain.
+Under it, the form: name, workspace (if you belong to more than one),
+description, classes (typed, or picked from the 80 COCO classes), and the
+drop zone. A video type also asks for the rate frames are sampled at
+(`target_fps`, default 5; see [Video](video.md#frames-and-target_fps)), a
+3D scene for which way is up in its files. Once images are uploaded the page
+says what the annotation files among them contain.
 
-*Next* stays disabled on the Data step until at least one file has finished
-uploading. Changing the annotation type between images and video empties the
-upload, since its files are of the wrong kind.
+*Create project* stays disabled until the project has a name, a class and at
+least one uploaded file. Changing the type between images, video and 3D
+scenes empties the upload, since its files are of the wrong kind.
 
 ### An existing project
 

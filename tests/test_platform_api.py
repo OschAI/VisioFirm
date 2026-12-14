@@ -466,6 +466,8 @@ COVERAGE_TOOLS = {
     "delete_tag",
     "resolve_flag",
 }
+# Need a 3D Scene project; tests/test_scenes.py runs each of them.
+SCENE_TOOLS = {"view_scene", "scene_box", "fit_scene_box"}
 # Need a video project; tests/test_video_interfaces.py runs each of them.
 VIDEO_TOOLS = {
     "list_videos",
@@ -595,7 +597,7 @@ def test_every_tool_runs(client):
         "transfer_project",
         "delete_project",
     }
-    assert listed - exercised == MODEL_TOOLS | VIDEO_TOOLS | COVERAGE_TOOLS
+    assert listed - exercised == MODEL_TOOLS | VIDEO_TOOLS | COVERAGE_TOOLS | SCENE_TOOLS
 
 
 def test_bulk_and_class_scoped_changes(client):

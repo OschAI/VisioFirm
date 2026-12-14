@@ -29,6 +29,7 @@ from PIL import Image, ImageDraw
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, ImageRecord, SetupType
 from visiofirm.errors import ValidationFailed
+from visiofirm.services import semantic
 
 logger = logging.getLogger(__name__)
 
@@ -124,17 +125,24 @@ class _Export:
         return found[0].label if found else ""
 
 
-def _context(repo: ProjectRepository, splits: Splits) -> _Export:
+def _context(repo: ProjectRepository, splits: Splits, *, settle: bool = True) -> _Export:
     """Resolve the splits to image rows and their annotations up front.
 
     Every writer walks each image of every split, and each annotation query
     takes a pooled connection of its own: asked per image, a 10 000-image
-    export costs 10 000 round trips.
+    export costs 10 000 round trips. With ``settle``, a semantic image's masks
+    are settled into one per class, none overlapping, as its label map shows them.
     """
     lookup = repo.images_by_path()
     records = {name: _records(lookup, paths) for name, paths in splits.items()}
     identifiers = [record.image_id for split in records.values() for record in split]
-    return _Export(repo.setup_type, records, repo.annotations_by_image(identifiers))
+    found = repo.annotations_by_image(identifiers)
+    if settle and repo.setup_type.is_semantic:
+        for record in (r for split in records.values() for r in split):
+            found[record.image_id] = semantic.disjoint(
+                found.get(record.image_id, []), record.height, record.width
+            )
+    return _Export(repo.setup_type, records, found)
 
 
 def _add_image(zip_file: zipfile.ZipFile, arcname: str, path: str) -> None:
@@ -196,6 +204,11 @@ def generate_coco_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
                     if kind is SetupType.BOUNDING_BOX and annotation.box is not None:
                         entry["bbox"] = list(annotation.box.xywh)
                         entry["area"] = annotation.box.width * annotation.box.height
+                    elif annotation.mask is not None and annotation.box is not None:
+                        # COCO-Stuff's shape: one class's pixels as RLE.
+                        entry["segmentation"] = annotation.mask.as_values()
+                        entry["bbox"] = list(annotation.box.xywh)
+                        entry["area"] = annotation.mask.area
                     else:
                         outline = _outline(annotation, kind)
                         if outline:
@@ -470,6 +483,40 @@ def generate_mask_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
                 mask.save(encoded, format="PNG")
                 stem = os.path.splitext(os.path.basename(record.path))[0]
                 zip_file.writestr(f"{split_name}/labels/{stem}.png", encoded.getvalue())
+
+    buffer.seek(0)
+    return buffer
+
+
+def generate_label_map_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
+    """Semantic label maps, Pascal VOC style: one indexed PNG per image, and
+    ``classes.json`` naming each index with its colour in the PNGs' palette."""
+    classes = repo.classes()
+    # Not settled first: drawing the label map settles the masks as it goes.
+    context = _context(repo, splits, settle=False)
+    colours = semantic.palette()
+    names = ["unlabelled", *classes]
+
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
+        zip_file.writestr(
+            "classes.json",
+            json.dumps(
+                [
+                    {"id": index, "name": name, "color": colours[index * 3 : index * 3 + 3]}
+                    for index, name in enumerate(names)
+                ],
+                indent=2,
+            ),
+        )
+        for split_name, records in context.splits.items():
+            for record in records:
+                _add_image(zip_file, f"{split_name}/images/{os.path.basename(record.path)}", record.path)
+                stem = os.path.splitext(os.path.basename(record.path))[0]
+                zip_file.writestr(
+                    f"{split_name}/labels/{stem}.png",
+                    semantic.to_png(context.of(record), classes, record.height, record.width),
+                )
 
     buffer.seek(0)
     return buffer

@@ -40,6 +40,7 @@ from visiofirm.domain import BBox
 from visiofirm.errors import InferenceFailed
 from visiofirm.inference.device import DevicePolicy
 from visiofirm.inference.registry import Segmenter
+from visiofirm.storage import atomic_write
 
 logger = logging.getLogger(__name__)
 
@@ -88,9 +89,8 @@ def _vocabulary() -> str:
     if not target.is_file():
         import urllib.request
 
-        partial = target.with_suffix(".part")
-        urllib.request.urlretrieve(VOCABULARY_URL, partial)  # noqa: S310 - fixed https URL
-        partial.replace(target)
+        with atomic_write(target) as partial:
+            urllib.request.urlretrieve(VOCABULARY_URL, partial)  # noqa: S310 - fixed https URL
     return str(target)
 
 

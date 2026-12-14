@@ -1,11 +1,25 @@
-import { viewport, currentImage, currentImageKey, undoStack, annotations, gridEnabled, gridSize, selectedAnnotation, setAnnotations, setSelectedAnnotation } from './globals.js';
+import { viewport, currentImage, currentImageKey, undoStack, annotations, gridEnabled, gridSize, selectedAnnotation, setAnnotations, setSelectedAnnotation, setupType } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { deleteConfirmed } from './preferences.js';
+import { axisDirection } from './camera3d.js';
 export function toImageCoords(x, y) {
     return { x: (x - viewport.x) / viewport.zoom, y: (y - viewport.y) / viewport.zoom };
 }
 export function toCanvasCoords(x, y) {
     return { x: viewport.x + x * viewport.zoom, y: viewport.y + y * viewport.zoom };
+}
+/** A rectangle or oriented box, in image pixels. */
+export function obbOf(annotation) {
+    return {
+        x: annotation.x ?? 0, y: annotation.y ?? 0,
+        width: annotation.width ?? 0, height: annotation.height ?? 0, rotation: annotation.rotation || 0,
+    };
+}
+/** A rectangle or oriented box as the canvas shows it, for its handles. */
+export function onCanvas(annotation) {
+    const box = obbOf(annotation);
+    const topLeft = toCanvasCoords(box.x, box.y);
+    return { ...box, x: topLeft.x, y: topLeft.y, width: box.width * viewport.zoom, height: box.height * viewport.zoom };
 }
 export function clampToImageBounds(point) {
     if (!currentImage)
@@ -61,6 +75,14 @@ export function clampAnnotationToBounds(annotation) {
     annotation.x += shiftInto(Math.min(...xs), Math.max(...xs), currentImage.width);
     annotation.y += shiftInto(Math.min(...ys), Math.max(...ys), currentImage.height);
 }
+/** What undo took back, per image, for redo; any new edit clears it. */
+const redoStack = {};
+let historyListener = null;
+/** Told after an undo or a redo replaced the annotations. */
+export function onHistoryChange(listener) {
+    historyListener = listener;
+}
+const snapshot = () => JSON.parse(JSON.stringify(annotations));
 export function pushToUndoStack() {
     if (!currentImageKey)
         return;
@@ -69,16 +91,31 @@ export function pushToUndoStack() {
     const stack = undoStack[currentImageKey];
     if (stack.length >= 50)
         stack.shift();
-    stack.push(JSON.parse(JSON.stringify(annotations)));
+    stack.push(snapshot());
+    delete redoStack[currentImageKey];
 }
-/** The editor's undo, delete and duplicate, shared by the toolbar and the keyboard. */
+function restore(state) {
+    setAnnotations(state);
+    // The last shape, to show its handles; a label map has none.
+    const shapes = setupType !== 'Semantic Segmentation';
+    setSelectedAnnotation(shapes && state.length > 0 ? state[state.length - 1] : null);
+    drawImage();
+    historyListener?.();
+}
+/** The editor's undo, redo, delete and duplicate, shared by the toolbar and the keyboard. */
 export function undo() {
     const state = undoStack[currentImageKey]?.pop();
     if (!state)
         return;
-    setAnnotations(state);
-    setSelectedAnnotation(state.length > 0 ? state[state.length - 1] : null);
-    drawImage();
+    (redoStack[currentImageKey] ??= []).push(snapshot());
+    restore(state);
+}
+export function redo() {
+    const state = redoStack[currentImageKey]?.pop();
+    if (!state)
+        return;
+    undoStack[currentImageKey].push(snapshot());
+    restore(state);
 }
 export function deleteSelected() {
     if (!selectedAnnotation || !deleteConfirmed(selectedAnnotation.label))
@@ -122,6 +159,12 @@ export function duplicateAnnotation(annotation) {
     }
     else if (duplicate.type === 'polygon') {
         duplicate.points = duplicate.points.map(clampToImageBounds);
+    }
+    else if (duplicate.box3d) {
+        // Beside the original, along its width: the next chair in a row.
+        const box = duplicate.box3d;
+        const [x, y, z] = axisDirection(box, 'width');
+        duplicate.box3d = { ...box, cx: box.cx + x * box.width, cy: box.cy + y * box.width, cz: box.cz + z * box.width };
     }
     return duplicate;
 }

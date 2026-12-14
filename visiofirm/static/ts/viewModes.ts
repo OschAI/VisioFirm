@@ -1,5 +1,5 @@
 /**
- * Switching one image between its three representations.
+ * Switching one image between its three representations, and showing 3D scenes.
  *
  * The same photograph, shown three ways: as itself, as the depth the model
  * estimated for it, and as that depth lifted into a point cloud you can orbit.
@@ -7,22 +7,43 @@
  * `View3D`, which only loads when it is first asked for -- three.js and a
  * quarter of a million points are not worth paying for on an image someone
  * only wants to draw a rectangle on.
+ *
+ * A 3D Scene project has only the third: its scenes are point clouds and
+ * meshes to begin with, and the same viewer, panel and saving rules serve it.
+ *
+ * While the viewer shows, it is the editor's canvas: the tools, buttons and
+ * keys change the annotations as they always do, and the viewer is handed
+ * them to show (see `OtherView`) instead of the canvas redrawing them.
  */
 
 import { api } from './api.js';
-import { byId, queryAll } from './dom.js';
+import { byId, formatBytes, initPopover, queryAll } from './dom.js';
 import {
-    annotations, isAnnotationVisible, currentImageKey,
-    onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setupType,
+    annotations, isAnnotationVisible, currentImageKey, gridEnabled, mode as tool,
+    onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setOtherView, setSelectedAnnotation,
+    setupType,
 } from './globals.js';
-import type { Annotation, Box3D, DepthInfo, DepthModel } from './types.js';
-import type { View3D } from './view3d.js';
-import { fieldOf, withField, type Box3DField } from './camera3d.js';
+import type { Annotation, Box3D, DepthInfo, DepthModel, SceneInfo, SceneUp } from './types.js';
+import type { BoxAngles, ColourMode, SceneFrame, View3D } from './view3d.js';
+import { axisDirection, fieldOf, withField, type Box3DField, type HandleAxis } from './camera3d.js';
+import { pushToUndoStack } from './annotationCore.js';
+import { SceneCache, type ScenePayload, type Vec3 } from './sceneData.js';
+import { createLoaderMark } from './spinnerLoader.js';
 
 export type ViewMode = 'image' | 'depth' | '3d';
 
 /** Sample every Nth pixel. Two keeps a 1080p image near 260 000 points. */
 const CLOUD_STRIDE = 2;
+
+/** What a box placed on a photograph's cloud measures, before the annotator adjusts it: a car. */
+const DEFAULT_EXTENT = { length: 4.0, width: 1.8, height: 1.5 };
+
+/** A key moves a box this share of its own size, at least 5 mm; Shift, five times as far. */
+const NUDGE_SHARE = 0.02;
+const NUDGE_MIN = 0.005;
+/** A key turns a box by this many degrees; Shift, five times as far. */
+const TURN_DEGREES = 1;
+const COARSE = 5;
 
 let mode: ViewMode = 'image';
 let viewer: View3D | null = null;
@@ -70,7 +91,7 @@ export function saveBox3DEdits(): void {
     const name = filename();
     if (!name || !projectName) return;
     // Copied now: on a change of image the list is replaced straight after.
-    const snapshot = (annotations as Annotation[]).map((a) => ({ ...a }));
+    const snapshot = annotations.map((a) => ({ ...a }));
     api.images.saveAnnotations(projectName, name, snapshot, { draft: true }).catch((error) => {
         // Not lost: still in the page, and the next save or Approve sends it.
         editedSinceSave = true;
@@ -105,6 +126,21 @@ const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
 function wrapDegrees(degrees: number): number {
     const folded = ((degrees + 180) % 360 + 360) % 360 - 180;
     return folded === -180 ? 180 : folded;
+}
+
+/**
+ * A box's angles as the panel shows them: on a scene's level, so yaw turns
+ * it about the vertical whichever way up the file is. On a photograph the
+ * stored ones, in the camera frame, as its photograph and exports read them.
+ */
+function anglesOf(box: Box3D): BoxAngles {
+    return viewer && isScene() ? viewer.levelledAngles(box) : { yaw: box.yaw, pitch: box.pitch ?? 0, roll: box.roll ?? 0 };
+}
+
+/** `box` with one of its panel angles set. */
+function withAngle(box: Box3D, angle: Angle, radians: number): Box3D {
+    const angles = { ...anglesOf(box), [angle]: radians };
+    return viewer && isScene() ? viewer.withLevelledAngles(box, angles) : { ...box, ...angles };
 }
 
 function filename(): string {
@@ -196,15 +232,21 @@ async function reestimate(force = false): Promise<void> {
 async function loadCloud(name: string): Promise<void> {
     const { decodeCloud } = await import('./view3d.js');
     const buffer = await api.depth.cloud(projectName, name, { stride: CLOUD_STRIDE });
-    viewer?.setCloud(decodeCloud(buffer));
+    if (!viewer) return;
+    viewer.setCloud(decodeCloud(buffer));
+    byId('view3d-stage').dataset.up = JSON.stringify(viewer.cameraUp());
 }
+
+/** The annotation list the viewer was last handed: another one means they changed elsewhere. */
+let shownAnnotations: Annotation[] | null = null;
 
 /** Push the annotations into the viewer, splitting off the filtered ones. */
 function pushBoxes(): void {
     if (!viewer) return;
-    const all = annotations as Annotation[];
+    const all = annotations;
+    shownAnnotations = all;
     withheld = all.filter((annotation) => !isAnnotationVisible(annotation));
-    viewer.setBoxes(all.filter(isAnnotationVisible));
+    viewer.setBoxes(all.filter(isAnnotationVisible), selectedAnnotation);
     const hidden = byId('view3d-hidden');
     if (hidden) {
         const count = withheld.filter((a) => a.type === 'box3d').length;
@@ -241,8 +283,9 @@ function showPanel(box: Box3D | null, label: string): void {
         input.value = box ? String(Number(fieldOf(box, field).toFixed(3))) : '';
         input.disabled = box === null;
     }
+    const angles = box ? anglesOf(box) : null;
     for (const angle of ANGLES) {
-        const shown = box ? Number(wrapDegrees(toDegrees(box[angle] ?? 0)).toFixed(1)) : 0;
+        const shown = angles ? Number(wrapDegrees(toDegrees(angles[angle])).toFixed(1)) : 0;
         const input = byId<HTMLInputElement>(`box3d-${angle}`);
         if (input) {
             input.value = box ? String(shown) : '';
@@ -261,7 +304,11 @@ function showPanel(box: Box3D | null, label: string): void {
 }
 
 function is3D(): boolean {
-    return setupType === '3D Bounding Box';
+    return setupType === '3D Bounding Box' || isScene();
+}
+
+function isScene(): boolean {
+    return setupType === '3D Scene';
 }
 
 /**
@@ -271,6 +318,7 @@ function is3D(): boolean {
  * on the photograph there is no viewer and the annotation is edited directly.
  */
 function applyToSelected(edit: (box: Box3D) => Box3D): void {
+    pushToUndoStack();
     if (mode === '3d' && viewer) {
         viewer.update(edit);
         return;
@@ -302,7 +350,7 @@ function bindPanel(): void {
         if (mode === '3d' && viewer) { viewer.removeSelected(); saveBox3DEdits(); return; }
         const chosen = selectedAnnotation;
         if (!chosen) return;
-        setAnnotations((annotations as Annotation[]).filter(a => a !== chosen));
+        setAnnotations(annotations.filter(a => a !== chosen));
         showPanel(null, '');
         redrawCanvas?.();
         // Deleting is an action complete in itself, so it saves straight away.
@@ -314,7 +362,7 @@ function bindPanel(): void {
         input?.addEventListener('change', () => {
             const value = Number(input.value);
             if (input.value !== '' && Number.isFinite(value)) {
-                applyToSelected(box => withField(box, angle, toRadians(value)));
+                applyToSelected(box => withAngle(box, angle, toRadians(value)));
             }
         });
     }
@@ -327,21 +375,13 @@ function bindPanel(): void {
             const fine = event.shiftKey && button.dataset.fine;
             const degrees = Number(fine || button.dataset.step);
             if (!ANGLES.includes(angle) || !Number.isFinite(degrees)) return;
-            if (mode === '3d') {
-                viewer?.rotateSelected(angle, degrees);
-                return;
-            }
-            applyToSelected(box => withField(box, angle, fieldOf(box, angle) + toRadians(degrees)));
+            applyToSelected(box => withAngle(box, angle, anglesOf(box)[angle] + toRadians(degrees)));
         });
     }
 }
 
-async function enter3D(): Promise<void> {
-    const stage = byId('view3d-stage');
-    const name = filename();
-    if (!stage || !name) return;
-
-    stage.classList.remove('hide');
+/** The viewer, made the first time it is needed. */
+async function openViewer(stage: HTMLElement): Promise<View3D> {
     // Imported here rather than at the top of the module: three.js is 2.1 MB,
     // and an image project that never opens this view should not pay for it.
     const { View3D } = await import('./view3d.js');
@@ -352,23 +392,113 @@ async function enter3D(): Promise<void> {
                 // about the visible ones, and this list replaces the image's
                 // annotations wholesale.
                 setAnnotations([...withheld, ...boxes]);
+                shownAnnotations = annotations;
                 markBox3DEdited();
             },
-            onSelect: (index, box, label) => {
+            onSelect: (index, chosen) => {
                 // The viewer reports every edit through here too, with the
                 // same index; only a change of box ends an edit.
                 if (index !== lastViewerIndex) {
                     lastViewerIndex = index;
                     saveBox3DEdits();
                 }
-                showPanel(box, label);
+                // The editor's selection is the viewer's: Delete, Ctrl+D and
+                // the rest act on it, as on the photograph.
+                setSelectedAnnotation(chosen);
+                showPanel(chosen?.box3d ?? null, chosen?.label ?? '');
             },
+            beforeEdit: pushToUndoStack,
+            // A drag in the top, side or front view is a finished edit, as a
+            // handle drag on the photograph's oriented box is: saved now.
+            afterEdit: saveBox3DEdits,
             currentLabel: () => selectedClass,
+            // On a scene the box tool places through "Add a shape", and a
+            // plain click with it selects.
+            adds: () => (tool === 'magic' ? 'fitted' : tool === 'box3d' && !isScene() ? 'plain' : null),
+            newBox,
+            boxViews: {
+                top: byId('box-view-top'),
+                side: byId('box-view-side'),
+                front: byId('box-view-front'),
+            },
         });
         bindPanel();
     }
     viewer.start();
     viewer.fit();
+    byId('grid-btn')?.classList.toggle('active', viewer.gridShown());
+    return viewer;
+}
+
+/**
+ * The box a click on the cloud makes. On a scene, `fitted` fits it to the
+ * object clicked; otherwise it is a plain box to size by hand: a car on a
+ * photograph's street, a twentieth of the scene across in a scene.
+ */
+async function newBox(at: Vec3, fitted: boolean): Promise<Box3D | null> {
+    const placed = { cx: at[0], cy: at[1], cz: at[2], yaw: 0, pitch: 0, roll: 0 };
+    if (!isScene()) return { ...placed, ...DEFAULT_EXTENT };
+    sceneNote('');
+    if (fitted) {
+        try {
+            return await api.scenes.clickBox(projectName, filename(), at);
+        } catch (error) {
+            sceneNote((error as Error).message);
+            return null;
+        }
+    }
+    return shapeFor(selectedClass ?? '', at);
+}
+
+/**
+ * The box "Add a shape" and the scene's plain box start as, at `at`: the size
+ * of the class's last box in the scene, or a twentieth of the scene across,
+ * standing upright on its floor however the file is turned.
+ */
+function shapeFor(label: string, at: Vec3): Box3D {
+    const last = annotations.filter((a) => a.label === label && a.box3d).at(-1)?.box3d;
+    const low = shownScene?.bounds_min ?? [0, 0, 0];
+    const high = shownScene?.bounds_max ?? [1, 1, 1];
+    const side = Math.min(4, Math.max(0.1, Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 20));
+    const upright = {
+        cx: at[0], cy: at[1], cz: at[2], yaw: 0, pitch: 0, roll: 0,
+        length: last?.length ?? side, width: last?.width ?? side, height: last?.height ?? side,
+    };
+    return viewer ? viewer.withLevelledAngles(upright, { yaw: 0, pitch: 0, roll: 0 }) : upright;
+}
+
+/**
+ * Move the selected 3D box with an arrow key, along its own axes: left and
+ * right across it, up and down along it, or with `vertical` up and down.
+ */
+export function nudgeBox3D(key: string, vertical: boolean): void {
+    const box = selectedAnnotation?.box3d;
+    if (!box) return;
+    const moves: Record<string, [HandleAxis, number]> = vertical
+        ? { ArrowUp: ['height', -1], ArrowDown: ['height', 1] }
+        : { ArrowLeft: ['width', -1], ArrowRight: ['width', 1], ArrowUp: ['length', 1], ArrowDown: ['length', -1] };
+    const move = moves[key];
+    if (!move) return;
+    const [axis, sign] = move;
+    const step = Math.max(NUDGE_MIN, box[axis] * NUDGE_SHARE) * sign;
+    const [x, y, z] = axisDirection(box, axis);
+    applyToSelected(current => ({ ...current, cx: current.cx + x * step, cy: current.cy + y * step, cz: current.cz + z * step }));
+}
+
+/** Turn the selected 3D box about the vertical by a degree, `sign` saying which way; five with `coarse`. */
+export function turnBox3D(sign: number, coarse: boolean): void {
+    if (!selectedAnnotation?.box3d) return;
+    const degrees = sign * TURN_DEGREES * (coarse ? COARSE : 1);
+    applyToSelected(box => withAngle(box, 'yaw', anglesOf(box).yaw + toRadians(degrees)));
+}
+
+async function enter3D(): Promise<void> {
+    const stage = byId('view3d-stage');
+    const name = filename();
+    if (!stage || !name) return;
+
+    stage.classList.remove('hide');
+    await openViewer(stage);
 
     await loadDepthModels();
     await depthFor(name);
@@ -379,6 +509,7 @@ async function enter3D(): Promise<void> {
 }
 
 function leave3D(): void {
+    byId('grid-btn')?.classList.toggle('active', gridEnabled);
     viewer?.stop();
     byId('view3d-stage')?.classList.add('hide');
     byId('view3d-panel')?.classList.add('hide');
@@ -412,8 +543,8 @@ async function setViewMode(next: ViewMode, redraw: () => void): Promise<void> {
         markActive(next);
         // The panel decides what to show from `mode`, which is only now the
         // new one: drawn any earlier, entering 3D hid the panel it opened.
-        if (next === '3d') showPanel(null, '');
-        else showPanel(selectedAnnotation?.box3d ?? null, selectedAnnotation?.label ?? '');
+        // The box selected on the photograph stays selected in the cloud.
+        showPanel(selectedAnnotation?.box3d ?? null, selectedAnnotation?.label ?? '');
     } catch (error) {
         console.error('Could not switch view:', (error as Error).message);
         alert(`Could not switch view: ${(error as Error).message}`);
@@ -448,8 +579,24 @@ export function initViewModes(options: ViewModeOptions): void {
     projectName = options.project;
     setCurrentCanvasImage = options.setImage;
     redrawCanvas = options.redraw;
+    if (isScene()) {
+        // A scene is only ever shown in 3D.
+        mode = '3d';
+        bindScenePanel();
+    }
 
     if (is3D()) {
+        setOtherView({
+            open: () => mode === '3d' && viewer !== null,
+            draw: () => {
+                // Undo, Delete, Ctrl+D, a paste: changed by the editor, not the viewer.
+                if (annotations !== shownAnnotations) markBox3DEdited();
+                pushBoxes();
+            },
+            reset: () => viewer?.resetCamera(),
+            zoom: (factor) => viewer?.zoom(factor),
+            toggleGrid: () => viewer?.toggleGrid() ?? false,
+        });
         bindPanel();
         // The panel follows the canvas as well as the viewer, so a box drawn
         // on the photograph is immediately adjustable.
@@ -481,6 +628,166 @@ export function initViewModes(options: ViewModeOptions): void {
 /** Called when the annotator moves to another image. */
 export function resetViewMode(redraw: () => void): void {
     depthByImage = new Map();
-    if (mode !== 'image') void setViewMode('image', redraw);
+    if (mode !== 'image' && !isScene()) void setViewMode('image', redraw);
+}
+
+// ---------------------------------------------------------------- 3D scenes
+
+const scenes = new SceneCache();
+/** Bumped on every scene opened, so a slow load of the last one cannot land on this one. */
+let sceneToken = 0;
+let shownScene: SceneInfo | null = null;
+/** How often a conversion under way is asked after, in milliseconds. */
+const CONVERSION_POLL_MS = 1000;
+
+/** The loader inside the 3D view: the VisioFirm mark, what is happening, and how far it has got. */
+function sceneLoader(): { root: HTMLElement; text: HTMLElement; bar: HTMLElement } {
+    const root = byId('scene-loader');
+    if (!root.querySelector('.vf-loader')) root.prepend(createLoaderMark());
+    return { root, text: root.querySelector('.scene-loader__text'), bar: root.querySelector('.scene-loader__bar span') };
+}
+
+function showLoader(message: string, share: number | null, detail = false): void {
+    const { root, text, bar } = sceneLoader();
+    root.hidden = false;
+    // Once the preview is up, only a thin bar says the rest is still coming.
+    root.classList.toggle('is-detail', detail);
+    text.textContent = message;
+    bar.style.width = share === null ? '0' : `${Math.round(share * 100)}%`;
+}
+
+function hideLoader(): void {
+    sceneLoader().root.hidden = true;
+}
+
+/** A scene's state once it is converted, converting it first if nobody has. */
+async function convertedScene(name: string, token: number): Promise<SceneInfo | null> {
+    for (;;) {
+        const info = await api.scenes.get(projectName, name);
+        if (token !== sceneToken) return null;
+        if (info.ready) return info;
+        if (info.error) throw new Error(info.error);
+        // Nothing is converting it: an import made without the job queue, or
+        // a server restarted mid-way. Ask, and wait as for any other.
+        const job = info.job ?? await api.scenes.convert(projectName, name, 'auto');
+        showLoader(`Converting ${name}${job.detail ? `: ${job.detail}` : ''}`, job.progress);
+        await new Promise((resolve) => setTimeout(resolve, CONVERSION_POLL_MS));
+    }
+}
+
+/** Show the scene behind the current image: its boxes at once, its points as they arrive. */
+export async function showScene(name: string): Promise<void> {
+    const token = ++sceneToken;
+    const stage = byId('view3d-stage');
+    const view = await openViewer(stage);
+    view.setPointSize(Number(byId<HTMLInputElement>('scene-point-size').value));
+    pushBoxes();
+    lastViewerIndex = -1;
+    showPanel(null, '');
+    showLoader(`Opening ${name}`, null);
+    try {
+        const info = await convertedScene(name, token);
+        if (!info) return;
+        shownScene = info;
+        showSceneInfo(info);
+        const stream = scenes.open(info.data_url);
+        stream.onProgress = (loaded, total) => {
+            if (token !== sceneToken) return;
+            const detail = stream.previewed !== null;
+            showLoader(`${detail ? 'Full detail' : 'Loading'}: ${formatBytes(loaded)} of ${formatBytes(total)}`,
+                       loaded / total, detail);
+        };
+        const preview = stream.previewed ?? await Promise.race([
+            new Promise<ScenePayload>((resolve) => { stream.onPreview = resolve; }),
+            stream.done,
+        ]);
+        if (token !== sceneToken) return;
+        view.setScene(preview, sceneFrame(info));
+        stage.dataset.up = JSON.stringify(view.cameraUp());
+        const full = await stream.done;
+        if (token !== sceneToken) return;
+        view.addDetail(full);
+        hideLoader();
+        // What the GPU holds once the full scene has been drawn, for checking
+        // that moving between scenes lets go of the last one.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        stage.dataset.geometries = String(view.gpuGeometries());
+        stage.dataset.scene = name;
+    } catch (error) {
+        if (token !== sceneToken) return;
+        showLoader(`Could not open ${name}: ${(error as Error).message}`, null);
+    }
+}
+
+/** Start downloading a scene the annotator is likely to open next. */
+export async function prefetchScene(name: string): Promise<void> {
+    const info = await api.scenes.get(projectName, name);
+    if (info.ready) scenes.prefetch(info.data_url, shownScene?.data_url ?? null);
+}
+
+/** Where a ready scene's points sit in its file, and how its view is levelled. */
+function sceneFrame(info: SceneInfo): SceneFrame {
+    return { origin: info.origin ?? [0, 0, 0], rotation: info.rotation ?? [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+}
+
+function showSceneInfo(info: SceneInfo): void {
+    const parts = [`${info.points.toLocaleString()} points`];
+    if (info.faces) parts.push(`${info.faces.toLocaleString()} triangles`);
+    parts.push(info.up_axis === 'levelled' ? 'levelled on its floor' : `${info.up_axis} up`);
+    byId('scene-info').textContent = parts.join(' \u00b7 ');
+    byId<HTMLOptionElement>('scene-colour-rgb').disabled = !info.colour;
+    byId<HTMLOptionElement>('scene-colour-intensity').disabled = !info.intensity;
+}
+
+function sceneNote(message: string): void {
+    byId('scene-note').textContent = message;
+}
+
+function bindScenePanel(): void {
+    // The box tool's flyout: "Add a shape" carries a box under the pointer
+    // until a click puts it down.
+    const closeFlyout = initPopover(byId('box3d-flyout'));
+    byId('box3d-add').addEventListener('click', () => {
+        closeFlyout();
+        sceneNote('');
+        if (!viewer) return;
+        if (!selectedClass) {
+            sceneNote('Choose a class to add a box in.');
+            return;
+        }
+        viewer.startAdding(shapeFor(selectedClass, [0, 0, 0]), selectedClass);
+    });
+    const size = byId<HTMLInputElement>('scene-point-size');
+    size.addEventListener('input', () => viewer?.setPointSize(Number(size.value)));
+    const colour = byId<HTMLSelectElement>('scene-colour');
+    colour.addEventListener('change', () => viewer?.setColourMode(colour.value as ColourMode));
+    byId('box3d-fit').addEventListener('click', async () => {
+        const box = selectedAnnotation?.box3d;
+        if (!box || !viewer) return;
+        sceneNote('');
+        try {
+            const fitted = await api.scenes.fitBox(projectName, filename(), box);
+            applyToSelected(() => fitted);
+        } catch (error) {
+            sceneNote((error as Error).message);
+        }
+    });
+    byId('scene-reorient').addEventListener('click', async () => {
+        const name = filename();
+        const up = byId<HTMLSelectElement>('scene-up').value as SceneUp;
+        sceneNote('');
+        try {
+            const info = await api.scenes.setUp(projectName, name, up);
+            if (name !== filename() || !viewer) return;
+            shownScene = info;
+            showSceneInfo(info);
+            viewer.level(sceneFrame(info));
+            byId('view3d-stage').dataset.up = JSON.stringify(viewer.cameraUp());
+            // The angles shown are on the level, which has just changed.
+            showPanel(selectedAnnotation?.box3d ?? null, selectedAnnotation?.label ?? '');
+        } catch (error) {
+            sceneNote((error as Error).message);
+        }
+    });
 }
 

@@ -128,6 +128,4 @@ export const assistant = {
     disconnectClient: (id: string) => call<{ message: string; revoked_tokens: number }>('DELETE', `/agent/mcp/clients/${id}`),
     snippets: (body: Record<string, unknown>) =>
         call<{ token: string; clients: McpClient[]; install: string }>('POST', '/agent/mcp/snippets', body),
-
-    setAgents: (enabled: boolean) => call<{ agents_enabled: boolean }>('PUT', '/admin/settings/agents', { enabled }),
 };

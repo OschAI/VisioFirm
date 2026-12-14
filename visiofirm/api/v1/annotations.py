@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Header, Query, Response, status
+from fastapi import APIRouter, File, Header, Query, Response, UploadFile, status
 
 from visiofirm import events
-from visiofirm.api.deps import CurrentUser, Jobs, Projects, authorise_project
+from visiofirm.api.deps import CurrentUser, Jobs, Projects, ReadableProject, authorise_project
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind
 from visiofirm.errors import NotFound, ValidationFailed
@@ -29,7 +29,7 @@ from visiofirm.schemas import (
     SaveResult,
     TrackRequest,
 )
-from visiofirm.services import annotating, versioning
+from visiofirm.services import annotating, semantic, versioning
 from visiofirm.services.jobs import JobHandle
 from visiofirm.services.versioning_policy import require_branch_write
 from visiofirm.tracker import OPENCV_TRACKERS, TrackSettings, run_tracking
@@ -88,7 +88,7 @@ async def get_annotations(
 @router.put(
     "/images/{filename}/annotations", response_model=SaveResult, summary="Replace an image's annotations"
 )
-async def save_annotations(
+def save_annotations(
     name: str,
     filename: str,
     body: AnnotationSave,
@@ -98,6 +98,7 @@ async def save_annotations(
     if_match: str | None = Header(default=None),
     ref: str | None = Query(default=None, description="Write to this branch instead of main."),
 ) -> SaveResult:
+    # ``def``: settling a semantic image's masks is numpy work, kept off the event loop.
     image_id = _image_id(repo, name, filename)
     annotations = [item.to_domain(repo.setup_type) for item in body.annotations]
     if ref and ref != versioning.MAIN:
@@ -111,6 +112,57 @@ async def save_annotations(
         mark_reviewed=body.mark_reviewed and not body.draft,
         keep_predictions=body.draft,
         if_match=if_match,
+    )
+    response.headers["ETag"] = tag
+    return SaveResult(saved=saved, etag=tag)
+
+
+def _semantic_image(repo: ProjectRepository, name: str, filename: str) -> int:
+    if not repo.setup_type.is_semantic:
+        raise ValidationFailed("Only Semantic Segmentation projects have label maps", project=name)
+    return _image_id(repo, name, filename)
+
+
+@router.get(
+    "/images/{filename}/mask",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+    summary="An image's label map, as an indexed PNG",
+)
+def get_mask(
+    name: str,
+    filename: str,
+    user: CurrentUser,
+    repo: ReadableProject,
+    predictions: bool = Query(default=False, description="The predictions' label map instead."),
+) -> Response:
+    """Index ``i + 1`` is the project's ``classes[i]``; 0 is unlabelled. The
+    palette is Pascal VOC's, so the PNG opens in colour anywhere."""
+    image = repo.require_image_by_id(_semantic_image(repo, name, filename))
+    found = repo.annotations(image.image_id, predictions=predictions)
+    data = semantic.to_png(found, repo.classes(), image.height, image.width)
+    return Response(content=data, media_type="image/png")
+
+
+@router.put("/images/{filename}/mask", response_model=SaveResult, summary="Replace an image's label map")
+def put_mask(
+    name: str,
+    filename: str,
+    user: CurrentUser,
+    repo: Projects,
+    response: Response,
+    file: UploadFile = File(..., description="An indexed or greyscale PNG: index i + 1 is classes[i]."),
+    draft: bool = Query(default=False, description="Keep the image's predictions and leave it unreviewed."),
+    if_match: str | None = Header(default=None),
+) -> SaveResult:
+    """The label map becomes the image's annotations, one mask per class. 0
+    and 255 (Pascal VOC's void) are unlabelled."""
+    image = repo.require_image_by_id(_semantic_image(repo, name, filename))
+    masks = semantic.from_png(file.file.read(), repo.classes(), image.height, image.width)
+    if draft:
+        masks += repo.annotations(image.image_id, predictions=True)
+    saved, tag = annotating.save_annotations(
+        repo, image.image_id, masks, mark_reviewed=not draft, keep_predictions=draft, if_match=if_match
     )
     response.headers["ETag"] = tag
     return SaveResult(saved=saved, etag=tag)

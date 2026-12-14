@@ -53,6 +53,8 @@ nav:
       - Models: guides/models.md
       - Video: guides/video.md
       - 3D bounding boxes: guides/three-d.md
+      - 3D scenes: guides/three-d-scenes.md
+      - Semantic segmentation: guides/semantic-segmentation.md
       - Exporting: guides/exporting.md
       - Dataset versions: guides/versions.md
       - Settings: guides/settings.md

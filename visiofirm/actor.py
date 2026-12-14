@@ -11,8 +11,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
 from visiofirm.errors import AuthorizationFailed
+
+# How a request came in: the browser's session, an API key or token (scripts,
+# the SDK), a token an MCP client holds, the command line, or the server itself.
+Channel = Literal["web", "api", "mcp", "cli", "system"]
+# What the audit trail says an action came through: a channel, or an agent.
+Via = Literal[Channel, "agent"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +34,7 @@ class Actor:
     scopes: frozenset[str] | None = None
     # Project folders the token may open; None means any the user can.
     projects: frozenset[str] | None = None
+    channel: Channel = "system"
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -37,6 +45,18 @@ class Actor:
         if self.kind == "service":
             return f"service:{self.user_id}"
         return "human"
+
+    @property
+    def via(self) -> Via:
+        """Where an audited action came from: the channel, or "agent" for the in-app assistant."""
+        if self.kind == "agent" and self.channel != "mcp":
+            return "agent"
+        return self.channel
+
+    @property
+    def is_agent(self) -> bool:
+        """An AI agent: the in-app assistant, or an MCP client's token."""
+        return self.kind == "agent" or self.channel == "mcp"
 
     def allows(self, scope: str) -> bool:
         return self.scopes is None or scope in self.scopes or "admin" in self.scopes

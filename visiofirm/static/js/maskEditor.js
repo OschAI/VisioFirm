@@ -1,0 +1,301 @@
+import { annotations, classColors, currentImage, currentImageKey, isAnnotationLabelHidden, passesPredictionFilter, projectName, selectedClass, setAnnotations, viewport, } from './globals.js';
+import { onHistoryChange, pushToUndoStack, toCanvasCoords } from './annotationCore.js';
+import { classColour, RENDER_MODES } from './annotationStyles.js';
+import { hexToRgb } from './color.js';
+import { preferences } from './preferences.js';
+import { api } from './api.js';
+import { byId } from './dom.js';
+import { blankMap, brushLine, encodeAll, floodFill, paintCover, paintMask, union, valuesIn, } from './labelMap.js';
+/** The tools that paint the map directly; the polygon and SAM click finish elsewhere. */
+const PAINT_TOOLS = ['brush', 'eraser', 'fill'];
+export function isPaintTool(mode) {
+    return PAINT_TOOLS.some(tool => tool === mode);
+}
+const settings = {
+    /** The brush's radius, in image pixels. */
+    radius: 12,
+    onlyUnlabelled: false,
+    opacity: 0.55,
+    renderMode: 'outline_fill',
+};
+/** Class indices of the map: `i + 1` is `labels[i]`. The project's classes, then any other label met. */
+const labels = [];
+let human = null;
+let proposals = null;
+/** The annotations the maps were composed from, and whether each was a proposal, to notice when undo or Approve replaced them. */
+let composed = [];
+const overlay = document.createElement('canvas');
+let pixels = null;
+let renderKey = '';
+let stroke = null;
+let pointer = null;
+let saving = Promise.resolve();
+function indexOf(label) {
+    let index = labels.indexOf(label);
+    if (index < 0)
+        index = labels.push(label) - 1;
+    return index + 1;
+}
+/** Compose the maps again if the annotations changed under them: undo, Approve, another image. */
+function sync() {
+    if (!currentImage)
+        return;
+    const { width, height } = currentImage;
+    const same = human && human.width === width && human.height === height
+        && composed.length === annotations.length
+        && annotations.every((a, i) => a === composed[i][0] && a.isPreannotation === composed[i][1]);
+    if (same)
+        return;
+    if (!labels.length)
+        labels.push(...Object.keys(classColors));
+    human = blankMap(width, height);
+    proposals = blankMap(width, height);
+    for (const annotation of annotations) {
+        if (annotation.mask && !annotation.isPreannotation)
+            paintMask(human, annotation.mask, indexOf(annotation.label), true);
+    }
+    // The surest proposal first, as the server shows them.
+    const shown = annotations.filter(a => a.mask && a.isPreannotation && passesPredictionFilter(a))
+        .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
+    for (const annotation of shown)
+        paintMask(proposals, annotation.mask, indexOf(annotation.label), true);
+    remember();
+    renderKey = '';
+}
+function remember() {
+    composed = annotations.map(a => [a, a.isPreannotation]);
+}
+/** What the overlay's colours depend on, besides the maps. */
+function currentRenderKey() {
+    const hidden = labels.filter(isAnnotationLabelHidden).join('\u0001');
+    return [settings.opacity, settings.renderMode, preferences.annotation_opacity, preferences.prediction_opacity,
+        hidden, labels.length].join('|');
+}
+/**
+ * Colour `region` of the overlay from the maps: fill and outline by the
+ * render mode, proposals fainter, hidden classes not at all.
+ */
+function render(region) {
+    if (!human || !proposals)
+        return;
+    const { width, height } = human;
+    if (!pixels || pixels.width !== width || pixels.height !== height) {
+        overlay.width = width;
+        overlay.height = height;
+        pixels = new ImageData(width, height);
+        region = null;
+    }
+    const area = region
+        ? { x0: Math.max(0, region.x0 - 1), y0: Math.max(0, region.y0 - 1),
+            x1: Math.min(width, region.x1 + 1), y1: Math.min(height, region.y1 + 1) }
+        : { x0: 0, y0: 0, x1: width, y1: height };
+    const colours = labels.map(label => (isAnnotationLabelHidden(label) ? null : hexToRgb(classColour(label))));
+    const fill = settings.renderMode !== 'outline';
+    const outline = settings.renderMode !== 'fill';
+    const people = settings.opacity * preferences.annotation_opacity * 255;
+    const models = settings.opacity * preferences.prediction_opacity * 0.6 * 255;
+    const out = pixels.data;
+    for (let y = area.y0; y < area.y1; y++) {
+        for (let x = area.x0; x < area.x1; x++) {
+            const at = y * width + x;
+            const own = human.data[at];
+            const map = own ? human : proposals;
+            const value = own || proposals.data[at];
+            const colour = value ? colours[value - 1] : null;
+            const o = at * 4;
+            if (!colour) {
+                out[o + 3] = 0;
+                continue;
+            }
+            const edge = outline && ((x > 0 && map.data[at - 1] !== value) || (x < width - 1 && map.data[at + 1] !== value)
+                || (y > 0 && map.data[at - width] !== value) || (y < height - 1 && map.data[at + width] !== value));
+            const strength = own ? people : models;
+            out[o] = colour.r;
+            out[o + 1] = colour.g;
+            out[o + 2] = colour.b;
+            out[o + 3] = edge ? Math.min(255, strength * 1.8) : fill ? strength * 0.6 : 0;
+        }
+    }
+    overlay.getContext('2d').putImageData(pixels, 0, 0, area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
+}
+/** Draw the label map under the shapes, and the brush where the pointer is. */
+export function drawMasks(context, mode) {
+    sync();
+    if (!human || !currentImage)
+        return;
+    const key = currentRenderKey();
+    if (key !== renderKey) {
+        renderKey = key;
+        render(null);
+    }
+    context.save();
+    context.imageSmoothingEnabled = false;
+    context.drawImage(overlay, viewport.x, viewport.y, currentImage.width * viewport.zoom, currentImage.height * viewport.zoom);
+    context.restore();
+    if (pointer && (mode === 'brush' || mode === 'eraser')) {
+        const at = toCanvasCoords(pointer.x, pointer.y);
+        context.save();
+        context.beginPath();
+        context.arc(at.x, at.y, settings.radius * viewport.zoom, 0, Math.PI * 2);
+        context.lineWidth = 1.5;
+        context.strokeStyle = mode === 'eraser' ? '#ffffff' : classColour(selectedClass ?? '');
+        context.setLineDash(mode === 'eraser' ? [4, 3] : []);
+        context.stroke();
+        context.restore();
+    }
+}
+/** Where the brush is, in image pixels; null once the pointer has left. */
+export function setMaskPointer(at) {
+    pointer = at;
+}
+function activeValue(tool) {
+    if (tool === 'eraser')
+        return 0;
+    return selectedClass ? indexOf(selectedClass) : null;
+}
+/** Begin a stroke, or fill at `at`. False when there is nothing to paint with. */
+export function startStroke(tool, at) {
+    sync();
+    const value = activeValue(tool);
+    if (!human || value === null)
+        return false;
+    pushToUndoStack();
+    if (tool === 'fill') {
+        const changed = floodFill(human, at.x, at.y, value, settings.onlyUnlabelled);
+        if (changed)
+            finish(changed);
+        return true;
+    }
+    const region = brushLine(human, at, at, settings.radius, value, settings.onlyUnlabelled && tool !== 'eraser');
+    stroke = { tool, last: at, region };
+    render(region);
+    return true;
+}
+export function isStroking() {
+    return stroke !== null;
+}
+export function continueStroke(at) {
+    if (!stroke || !human)
+        return;
+    const value = activeValue(stroke.tool);
+    if (value === null)
+        return;
+    const region = brushLine(human, stroke.last, at, settings.radius, value, settings.onlyUnlabelled && stroke.tool !== 'eraser');
+    render(region);
+    stroke.region = union(stroke.region, region);
+    stroke.last = at;
+}
+/** Release: the stroke becomes the image's masks, saved once. */
+export function endStroke() {
+    if (!stroke)
+        return;
+    const { region } = stroke;
+    stroke = null;
+    finish(region, false);
+}
+/** Fill a closed polygon (image pixels) with the active class. */
+export function paintPolygon(points) {
+    sync();
+    if (!human || !currentImage || points.length < 3 || !selectedClass)
+        return;
+    const raster = document.createElement('canvas');
+    raster.width = human.width;
+    raster.height = human.height;
+    const context = raster.getContext('2d');
+    context.beginPath();
+    points.forEach((p, i) => (i ? context.lineTo(p.x, p.y) : context.moveTo(p.x, p.y)));
+    context.closePath();
+    context.fill();
+    const cover = context.getImageData(0, 0, raster.width, raster.height).data;
+    pushToUndoStack();
+    const changed = paintCover(human, cover, indexOf(selectedClass), settings.onlyUnlabelled);
+    if (changed)
+        finish(changed);
+}
+/** Fill what one SAM click found with the active class. */
+export function paintSegment(mask) {
+    sync();
+    if (!human || !selectedClass)
+        return;
+    pushToUndoStack();
+    const changed = paintMask(human, mask, indexOf(selectedClass), settings.onlyUnlabelled);
+    if (changed)
+        finish(changed);
+}
+/**
+ * The map is now the annotator's masks; the proposals stay as they were. Only
+ * the classes `changed` reaches are encoded again: those painted there, and
+ * those whose box crosses it.
+ */
+function finish(changed, draw = true) {
+    if (!human)
+        return;
+    if (draw)
+        render(changed);
+    const crosses = (a) => a.x < changed.x1 && a.x + a.width > changed.x0 && a.y < changed.y1 && a.y + a.height > changed.y0;
+    const before = annotations.filter(a => a.mask && !a.isPreannotation);
+    const touched = valuesIn(human, changed);
+    for (const a of before)
+        if (crosses(a))
+            touched.add(indexOf(a.label));
+    touched.delete(0);
+    let from = changed.x0;
+    let to = changed.x1;
+    const kept = [];
+    for (const a of before) {
+        if (!touched.has(indexOf(a.label))) {
+            kept.push(a);
+            continue;
+        }
+        from = Math.min(from, a.x);
+        to = Math.max(to, a.x + a.width);
+    }
+    const encoded = encodeAll(human, touched, from, to).map(found => ({
+        type: 'mask', label: labels[found.value - 1], rotation: 0, isPreannotation: false,
+        mask: found.mask, x: found.x, y: found.y, width: found.width, height: found.height,
+    }));
+    const masks = [...kept, ...encoded].sort((a, b) => indexOf(a.label) - indexOf(b.label));
+    setAnnotations([...masks, ...annotations.filter(a => a.isPreannotation)]);
+    remember();
+    saveDraft();
+}
+/** Save the image's masks as a draft, one save at a time and in order. */
+function saveDraft() {
+    const filename = decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
+    if (!filename)
+        return;
+    const snapshot = annotations.map(a => ({ ...a }));
+    saving = saving.then(() => api.images.saveAnnotations(projectName, filename, snapshot, { draft: true }))
+        .then(() => undefined, (error) => console.error('Could not save the label map:', error));
+}
+function stepRadius(factor) {
+    settings.radius = Math.max(1, Math.min(200, Math.round(settings.radius * factor)));
+    const size = byId('mask-size');
+    if (size)
+        size.value = String(settings.radius);
+}
+/** `[` and `]`: the brush smaller or larger. */
+export function resizeBrush(larger) {
+    stepRadius(larger ? 1.25 : 0.8);
+}
+/** Bind the mask strip's controls, and save the draft again after an undo. */
+export function initMaskEditor() {
+    const size = byId('mask-size');
+    size?.addEventListener('input', () => { settings.radius = Number(size.value); });
+    const only = byId('mask-only-unlabelled');
+    only?.addEventListener('change', () => { settings.onlyUnlabelled = only.checked; });
+    const opacity = byId('mask-opacity');
+    opacity?.addEventListener('input', () => { settings.opacity = Number(opacity.value); });
+    const renderMode = byId('mask-render');
+    renderMode?.addEventListener('change', () => {
+        const chosen = RENDER_MODES.find(m => m === renderMode.value);
+        if (chosen)
+            settings.renderMode = chosen;
+    });
+    // Let go of the control once it is set, so B, E, F and [ ] reach the editor again.
+    for (const control of [size, only, opacity, renderMode]) {
+        control?.addEventListener('change', () => control.blur());
+    }
+    onHistoryChange(saveDraft);
+}
+//# sourceMappingURL=maskEditor.js.map

@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 import jwt
 from fastapi import APIRouter, Depends, Form, Request, status
@@ -9,10 +10,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from visiofirm import passkeys, sessions, twofactor
+from visiofirm import admin, events, invitations, passkeys, preferences, sessions, twofactor
+from visiofirm.actor import Actor, acting_as
+from visiofirm.api.deps import client_ip
 from visiofirm.config import get_settings
 from visiofirm.db.accounts import Account, get_account_store
-from visiofirm.errors import AuthenticationFailed
+from visiofirm.errors import AuthenticationFailed, NotFound, ValidationFailed
 from visiofirm.models.user import (
     User,
     UserUpdate,
@@ -75,7 +78,18 @@ _PENDING_TTL = timedelta(minutes=5)
 
 
 def _flash(url: str, message: str, kind: str = "error") -> RedirectResponse:
-    return RedirectResponse(url=f"{url}?flash={kind}&message={message}", status_code=303)
+    """Back to ``url`` (which may carry a query already), with a message for the page to show."""
+    joiner = "&" if "?" in url else "?"
+    return RedirectResponse(url=f"{url}{joiner}flash={kind}&message={quote(message)}", status_code=303)
+
+
+def _signed_in(response: RedirectResponse, request: Request, user_id: int, back: str) -> RedirectResponse:
+    """``response`` with the session started, or back to ``back`` saying why it could not be."""
+    try:
+        sessions.start(response, request, user_id, "password")
+    except AuthenticationFailed as exc:
+        return _flash(back, exc.detail)
+    return response
 
 
 @router.post("/login", name="auth.login_post")
@@ -98,9 +112,7 @@ async def login_post(
             secure=get_settings().secure_cookies,
         )
         return response
-    response = RedirectResponse(url=target, status_code=303)
-    sessions.start(response, request, account.id, "password")
-    return response
+    return _signed_in(RedirectResponse(url=target, status_code=303), request, account.id, "/auth/login")
 
 
 def _pending(request: Request) -> tuple[int, str] | None:
@@ -134,8 +146,7 @@ async def two_factor_post(request: Request, code: str = Form(...)):
     response.delete_cookie(
         _PENDING_COOKIE, httponly=True, samesite="lax", secure=get_settings().secure_cookies
     )
-    sessions.start(response, request, user_id, "password")
-    return response
+    return _signed_in(response, request, user_id, "/auth/login")
 
 
 class PasskeySignIn(BaseModel):
@@ -156,33 +167,135 @@ async def passkey_post(request: Request, response: Response, body: PasskeySignIn
     return {"redirect": safe_next(body.next) or "/dashboard"}
 
 
+def _invitation(token: str) -> invitations.Invitation | None:
+    try:
+        return invitations.find(token) if token else None
+    except NotFound:
+        return None
+
+
+def _signup_refusal(invited: invitations.Invitation | None) -> str | None:
+    """Why the sign-up policy refuses this visitor, or None. The first account is always allowed.
+
+    An invitation opens an invite-only server, not a closed one: closed means
+    no account is made here at all.
+    """
+    mode = admin.signup_policy().mode
+    if mode == "open" or (mode == "invite" and invited is not None) or not get_account_store().users():
+        return None
+    if mode == "invite":
+        return "Sign-up on this server needs an invitation; ask an organisation owner for a link."
+    return "Sign-up is closed on this server; ask an administrator for an account."
+
+
 @router.get("/register", response_class=HTMLResponse, name="auth.register")
-async def register_get(request: Request):
-    return templates.TemplateResponse(request, "register.html")
+async def register_get(request: Request, invite: str = ""):
+    invited = _invitation(invite)
+    return templates.TemplateResponse(
+        request,
+        "register.html",
+        {
+            "invited": invited,
+            "invite": invite if invited else "",
+            "invite_invalid": bool(invite) and invited is None,
+            "refusal": _signup_refusal(invited),
+        },
+    )
 
 
 @router.post("/register", name="auth.register_post")
 async def register_post(
+    request: Request,
     first_name: str = Form(...),
     last_name: str = Form(...),
     username: str = Form(...),
     email: str = Form(...),
     password: str = Form(...),
     company: str = Form(""),
+    invite: str = Form(""),
 ):
+    back = f"/auth/register?invite={quote(invite)}" if invite else "/auth/register"
+    invited = _invitation(invite)
+    refusal = _signup_refusal(invited)
+    if refusal:
+        return _flash(back, refusal)
+    if invited is not None and invited.email is not None and invited.email != email.strip().lower():
+        return _flash(back, "This invitation is for another email address")
     if not all([first_name, last_name, username, email, password]):
-        return RedirectResponse(
-            url="/auth/register?flash=error&message=All required fields must be filled", status_code=303
+        return _flash(back, "All required fields must be filled")
+    if not create_user(first_name, last_name, username, email, password, company):
+        return _flash(back, "Username or email already exists")
+    account = get_user_by_username(username)
+    if account is None:  # pragma: no cover - created just above
+        raise AuthenticationFailed("Account not found after sign-up")
+    with acting_as(
+        Actor(
+            user_id=account.id,
+            kind="human",
+            ip=client_ip(request),
+            channel="web",
         )
+    ):
+        events.emit(
+            "user.signed_up", target=account.username, invited_to=invited.org.slug if invited else None
+        )
+        if invited is not None:
+            invitations.accept(invite, user_id=account.id, email=account.email)
+            # The dashboard opens on the organisation they were invited to.
+            preferences.update_preferences(account.id, {"workspace": invited.org.slug})
+    if invited is not None:
+        return _flash("/auth/login", f"Welcome! Sign in to start in {invited.org.name}.", "success")
+    return _flash("/auth/login", "Registration successful. Please log in.", "success")
 
-    if create_user(first_name, last_name, username, email, password, company):
-        return RedirectResponse(
-            url="/auth/login?flash=success&message=Registration successful. Please log in.", status_code=303
-        )
-    else:
-        return RedirectResponse(
-            url="/auth/register?flash=error&message=Username or email already exists", status_code=303
-        )
+
+async def _signed_in_user(request: Request) -> User | None:
+    try:
+        return await get_current_user_from_cookie(request)
+    except AuthenticationFailed:
+        return None
+
+
+@router.get("/invite/{token}", name="invitation")
+async def invitation_get(request: Request, token: str):
+    """An invitation link: a signed-in account is asked to accept it; anyone else signs up (or in) first.
+
+    Opening the link joins nobody: a page on another site can send a signed-in
+    browser here, and its cookie comes along on that navigation.
+    """
+    invited = _invitation(token)
+    if invited is None:
+        return _flash("/auth/login", "This invitation is no longer valid; ask for a new one")
+    user = await _signed_in_user(request)
+    if user is None:
+        return RedirectResponse(url=f"/auth/register?invite={quote(token)}", status_code=303)
+    inviter = get_account_store().by_id(invited.created_by)
+    return templates.TemplateResponse(
+        request,
+        "invitation.html",
+        {
+            "invited": invited,
+            "token": token,
+            "inviter": inviter.username if inviter else None,
+            "current_user": user,
+        },
+    )
+
+
+@router.post("/invite/{token}", name="invitation_accept")
+async def invitation_post(request: Request, token: str):
+    """Accept an invitation. A POST, so the session cookie (SameSite=Lax) only comes from this site's own form."""
+    invited = _invitation(token)
+    if invited is None:
+        return _flash("/auth/login", "This invitation is no longer valid; ask for a new one")
+    user = await _signed_in_user(request)
+    if user is None:
+        return RedirectResponse(url=f"/auth/register?invite={quote(token)}", status_code=303)
+    try:
+        invitations.accept(token, user_id=user.id, email=user.email)
+    except ValidationFailed as exc:
+        return _flash("/dashboard/", exc.detail)
+    message = f"You joined {invited.org.name} as {invited.role}."
+    return _flash(f"/dashboard/?workspace={quote(invited.org.slug)}", message, "success")
 
 
 @router.get("/profile", name="auth.profile")
@@ -240,7 +353,7 @@ async def reset_password_post(
     """
 
     def back(message: str) -> RedirectResponse:
-        return RedirectResponse(url=f"/auth/reset_password?flash=error&message={message}", status_code=303)
+        return _flash("/auth/reset_password", message)
 
     if not password:
         return back("Password cannot be empty")
@@ -258,6 +371,4 @@ async def reset_password_post(
     if not update_user(account.id, UserUpdate(password=password)):
         return back("Error changing the password")
     sessions.revoke_all(account.id)  # whoever knew the old password is signed out
-    return RedirectResponse(
-        url="/auth/login?flash=success&message=Password changed. Please log in.", status_code=303
-    )
+    return _flash("/auth/login", "Password changed. Please log in.", "success")

@@ -187,6 +187,366 @@
         "title": "AdminList",
         "type": "object"
       },
+      "AdminOrg": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owners": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Owners",
+            "type": "array"
+          },
+          "personal": {
+            "title": "Personal",
+            "type": "boolean"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "personal",
+          "owners",
+          "members",
+          "projects",
+          "bytes",
+          "created_at"
+        ],
+        "title": "AdminOrg",
+        "type": "object"
+      },
+      "AdminProject": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "images": {
+            "title": "Images",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The folder, as the API names projects.",
+            "title": "Name",
+            "type": "string"
+          },
+          "org": {
+            "title": "Org",
+            "type": "string"
+          },
+          "setup_type": {
+            "title": "Setup Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "org",
+          "setup_type",
+          "images",
+          "bytes",
+          "created_by",
+          "created_at",
+          "archived"
+        ],
+        "title": "AdminProject",
+        "type": "object"
+      },
+      "AdminSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "agents_enabled": {
+            "title": "Agents Enabled",
+            "type": "boolean"
+          },
+          "agents_may_administer": {
+            "description": "Whether MCP agents and the assistant may use administrator tools.",
+            "title": "Agents May Administer",
+            "type": "boolean"
+          },
+          "install_admins": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Install Admins",
+            "type": "array"
+          },
+          "signup": {
+            "$ref": "#/components/schemas/SignupIn"
+          }
+        },
+        "required": [
+          "agents_enabled",
+          "agents_may_administer",
+          "install_admins",
+          "signup"
+        ],
+        "title": "AdminSettings",
+        "type": "object"
+      },
+      "AdminToken": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projects"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "scopes",
+          "projects",
+          "client_id",
+          "expires_at",
+          "created_at",
+          "last_used_at",
+          "revoked",
+          "owner"
+        ],
+        "title": "AdminToken",
+        "type": "object"
+      },
+      "AdminTokenIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 90,
+            "title": "Expires In Days"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AdminTokenIn",
+        "type": "object"
+      },
+      "AdminUser": {
+        "additionalProperties": false,
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "organisations": {
+            "title": "Organisations",
+            "type": "integer"
+          },
+          "projects": {
+            "description": "Projects this account created.",
+            "title": "Projects",
+            "type": "integer"
+          },
+          "two_factor": {
+            "title": "Two Factor",
+            "type": "boolean"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "email",
+          "name",
+          "created_at",
+          "last_seen_at",
+          "admin",
+          "disabled",
+          "two_factor",
+          "organisations",
+          "projects"
+        ],
+        "title": "AdminUser",
+        "type": "object"
+      },
       "Admins": {
         "additionalProperties": false,
         "properties": {
@@ -300,6 +660,17 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "mask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaskIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Semantic Segmentation: the class's pixels."
           },
           "origin": {
             "anyOf": [
@@ -477,6 +848,16 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "mask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaskIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "origin": {
             "anyOf": [
@@ -867,6 +1248,74 @@
         "title": "ApiKey",
         "type": "object"
       },
+      "AuditOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "channel": {
+            "description": "web, api, mcp, agent, cli or system.",
+            "title": "Channel",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Details",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "ts",
+          "username",
+          "actor",
+          "channel",
+          "action",
+          "target",
+          "details"
+        ],
+        "title": "AuditOut",
+        "type": "object"
+      },
       "BackendInfo": {
         "additionalProperties": false,
         "properties": {
@@ -1044,6 +1493,11 @@
             "title": "First Name",
             "type": "string"
           },
+          "invite": {
+            "default": "",
+            "title": "Invite",
+            "type": "string"
+          },
           "last_name": {
             "title": "Last Name",
             "type": "string"
@@ -1154,6 +1608,37 @@
         "title": "Body_put_chunk_api_v1_uploads__upload_id__chunks_put",
         "type": "object"
       },
+      "Body_put_logo_api_v1_orgs__slug__logo_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_put_logo_api_v1_orgs__slug__logo_put",
+        "type": "object"
+      },
+      "Body_put_mask_api_v1_projects__name__images__filename__mask_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "An indexed or greyscale PNG: index i + 1 is classes[i].",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_put_mask_api_v1_projects__name__images__filename__mask_put",
+        "type": "object"
+      },
       "Body_upload_images_api_v1_projects__name__images_post": {
         "properties": {
           "files": {
@@ -1186,8 +1671,7 @@
             "type": "number"
           },
           "cz": {
-            "description": "Metres in front of the camera.",
-            "exclusiveMinimum": 0.0,
+            "description": "Metres in front of the camera; anywhere in a 3D scene.",
             "title": "Cz",
             "type": "number"
           },
@@ -1852,6 +2336,58 @@
           "created_at"
         ],
         "title": "CommitOut",
+        "type": "object"
+      },
+      "ConnectedAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "description": "The MCP client the token was made for.",
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "owner",
+          "last_used_at"
+        ],
+        "title": "ConnectedAgent",
+        "type": "object"
+      },
+      "Count": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "count"
+        ],
+        "title": "Count",
         "type": "object"
       },
       "DecisionIn": {
@@ -2714,6 +3250,18 @@
             "title": "Target Fps",
             "type": "number"
           },
+          "up_axis": {
+            "default": "auto",
+            "description": "3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame.",
+            "enum": [
+              "auto",
+              "+z",
+              "+y",
+              "-y"
+            ],
+            "title": "Up Axis",
+            "type": "string"
+          },
           "upload_id": {
             "title": "Upload Id",
             "type": "string"
@@ -2730,6 +3278,12 @@
         "properties": {
           "annotated_images": {
             "title": "Annotated Images",
+            "type": "integer"
+          },
+          "converting_scenes": {
+            "default": 0,
+            "description": "3D scenes queued for conversion; each opens once its job is done.",
+            "title": "Converting Scenes",
             "type": "integer"
           },
           "new_images": {
@@ -2757,26 +3311,132 @@
         "title": "ImportResult",
         "type": "object"
       },
-      "InstallSettings": {
+      "InvitationCreated": {
+        "additionalProperties": false,
+        "description": "What an invitation produced: a member added at once, or a link to pass on.",
+        "properties": {
+          "invitation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvitationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown once; the app sends no email.",
+            "title": "Link"
+          },
+          "member": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "InvitationCreated",
+        "type": "object"
+      },
+      "InvitationIn": {
+        "additionalProperties": false,
+        "description": "Invite someone into an organisation.\n\nWith ``email`` of an existing account, that account is added at once, as\n``PUT /members`` does. Any other address gets an invitation for that\naddress; without ``email`` the invitation is a link anyone holding it may use.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Leave out for a link.",
+            "title": "Email"
+          },
+          "expires_in_days": {
+            "default": 7,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "role": {
+            "default": "editor",
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "title": "InvitationIn",
+        "type": "object"
+      },
+      "InvitationOut": {
         "additionalProperties": false,
         "properties": {
-          "agents_enabled": {
-            "title": "Agents Enabled",
-            "type": "boolean"
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
           },
-          "install_admins": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Install Admins",
-            "type": "array"
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None for a link.",
+            "title": "Email"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "org": {
+            "description": "The organisation's slug.",
+            "title": "Org",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
           }
         },
         "required": [
-          "install_admins",
-          "agents_enabled"
+          "id",
+          "org",
+          "email",
+          "role",
+          "created_at",
+          "expires_at"
         ],
-        "title": "InstallSettings",
+        "title": "InvitationOut",
         "type": "object"
       },
       "JobStatus": {
@@ -2854,6 +3514,72 @@
         "type": "object"
       },
       "JsonValue": {},
+      "Kpis": {
+        "additionalProperties": false,
+        "properties": {
+          "active_users": {
+            "description": "Signed in during the last seven days.",
+            "title": "Active Users",
+            "type": "integer"
+          },
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "archived_projects": {
+            "title": "Archived Projects",
+            "type": "integer"
+          },
+          "disabled_users": {
+            "title": "Disabled Users",
+            "type": "integer"
+          },
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "images": {
+            "title": "Images",
+            "type": "integer"
+          },
+          "organisations": {
+            "description": "Shared organisations; personal workspaces are left out.",
+            "title": "Organisations",
+            "type": "integer"
+          },
+          "pending_predictions": {
+            "title": "Pending Predictions",
+            "type": "integer"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          },
+          "storage_bytes": {
+            "title": "Storage Bytes",
+            "type": "integer"
+          },
+          "users": {
+            "title": "Users",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "users",
+          "active_users",
+          "disabled_users",
+          "organisations",
+          "projects",
+          "archived_projects",
+          "images",
+          "annotations",
+          "pending_predictions",
+          "storage_bytes",
+          "free_bytes"
+        ],
+        "title": "Kpis",
+        "type": "object"
+      },
       "LabelingGuide": {
         "additionalProperties": false,
         "properties": {
@@ -2950,6 +3676,134 @@
           "height"
         ],
         "title": "LiftRequest",
+        "type": "object"
+      },
+      "Live": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_sessions": {
+            "description": "Assistant and MCP sessions working right now.",
+            "title": "Agent Sessions",
+            "type": "integer"
+          },
+          "agents": {
+            "description": "MCP clients holding a live token, last used first.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectedAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/LiveJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "segmenter_loaded": {
+            "title": "Segmenter Loaded",
+            "type": "boolean"
+          },
+          "sessions": {
+            "description": "Browser sessions signed in and not expired.",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "weights": {
+            "description": "Model weights downloaded on this host.",
+            "items": {
+              "$ref": "#/components/schemas/StorageItem"
+            },
+            "title": "Weights",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs",
+          "sessions",
+          "segmenter_loaded",
+          "weights",
+          "agent_sessions",
+          "agents"
+        ],
+        "title": "Live",
+        "type": "object"
+      },
+      "LiveJob": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "number"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "progress",
+          "owner"
+        ],
+        "title": "LiveJob",
+        "type": "object"
+      },
+      "MaskIn": {
+        "additionalProperties": false,
+        "description": "One class's pixels on one image, as COCO's uncompressed RLE.",
+        "properties": {
+          "counts": {
+            "description": "Alternating unlabelled and labelled run lengths, starting unlabelled, over the pixels in column-major order.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "size": {
+            "description": "[height, width] of the image.",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Size",
+            "type": "array"
+          }
+        },
+        "required": [
+          "size",
+          "counts"
+        ],
+        "title": "MaskIn",
         "type": "object"
       },
       "McpConnect": {
@@ -3130,7 +3984,7 @@
               },
               "type": "array"
             },
-            "description": "Published weights per task: detect, segment, obb, classify.",
+            "description": "Published weights per task: detect, segment, obb, classify, semantic.",
             "title": "Detectors",
             "type": "object"
           },
@@ -3163,6 +4017,35 @@
         "title": "ModelCatalog",
         "type": "object"
       },
+      "OrgUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org": {
+            "title": "Org",
+            "type": "string"
+          },
+          "people": {
+            "title": "People",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org",
+          "name",
+          "people",
+          "accepted"
+        ],
+        "title": "OrgUsage",
+        "type": "object"
+      },
       "OrganisationCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3183,6 +4066,24 @@
         "additionalProperties": false,
         "description": "A workspace the signed-in account belongs to.",
         "properties": {
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The logo an owner uploaded; none for the emblem.",
+            "title": "Logo Url"
+          },
+          "members": {
+            "default": 1,
+            "description": "How many accounts belong to it.",
+            "title": "Members",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3207,6 +4108,60 @@
           "role"
         ],
         "title": "OrganisationOut",
+        "type": "object"
+      },
+      "Overview": {
+        "additionalProperties": false,
+        "properties": {
+          "attention": {
+            "description": "Things an administrator may want to act on.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/Kpis"
+          },
+          "live": {
+            "$ref": "#/components/schemas/Live"
+          },
+          "projects_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "title": "Projects By Type",
+            "type": "array"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/AuditOut"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "storage_by_org": {
+            "items": {
+              "$ref": "#/components/schemas/StorageItem"
+            },
+            "title": "Storage By Org",
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "kpis",
+          "usage",
+          "storage_by_org",
+          "projects_by_type",
+          "live",
+          "attention",
+          "recent"
+        ],
+        "title": "Overview",
         "type": "object"
       },
       "PasskeyCreate": {
@@ -3404,7 +4359,7 @@
           },
           "model": {
             "default": "tiny",
-            "description": "'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' \u2026), or with the ultralytics extra a YOLO weight name or path.",
+            "description": "'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' \u2026), on a Semantic Segmentation project a scene model ('upernet-convnext-tiny', 'segformer-b0-ade'), or with the ultralytics extra a YOLO weight name or path.",
             "title": "Model",
             "type": "string"
           },
@@ -3618,6 +4573,19 @@
             ],
             "title": "Thumbnail Size",
             "type": "string"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workspace (organisation slug) the dashboard shows and new projects go to; none for all of them.",
+            "title": "Workspace"
           }
         },
         "title": "Preferences",
@@ -3673,6 +4641,18 @@
             "maximum": 120.0,
             "title": "Target Fps",
             "type": "number"
+          },
+          "up_axis": {
+            "default": "auto",
+            "description": "3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame.",
+            "enum": [
+              "auto",
+              "+z",
+              "+y",
+              "-y"
+            ],
+            "title": "Up Axis",
+            "type": "string"
           },
           "upload_id": {
             "anyOf": [
@@ -4424,6 +5404,236 @@
         "title": "Saved",
         "type": "object"
       },
+      "SceneConvert": {
+        "additionalProperties": false,
+        "description": "Convert a scene again, taking another axis as up.",
+        "properties": {
+          "up_axis": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "+z",
+              "+y",
+              "-y"
+            ],
+            "title": "Up Axis",
+            "type": "string"
+          }
+        },
+        "title": "SceneConvert",
+        "type": "object"
+      },
+      "SceneOut": {
+        "additionalProperties": false,
+        "description": "One 3D scene: whether it can be shown yet, and what it holds.",
+        "properties": {
+          "bounds_max": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bounds Max"
+          },
+          "bounds_min": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[x, y, z] in the file's frame.",
+            "title": "Bounds Min"
+          },
+          "bytes": {
+            "default": 0,
+            "description": "Size of what data_url serves.",
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "colour": {
+            "default": false,
+            "title": "Colour",
+            "type": "boolean"
+          },
+          "data_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Url"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it could not be converted.",
+            "title": "Error"
+          },
+          "faces": {
+            "default": 0,
+            "description": "Triangles, for a mesh; 0 for a point cloud.",
+            "title": "Faces",
+            "type": "integer"
+          },
+          "intensity": {
+            "default": false,
+            "title": "Intensity",
+            "type": "boolean"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The conversion under way, if any."
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the streamed points are offsets from, in the file's frame.",
+            "title": "Origin"
+          },
+          "points": {
+            "default": 0,
+            "title": "Points",
+            "type": "integer"
+          },
+          "preview_points": {
+            "default": 0,
+            "description": "Points in the level the viewer draws first.",
+            "title": "Preview Points",
+            "type": "integer"
+          },
+          "ready": {
+            "description": "Converted, so data_url serves it.",
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "3x3, row-major, levelling the view: levelled = rotation @ (file - origin), with up along the levelled frame's -y. Points and boxes stay in the file's frame.",
+            "title": "Rotation"
+          },
+          "scene": {
+            "description": "The scene's filename.",
+            "title": "Scene",
+            "type": "string"
+          },
+          "up_axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file axis the view takes as up, or 'levelled' when read off a tilted scan.",
+            "title": "Up Axis"
+          }
+        },
+        "required": [
+          "scene",
+          "ready"
+        ],
+        "title": "SceneOut",
+        "type": "object"
+      },
+      "ScenePoint": {
+        "additionalProperties": false,
+        "description": "A point in a scene, in its file's frame, as the viewer's click gives it.",
+        "properties": {
+          "point": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Point",
+            "type": "array"
+          }
+        },
+        "required": [
+          "point"
+        ],
+        "title": "ScenePoint",
+        "type": "object"
+      },
+      "SceneUpIn": {
+        "additionalProperties": false,
+        "description": "Level a converted scene's view on another up.",
+        "properties": {
+          "up": {
+            "description": "A file axis, 'auto' to read it off the scan again, or 'flip' to turn the view over.",
+            "enum": [
+              "auto",
+              "+z",
+              "+y",
+              "-y",
+              "flip"
+            ],
+            "title": "Up",
+            "type": "string"
+          }
+        },
+        "required": [
+          "up"
+        ],
+        "title": "SceneUpIn",
+        "type": "object"
+      },
       "SegmentClient": {
         "additionalProperties": false,
         "description": "Which open editor is asking; the click model stays loaded while any is.",
@@ -4467,6 +5677,16 @@
           "height": {
             "title": "Height",
             "type": "number"
+          },
+          "mask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaskIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "polygon": {
             "items": {
@@ -4574,6 +5794,12 @@
             "maxItems": 64,
             "title": "Labels",
             "type": "array"
+          },
+          "mask": {
+            "default": false,
+            "description": "Also return the mask itself, as COCO's RLE.",
+            "title": "Mask",
+            "type": "boolean"
           },
           "model": {
             "anyOf": [
@@ -4745,10 +5971,38 @@
           "Classification",
           "Video Detection",
           "Video Segmentation",
-          "3D Bounding Box"
+          "3D Bounding Box",
+          "3D Scene",
+          "Semantic Segmentation"
         ],
         "title": "SetupType",
         "type": "string"
+      },
+      "SignupIn": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "open: anyone may sign up; invite: only with an invitation; closed: nobody.",
+            "enum": [
+              "open",
+              "invite",
+              "closed"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "require_two_factor": {
+            "default": false,
+            "description": "Everyone must set up two-step sign-in before using the app.",
+            "title": "Require Two Factor",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "SignupIn",
+        "type": "object"
       },
       "SimilarImage": {
         "additionalProperties": false,
@@ -4844,6 +6098,95 @@
           }
         },
         "title": "SizeBuckets",
+        "type": "object"
+      },
+      "Storage": {
+        "additionalProperties": false,
+        "properties": {
+          "by_org": {
+            "items": {
+              "$ref": "#/components/schemas/StorageItem"
+            },
+            "title": "By Org",
+            "type": "array"
+          },
+          "by_project": {
+            "items": {
+              "$ref": "#/components/schemas/StorageItem"
+            },
+            "title": "By Project",
+            "type": "array"
+          },
+          "database_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The SQLite file; None on PostgreSQL.",
+            "title": "Database Bytes"
+          },
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "projects_bytes": {
+            "title": "Projects Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "description": "Everything under the cache folder.",
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "weights_bytes": {
+            "title": "Weights Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_bytes",
+          "free_bytes",
+          "projects_bytes",
+          "weights_bytes",
+          "database_bytes",
+          "by_org",
+          "by_project"
+        ],
+        "title": "Storage",
+        "type": "object"
+      },
+      "StorageItem": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org"
+          }
+        },
+        "required": [
+          "name",
+          "bytes"
+        ],
+        "title": "StorageItem",
         "type": "object"
       },
       "SuggestedName": {
@@ -5480,6 +6823,91 @@
         "title": "UploadStatus",
         "type": "object"
       },
+      "Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "by_org": {
+            "items": {
+              "$ref": "#/components/schemas/OrgUsage"
+            },
+            "title": "By Org",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "note": {
+            "description": "What the numbers count. A frame counts on the day it was last reviewed; a prediction a person kept by saving the frame counts as that person's frame.",
+            "title": "Note",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "series",
+          "by_org",
+          "note"
+        ],
+        "title": "Usage",
+        "type": "object"
+      },
+      "UsageDay": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "description": "Model and agent predictions accepted that day.",
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "day": {
+            "description": "YYYY-MM-DD, UTC.",
+            "title": "Day",
+            "type": "string"
+          },
+          "people": {
+            "description": "Images or frames a person finished (marked reviewed) that day.",
+            "title": "People",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "people",
+          "accepted"
+        ],
+        "title": "UsageDay",
+        "type": "object"
+      },
+      "UserAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "disable",
+              "enable",
+              "reset_two_factor",
+              "make_admin",
+              "remove_admin",
+              "sign_out_everywhere"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "UserAction",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -5639,7 +7067,7 @@
   "info": {
     "description": "Fast AI-powered image annotation tool",
     "title": "VisioFirm",
-    "version": "1.3.3.dev17+g3ff39b654.d20261211"
+    "version": "1.5.1.dev14+g581045fd5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5657,6 +7085,87 @@
           }
         },
         "summary": "Root"
+      }
+    },
+    "/admin": {
+      "get": {
+        "description": "The admin console, for install administrators; anyone else gets a page saying why not.",
+        "operationId": "admin_console_admin_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "default": "overview",
+              "title": "Section",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Console"
+      }
+    },
+    "/admin/{section}": {
+      "get": {
+        "description": "The admin console, for install administrators; anyone else gets a page saying why not.",
+        "operationId": "admin_section_admin__section__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "section",
+            "required": true,
+            "schema": {
+              "title": "Section",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Section"
       }
     },
     "/annotation/{project_name}": {
@@ -5699,6 +7208,343 @@
         "summary": "Annotation"
       }
     },
+    "/api/v1/admin/audit": {
+      "get": {
+        "operationId": "audit_api_v1_admin_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3650,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Days"
+            }
+          },
+          {
+            "description": "web, api, mcp, agent, cli or system.",
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "web, api, mcp, agent, cli or system.",
+              "title": "Channel"
+            }
+          },
+          {
+            "description": "Match the action, the target or the username.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Match the action, the target or the username.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditOut"
+                  },
+                  "title": "Response Audit Api V1 Admin Audit Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The audit trail, newest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/live": {
+      "get": {
+        "operationId": "live_api_v1_admin_live_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Live"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Jobs running, models loaded, agents working",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/orgs": {
+      "get": {
+        "operationId": "orgs_api_v1_admin_orgs_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminOrg"
+                  },
+                  "title": "Response Orgs Api V1 Admin Orgs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every organisation, with members and size",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "operationId": "overview_api_v1_admin_overview_get",
+        "parameters": [
+          {
+            "description": "How many days back, ending today.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "How many days back, ending today.",
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Everything on the console's first page",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/projects": {
+      "get": {
+        "operationId": "projects_api_v1_admin_projects_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminProject"
+                  },
+                  "title": "Response Projects Api V1 Admin Projects Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every project's name, organisation and size (not its data)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "operationId": "get_settings__api_v1_admin_settings_get",
@@ -5725,7 +7571,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InstallSettings"
+                  "$ref": "#/components/schemas/AdminSettings"
                 }
               }
             },
@@ -5861,6 +7707,543 @@
           }
         },
         "summary": "Turn agents (chat and MCP) on or off for the whole install",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/agents-administer": {
+      "put": {
+        "operationId": "put_agents_administer_api_v1_admin_settings_agents_administer_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentsSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let agents use administrator tools (off by default)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/signup": {
+      "put": {
+        "operationId": "put_signup_api_v1_admin_signup_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Who may sign up, and whether two-step sign-in is required",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/storage": {
+      "get": {
+        "operationId": "storage_api_v1_admin_storage_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Storage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disk use per organisation and project",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/tokens": {
+      "get": {
+        "operationId": "admin_tokens_api_v1_admin_tokens_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminToken"
+                  },
+                  "title": "Response Admin Tokens Api V1 Admin Tokens Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live tokens with the admin scope",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "create_admin_token_api_v1_admin_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create an admin token for yourself (shown once; from a browser session only)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/tokens/{token_id}": {
+      "delete": {
+        "operationId": "revoke_admin_token_api_v1_admin_tokens__token_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "title": "Token Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminToken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke an admin token",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/usage": {
+      "get": {
+        "operationId": "usage_api_v1_admin_usage_get",
+        "parameters": [
+          {
+            "description": "How many days back, ending today.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "How many days back, ending today.",
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only this organisation's projects (its slug).",
+            "in": "query",
+            "name": "org",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this organisation's projects (its slug).",
+              "title": "Org"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Work per day: by people and by accepted predictions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "operationId": "users_api_v1_admin_users_get",
+        "parameters": [
+          {
+            "description": "Match username, email or name.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Match username, email or name.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminUser"
+                  },
+                  "title": "Response Users Api V1 Admin Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every account on the install",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}": {
+      "post": {
+        "operationId": "act_on_user_api_v1_admin_users__user_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Act on an account",
         "tags": [
           "admin"
         ]
@@ -8615,6 +10998,369 @@
         ]
       }
     },
+    "/api/v1/orgs/{slug}/invitations": {
+      "get": {
+        "operationId": "list_invitations_api_v1_orgs__slug__invitations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvitationOut"
+                  },
+                  "title": "Response List Invitations Api V1 Orgs  Slug  Invitations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pending invitations",
+        "tags": [
+          "organisations"
+        ]
+      },
+      "post": {
+        "description": "An address that already has an account is added at once; any other gets a link to pass on.",
+        "operationId": "invite_api_v1_orgs__slug__invitations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Invite by email, or make an invite link",
+        "tags": [
+          "organisations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/invitations/{invitation_id}": {
+      "delete": {
+        "operationId": "cancel_invitation_api_v1_orgs__slug__invitations__invitation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel a pending invitation",
+        "tags": [
+          "organisations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/logo": {
+      "delete": {
+        "operationId": "delete_logo_api_v1_orgs__slug__logo_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganisationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Go back to the generated emblem",
+        "tags": [
+          "organisations"
+        ]
+      },
+      "get": {
+        "operationId": "get_logo_api_v1_orgs__slug__logo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The organisation's logo",
+        "tags": [
+          "organisations"
+        ]
+      },
+      "put": {
+        "description": "Any image Pillow reads, up to 2 MB; stored as a square PNG of 256 pixels at most.",
+        "operationId": "put_logo_api_v1_orgs__slug__logo_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_put_logo_api_v1_orgs__slug__logo_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganisationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload a logo (owners)",
+        "tags": [
+          "organisations"
+        ]
+      }
+    },
     "/api/v1/orgs/{slug}/members": {
       "get": {
         "operationId": "list_members_api_v1_orgs__slug__members_get",
@@ -8737,7 +11483,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Invite or re-role a member",
+        "summary": "Add an existing account, or change its role",
         "tags": [
           "organisations"
         ]
@@ -12987,9 +15733,189 @@
         ]
       }
     },
+    "/api/v1/projects/{name}/images/{filename}/mask": {
+      "get": {
+        "description": "Index ``i + 1`` is the project's ``classes[i]``; 0 is unlabelled. The\npalette is Pascal VOC's, so the PNG opens in colour anywhere.",
+        "operationId": "get_mask_api_v1_projects__name__images__filename__mask_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The predictions' label map instead.",
+            "in": "query",
+            "name": "predictions",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The predictions' label map instead.",
+              "title": "Predictions",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "An image's label map, as an indexed PNG",
+        "tags": [
+          "annotations"
+        ]
+      },
+      "put": {
+        "description": "The label map becomes the image's annotations, one mask per class. 0\nand 255 (Pascal VOC's void) are unlabelled.",
+        "operationId": "put_mask_api_v1_projects__name__images__filename__mask_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keep the image's predictions and leave it unreviewed.",
+            "in": "query",
+            "name": "draft",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Keep the image's predictions and leave it unreviewed.",
+              "title": "Draft",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_put_mask_api_v1_projects__name__images__filename__mask_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace an image's label map",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
     "/api/v1/projects/{name}/images/{filename}/pointcloud": {
       "get": {
-        "description": "A packed binary cloud: a 32-byte header, then positions, then colours.\n\nBinary rather than JSON because 250 000 points is 3 MB packed and roughly\n25 MB as text, and the browser can hand the bytes straight to a\n``Float32Array``.",
+        "description": "A packed binary cloud: a 64-byte header, then positions, then colours.\n\nThe header holds the camera and the turn that stands the view on the floor\nseen in the photograph (the camera's own down when there is none); the\npoints stay in the camera frame the boxes are stored in.\n\nBinary rather than JSON because 250 000 points is 3 MB packed and roughly\n25 MB as text, and the browser can hand the bytes straight to a\n``Float32Array``.",
         "operationId": "point_cloud_api_v1_projects__name__images__filename__pointcloud_get",
         "parameters": [
           {
@@ -13342,7 +16268,7 @@
     },
     "/api/v1/projects/{name}/images/{filename}/segment": {
       "post": {
-        "description": "The object at the clicked points, as an outline and its bounds.\n\nThe first click on an image encodes it (tens of milliseconds on a GPU,\nabout a second on a CPU); later clicks on the same image reuse that.\nWith ``box3d`` the mask is also lifted into a metric 3D box, using the\nimage's depth map.\n\nSynchronous and ``def``: the work is GPU-bound, and Starlette runs a sync\nhandler in its threadpool rather than stalling the event loop.",
+        "description": "The object at the clicked points, as an outline and its bounds, and\nwith ``mask`` as its pixels too.\n\nThe first click on an image encodes it (tens of milliseconds on a GPU,\nabout a second on a CPU); later clicks on the same image reuse that.\nWith ``box3d`` the mask is also lifted into a metric 3D box, using the\nimage's depth map.\n\nSynchronous and ``def``: the work is GPU-bound, and Starlette runs a sync\nhandler in its threadpool rather than stalling the event loop.",
         "operationId": "segment_api_v1_projects__name__images__filename__segment_post",
         "parameters": [
           {
@@ -13555,7 +16481,7 @@
     },
     "/api/v1/projects/{name}/imports": {
       "post": {
-        "description": "Add an upload's images, videos and annotations to an existing project.\n\nDeclared ``def`` for the same reason as project creation.",
+        "description": "Add an upload's images, videos, 3D scenes and annotations to an existing project.\n\nDeclared ``def`` for the same reason as project creation.",
         "operationId": "import_upload_api_v1_projects__name__imports_post",
         "parameters": [
           {
@@ -13921,6 +16847,450 @@
         "summary": "Promote predictions to annotations",
         "tags": [
           "annotations"
+        ]
+      }
+    },
+    "/api/v1/projects/{name}/scenes/{filename}": {
+      "get": {
+        "description": "Ready, still converting (with the job's progress), or failed (with why).",
+        "operationId": "get_scene_api_v1_projects__name__scenes__filename__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A scene's state and contents",
+        "tags": [
+          "scenes"
+        ]
+      }
+    },
+    "/api/v1/projects/{name}/scenes/{filename}/click-box": {
+      "post": {
+        "description": "The floor or table under the click is set aside, the points joined to it\nare the object, and the box is fitted to them. ``def``: it is numpy and scipy.",
+        "operationId": "click_box_api_v1_projects__name__scenes__filename__click_box_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenePoint"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Box3DIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One click: the box round an object",
+        "tags": [
+          "scenes"
+        ]
+      }
+    },
+    "/api/v1/projects/{name}/scenes/{filename}/convert": {
+      "post": {
+        "description": "Retry a conversion that failed or never ran. Boxes stay: they are in the file's frame.",
+        "operationId": "convert_scene_api_v1_projects__name__scenes__filename__convert_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneConvert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Convert a scene again",
+        "tags": [
+          "scenes"
+        ]
+      }
+    },
+    "/api/v1/projects/{name}/scenes/{filename}/data": {
+      "get": {
+        "description": "The packed scene: a 112-byte header, the preview level, the rest, the triangles.\n\nLayout in ``visiofirm.services.scenes``. The length is known up front, so\nthe browser can show how much of it has arrived.",
+        "operationId": "scene_data_api_v1_projects__name__scenes__filename__data_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A converted scene, as the viewer streams it",
+        "tags": [
+          "scenes"
+        ]
+      }
+    },
+    "/api/v1/projects/{name}/scenes/{filename}/fit-box": {
+      "post": {
+        "description": "Shrink or grow a box to the points within it, keeping its orientation.",
+        "operationId": "fit_box_api_v1_projects__name__scenes__filename__fit_box_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Box3DIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Box3DIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fit a box to the points inside it",
+        "tags": [
+          "scenes"
+        ]
+      }
+    },
+    "/api/v1/projects/{name}/scenes/{filename}/up": {
+      "post": {
+        "description": "Take another file axis as up, read it off the scan again, or flip it.\n\nOnly the view changes: the points and every box keep their coordinates.",
+        "operationId": "set_up_api_v1_projects__name__scenes__filename__up_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneUpIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Level a scene's view on another up",
+        "tags": [
+          "scenes"
         ]
       }
     },
@@ -16124,6 +19494,44 @@
         "summary": "Auth.Two Factor Post"
       }
     },
+    "/auth/invite/{token}": {
+      "get": {
+        "description": "An invitation link: a signed-in account joins at once; anyone else signs up (or in) first.",
+        "operationId": "invitation_auth_invite__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Invitation"
+      }
+    },
     "/auth/login": {
       "get": {
         "operationId": "auth_login_auth_login_get",
@@ -16309,6 +19717,18 @@
     "/auth/register": {
       "get": {
         "operationId": "auth_register_auth_register_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "invite",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Invite",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -16319,6 +19739,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Auth.Register"
@@ -16413,7 +19843,7 @@
     },
     "/dashboard/": {
       "get": {
-        "description": "Project grid: the active projects, or with ``?archived=1`` the archived ones.",
+        "description": "Project grid: the active projects, or with ``?archived=1`` the archived ones, in the chosen workspace.",
         "operationId": "dashboard_dashboard__get",
         "parameters": [
           {
@@ -16426,6 +19856,24 @@
               "description": "Show the archived projects instead of the active ones.",
               "title": "Archived",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Switch to this workspace (an organisation's slug, or 'all') and remember it.",
+            "in": "query",
+            "name": "workspace",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Switch to this workspace (an organisation's slug, or 'all') and remember it.",
+              "title": "Workspace"
             }
           }
         ],
@@ -16452,6 +19900,25 @@
           }
         },
         "summary": "Dashboard"
+      }
+    },
+    "/projects/new": {
+      "get": {
+        "description": "The project types side by side, and the form that creates one.",
+        "operationId": "new_project_projects_new_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "New Project"
       }
     },
     "/projects/{filename}": {
@@ -16569,15 +20036,13 @@
     },
     "/settings/admin": {
       "get": {
-        "description": "Install-wide settings, for install administrators.",
+        "description": "Install settings moved into the admin console; old links land on its agents section.",
         "operationId": "admin_settings_settings_admin_get",
         "responses": {
           "200": {
             "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
+              "application/json": {
+                "schema": {}
               }
             },
             "description": "Successful Response"

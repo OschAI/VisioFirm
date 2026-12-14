@@ -151,7 +151,7 @@ def process_local_data_path(project, source_path, class_list=None):
     ``videos/``, and any COCO/YOLO/TXT annotation files alongside them are
     parsed and attached.
     """
-    from visiofirm.services.importing import import_annotations, measure
+    from visiofirm.services.importing import import_annotations, is_label_png, measure
 
     repo = project if hasattr(project, "add_images") and hasattr(project, "images_dir") else None
     if repo is None:
@@ -182,7 +182,14 @@ def process_local_data_path(project, source_path, class_list=None):
 
         repo.images_dir.mkdir(parents=True, exist_ok=True)
         copied = []
-        for image in (f for f in files if f.suffix.lower() in VALID_IMAGE_EXTENSIONS):
+        semantic = repo.setup_type.is_semantic
+        images = (
+            f
+            for f in files
+            if f.suffix.lower() in VALID_IMAGE_EXTENSIONS
+            and not (semantic and is_label_png(f.relative_to(source)))
+        )
+        for image in images:
             target = repo.images_dir / secure_filename(image.name)
             if not target.exists():
                 shutil.copy2(image, target)
@@ -297,7 +304,7 @@ class VFProjects:
             raise ValueError("classes must be a list")
         if setup_type not in VALID_SETUP_TYPES:
             raise ValueError(
-                f"Unsupported setup_type: {setup_type}. Supported: Bounding Box, Oriented Bounding Box, Segmentation, Classification, Video Detection, Video Segmentation."
+                f"Unsupported setup_type: {setup_type}. Supported: {', '.join(sorted(VALID_SETUP_TYPES))}."
             )
         if not os.path.exists(data):
             raise ValueError(f"Data path does not exist: {data}")

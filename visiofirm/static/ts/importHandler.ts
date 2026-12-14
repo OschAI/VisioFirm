@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { uploadFiles, type UploadProgress } from './chunkedUpload.js';
-import { plural, query } from './dom.js';
+import { formatBytes, plural, query } from './dom.js';
 import type { RejectedFile } from './types.js';
 
 /**
@@ -11,7 +11,7 @@ import type { RejectedFile } from './types.js';
  * dialog that owns the zone is told when the upload is ready to submit.
  */
 
-export type ImportMedia = 'images' | 'videos';
+export type ImportMedia = 'images' | 'videos' | 'scenes';
 
 const FORMATS: Record<ImportMedia, { accept: string[]; label: string }> = {
     images: {
@@ -21,6 +21,10 @@ const FORMATS: Record<ImportMedia, { accept: string[]; label: string }> = {
     videos: {
         accept: ['.mp4', '.mov', '.avi', '.mkv', '.zip', '.tar'],
         label: 'MP4, MOV, AVI, MKV · ZIP or TAR archives',
+    },
+    scenes: {
+        accept: ['.ply', '.pcd', '.las', '.laz', '.obj', '.glb', '.gltf', '.stl', '.zip', '.tar'],
+        label: 'PLY, PCD, LAS, LAZ, OBJ, GLB, glTF, STL · ZIP or TAR archives',
     },
 };
 
@@ -35,12 +39,6 @@ export interface Importer {
     showResult(added: number, noun: string, rejected: RejectedFile[]): void;
     /** Stop any transfer, discard the upload on the server and empty the zone. */
     reset(): void;
-}
-
-function formatBytes(bytes: number): string {
-    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-    if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
 function readEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {

@@ -24,6 +24,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from visiofirm.domain import SetupType
+
 DevicePreference = Literal["auto", "cpu", "cuda", "mps"]
 JobBackendName = Literal["inprocess", "redis"]
 
@@ -250,13 +252,10 @@ TMP_FOLDER = str(get_settings().tmp_dir)
 
 VALID_IMAGE_EXTENSIONS = {".webp", ".jpg", ".jpeg", ".JPG", ".JPEG", ".png", ".avif"}
 VALID_VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv"}
-VALID_SETUP_TYPES = {
-    "Bounding Box",
-    "Oriented Bounding Box",
-    "Segmentation",
-    "Classification",
-    "Video Detection",
-    "Video Segmentation",
-}
+# Point clouds and meshes, for 3D Scene projects.
+VALID_SCENE_EXTENSIONS = {".ply", ".pcd", ".las", ".laz", ".obj", ".glb", ".gltf", ".stl"}
+# What a project made from a local folder of images may be: every type but a 3D
+# scene's, whose files are not images.
+VALID_SETUP_TYPES = {t.value for t in SetupType if not t.is_scene}
 VALID_IMAGE_FORMATS = {"COCO", "YOLO", "PASCAL_VOC", "CSV", "MASK", "KITTI_3D", "NUSCENES"}
 VALID_VIDEO_FORMATS = {"COCO_VIDEO", "MOT", "COCO_SEG_VIDEO", "MASK_SEQUENCE", "MASK_VIDEO"}

@@ -182,6 +182,36 @@
 .view3d-stage { position: absolute; inset: 0; background: #11131a; z-index: 5; }
 .view3d-stage canvas { display: block; width: 100%; height: 100%; }
 .view3d-stage.hide, .view3d-panel.hide { display: none; }
+/* The selected box from three sides, along the bottom left of the 3D view. */
+.box-views { position: absolute; left: 12px; bottom: 12px; z-index: 1; display: flex; gap: 8px; pointer-events: none; }
+.box-view {
+    position: relative; width: 220px; height: 170px; pointer-events: auto; cursor: pointer;
+    border: 1px solid #3a4150; border-radius: 8px; touch-action: none;
+}
+.box-view[hidden] { display: none; }
+.view3d-stage canvas.box-view-handles { position: absolute; inset: 0; pointer-events: none; }
+.view3d-stage.is-adding > canvas { cursor: copy; }
+/* The 3D box tool's flyout opens to its left, over the view. */
+.box3d-flyout > .vf-popover__panel { top: 0; right: calc(100% + 8px); width: auto; padding: 6px; white-space: nowrap; }
+.box3d-flyout > button[aria-expanded="true"]::after { display: none; }
+.box-view span {
+    position: absolute; top: 4px; left: 6px; padding: 1px 6px; border-radius: 4px;
+    background: rgba(17, 19, 26, .75); font-size: 11px; color: #cbd5e1;
+    pointer-events: none; text-transform: uppercase; letter-spacing: .04em;
+}
+.scene-loader {
+    position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; background: rgba(17, 19, 26, .92); color: #e2e8f0;
+}
+.scene-loader[hidden] { display: none; }
+.scene-loader__text { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.scene-loader__bar { width: 260px; height: 4px; border-radius: 2px; background: #2a2f3a; overflow: hidden; }
+.scene-loader__bar span { display: block; height: 100%; width: 0; background: #3498db; transition: width .15s; }
+/* Once the preview is drawn, only a thin bar along the top says the rest is coming. */
+.scene-loader.is-detail { inset: 0 0 auto 0; background: none; gap: 4px; pointer-events: none; padding-top: 6px; }
+.scene-loader.is-detail .vf-loader { display: none; }
+.scene-loader.is-detail .scene-loader__text { font-size: 11px; }
+.view3d-inline { display: flex; gap: 6px; align-items: center; }
 
 .view3d-panel {
     /* Clear of the tool rail pinned to the right edge (56px plus a gap). The
@@ -304,6 +334,8 @@
 .box3d-rotate-group + .box3d-rotate-group { padding-left: 12px; border-left: 1px solid var(--vf-line, #e2e8f0); }
 .box3d-rotate-name { font-weight: 600; margin-right: 2px; }
 .box3d-rotate-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.vf-mirrored { transform: scaleX(-1); }
+.mask-bar { white-space: nowrap; }
 .box3d-rotate-bar .view3d-step { width: 28px; font-size: 14px; padding: 3px 0; line-height: 1; }
 .view3d-step {
     padding: 6px 4px; font: inherit; font-weight: 600; font-size: 11px;
@@ -351,8 +383,10 @@
                 <i class="fas fa-upload" aria-hidden="true"></i> Import</button>
             <button type="button" class="vf-btn vf-btn--sm" id="export-btn">
                 <i class="fas fa-file-export" aria-hidden="true"></i> Export</button>
+            {% if setup_type != '3D Scene' %}
             <button type="button" class="vf-btn vf-btn--sm" id="ai-preannotator-btn">
                 <i class="fas fa-robot" aria-hidden="true"></i> Pre-annotate</button>
+            {% endif %}
             <button type="button" class="vf-btn vf-btn--sm" id="ai-blind-trust" title="Accept every prediction above a confidence">
                 <i class="fa-solid fa-check-double" aria-hidden="true"></i> Accept predictions</button>
             <a class="vf-btn vf-btn--sm vf-btn--ghost" href="/projects/{{ project_name }}/settings" id="project-settings-link" title="Project settings" aria-label="Project settings">
@@ -450,15 +484,57 @@
             <div class="image-workspace">
                 <div class="image-container">
                     <canvas id="labeling-canvas"></canvas>
-                    {% if setup_type == '3D Bounding Box' %}
+                    {% if setup_type in ('3D Bounding Box', '3D Scene') %}
+                    {% set scene = setup_type == '3D Scene' %}
                     <!-- The 3D workspace sits over the canvas rather than
-                         beside it: the two show the same image, one lifted. -->
-                    <div id="view3d-stage" class="view3d-stage hide"></div>
+                         beside it: the two show the same image, one lifted.
+                         A 3D scene has only this. -->
+                    <div id="view3d-stage" class="view3d-stage{% if not scene %} hide{% endif %}">
+                        <!-- The selected box seen square-on, drawn by the viewer under these. -->
+                        <div class="box-views">
+                            <div class="box-view" id="box-view-top" hidden title="Click: look from above. Drag the box, a corner or an edge to resize it, or the round handle to turn it."><span>Top</span></div>
+                            <div class="box-view" id="box-view-side" hidden title="Click: look from the side. Drag the box, a corner or an edge to resize it, or the round handle to turn it."><span>Side</span></div>
+                            <div class="box-view" id="box-view-front" hidden title="Click: look from the front. Drag the box, a corner or an edge to resize it, or the round handle to turn it."><span>Front</span></div>
+                        </div>
+                        {% if scene %}
+                        <div id="scene-loader" class="scene-loader" hidden>
+                            <p class="scene-loader__text"></p>
+                            <div class="scene-loader__bar"><span></span></div>
+                        </div>
+                        {% endif %}
+                    </div>
                     <div id="view3d-panel" class="view3d-panel hide">
                         <div class="view3d-panel-head">
                             <strong>3D box</strong>
                             <span id="view3d-label" class="view3d-chip is-empty">none selected</span>
                         </div>
+                        {% if scene %}
+                        <div class="view3d-section view3d-depth">
+                            <p id="scene-info" class="view3d-camera"></p>
+                            <label for="scene-colour">Colour</label>
+                            <select id="scene-colour">
+                                <option value="rgb" id="scene-colour-rgb">As scanned</option>
+                                <option value="height">By height</option>
+                                <option value="intensity" id="scene-colour-intensity">By intensity</option>
+                            </select>
+                            <label for="scene-point-size">Point size</label>
+                            <input type="range" id="scene-point-size" min="1" max="8" step="0.5" value="2">
+                            <p id="view3d-hidden" class="view3d-hidden"></p>
+                            <p id="scene-note" class="view3d-hidden" role="status"></p>
+                            <label for="scene-up">View up</label>
+                            <div class="view3d-actions view3d-inline">
+                                <select id="scene-up">
+                                    <option value="auto">From the floor</option>
+                                    <option value="+z">File +Z</option>
+                                    <option value="+y">File +Y</option>
+                                    <option value="-y">File -Y (camera frame)</option>
+                                    <option value="flip">Flip</option>
+                                </select>
+                                <button type="button" id="scene-reorient" class="view3d-btn"
+                                        title="Stand the view on this up. The points and boxes keep the file's coordinates; the corner shows its X, Y and Z.">Level</button>
+                            </div>
+                        </div>
+                        {% else %}
                         <div class="view3d-section view3d-depth">
                             <label for="depth-model">Depth model</label>
                             <select id="depth-model"></select>
@@ -468,19 +544,20 @@
                                 <button type="button" id="depth-reestimate" class="view3d-btn">Re-estimate depth</button>
                             </div>
                         </div>
+                        {% endif %}
                         <div class="view3d-section">
-                            <span class="view3d-legend">Size &amp; position (metres)</span>
+                            <span class="view3d-legend">Size &amp; position (metres{% if scene %}, file coordinates{% endif %})</span>
                             <div class="view3d-fields">
                                 <label>Length <input type="number" id="box3d-length" step="0.05" min="0.05"></label>
                                 <label>Width <input type="number" id="box3d-width" step="0.05" min="0.05"></label>
                                 <label>Height <input type="number" id="box3d-height" step="0.05" min="0.05"></label>
                                 <label>Centre X <input type="number" id="box3d-cx" step="0.05"></label>
                                 <label>Centre Y <input type="number" id="box3d-cy" step="0.05"></label>
-                                <label>Depth Z <input type="number" id="box3d-cz" step="0.05" min="0.05"></label>
+                                <label>{% if scene %}Centre Z{% else %}Depth Z{% endif %} <input type="number" id="box3d-cz" step="0.05"{% if not scene %} min="0.05"{% endif %}></label>
                             </div>
                         </div>
                         <div class="view3d-section">
-                            <span class="view3d-legend">Rotation (degrees)</span>
+                            <span class="view3d-legend">Rotation (degrees{% if scene %}, on the floor{% endif %})</span>
                             <div class="view3d-rotate">
                                 <div class="view3d-rotate-row">
                                     <span class="view3d-rotate-axis" title="Yaw: about the vertical">Yaw</span>
@@ -508,12 +585,19 @@
                                 </div>
                             </div>
                             <div class="view3d-actions">
+                                {% if scene %}
+                                <button type="button" id="box3d-fit" class="view3d-btn"
+                                        title="Shrink or grow the box to the points inside it">Fit to points</button>
+                                {% endif %}
                                 <button type="button" id="box3d-delete" class="view3d-btn view3d-btn--danger">Delete box</button>
                             </div>
                         </div>
-                        <p class="view3d-hint">Click a box to select it, drag to move it.
-                            <kbd>Shift</kbd>+click the cloud to place a new one.
-                            <kbd>Ctrl</kbd>+drag orbits the scene; scroll zooms.</p>
+                        <p class="view3d-hint">{% if scene %}The 3D box tool's <b>Add a shape</b> carries a box to click down;
+                            with the one-click tool, click an object to box it. With the 3D box tool, click a box to select it.{% else %}With the 3D box tool, click the cloud to place a box;
+                            with the one-click tool, the same. With the select tool, click a box to select it.{% endif %}
+                            Drag orbits the view, right-drag pans it; scroll zooms.
+                            <kbd>Ctrl</kbd>+arrows nudge the box, with <kbd>Shift</kbd> up and down; <kbd>Z</kbd> <kbd>X</kbd> turn it.
+                            Click a top, side or front view to look that way; drag in it to fit the box.</p>
                     </div>
                     <!-- On the photograph the panel stays away (it swallowed clicks
                          meant for the box's handles); this strip is the rotation
@@ -540,6 +624,31 @@
                         </span>
                     </div>
                     {% endif %}
+                    {% if setup_type == 'Semantic Segmentation' %}
+                    {# The label map's settings, docked under the image like the 3D rotation strip. #}
+                    <div id="mask-bar" class="box3d-rotate-bar mask-bar" role="toolbar" aria-label="Label map settings">
+                        <label class="box3d-rotate-group" title="Brush size, in image pixels ([ and ])">
+                            <span class="box3d-rotate-name">Size</span>
+                            <input type="range" id="mask-size" min="1" max="200" value="12">
+                        </label>
+                        <label class="box3d-rotate-group" title="Paint, fill and one-click fill only where nothing is labelled yet">
+                            <input type="checkbox" id="mask-only-unlabelled">
+                            <span>Unlabelled only</span>
+                        </label>
+                        <label class="box3d-rotate-group" title="How strongly the label map covers the image">
+                            <span class="box3d-rotate-name">Opacity</span>
+                            <input type="range" id="mask-opacity" min="0.1" max="1" step="0.05" value="0.55">
+                        </label>
+                        <label class="box3d-rotate-group">
+                            <span class="box3d-rotate-name">Show</span>
+                            <select id="mask-render" aria-label="How the label map is drawn">
+                                <option value="outline_fill">Fill and outline</option>
+                                <option value="fill">Fill</option>
+                                <option value="outline">Outline</option>
+                            </select>
+                        </label>
+                    </div>
+                    {% endif %}
                     <div class="canvas-controls">
                         {% if setup_type != 'Classification' %}
                         {# Only the drawing tools that make what the project stores. #}
@@ -547,6 +656,22 @@
                         <button class="control-btn" id="box3d-mode" data-vf-tip="3D box" title="Draw 3D Box"><img src="/static/img/logos/box3d-mode.svg" alt="Draw 3D Box"></button>
                         {# One click: SAM outlines the object, and the box is fitted to the depth inside it. #}
                         <button class="control-btn" id="magic-mode" data-vf-tip="One-click 3D box (SAM)" title="One Click 3D Box"><img src="/static/img/logos/magic-mode.svg" alt="One Click 3D Box"></button>
+                        {% elif setup_type == '3D Scene' %}
+                        {# The box tool selects with a click; its flyout adds a box. #}
+                        <div class="vf-popover box3d-flyout" id="box3d-flyout">
+                            <button class="control-btn" id="box3d-mode" data-vf-tip="3D box" title="3D Box" aria-expanded="false"><img src="/static/img/logos/box3d-mode.svg" alt="3D Box"></button>
+                            <div class="vf-popover__panel box3d-flyout__panel" hidden>
+                                <button type="button" class="view3d-btn" id="box3d-add">Add a shape</button>
+                            </div>
+                        </div>
+                        {# One click: the object's points are found round the click and boxed. #}
+                        <button class="control-btn" id="magic-mode" data-vf-tip="One-click 3D box" title="One Click 3D Box"><img src="/static/img/logos/magic-mode.svg" alt="One Click 3D Box"></button>
+                        {% elif setup_type == 'Semantic Segmentation' %}
+                        <button class="control-btn" id="brush-mode" data-vf-tip="Brush (B)" title="Brush"><img src="/static/img/logos/brush-mode.svg" alt="Brush"></button>
+                        <button class="control-btn" id="eraser-mode" data-vf-tip="Eraser (E)" title="Eraser"><img src="/static/img/logos/eraser-mode.svg" alt="Eraser"></button>
+                        <button class="control-btn" id="fill-mode" data-vf-tip="Fill an area (F)" title="Fill"><img src="/static/img/logos/fill-mode.svg" alt="Fill"></button>
+                        <button class="control-btn" id="polygon-mode" data-vf-tip="Polygon fill (P)" title="Polygon Fill"><img src="/static/img/logos/polygon-mode.svg" alt="Polygon Fill"></button>
+                        <button class="control-btn" id="magic-mode" data-vf-tip="One-click fill (SAM)" title="One Click Fill"><img src="/static/img/logos/magic-mode.svg" alt="One Click Fill"></button>
                         {% elif setup_type == 'Segmentation' %}
                         <button class="control-btn" id="polygon-mode" data-vf-tip="Polygon (P)" title="Draw Polygon"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
                         <button class="control-btn" id="magic-mode" data-vf-tip="One-click (SAM)" title="One Click Annotation"><img src="/static/img/logos/magic-mode.svg" alt="One Click Annotation"></button>
@@ -554,10 +679,17 @@
                         {# On an Oriented Bounding Box project the rectangle is drawn rotatable. #}
                         <button class="control-btn" id="rect-mode" data-vf-tip="Rectangle (R)" title="Draw Rectangle"><img src="/static/img/logos/rect-mode.svg" alt="Draw Rectangle"></button>
                         {% endif %}
+                        {# A label map has no shapes to pick, move or copy. #}
+                        {% set shapes = setup_type != 'Semantic Segmentation' %}
+                        {% if shapes %}
                         <button class="control-btn" id="select-mode" data-vf-tip="Select" title="Select Labels"><img src="/static/img/logos/select-mode.svg" alt="Select Labels"></button>
+                        {% endif %}
                         <button class="control-btn vf-group-start" id="undo-btn" data-vf-tip="Undo" title="Undo Last Action"><img src="/static/img/logos/undo-btn.svg" alt="Undo Last Action"></button>
+                        <button class="control-btn" id="redo-btn" data-vf-tip="Redo" title="Redo"><img class="vf-mirrored" src="/static/img/logos/undo-btn.svg" alt="Redo"></button>
+                        {% if shapes %}
                         <button class="control-btn" id="delete-btn" data-vf-tip="Delete selected" title="Delete Selected Annotation"><img src="/static/img/logos/delete-btn.svg" alt="Delete Selected Annotation"></button>
                         <button class="control-btn" id="duplicate-btn" data-vf-tip="Duplicate" title="Duplicate Selected Annotation"><img src="/static/img/logos/duplicate-btn.svg" alt="Duplicate Selected Annotation"></button>
+                        {% endif %}
                         <button class="control-btn" id="grid-btn" data-vf-tip="Toggle grid" title="Toggle Grid"><img src="/static/img/logos/grid-btn.svg" alt="Toggle Grid"></button>
                         {% endif %}
                         <button class="control-btn vf-group-start" id="reset-view" data-vf-tip="Reset view" title="Reset View"><img src="/static/img/logos/reset-view.svg" alt="Reset View"></button>
@@ -643,21 +775,45 @@
                             <span>One XML file per image.</span>
                         </button>
                         {% endif %}
+                        {% if setup_type == "Semantic Segmentation" %}
+                        <button type="button" class="format-card" data-format="MASK">
+                            <video src="/static/img/semseg_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                            <strong>Label PNGs</strong>
+                            <span>One indexed PNG per image, Pascal VOC style, and a classes.json.</span>
+                        </button>
+                        <button type="button" class="format-card" data-format="COCO">
+                            <img src="/static/img/coco_logo.png" alt="">
+                            <strong>COCO</strong>
+                            <span>COCO-Stuff style: one RLE mask per class per image.</span>
+                        </button>
+                        {% endif %}
                         {% if setup_type == "Segmentation" %}
                         <button type="button" class="format-card" data-format="MASK">
-                            <video src="/static/img/mask_logo.mp4" aria-hidden="true" autoplay loop muted playsinline></video>
+                            <video src="/static/img/mask_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
                             <strong>Mask PNG</strong>
                             <span>One mask image per image, for semantic segmentation.</span>
                         </button>
                         {% endif %}
-                        {% if setup_type != "Classification" %}
+                        {% if setup_type in ("3D Bounding Box", "3D Scene") %}
+                        <button type="button" class="format-card" data-format="KITTI_3D">
+                            <video src="/static/img/box3d_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                            <strong>KITTI 3D</strong>
+                            <span>One label file per {% if setup_type == "3D Scene" %}scene{% else %}image{% endif %}: class, size, centre and yaw.</span>
+                        </button>
+                        <button type="button" class="format-card" data-format="NUSCENES">
+                            <video src="/static/img/box3d_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                            <strong>nuScenes</strong>
+                            <span>Sample annotations as JSON, with the full yaw, pitch and roll.</span>
+                        </button>
+                        {% endif %}
+                        {% if setup_type not in ("Classification", "3D Bounding Box", "3D Scene", "Semantic Segmentation") %}
                         <button type="button" class="format-card" data-format="YOLO">
                             <img src="/static/img/yolo_logo.png" alt="">
                             <strong>YOLO</strong>
                             <span>TXT labels and a data.yaml, ready to train.</span>
                         </button>
                         {% endif %}
-                        {% if setup_type != "Segmentation" %}
+                        {% if setup_type not in ("Segmentation", "3D Scene", "Semantic Segmentation") %}
                         <button type="button" class="format-card" data-format="CSV">
                             <img src="/static/img/csv_logo.png" alt="">
                             <strong>CSV</strong>
@@ -749,7 +905,7 @@
                         <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="pretrained" data-mode="custom-model">
                             <i class="fas fa-layer-group"></i>
                             <strong id="pa-pretrained-title">Pretrained (COCO)</strong>
-                            <span>Fast fixed-class detectors. Only detections whose name matches one of your classes are kept.</span>
+                            <span>{% if setup_type == 'Semantic Segmentation' %}Models that label every pixel with a fixed set of classes. Only classes named like yours are kept.{% else %}Fast fixed-class detectors. Only detections whose name matches one of your classes are kept.{% endif %}</span>
                             <em id="pa-pretrained-families"></em>
                         </button>
                         <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="custom" data-mode="custom-model">

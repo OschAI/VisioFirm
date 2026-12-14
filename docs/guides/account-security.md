@@ -136,6 +136,10 @@ each script or agent should have its own.
 `visiofirm logout` revokes it. **Settings > Assistant & MCP** makes one per
 agent it configures.
 
+An **admin token**, for scripts that read the admin console, is made by an
+administrator in the console under *Access & sign-up*; see
+[the admin console](settings.md#the-admin-console).
+
 ## The API key
 
 Each account can have one API key with all of its rights and no expiry. It

@@ -15,18 +15,30 @@ python tools/tutorial/seed.py http://127.0.0.1:8951 "$KEY" cocosample /tmp/targe
 
 # 3. Record. One .webm per chapter; omit the names to record all of them.
 VF_BASE=http://127.0.0.1:8951 VF_TARGETS=/tmp/targets.json \
-    node tools/tutorial/record.mjs /tmp/vf-raw create annotate assist segment threeD video \
-    display project security
+    node tools/tutorial/record.mjs /tmp/vf-raw create annotate assist segment semantic threeD scenes \
+    video display project security
 
 # 4. Compress and write posters into docs/videos/
 tools/tutorial/encode.sh /tmp/vf-raw docs/videos
 ```
+
+Headless Chrome draws WebGL in software, so the 3D chapters spend long
+stretches waiting for a frame. `encode.sh <raw> <out> --trim-idle` cuts every
+still stretch down to half a second (`trim_idle.py`), leaving each caption on
+screen long enough to read, and shifts the captions to match. `scenes` was
+encoded that way.
 
 The chapters share one instance and **run in order**: `create` makes the
 project that `annotate` and `assist` work in, and `display` needs the
 predictions `assist` left. Re-recording one on its own works only if the
 earlier ones have already run. `project` archives, transfers and deletes the
 seeded "Pilot Run" project, so it records once per seeded instance.
+`scenes` creates its own 3D Scene project from `scenes/showroom.ply`, a synthetic
+scan `seed.py` writes beside the manifest, and needs the `scenes` extra; it
+records once per instance, or after deleting the "Showroom" project.
+`semantic` creates its own Semantic Segmentation project, "Street Labels", from
+four of the street images, and pre-annotates it with UperNet; it records once per
+instance, or after deleting that project.
 `security` runs on `localhost` rather than `127.0.0.1` (passkeys refuse an IP
 address), with Chrome's virtual authenticator, and turns two-step sign-in off
 again at the end so the later chapters can still sign in.

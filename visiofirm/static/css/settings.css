@@ -106,3 +106,13 @@
     .vf-settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
     .vf-pref-preview { flex-direction: column; align-items: flex-start; }
 }
+.ws-head .vf-emblem { width: 32px; height: 32px; }
+.ws-logo { margin-left: auto; display: flex; gap: 6px; }
+.ws-subhead { margin: 16px 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--vf-ink-3); }
+.ws-invite-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; scroll-margin-top: 80px; }
+.ws-invite-link input[type="email"] { flex: 1 1 240px; }
+.ws-invite-link .ws-role, .ws-expiry { width: auto; }
+.ws-invite-result { flex-basis: 100%; }
+.ws-invite-result p { margin: 6px 0; font-size: 13px; }
+.ws-link-row { display: flex; gap: 8px; }
+.ws-link-field { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

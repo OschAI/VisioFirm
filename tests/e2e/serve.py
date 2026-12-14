@@ -178,13 +178,36 @@ except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the image sessi
     print(f"video project skipped: {exc}", flush=True)
 
 
+# The yard's camera: 1.6 m up, tipped down by this much, a 60 degree lens.
+YARD_PITCH_DEGREES = 15.0
+
+
 def yard(seed: int) -> bytes:
-    """A scene with depth to it, so a monocular model has something to find."""
+    """A tiled floor in perspective up to a wall, so a monocular model has depth and a floor to find."""
     from PIL import ImageDraw as Draw
 
-    img = Image.new("RGB", (640, 480), (205, 208, 215))
+    width, height = 640, 480
+    focal = width / 2 / np.tan(np.radians(30))
+    pitch = np.radians(YARD_PITCH_DEGREES)
+    columns, rows = np.meshgrid(np.arange(width), np.arange(height))
+    rays = np.stack(
+        [(columns - width / 2) / focal, (rows - height / 2) / focal, np.ones((height, width))], -1
+    )
+    up = np.array([0.0, -np.cos(pitch), -np.sin(pitch)])
+    ahead = np.array([0.0, -np.sin(pitch), np.cos(pitch)])
+    with np.errstate(divide="ignore"):
+        floor = -1.6 / (rays @ up)
+        wall = 9.0 / (rays @ ahead)
+    on_floor = (floor > 0) & (floor < wall)
+    hit = rays * floor[..., None]
+    across, along = hit[..., 0], hit @ ahead
+    tile = (np.floor(across / 0.6) + np.floor(along / 0.6)) % 2
+    shade = np.clip(1.1 - floor / 20, 0.4, 1.0)[..., None]
+    floor_rgb = np.where(tile[..., None] > 0, (200, 196, 186), (95, 92, 88)) * shade
+    wall_rgb = np.array((176, 184, 196)) * (0.8 + 0.2 * rows[..., None] / height)
+    pixels = np.where(on_floor[..., None], floor_rgb, wall_rgb).astype(np.uint8)
+    img = Image.fromarray(pixels)
     d = Draw.Draw(img)
-    d.rectangle((0, 300, 640, 480), fill=(120, 124, 132))
     d.rectangle((120, 200, 300, 330), fill=(180, 60, 50))
     d.rectangle((400, 240, 520, 320), fill=(50, 90, 180))
     b = io.BytesIO()
@@ -224,6 +247,65 @@ three_d = (
     .get("name", "failed")
 )
 
+# The semantic session's label maps: the same shapes, a class for every pixel.
+up = c.post("/uploads").json()["upload_id"]
+c.post(
+    f"/uploads/{up}/batch",
+    files=[("files", (f"street{i}.png", photo(10 + i))) for i in range(2)],
+)
+semantic_project = (
+    c.post(
+        "/projects",
+        json={
+            "name": "Streets",
+            "description": "semantic session",
+            "setup_type": "Semantic Segmentation",
+            "classes": ["disc", "block", "ground"],
+            "upload_id": up,
+        },
+    )
+    .json()
+    .get("name", "failed")
+)
+
+# Two synthetic rooms for the 3D scene session, when the scenes extra is installed.
+scenes_project = "none"
+try:
+    from tests.scene_fixtures import camera_scan, ply_bytes, room
+
+    up = c.post("/uploads").json()["upload_id"]
+    for i in range(2):
+        # The second as a depth camera tilted down at it saves it: no axis of the file is up.
+        points, colours = room(seed=i)
+        data = ply_bytes(camera_scan(points) if i else points, colours)
+        c.put(
+            f"/uploads/{up}/chunks",
+            files={"chunk": (f"room{i}.ply", data)},
+            data={"file_id": f"r{i}", "chunk_index": 0},
+        )
+        c.post(
+            f"/uploads/{up}/files",
+            data={
+                "file_id": f"r{i}",
+                "filename": f"room{i}.ply",
+                "total_chunks": 1,
+                "checksum": hashlib.md5(data).hexdigest(),
+            },
+        )
+    made = c.post(
+        "/projects",
+        json={
+            "name": "Room3D",
+            "description": "3D scene session",
+            "setup_type": "3D Scene",
+            "classes": ["crate", "drum"],
+            "upload_id": up,
+        },
+    )
+    scenes_project = made.json().get("name", made.text)
+except Exception as exc:  # noqa: BLE001 - the scenes extra may be absent; the other sessions still run
+    print(f"scene project skipped: {exc}", flush=True)
+
 # The scale session: E2E_LARGE=200000 grows a copy of the demo project to that many images.
 large = int(os.environ.get("E2E_LARGE", "0"))
 if large:
@@ -247,7 +329,8 @@ if large:
 
 print(
     f"READY project={r.json()['name']} images={r.json()['image_count']} "
-    f"video={video_project} three_d={three_d} port={PORT} fake_llm={fake_llm.base_url}",
+    f"video={video_project} three_d={three_d} scenes={scenes_project} semantic={semantic_project} "
+    f"port={PORT} fake_llm={fake_llm.base_url}",
     flush=True,
 )
 try:

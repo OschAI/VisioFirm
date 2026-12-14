@@ -49,6 +49,8 @@ const FOLDER = 'Street_Scenes';
 const SURVEY = 'City_Survey';
 // The project-settings chapter's throwaway project, in the "Field Team" organisation.
 const PILOT = 'Pilot_Run';
+// The semantic chapter's street photographs: the first, two buses and a car, is the one worked on.
+const SEMANTIC_IMAGES = ['000000463730.jpg', '000000017627.jpg', '000000462565.jpg', '000000296649.jpg'];
 
 /** One recording: fresh context, fresh file, renamed on the way out. */
 async function record(browser, name, body) {
@@ -204,16 +206,29 @@ async function showAllPredictions(page) {
 // ---------------------------------------------------------------- chapters
 
 const CHAPTERS = {
-    /** Making a project: the four steps of the wizard, with real images. */
+    /** Making a project: the type, the form and real images, on the new-project page. */
     async create(page) {
         await signIn(page);
         await chapter(page, 'Chapter 1', 'Creating a project',
                       'Name it, say what you are labelling, point it at your images');
 
         await say(page, 'Every dataset starts here.', 1400);
-        await clickZoomed(page, '#new-project-btn', { scale: 1.4, settle: 1100 });
+        await Promise.all([page.waitForURL(/\/projects\/new$/),
+                           click(page, '#new-project-btn', { settle: 200 })]);
+        // A new page: put the cursor and caption back.
+        await dressStage(page, { title: 'VisioFirm' });
 
-        await say(page, 'First, what the project is called.', 1200);
+        await say(page, 'On the left, every kind of project, grouped and searchable.', 2200);
+        await spotlight(page, '.np-list');
+        await wait(page, 1200);
+        await spotlight(page, null);
+        await clickZoomed(page, '.np-row[data-type="Bounding Box"]', { scale: 1.3, settle: 900 });
+        await say(page, 'The preview shows what the type draws, and the formats it exports. It is fixed for good.', 2600);
+        await spotlight(page, '#task-hero');
+        await wait(page, 1400);
+        await spotlight(page, null);
+
+        await say(page, 'Below it, <b>Set up your project</b>: first, its name.', 1400);
         await page.fill('#project-name', '');
         await type(page, '#project-name', PROJECT);
         await type(page, '#description', 'Street photography, labelled for detection.');
@@ -226,11 +241,6 @@ const CHAPTERS = {
         const bus = page.locator('#class-picker .class-suggestion', { hasText: /^bus$/ }).first();
         if (await bus.count()) await clickZoomed(page, bus, { scale: 1.5, settle: 700 });
         await say(page, null);
-        await click(page, '#project-form [data-next]', { settle: 800 });
-
-        await say(page, 'The annotation type fixes what you can draw — and what you can export.', 2400);
-        await clickZoomed(page, '.setup-btn[data-type="Bounding Box"]', { scale: 1.3, settle: 900 });
-        await click(page, '#project-form [data-next]', { settle: 800 });
 
         await say(page, 'Now the data: images, a folder, or a zip or tar archive, labels included.', 2400);
         await spotlight(page, '#create-zone .drop-zone');
@@ -244,15 +254,9 @@ const CHAPTERS = {
         await page.locator('#create-zone [data-label]', { hasText: /ready to import/ })
                   .waitFor({ timeout: 180000 }).catch(() => {});
         await wait(page, 1000);
-        await say(page, `<b>${files.length} images</b> uploaded.`, 1600);
-        await click(page, '#project-form [data-next]', { settle: 1000 });
-
-        await say(page, 'A last look, and the project is made.', 1800);
-        await spotlight(page, '#review');
-        await wait(page, 1200);
-        await spotlight(page, null);
+        await say(page, `<b>${files.length} images</b> uploaded, and the project is made.`, 1800);
         await Promise.all([page.waitForNavigation({ timeout: 120000 }),
-                           click(page, '#project-form [data-create]', { settle: 200 })]);
+                           click(page, '#create-btn', { settle: 200 })]);
         await page.waitForLoadState('networkidle');
         await page.locator(`.project-card[data-project="${FOLDER}"]`).waitFor({ timeout: 60000 });
         // Creating the project reloads the dashboard, which throws away the
@@ -469,6 +473,112 @@ const CHAPTERS = {
         await wait(page, 800);
     },
 
+    /** A class for every pixel: a scene model's label map, corrected with SAM, the brush and the fill. */
+    async semantic(page) {
+        await signIn(page);
+        await chapter(page, 'Chapter 4b', 'Semantic segmentation',
+                      'A class for every pixel, proposed by a model and painted by you');
+
+        await say(page, 'A <b>Semantic segmentation</b> project labels every pixel: road, sky, building, car.', 2600);
+        await Promise.all([page.waitForURL(/\/projects\/new$/),
+                           click(page, '#new-project-btn', { settle: 200 })]);
+        await dressStage(page, { title: 'VisioFirm' });
+        await clickZoomed(page, '.np-row[data-type="Semantic Segmentation"]', { scale: 1.3, settle: 900 });
+        await spotlight(page, '#task-hero');
+        await wait(page, 1200);
+        await spotlight(page, null);
+        await page.fill('#project-name', '');
+        await type(page, '#project-name', 'Street Labels');
+        await type(page, '#class-names', 'road, sky, building, tree, car, bus, person');
+        const files = SEMANTIC_IMAGES.map((f) => join(manifest.street_dir, f));
+        await page.setInputFiles('#create-zone input[data-files]', files);
+        await page.locator('#create-zone [data-label]', { hasText: /ready to import/ })
+                  .waitFor({ timeout: 180000 }).catch(() => {});
+        await Promise.all([page.waitForNavigation({ timeout: 120000 }),
+                           click(page, '#create-btn', { settle: 200 })]);
+        await page.waitForLoadState('networkidle');
+
+        await openProject(page, 'Street_Labels');
+        await say(page, 'A scene model goes first: it gives every pixel one of 150 classes.', 2400);
+        await clickZoomed(page, '#ai-preannotator-btn', { scale: 1.4, settle: 1200 });
+        await click(page, '#ai-preannotator-modal .pa-source[data-source="pretrained"]', { settle: 1200 });
+        await page.selectOption('#custom-model-select', 'upernet-convnext-tiny');
+        await spotlight(page, '#custom-model-select');
+        await say(page, 'Only the classes named like yours are kept.', 2200);
+        await spotlight(page, null);
+        await click(page, '#pa-device [data-device="cuda"]', { settle: 700 });
+        await click(page, '#ai-preannotator-form button[type="submit"]', { settle: 1500 });
+        const deadline = Date.now() + 300000;
+        while (Date.now() < deadline) {
+            const images = await page.request
+                .get(`${BASE}/api/v1/projects/Street_Labels/images?status=pre_annotated`)
+                .then((r) => r.json()).catch(() => null);
+            if (Array.isArray(images) && images.length >= SEMANTIC_IMAGES.length) break;
+            await wait(page, 2500);
+        }
+        await page.keyboard.press('Escape');
+        await openProject(page, 'Street_Labels');
+
+        const image = SEMANTIC_IMAGES[0];
+        await openImage(page, image);
+        await say(page, 'Its label map arrives as a proposal, drawn fainter, until you accept it.', 2600);
+        await clickZoomed(page, '#approve-btn', { scale: 1.4, settle: 1500 });
+        await say(page, 'Accepted. Now correct it.', 1600);
+
+        const buses = targetsFor(image).filter((t) => t.label === 'bus');
+        await say(page, 'The <b>one-click</b> tool fills what SAM finds with the class you pick.', 2400);
+        await clickZoomed(page, '#magic-mode', { scale: 1.4, settle: 1500 });
+        await wait(page, 3000);
+        for (const target of buses) {
+            await chooseClass(page, target.label);
+            const point = await imagePoint(page, target.x + target.width / 2, target.y + target.height / 2);
+            await moveTo(page, point.x, point.y);
+            await page.mouse.click(point.x, point.y);
+            await wait(page, 1800);
+        }
+
+        // The model left the bus's shadow on the road unlabelled: it shows through, dark.
+        await say(page, 'What the model left out shows through. The <b>fill</b> bucket takes a gap in one click.', 2600);
+        await click(page, '#fill-mode', { settle: 500 });
+        await chooseClass(page, 'road');
+        const shadow = await imagePoint(page, 433, 256);
+        await zoomTo(page, shadow.x, shadow.y, 1.6);
+        await zoomOut(page);
+        await moveTo(page, shadow.x, shadow.y);
+        await page.mouse.click(shadow.x, shadow.y);
+        await wait(page, 1500);
+
+        await say(page, 'The <b>brush</b>, with <b>Unlabelled only</b>: it paints round what is labelled.', 2600);
+        await click(page, '#brush-mode', { settle: 500 });
+        await click(page, '#mask-only-unlabelled', { settle: 500 });
+        for (let i = 0; i < 6; i++) await page.keyboard.press(']');
+        await drag(page, await imagePoint(page, 370, 282), await imagePoint(page, 636, 282), { steps: 40 });
+        await wait(page, 1200);
+
+        await say(page, 'Every stroke is one undo step, saved when you let go. <b>Ctrl+Z</b>, <b>Ctrl+Y</b>.', 2000);
+        await page.keyboard.press('Control+z');
+        await wait(page, 1300);
+        await page.keyboard.press('Control+y');
+        await wait(page, 1300);
+        await say(page, 'Fade the map, or show it as outlines, to check its edges.', 2000);
+        await slide(page, '#mask-opacity', 0.25);
+        await page.selectOption('#mask-render', 'outline');
+        await wait(page, 1600);
+        await page.selectOption('#mask-render', 'outline_fill');
+        await slide(page, '#mask-opacity', 0.6);
+        await clickZoomed(page, '#save-btn', { scale: 1.5, settle: 1500 });
+
+        await say(page, 'It exports as label PNGs, Pascal VOC style, or COCO masks.', 2400);
+        await click(page, '#viewport-btn-annotation', { settle: 1200 });
+        await clickZoomed(page, '#export-btn', { scale: 1.4, settle: 1200 });
+        await spotlight(page, '#export-modal .format-options');
+        await wait(page, 1800);
+        await spotlight(page, null);
+        await page.keyboard.press('Escape');
+        await say(page, null);
+        await wait(page, 800);
+    },
+
     /** Depth from one photograph, and boxes that stand in it. */
     async threeD(page) {
         await signIn(page);
@@ -544,22 +654,21 @@ const CHAPTERS = {
         await click(page, '.view-switch-btn[data-view="3d"]', { settle: 1200 });
         await wait(page, 2600);
 
-        const stage = await page.locator('#view3d-stage canvas').boundingBox().catch(() => null);
+        const stage = await page.locator('#view3d-stage > canvas').boundingBox().catch(() => null);
         if (stage) {
-            await say(page, 'Drag to orbit — the parallax is the depth.', 2400);
+            await say(page, 'Stood on the floor it shows. Drag to orbit — the parallax is the depth.', 2400);
             await drag(page,
                 { x: stage.x + stage.width * 0.52, y: stage.y + stage.height * 0.5 },
                 { x: stage.x + stage.width * 0.34, y: stage.y + stage.height * 0.46 },
                 { steps: 34 });
             await wait(page, 1200);
 
-            await say(page, '<b>Shift</b>+click the cloud to stand a box in it.', 2600);
+            await say(page, 'With the <b>3D box</b> tool, a click on the cloud stands a box in it.', 2600);
             await classForNext(page, 'car');
+            await click(page, '#box3d-mode', { settle: 600 });
             const spot = { x: stage.x + stage.width * 0.46, y: stage.y + stage.height * 0.56 };
             await moveTo(page, spot.x, spot.y);
-            await page.keyboard.down('Shift');
             await page.mouse.click(spot.x, spot.y);
-            await page.keyboard.up('Shift');
             await wait(page, 1500);
         }
 
@@ -575,6 +684,156 @@ const CHAPTERS = {
         await clickZoomed(page, '#save-btn', { scale: 1.5, settle: 1500 });
         await say(page, null);
         await wait(page, 800);
+    },
+
+    /** 3D scenes: a point cloud imported as it is, levelled for the eye, boxed by hand and fitted in the box views. */
+    async scenes(page) {
+        await signIn(page);
+        await chapter(page, 'Chapter 5b', '3D scenes',
+                      'Point clouds and meshes, boxed in their own coordinates');
+
+        await say(page, 'A <b>3D Scene</b> project takes scans as they are: PLY, PCD, LAS, OBJ, glTF, STL.', 2600);
+        await Promise.all([page.waitForURL(/\/projects\/new$/),
+                           click(page, '#new-project-btn', { settle: 200 })]);
+        await dressStage(page, { title: 'VisioFirm' });
+        await say(page, 'In the list on the left: <b>Point clouds &amp; meshes</b>.', 1200);
+        await clickZoomed(page, '.np-row[data-type="3D Scene"]', { scale: 1.3, settle: 900 });
+        await say(page, 'The preview says what it reads and exports. Then <b>Set up your project</b>.', 2200);
+        await spotlight(page, '#task-hero');
+        await wait(page, 1000);
+        await spotlight(page, null);
+        await page.fill('#project-name', '');
+        await type(page, '#project-name', 'Showroom');
+        await type(page, '#class-names', 'crate, barrel, table');
+        await say(page, 'A scan from a depth camera: six hundred thousand coloured points.', 2200);
+        await page.setInputFiles('#create-zone input[data-files]', [manifest.scene_file]);
+        await page.locator('#create-zone [data-label]', { hasText: /ready to import/ })
+                  .waitFor({ timeout: 180000 }).catch(() => {});
+        await Promise.all([page.waitForNavigation({ timeout: 120000 }),
+                           click(page, '#create-btn', { settle: 200 })]);
+        await page.waitForLoadState('networkidle');
+
+        await page.goto(`${BASE}/annotation/Showroom`, { waitUntil: 'networkidle' });
+        await dressStage(page, { title: 'VisioFirm' });
+        await say(page, 'Converted once on the server; the preview streams in first, then the rest.', 1200);
+        await page.locator('#image-grid .vb-cell').first().click();
+        await page.waitForFunction(() => document.getElementById('view3d-stage')?.dataset.scene, null,
+                                   { timeout: 180000 }).catch(() => {});
+        await wait(page, 1600);
+        await say(page, 'Tipped in its file, it is seen <b>level</b>: the view stands on its floor.', 2600);
+        await spotlight(page, '#scene-info');
+        await wait(page, 1300);
+        await spotlight(page, null);
+        await say(page, 'The file\'s own X, Y and Z stay as they are, shown in the corner.', 2400);
+        const stage = await page.locator('#view3d-stage > canvas').boundingBox();
+        await zoomTo(page, stage.x + 50, stage.y + 50, 1.8);
+        await wait(page, 1400);
+        await zoomOut(page);
+
+        await say(page, 'The mouse is the camera\'s: drag to orbit, right-drag to pan, scroll to zoom.', 2400);
+        await drag(page,
+            { x: stage.x + stage.width * 0.45, y: stage.y + stage.height * 0.6 },
+            { x: stage.x + stage.width * 0.3, y: stage.y + stage.height * 0.55 }, { steps: 30 });
+        await wait(page, 900);
+        await page.keyboard.press('Space');
+        await wait(page, 1200);
+
+        // Nearer: three presses of the zoom button, each a tenth closer.
+        for (let i = 0; i < 3; i++) await click(page, '#zoom-in-btn', { settle: 250 });
+        await wait(page, 900);
+
+        // Where a point of the scan is on screen: the camera the viewer frames
+        // the scene with, brought nearer by the three presses.
+        const onScreen = (point) => page.evaluate(async ([at, rect]) => {
+            const three = await import('/static/js/jslib/three/three.module.js');
+            const name = document.getElementById('view3d-stage').dataset.scene;
+            const info = await (await fetch(`/api/v1/projects/Showroom/scenes/${name}`)).json();
+            const [low, high, r] = [info.bounds_min, info.bounds_max, info.rotation];
+            const up = new three.Vector3(-r[3], -r[4], -r[5]);
+            const forward = new three.Vector3(r[6], r[7], r[8]);
+            const centre = new three.Vector3((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2);
+            const size = Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+            const camera = new three.PerspectiveCamera(60, rect.width / rect.height, size / 2000, size * 20);
+            camera.up.copy(up);
+            camera.position.copy(centre).addScaledVector(up, size * 0.45).addScaledVector(forward, -size * 0.75)
+                .sub(centre).multiplyScalar(1 / 1.1 ** 3).add(centre);
+            camera.lookAt(centre);
+            camera.updateMatrixWorld();
+            const s = new three.Vector3(...at).project(camera);
+            return { x: rect.x + (s.x + 1) / 2 * rect.width, y: rect.y + (1 - s.y) / 2 * rect.height };
+        }, [point, stage]);
+        const boxCentre = (index) => page.evaluate(async (i) => {
+            const box = (await import('/static/js/globals.js')).annotations[i].box3d;
+            return [box.cx, box.cy, box.cz];
+        }, index);
+        const [crateA, crateB] = manifest.scene_objects.crate;
+
+        await chooseClass(page, 'crate');
+        await say(page, 'The <b>3D box</b> tool opens a flyout: <b>Add a shape</b>.', 2200);
+        await clickZoomed(page, '#box3d-mode', { scale: 1.5, settle: 900 });
+        await click(page, '#box3d-add', { settle: 600 });
+        await say(page, 'The box rides on whatever is under the pointer; a click puts it down.', 1200);
+        const first = await onScreen(crateA);
+        await moveTo(page, first.x - 160, first.y + 60);
+        await moveTo(page, first.x - 60, first.y + 20);
+        await moveTo(page, first.x, first.y);
+        await wait(page, 900);
+        await page.mouse.click(first.x, first.y);
+        await wait(page, 1200);
+        await say(page, 'Again, on the second crate: as many boxes as there are objects.', 1200);
+        await click(page, '#box3d-mode', { settle: 600 });
+        await click(page, '#box3d-add', { settle: 600 });
+        const second = await onScreen(crateB);
+        await moveTo(page, second.x, second.y);
+        await wait(page, 900);
+        await page.mouse.click(second.x, second.y);
+        await wait(page, 1400);
+
+        await say(page, 'A click on a box selects it.', 1800);
+        const firstBox = await onScreen(await boxCentre(0));
+        await moveTo(page, firstBox.x, firstBox.y);
+        await page.mouse.click(firstBox.x, firstBox.y);
+        await wait(page, 1400);
+
+        await say(page, 'Top, side and front show it square-on, with an oriented box\'s handles.', 2600);
+        await spotlight(page, '.box-views');
+        await wait(page, 1200);
+        await spotlight(page, null);
+        const field = async (id) => Number(await page.inputValue(id));
+        const [length, height] = [await field('#box3d-length'), await field('#box3d-height')];
+        const side = await page.locator('#box-view-side').boundingBox();
+        const sideScale = Math.max(length / side.width, height / side.height) * 1.6;
+        const bottom = { x: side.x + side.width / 2, y: side.y + side.height / 2 + height / 2 / sideScale };
+        await zoomTo(page, side.x + side.width / 2, side.y + side.height / 2, 1.6);
+        await wait(page, 700);
+        await zoomOut(page);
+        await say(page, 'It sat on the crate\'s lid. Drag the bottom <b>red</b> handle down to the floor.', 1200);
+        await drag(page, bottom, { x: bottom.x, y: bottom.y + 0.55 / sideScale }, { steps: 28 });
+        await wait(page, 900);
+        await say(page, '<b>Fit to points</b> then tightens it onto what it holds.', 1600);
+        await clickZoomed(page, '#box3d-fit', { scale: 1.4, settle: 1400 });
+
+        const top = await page.locator('#box-view-top').boundingBox();
+        const [topLength, topWidth] = [await field('#box3d-length'), await field('#box3d-width')];
+        const topScale = Math.max(topWidth / top.width, topLength / top.height) * 1.6;
+        const rotate = { x: top.x + top.width / 2, y: top.y + top.height / 2 - topLength / 2 / topScale - 20 };
+        await say(page, 'From the top, the <b>blue</b> button turns it about the vertical.', 1000);
+        await drag(page, rotate, { x: rotate.x + 36, y: rotate.y + 10 }, { steps: 24 });
+        await wait(page, 900);
+        await say(page, 'The panel and the main view follow every drag; each is one undo step.', 2200);
+        await spotlight(page, '#view3d-panel');
+        await wait(page, 1200);
+        await spotlight(page, null);
+
+        await say(page, 'Export as KITTI 3D or nuScenes, with each box also in the file\'s own coordinates.', 1200);
+        // The export button is on the scene browser's toolbar.
+        await click(page, '#viewport-btn-annotation', { settle: 1200 });
+        await click(page, '#export-btn', { settle: 900 });
+        await clickZoomed(page, '.format-card[data-format="KITTI_3D"]', { scale: 1.4, settle: 800 });
+        await click(page, '#next-export-button', { settle: 900 });
+        await click(page, '#confirm-export', { settle: 2400 });
+        await say(page, null);
+        await wait(page, 900);
     },
 
     /** Video: the player, keyframes on the timeline, and the three ways to fill the frames between. */
@@ -1339,7 +1598,7 @@ const CHAPTERS = {
             null, { timeout: 240000 },
         ).catch(() => {});
         await click(page, '.view-switch-btn[data-view="3d"]', { settle: 1500 });
-        const stage = await page.locator('#view3d-stage canvas').boundingBox().catch(() => null);
+        const stage = await page.locator('#view3d-stage > canvas').boundingBox().catch(() => null);
         if (stage) {
             await drag(page,
                 { x: stage.x + stage.width * 0.52, y: stage.y + stage.height * 0.5 },

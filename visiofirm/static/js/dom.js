@@ -45,7 +45,7 @@ export function isTypingTarget(target) {
 /**
  * A button that opens a panel below it. The panel closes on a click outside
  * it or on Escape; a drag that starts inside and ends outside (a slider) does
- * not count as outside.
+ * not count as outside. Returns what closes it, for an action in the panel.
  */
 export function initPopover(root) {
     const toggle = query(':scope > button', root);
@@ -65,6 +65,7 @@ export function initPopover(root) {
             toggle.focus();
         }
     });
+    return () => setOpen(false);
 }
 /** What to show for a failed request: the server's own message when there is one. */
 export const errorText = (error) => (error instanceof Error ? error.message : String(error));
@@ -90,8 +91,32 @@ export function h(tag, attrs = {}, ...children) {
     }
     return element;
 }
+/** "512 B", "3.4 MB", "120 GB": binary units, one decimal under a hundred. */
+export function formatBytes(value) {
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let size = value;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit += 1;
+    }
+    return `${size.toFixed(unit === 0 || size >= 100 ? 0 : 1)} ${units[unit]}`;
+}
 /** "1 file", "1,200 files". */
 export function plural(count, noun) {
     return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+}
+/**
+ * No browser context menu anywhere over an editor's canvas area: the image,
+ * depth and 3D views, and what floats over them. Text fields keep theirs, for
+ * copy and paste.
+ */
+export function blockContextMenu(area) {
+    area?.addEventListener('contextmenu', (event) => {
+        const target = event.target;
+        if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]'))
+            return;
+        event.preventDefault();
+    });
 }
 //# sourceMappingURL=dom.js.map

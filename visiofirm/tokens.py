@@ -55,7 +55,8 @@ class Token:
         )
 
 
-def _hash(raw: str) -> str:
+def hash_secret(raw: str) -> str:
+    """What is stored in place of a secret handed out once: its SHA-256, so a leaked table grants nothing."""
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -103,7 +104,7 @@ def create(
                 user_id=user_id,
                 kind=kind,
                 name=name.strip()[:120] or kind,
-                token_hash=_hash(raw),
+                token_hash=hash_secret(raw),
                 scopes=json.dumps(scopes),
                 projects=json.dumps(projects) if projects is not None else None,
                 client_id=client_id,
@@ -126,7 +127,7 @@ def verify(raw: str) -> Token | None:
     if not raw or not raw.startswith(tuple(PREFIX.values())):
         return None
     with transaction() as conn:
-        row = conn.execute(select(access_token).where(access_token.c.token_hash == _hash(raw))).first()
+        row = conn.execute(select(access_token).where(access_token.c.token_hash == hash_secret(raw))).first()
         if row is None:
             return None
         found = _row(row)

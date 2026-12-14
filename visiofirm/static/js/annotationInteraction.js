@@ -2,11 +2,14 @@ import { canvas, viewport, currentImage, mode, annotations, currentAnnotation, i
 import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation, setPointer } from './annotationDrawing.js';
 import { preferences } from './preferences.js';
-import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds } from './annotationCore.js';
+import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds, obbOf, onCanvas } from './annotationCore.js';
+import { ROTATION_HANDLE, ROTATION_LIFT, obbCursor, obbHandleAt, obbRotationTowards, resizeObb } from './obbHandles.js';
 import { segmentArea } from './sam.js';
 import { axisDirection, handles, project, silhouetteContains, withField } from './camera3d.js';
 import { adopt, markBox3DEdited } from './viewModes.js';
 import { liftToBox3D } from './box3dLift.js';
+import { blockContextMenu } from './dom.js';
+import { continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, setMaskPointer, startStroke } from './maskEditor.js';
 let box3dDrag = null;
 /** How close to a handle a click counts, in image pixels. */
 const HANDLE_GRAB = 9;
@@ -105,68 +108,14 @@ function findSelectedAnnotation(point) {
         if (!isAnnotationVisible(annotation))
             continue; // Skip invisible annotations
         if (annotation.type === 'rect' || annotation.type === 'obbox') {
-            const centerX = annotation.x + annotation.width / 2;
-            const centerY = annotation.y + annotation.height / 2;
-            const canvasCenter = toCanvasCoords(centerX, centerY);
-            const halfWidth = annotation.width * viewport.zoom / 2;
-            const halfHeight = annotation.height * viewport.zoom / 2;
-            const rad = (annotation.rotation || 0) * Math.PI / 180;
-            const corners = [
-                { x: -halfWidth, y: -halfHeight },
-                { x: halfWidth, y: -halfHeight },
-                { x: -halfWidth, y: halfHeight },
-                { x: halfWidth, y: halfHeight }
-            ].map(corner => {
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-                const x = canvasCenter.x + (corner.x * cos - corner.y * sin);
-                const y = canvasCenter.y + (corner.x * sin + corner.y * cos);
-                return { x, y };
-            });
-            const edges = [
-                { x: 0, y: -halfHeight },
-                { x: 0, y: halfHeight },
-                { x: -halfWidth, y: 0 },
-                { x: halfWidth, y: 0 }
-            ].map(edge => {
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-                const x = canvasCenter.x + (edge.x * cos - edge.y * sin);
-                const y = canvasCenter.y + (edge.x * sin + edge.y * cos);
-                return { x, y };
-            });
-            if (setupType === "Oriented Bounding Box") {
-                const rotationHandle = { x: 0, y: -halfHeight - 20 / viewport.zoom };
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-                const rotX = canvasCenter.x + (rotationHandle.x * cos - rotationHandle.y * sin);
-                const rotY = canvasCenter.y + (rotationHandle.x * sin + rotationHandle.y * cos);
-                const distance = Math.sqrt(Math.pow(point.x - rotX, 2) + Math.pow(point.y - rotY, 2));
-                if (distance < grabReach()) {
-                    setSelectedAnnotation(annotation);
-                    updateTagHighlights();
-                    setSelectedPointIndex(-2);
+            const handle = obbHandleAt(onCanvas(annotation), point, grabReach(), ROTATION_LIFT / viewport.zoom, setupType === 'Oriented Bounding Box');
+            if (handle !== null) {
+                setSelectedAnnotation(annotation);
+                updateTagHighlights();
+                setSelectedPointIndex(handle);
+                if (handle === ROTATION_HANDLE)
                     setIsRotating(true);
-                    return annotation;
-                }
-            }
-            for (let j = 0; j < corners.length; j++) {
-                const distance = Math.sqrt(Math.pow(point.x - corners[j].x, 2) + Math.pow(point.y - corners[j].y, 2));
-                if (distance < grabReach()) {
-                    setSelectedAnnotation(annotation);
-                    updateTagHighlights();
-                    setSelectedPointIndex(j);
-                    return annotation;
-                }
-            }
-            for (let j = 0; j < edges.length; j++) {
-                const distance = Math.sqrt(Math.pow(point.x - edges[j].x, 2) + Math.pow(point.y - edges[j].y, 2));
-                if (distance < grabReach()) {
-                    setSelectedAnnotation(annotation);
-                    updateTagHighlights();
-                    setSelectedPointIndex(j + 4);
-                    return annotation;
-                }
+                return annotation;
             }
         }
         else if (annotation.type === 'polygon') {
@@ -284,6 +233,11 @@ function handleMouseDown(e) {
         setStartY(pos.y - viewport.y);
         return;
     }
+    if (isPaintTool(mode) && e.button === 0) {
+        startStroke(mode, clampToImageBounds(imgPos));
+        drawImage();
+        return;
+    }
     if ((mode === 'rect' || mode === 'box3d') && e.button === 0) {
         setIsDrawing(true);
         const clampedPos = clampToImageBounds(imgPos);
@@ -325,13 +279,7 @@ function handleMouseDown(e) {
             const firstPoint = currentAnnotation.points[0];
             const firstCanvasPoint = toCanvasCoords(firstPoint.x, firstPoint.y);
             if (Math.abs(pos.x - firstCanvasPoint.x) < 10 && Math.abs(pos.y - firstCanvasPoint.y) < 10) {
-                currentAnnotation.closed = true;
-                if (currentAnnotation.points.length > 2) {
-                    pushToUndoStack();
-                    annotations.push(currentAnnotation);
-                    updateTagHighlights();
-                }
-                setCurrentAnnotation(null);
+                commitPolygon();
             }
             else {
                 currentAnnotation.points.push(clampToImageBounds(imgPos));
@@ -361,6 +309,12 @@ function handleMouseMove(e) {
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
     setPointer(pos);
+    setMaskPointer(imgPos);
+    if (isStroking()) {
+        continueStroke(clampToImageBounds(imgPos));
+        drawImage();
+        return;
+    }
     if (box3dDrag) {
         if (!box3dDrag.moved) {
             // The first move is when a press on a handle becomes an edit.
@@ -378,12 +332,7 @@ function handleMouseMove(e) {
     setHoveredAnnotation(hovered);
     drawImage();
     if (isRotating && selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
-        const center = {
-            x: selectedAnnotation.x + selectedAnnotation.width / 2,
-            y: selectedAnnotation.y + selectedAnnotation.height / 2
-        };
-        const angle = Math.atan2(imgPos.y - center.y, imgPos.x - center.x) * 180 / Math.PI + 90;
-        selectedAnnotation.rotation = angle;
+        selectedAnnotation.rotation = obbRotationTowards(obbOf(selectedAnnotation), imgPos);
         drawImage();
         return;
     }
@@ -412,121 +361,7 @@ function handleMouseMove(e) {
                 if (selectedPointIndex >= 0) {
                     const clampedPos = clampToImageBounds(imgPos);
                     if (setupType === "Oriented Bounding Box") {
-                        const centerX = selectedAnnotation.x + selectedAnnotation.width / 2;
-                        const centerY = selectedAnnotation.y + selectedAnnotation.height / 2;
-                        const rad = (selectedAnnotation.rotation || 0) * Math.PI / 180;
-                        const cos = Math.cos(rad);
-                        const sin = Math.sin(rad);
-                        const dxMouse = clampedPos.x - centerX;
-                        const dyMouse = clampedPos.y - centerY;
-                        const localX = dxMouse * cos + dyMouse * sin;
-                        const localY = -dxMouse * sin + dyMouse * cos;
-                        const halfW = selectedAnnotation.width / 2;
-                        const halfH = selectedAnnotation.height / 2;
-                        const corners = [
-                            { x: -halfW, y: -halfH },
-                            { x: halfW, y: -halfH },
-                            { x: halfW, y: halfH },
-                            { x: -halfW, y: halfH }
-                        ];
-                        let newWidth = selectedAnnotation.width;
-                        let newHeight = selectedAnnotation.height;
-                        let oppositePoint;
-                        if (selectedPointIndex < 4) {
-                            let effectiveIndex;
-                            if (selectedPointIndex === 2) {
-                                effectiveIndex = 3;
-                            }
-                            else if (selectedPointIndex === 3) {
-                                effectiveIndex = 2;
-                            }
-                            else {
-                                effectiveIndex = selectedPointIndex;
-                            }
-                            const oppositeIndex = (effectiveIndex + 2) % 4;
-                            oppositePoint = corners[oppositeIndex];
-                            switch (effectiveIndex) {
-                                case 0:
-                                    newWidth = oppositePoint.x - localX;
-                                    newHeight = oppositePoint.y - localY;
-                                    break;
-                                case 1:
-                                    newWidth = localX - oppositePoint.x;
-                                    newHeight = oppositePoint.y - localY;
-                                    break;
-                                case 2:
-                                    newWidth = localX - oppositePoint.x;
-                                    newHeight = localY - oppositePoint.y;
-                                    break;
-                                case 3:
-                                    newWidth = oppositePoint.x - localX;
-                                    newHeight = localY - oppositePoint.y;
-                                    break;
-                            }
-                            newWidth = Math.max(1, newWidth);
-                            newHeight = Math.max(1, newHeight);
-                            selectedAnnotation.width = newWidth;
-                            selectedAnnotation.height = newHeight;
-                            const newHalfW = newWidth / 2;
-                            const newHalfH = newHeight / 2;
-                            const newCorners = [
-                                { x: -newHalfW, y: -newHalfH },
-                                { x: newHalfW, y: -newHalfH },
-                                { x: newHalfW, y: newHalfH },
-                                { x: -newHalfW, y: newHalfH }
-                            ];
-                            const newOppositeCornerLocal = newCorners[oppositeIndex];
-                            const oppositeGlobalX = oppositePoint.x * cos - oppositePoint.y * sin + centerX;
-                            const oppositeGlobalY = oppositePoint.x * sin + oppositePoint.y * cos + centerY;
-                            const newCenterX = oppositeGlobalX - (newOppositeCornerLocal.x * cos - newOppositeCornerLocal.y * sin);
-                            const newCenterY = oppositeGlobalY - (newOppositeCornerLocal.x * sin + newOppositeCornerLocal.y * cos);
-                            selectedAnnotation.x = newCenterX - newWidth / 2;
-                            selectedAnnotation.y = newCenterY - newHeight / 2;
-                        }
-                        else {
-                            switch (selectedPointIndex) {
-                                case 4:
-                                    oppositePoint = { x: 0, y: halfH };
-                                    newHeight = oppositePoint.y - localY;
-                                    break;
-                                case 5:
-                                    oppositePoint = { x: 0, y: -halfH };
-                                    newHeight = localY - oppositePoint.y;
-                                    break;
-                                case 6:
-                                    oppositePoint = { x: halfW, y: 0 };
-                                    newWidth = oppositePoint.x - localX;
-                                    break;
-                                case 7:
-                                    oppositePoint = { x: -halfW, y: 0 };
-                                    newWidth = localX - oppositePoint.x;
-                                    break;
-                            }
-                            if (selectedPointIndex === 4 || selectedPointIndex === 5) {
-                                newHeight = Math.max(1, newHeight);
-                                selectedAnnotation.height = newHeight;
-                            }
-                            else {
-                                newWidth = Math.max(1, newWidth);
-                                selectedAnnotation.width = newWidth;
-                            }
-                            const newHalfW = selectedAnnotation.width / 2;
-                            const newHalfH = selectedAnnotation.height / 2;
-                            const newEdges = [
-                                { x: 0, y: -newHalfH },
-                                { x: 0, y: newHalfH },
-                                { x: -newHalfW, y: 0 },
-                                { x: newHalfW, y: 0 }
-                            ];
-                            const oppositeEdgeIndex = selectedPointIndex - 4;
-                            const newOppositeEdgeLocal = newEdges[oppositeEdgeIndex ^ 1];
-                            const oppositeGlobalX = oppositePoint.x * cos - oppositePoint.y * sin + centerX;
-                            const oppositeGlobalY = oppositePoint.x * sin + oppositePoint.y * cos + centerY;
-                            const newCenterX = oppositeGlobalX - (newOppositeEdgeLocal.x * cos - newOppositeEdgeLocal.y * sin);
-                            const newCenterY = oppositeGlobalY - (newOppositeEdgeLocal.x * sin + newOppositeEdgeLocal.y * cos);
-                            selectedAnnotation.x = newCenterX - newWidth / 2;
-                            selectedAnnotation.y = newCenterY - newHeight / 2;
-                        }
+                        Object.assign(selectedAnnotation, resizeObb(obbOf(selectedAnnotation), selectedPointIndex, clampedPos, 1));
                         clampAnnotationToBounds(selectedAnnotation);
                     }
                     else {
@@ -627,70 +462,12 @@ function handleMouseMove(e) {
     else {
         canvas.style.cursor = 'default';
         if (selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
-            const centerX = selectedAnnotation.x + selectedAnnotation.width / 2;
-            const centerY = selectedAnnotation.y + selectedAnnotation.height / 2;
-            const canvasCenter = toCanvasCoords(centerX, centerY);
-            const halfWidth = selectedAnnotation.width * viewport.zoom / 2;
-            const halfHeight = selectedAnnotation.height * viewport.zoom / 2;
-            const rad = selectedAnnotation.rotation ? selectedAnnotation.rotation * Math.PI / 180 : 0;
-            const corners = [
-                { x: -halfWidth, y: -halfHeight },
-                { x: halfWidth, y: -halfHeight },
-                { x: -halfWidth, y: halfHeight },
-                { x: halfWidth, y: halfHeight }
-            ].map(corner => {
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-                const x = canvasCenter.x + (corner.x * cos - corner.y * sin);
-                const y = canvasCenter.y + (corner.x * sin + corner.y * cos);
-                return { x, y };
-            });
-            const edges = [
-                { x: 0, y: -halfHeight },
-                { x: 0, y: halfHeight },
-                { x: -halfWidth, y: 0 },
-                { x: halfWidth, y: 0 }
-            ].map(edge => {
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-                const x = canvasCenter.x + (edge.x * cos - edge.y * sin);
-                const y = canvasCenter.y + (edge.x * sin + edge.y * cos);
-                return { x, y };
-            });
-            for (let j = 0; j < corners.length; j++) {
-                const distance = Math.sqrt(Math.pow(pos.x - corners[j].x, 2) + Math.pow(pos.y - corners[j].y, 2));
-                if (distance < grabReach()) {
-                    canvas.style.cursor = 'all-scroll';
-                    break;
-                }
-            }
-            for (let j = 0; j < edges.length; j++) {
-                const distance = Math.sqrt(Math.pow(pos.x - edges[j].x, 2) + Math.pow(pos.y - edges[j].y, 2));
-                if (distance < grabReach()) {
-                    if (j === 0 || j === 1) {
-                        canvas.style.cursor = 'ns-resize';
-                    }
-                    else {
-                        canvas.style.cursor = 'ew-resize';
-                    }
-                    break;
-                }
-            }
-            if (setupType === "Oriented Bounding Box") {
-                const rotationHandle = { x: 0, y: -halfHeight - 20 / viewport.zoom };
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-                const rotX = canvasCenter.x + (rotationHandle.x * cos - rotationHandle.y * sin);
-                const rotY = canvasCenter.y + (rotationHandle.x * sin + rotationHandle.y * cos);
-                const distance = Math.sqrt(Math.pow(pos.x - rotX, 2) + Math.pow(pos.y - rotY, 2));
-                if (distance < grabReach()) {
-                    canvas.style.cursor = 'grab';
-                }
-            }
+            canvas.style.cursor = obbCursor(obbHandleAt(onCanvas(selectedAnnotation), pos, grabReach(), ROTATION_LIFT / viewport.zoom, setupType === 'Oriented Bounding Box'));
         }
     }
 }
 function handleMouseUp(e) {
+    endStroke();
     if (box3dDrag) {
         // A press and release with no movement in between changed nothing.
         // Kept selected, so not saved yet: it is when the annotator moves on.
@@ -727,6 +504,29 @@ function handleWheel(e) {
     viewport.zoom = newZoom;
     drawImage();
 }
+/**
+ * Finish the polygon being drawn: on a semantic project its outline is painted
+ * into the label map, elsewhere it becomes an annotation, selected. Fewer than
+ * three points are dropped.
+ */
+export function commitPolygon() {
+    const drawn = currentAnnotation;
+    const points = drawn?.points ?? [];
+    setCurrentAnnotation(null);
+    if (drawn && points.length > 2) {
+        if (setupType === 'Semantic Segmentation') {
+            paintPolygon(points);
+        }
+        else {
+            drawn.closed = true;
+            pushToUndoStack();
+            annotations.push(drawn);
+            setSelectedAnnotation(drawn);
+            updateTagHighlights();
+        }
+    }
+    drawImage();
+}
 export function initAnnotationInteraction() {
     if (!canvas) {
         console.error('Canvas not initialized. Call initGlobals() first.');
@@ -735,7 +535,10 @@ export function initAnnotationInteraction() {
     canvas.addEventListener('mousedown', handleMouseDown);
     // Hover highlighting only wants events actually over the image.
     canvas.addEventListener('mousemove', handleMouseMove);
-    canvas.addEventListener('mouseleave', () => setPointer(null));
+    canvas.addEventListener('mouseleave', () => {
+        setPointer(null);
+        setMaskPointer(null);
+    });
     // A gesture, once started, belongs to the window. The canvas has floating
     // panels over it and the image can be smaller than the viewport, so a drag
     // regularly passes outside the canvas -- and every event it missed was a
@@ -743,11 +546,11 @@ export function initAnnotationInteraction() {
     // that strayed over the 3D panel finished as a zero-sized box, and one
     // released there never finished at all.
     window.addEventListener('mousemove', (event) => {
-        if (isDrawing || isDragging || isRotating || box3dDrag)
+        if (isDrawing || isDragging || isRotating || box3dDrag || isStroking())
             handleMouseMove(event);
     });
     window.addEventListener('mouseup', handleMouseUp);
     canvas.addEventListener('wheel', handleWheel);
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    blockContextMenu(canvas.closest('.image-container'));
 }
 //# sourceMappingURL=annotationInteraction.js.map

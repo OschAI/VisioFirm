@@ -330,7 +330,7 @@ called with `confirm: true`; the assistant asks you first.
 | `import_upload` | | Add an upload's images or videos, archives and annotation files to a project |
 | `list_images` | | List or sample images, filtered by status, class, confidence, box count, flags or origin |
 | `view_image` | | The image with its annotations and predictions drawn, each labelled `#id label confidence`; `crop` zooms |
-| `get_annotations` | | One image's annotations and predictions, as data |
+| `get_annotations` | | One image's annotations and predictions, as data; on a semantic segmentation project each mask's `pixels` and the image's `labelled_fraction` |
 | `delete_images` | D | Delete images with every annotation on them |
 | `export_dataset` | | Build an export (YOLO, COCO, PASCAL_VOC, CSV, MASK, KITTI_3D, NUSCENES; a tag with `ref`; splits) and return a download link |
 
@@ -339,7 +339,7 @@ called with `confirm: true`; the assistant asks you first.
 | Tool | | |
 |---|---|---|
 | `detect` | | Run the open-vocabulary detector on one image with any prompt; saves nothing unless asked |
-| `segment` | | Segment the object at some points or inside a rough box; a tight box, a polygon in segmentation projects, or a turned box with its `rotation` in oriented box projects |
+| `segment` | | Segment the object at some points or inside a rough box; a tight box, a polygon in segmentation projects, a turned box with its `rotation` in oriented box projects, or the pixel count in semantic segmentation projects, where `save_as_prediction` paints the pixels with that class |
 | `run_preannotation` | | Start [pre-annotation](pre-annotation.md) over many images as a background job |
 | `wait_job` | | Wait for a background job, up to 600 seconds per call |
 | `write_predictions` | | Store proposed annotations on an image; never overwrites human annotations |
@@ -352,6 +352,9 @@ called with `confirm: true`; the assistant asks you first.
 | `classify_images` | | Classification projects: propose one class per image (`{"img.jpg": "cat"}`); `detect` there runs CLIP |
 | `estimate_depth` | | 3D projects: an image's depth map (range in metres, camera) |
 | `lift_box3d` | | 3D projects: a metric 3D box standing in a 2D box, fitted to the object inside it; saved as a prediction if asked |
+| `view_scene` | | 3D Scene projects: the scene from above, coloured by height, with its boxes and the pixel-to-metre transform |
+| `scene_box` | | 3D Scene projects: one click at `[x, y, z]` or `[x, z]`; the box round the object there, saved as a prediction if asked |
+| `fit_scene_box` | | 3D Scene projects: a box shrunk or grown to the points inside it |
 
 `write_predictions` takes `box3d` (`cx, cy, cz, length, width, height, yaw`, metres) in a 3D project,
 `segmentation` polygons in a segmentation project, and just `label` in a classification project.
@@ -429,6 +432,22 @@ In a video segmentation project the tracker writes masks.
 |---|---|---|
 | `list_jobs` | | Your background jobs still running or queued |
 | `cancel_job` | | Cancel one of them |
+
+**Install administration**
+
+Listed only to an install administrator's token with the `admin` scope, and
+only while *Agents may use admin tokens* is on in the
+[admin console](settings.md#the-admin-console) (off by default). Called
+anyway, each answers with the reason it is refused.
+
+| Tool | | |
+|---|---|---|
+| `admin_overview` | | Accounts, projects, storage, work per day, live jobs, what needs attention |
+| `admin_users` | | Every account, its state, two-step sign-in and last sign-in |
+| `admin_orgs`, `admin_projects`, `admin_storage` | | Organisations, projects (names and sizes, not data), disk use |
+| `admin_audit` | | The audit trail, by channel, period or text |
+| `admin_set_signup` | | Open, invite-only or closed sign-up; whether two-step sign-in is required |
+| `admin_user_action` | D | Disable or enable an account, reset its two-step sign-in, change administrators, sign it out |
 
 ### Class balance
 

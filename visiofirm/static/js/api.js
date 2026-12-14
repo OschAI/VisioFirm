@@ -62,6 +62,8 @@ function fromServer(annotation, isPrediction = false) {
     }
     if (annotation.box3d)
         out.box3d = annotation.box3d;
+    if (annotation.mask)
+        out.mask = annotation.mask;
     if (annotation.segmentation?.length) {
         const flat = annotation.segmentation[0];
         out.points = [];
@@ -81,6 +83,8 @@ export function toServer(annotation) {
     // annotation without one -- so it is written before anything else.
     if (annotation.box3d)
         out.box3d = annotation.box3d;
+    if (annotation.mask)
+        out.mask = annotation.mask;
     // The editor moves x/y/width/height and points; those are the geometry.
     if (annotation.points?.length)
         out.points = annotation.points;
@@ -107,6 +111,17 @@ export const api = {
         members: (slug) => request('GET', `${org(slug)}/members`),
         setMember: (slug, username, role) => request('PUT', `${org(slug)}/members`, { json: { username, role } }),
         removeMember: (slug, username) => request('DELETE', `${org(slug)}/members/${encodeURIComponent(username)}`),
+        invitations: (slug) => request('GET', `${org(slug)}/invitations`),
+        invite: (slug, email, role, expiresInDays) => request('POST', `${org(slug)}/invitations`, {
+            json: { email, role, expires_in_days: expiresInDays },
+        }),
+        cancelInvitation: (slug, id) => request('DELETE', `${org(slug)}/invitations/${id}`),
+        setLogo(slug, file) {
+            const form = new FormData();
+            form.append('file', file);
+            return request('PUT', `${org(slug)}/logo`, { form });
+        },
+        removeLogo: (slug) => request('DELETE', `${org(slug)}/logo`),
     },
     uploads: {
         create: () => request('POST', '/uploads'),
@@ -202,6 +217,17 @@ export const api = {
             return response.arrayBuffer();
         },
         estimateAll: (name, body = {}) => request('POST', `${project(name)}/depth`, { json: body }),
+    },
+    /** 3D scenes: their state, and boxes fitted to their points. */
+    scenes: {
+        get: (name, filename) => request('GET', `${project(name)}/scenes/${encodeURIComponent(filename)}`),
+        convert: (name, filename, upAxis) => request('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/convert`, { json: { up_axis: upAxis } }),
+        /** Level the view on another up; the points and boxes keep their coordinates. */
+        setUp: (name, filename, up) => request('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/up`, { json: { up } }),
+        clickBox: (name, filename, point) => request('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/click-box`, { json: { point } }),
+        fitBox: (name, filename, box) => request('POST', `${project(name)}/scenes/${encodeURIComponent(filename)}/fit-box`, { json: box }),
+        /** A converted scene's bytes, as they arrive: `data_url` from `get`. */
+        stream: (dataUrl, signal) => send('GET', dataUrl, { root: '', signal }),
     },
     /** One-click segmentation, answered by the server's SAM 2.1. */
     segment: {

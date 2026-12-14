@@ -3,12 +3,12 @@
 {% block settings %}
 <h1>Organisations</h1>
 <p class="vf-muted">Projects belong to an organisation. Your personal workspace is yours alone; create a shared one to
-    label with other people on this server, and give each member a role: <strong>owner</strong> (manages members and
+    label with other people on this server, invite them by name, by email or with a link, and give each member a role: <strong>owner</strong> (manages members and
     projects), <strong>editor</strong> (labels) or <strong>viewer</strong> (reads and exports).</p>
 <div id="workspaces" class="workspaces"></div>
 <script type="module">
 import { mountWorkspaces } from '/static/js/workspaces.js';
 
-mountWorkspaces(document.getElementById('workspaces'));
+mountWorkspaces(document.getElementById('workspaces'), {{ user.username|tojson }});
 </script>
 {% endblock %}

@@ -1,15 +1,27 @@
 {% extends "_auth.html" %}
 {% block title %}Register{% endblock %}
-{% block heading %}Create an account{% endblock %}
+{% block heading %}{% if invited %}Join {{ invited.org.name }}{% else %}Create an account{% endif %}{% endblock %}
 {% block card %}
+    {% if invited %}
+    <p class="auth-note" id="invite-note">You are invited to <strong>{{ invited.org.name }}</strong> as
+        <strong>{{ invited.role }}</strong>. Create your account to join.</p>
+    {% elif invite_invalid %}
+    <p class="auth-error" role="alert">This invitation is no longer valid; ask for a new one.</p>
+    {% endif %}
+    {% if refusal %}
+    <p class="auth-error" id="signup-refused" role="alert">{{ refusal }}</p>
+    {% else %}
     <form method="post" action="/auth/register">
+        <input type="hidden" name="invite" value="{{ invite }}">
         <label>First name <input type="text" name="first_name" required autocomplete="given-name"></label>
         <label>Last name <input type="text" name="last_name" required autocomplete="family-name"></label>
         <label>Username <input type="text" name="username" required autocomplete="username"></label>
-        <label>Email <input type="email" name="email" required autocomplete="email"></label>
+        <label>Email <input type="email" name="email" required autocomplete="email"
+            {% if invited and invited.email %}value="{{ invited.email }}" readonly{% endif %}></label>
         <label>Password <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
         <label>Company (optional) <input type="text" name="company" autocomplete="organization"></label>
-        <button type="submit" class="auth-submit">Register</button>
+        <button type="submit" class="auth-submit">{% if invited %}Create account and join{% else %}Register{% endif %}</button>
     </form>
+    {% endif %}
 {% endblock %}
-{% block links %}<p>Already registered? <a href="{{ url_for('auth.login') }}">Sign in</a></p>{% endblock %}
+{% block links %}<p>Already registered? <a href="{{ url_for('auth.login') }}{% if invite %}?next=/auth/invite/{{ invite|urlencode }}{% endif %}">Sign in</a></p>{% endblock %}

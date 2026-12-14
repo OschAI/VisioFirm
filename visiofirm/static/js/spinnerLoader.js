@@ -272,64 +272,69 @@ spinnerStyles.textContent = `
 }
 `;
 document.head.appendChild(spinnerStyles);
+/** The animated VisioFirm mark, for any loader to put where it is needed. */
+export function createLoaderMark() {
+    const vfLoader = document.createElement('div');
+    vfLoader.className = 'vf-loader';
+    // Create particles
+    const particles = document.createElement('div');
+    particles.className = 'particles';
+    particles.innerHTML = `
+        <div class="particle particle1"></div>
+        <div class="particle particle2"></div>
+        <div class="particle particle3"></div>
+    `;
+    // Create VF logo with dots and connections
+    const vfLogo = document.createElement('div');
+    vfLogo.className = 'vf-logo';
+    vfLogo.innerHTML = `
+        <svg class="vf-lines" viewBox="0 0 120 120">
+            <defs>
+                <filter id="glow">
+                    <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur1"/>
+                    <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="blur2"/>
+                    <feMerge>
+                        <feMergeNode in="blur1"/>
+                        <feMergeNode in="blur2"/>
+                        <feMergeNode in="SourceGraphic"/>
+                    </feMerge>
+                </filter>
+            </defs>
+            <!-- V letter connections -->
+            <path d="M29,94 L14,14" />
+            <path d="M29,94 L44,14" />
+        </svg>
+        <div class="dot dot-1"></div>
+        <div class="dot dot-2"></div>
+        <div class="dot dot-3"></div>
+        <div class="dot dot-4"></div>
+        <div class="dot dot-5"></div>
+        <div class="dot dot-6"></div>
+        <div class="dot dot-7"></div>
+        <div class="dot dot-8"></div>
+    `;
+    // Create loading rings
+    const ring1 = document.createElement('div');
+    ring1.className = 'loading-ring loading-ring1';
+    const ring2 = document.createElement('div');
+    ring2.className = 'loading-ring loading-ring2';
+    const ring3 = document.createElement('div');
+    ring3.className = 'loading-ring loading-ring3';
+    vfLoader.appendChild(particles);
+    vfLoader.appendChild(vfLogo);
+    vfLoader.appendChild(ring1);
+    vfLoader.appendChild(ring2);
+    vfLoader.appendChild(ring3);
+    return vfLoader;
+}
 export function showLoadingOverlay(message = 'Loading Project...') {
     let loadingOverlay = document.getElementById('loading-overlay');
     if (!loadingOverlay) {
         loadingOverlay = document.createElement('div');
         loadingOverlay.id = 'loading-overlay';
         loadingOverlay.className = 'loading-overlay';
-        const vfLoader = document.createElement('div');
-        vfLoader.className = 'vf-loader';
+        const vfLoader = createLoaderMark();
         vfLoader.id = 'vf-loader';
-        // Create particles
-        const particles = document.createElement('div');
-        particles.className = 'particles';
-        particles.innerHTML = `
-            <div class="particle particle1"></div>
-            <div class="particle particle2"></div>
-            <div class="particle particle3"></div>
-        `;
-        // Create VF logo with dots and connections
-        const vfLogo = document.createElement('div');
-        vfLogo.className = 'vf-logo';
-        vfLogo.innerHTML = `
-            <svg class="vf-lines" viewBox="0 0 120 120">
-                <defs>
-                    <filter id="glow">
-                        <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur1"/>
-                        <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="blur2"/>
-                        <feMerge>
-                            <feMergeNode in="blur1"/>
-                            <feMergeNode in="blur2"/>
-                            <feMergeNode in="SourceGraphic"/>
-                        </feMerge>
-                    </filter>
-                </defs>
-                <!-- V letter connections -->
-                <path d="M29,94 L14,14" />
-                <path d="M29,94 L44,14" />
-            </svg>
-            <div class="dot dot-1"></div>
-            <div class="dot dot-2"></div>
-            <div class="dot dot-3"></div>
-            <div class="dot dot-4"></div>
-            <div class="dot dot-5"></div>
-            <div class="dot dot-6"></div>
-            <div class="dot dot-7"></div>
-            <div class="dot dot-8"></div>
-        `;
-        // Create loading rings
-        const ring1 = document.createElement('div');
-        ring1.className = 'loading-ring loading-ring1';
-        const ring2 = document.createElement('div');
-        ring2.className = 'loading-ring loading-ring2';
-        const ring3 = document.createElement('div');
-        ring3.className = 'loading-ring loading-ring3';
-        vfLoader.appendChild(particles);
-        vfLoader.appendChild(vfLogo);
-        vfLoader.appendChild(ring1);
-        vfLoader.appendChild(ring2);
-        vfLoader.appendChild(ring3);
         const messageElement = document.createElement('p');
         messageElement.textContent = message;
         messageElement.style.color = 'white';

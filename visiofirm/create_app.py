@@ -10,15 +10,15 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Request, status
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from visiofirm import __version__
+from visiofirm import __version__, audit
 from visiofirm.api.v1 import router as v1_router
 from visiofirm.config import PROJECTS_FOLDER, get_settings
 from visiofirm.db.accounts import get_account_store
-from visiofirm.errors import NotFound, VisioFirmError, install_error_handlers
+from visiofirm.errors import NotFound, TwoFactorRequired, VisioFirmError, install_error_handlers
 from visiofirm.errortracker import VFSessionTracker
 from visiofirm.migrate import migrate_all
 from visiofirm.models.user import User
@@ -125,6 +125,17 @@ def create_app() -> FastAPI:
         openapi_url="/api/v1/openapi.json",
     )
     install_error_handlers(app_instance)
+    audit.install()
+
+    @app_instance.exception_handler(TwoFactorRequired)
+    async def two_factor_first(request: Request, exc: TwoFactorRequired) -> Response:
+        """A page sends the browser to set up two-step sign-in; the API answers 403 as usual."""
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(status_code=exc.status_code, content=exc.as_payload())
+        return RedirectResponse(
+            url=f"/settings/security?flash=error&message={quote(exc.detail)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
 
     module_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=str(module_dir / "templates"))
