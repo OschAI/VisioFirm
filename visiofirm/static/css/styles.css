@@ -322,3 +322,7 @@
 
 }
 
+
+/* Shift held over a canvas: drag to pan (panning.ts). Above any cursor a tool sets. */
+canvas.vf-pan-ready { cursor: grab !important; }
+canvas.vf-panning { cursor: grabbing !important; }

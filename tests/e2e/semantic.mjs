@@ -208,6 +208,33 @@ await settle();
 const erased = await areas();
 step('the eraser clears labels', erased.disc < found.disc - 3000, `${found.disc} -> ${erased.disc}`);
 
+// ------------------------------------------------------------ Shift and drag pans, and paints nothing
+const view = () => page.evaluate(async () => {
+    const { viewport, canvas } = await import('/static/js/globals.js');
+    return { x: viewport.x, y: viewport.y, ready: canvas.classList.contains('vf-pan-ready'),
+             panning: canvas.classList.contains('vf-panning') };
+});
+// Zoomed in, so there is somewhere to pan to: a fitted image stays centred.
+const centre = await at(320, 240);
+await page.mouse.move(centre.x, centre.y);
+for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
+const viewBefore = await view();
+const from = await at(320, 240);
+await page.mouse.move(from.x, from.y);
+await page.keyboard.down('Shift');
+step('Shift turns the cursor into a hand', (await view()).ready);
+await page.mouse.down();
+await page.mouse.move(from.x - 60, from.y - 30, { steps: 6 });
+step('dragging shows the closed hand', (await view()).panning);
+await page.mouse.up();
+await page.keyboard.up('Shift');
+const after = await view();
+step('Shift and drag pans the view', Math.abs(after.x - viewBefore.x + 60) < 2 && Math.abs(after.y - viewBefore.y + 30) < 2,
+     `${viewBefore.x},${viewBefore.y} -> ${after.x},${after.y}`);
+await settle();
+const panned = await areas();
+step('panning with the eraser erases nothing', JSON.stringify(panned) === JSON.stringify(erased), JSON.stringify(panned));
+
 // ------------------------------------------------------------ approve, export, import
 await page.click('#approve-btn');
 await settle();

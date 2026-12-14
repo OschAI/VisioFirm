@@ -3,6 +3,7 @@ import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation, setPointer } from './annotationDrawing.js';
 import { preferences } from './preferences.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds, obbOf, onCanvas } from './annotationCore.js';
+import { enableShiftPan } from './panning.js';
 import { ROTATION_HANDLE, ROTATION_LIFT, obbCursor, obbHandleAt, obbRotationTowards, resizeObb } from './obbHandles.js';
 import { segmentArea } from './sam.js';
 import { axisDirection, handles, project, silhouetteContains, withField } from './camera3d.js';
@@ -225,14 +226,6 @@ function handleMouseDown(e) {
         drawImage();
         return;
     }
-    if (e.shiftKey) {
-        setIsDragging(true);
-        setSelectedAnnotation(null);
-        updateTagHighlights();
-        setStartX(pos.x - viewport.x);
-        setStartY(pos.y - viewport.y);
-        return;
-    }
     if (isPaintTool(mode) && e.button === 0) {
         startStroke(mode, clampToImageBounds(imgPos));
         drawImage();
@@ -335,11 +328,6 @@ function handleMouseMove(e) {
         selectedAnnotation.rotation = obbRotationTowards(obbOf(selectedAnnotation), imgPos);
         drawImage();
         return;
-    }
-    else if (e.shiftKey && isDragging) {
-        viewport.x = pos.x - startX;
-        viewport.y = pos.y - startY;
-        drawImage();
     }
     else if ((mode === 'rect' || mode === 'box3d') && isDrawing && currentAnnotation) {
         const clampedPos = clampToImageBounds(imgPos);
@@ -537,6 +525,7 @@ export function initAnnotationInteraction() {
         console.error('Canvas not initialized. Call initGlobals() first.');
         return;
     }
+    enableShiftPan(canvas, viewport, drawImage);
     canvas.addEventListener('mousedown', handleMouseDown);
     // Hover highlighting only wants events actually over the image.
     canvas.addEventListener('mousemove', handleMouseMove);

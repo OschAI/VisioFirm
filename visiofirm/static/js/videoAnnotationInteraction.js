@@ -1,5 +1,6 @@
 import { globals } from './video_globals.js';
 import { blockContextMenu } from './dom.js';
+import { enableShiftPan } from './panning.js';
 import { toImageCoords, clampToImageBounds, findAnnotationByPoint, resizeAnnotation, clampAnnotationToBounds, clampPosition, toCanvasCoords, claim, } from './video_utils.js';
 export function setupAnnotationInteractions(hooks) {
     const canvas = globals.canvas;
@@ -88,9 +89,8 @@ export function setupAnnotationInteractions(hooks) {
         }
         return null;
     }
+    enableShiftPan(canvas, globals.viewport, () => { hooks.clampView(); hooks.draw(); });
     canvas.addEventListener('mousedown', e => {
-        if (e.shiftKey)
-            return; // Shift-drag pans the view
         const rect = canvas.getBoundingClientRect();
         const canvasX = e.clientX - rect.left;
         const canvasY = e.clientY - rect.top;
