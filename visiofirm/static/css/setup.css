@@ -399,10 +399,6 @@
     min-width: 80px;
 }
 
-.ratio-control input[type="range"] {
-    flex-grow: 1;
-}
-
 .ratio-control input[type="number"] {
     width: 50px;
     text-align: center;

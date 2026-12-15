@@ -42,8 +42,6 @@ export interface VideoGlobals {
     isTranslating: boolean;
     /** Set once a drag or move actually changed the selected shape. */
     moved: boolean;
-    isPanning: boolean;
-    panStart: Point | null;
     startImgX: number;
     startImgY: number;
     previewPoint: Point | null;
@@ -85,8 +83,6 @@ export const globals: VideoGlobals = {
     isDragging: false,
     isTranslating: false,
     moved: false,
-    isPanning: false,
-    panStart: null,
     startImgX: 0,
     startImgY: 0,
     previewPoint: null,

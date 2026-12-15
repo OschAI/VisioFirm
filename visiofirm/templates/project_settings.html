@@ -81,12 +81,12 @@
                 <div class="vf-pref">
                     <div class="vf-pref__text"><span class="vf-pref__label">Detection threshold</span>
                         <span class="vf-pref__hint">Models keep boxes at least this confident.</span></div>
-                    <span class="vf-pref__range"><input type="range" name="box_threshold" min="0.05" max="0.95" step="0.05" value="{{ settings.preannotation.box_threshold }}" aria-label="Detection threshold"><output></output></span>
+                    <span class="vf-slider-field"><input type="range" class="vf-slider" name="box_threshold" min="0.05" max="0.95" step="0.05" value="{{ settings.preannotation.box_threshold }}" aria-label="Detection threshold"><output class="vf-slider-value"></output></span>
                 </div>
                 <div class="vf-pref">
                     <div class="vf-pref__text"><span class="vf-pref__label">Review from</span>
                         <span class="vf-pref__hint">The editor hides predictions below this confidence until you lower it.</span></div>
-                    <span class="vf-pref__range"><input type="range" name="review_threshold" min="0" max="1" step="0.05" value="{{ settings.preannotation.review_threshold }}" aria-label="Review from"><output></output></span>
+                    <span class="vf-slider-field"><input type="range" class="vf-slider" name="review_threshold" min="0" max="1" step="0.05" value="{{ settings.preannotation.review_threshold }}" aria-label="Review from"><output class="vf-slider-value"></output></span>
                 </div>
                 <div class="vf-form-actions">
                     <button type="submit" class="vf-btn vf-btn--primary">Save</button>

@@ -136,9 +136,10 @@ export function union(region, other) {
 }
 /**
  * A round brush dragged from `from` to `to` (image pixels): `value` on every
- * pixel within `radius` of the segment, or only on unlabelled ones.
+ * pixel within `radius` of the segment, or, given `over`, only on the pixels
+ * that hold it -- 0 for unlabelled ones, a class to erase only that class.
  */
-export function brushLine(map, from, to, radius, value, onlyUnlabelled) {
+export function brushLine(map, from, to, radius, value, over) {
     const region = clip(map, {
         x0: Math.min(from.x, to.x) - radius, y0: Math.min(from.y, to.y) - radius,
         x1: Math.max(from.x, to.x) + radius + 1, y1: Math.max(from.y, to.y) + radius + 1,
@@ -158,7 +159,7 @@ export function brushLine(map, from, to, radius, value, onlyUnlabelled) {
             if (ex * ex + ey * ey > reach)
                 continue;
             const at = y * map.width + x;
-            if (!onlyUnlabelled || map.data[at] === 0)
+            if (over === null || map.data[at] === over)
                 map.data[at] = value;
         }
     }

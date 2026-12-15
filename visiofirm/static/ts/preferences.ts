@@ -9,6 +9,7 @@
 
 import { call } from './assistantApi.js';
 import { byId, errorText, h, initPopover, query, readConfig } from './dom.js';
+import { asPercent, asPixels, bindSlider } from './slider.js';
 
 export interface Preferences {
     annotation_opacity: number;
@@ -80,28 +81,26 @@ interface Field {
     control(save: (changes: Partial<Preferences>) => void): HTMLElement;
 }
 
-const percent = (value: number): string => `${Math.round(value * 100)}%`;
-const pixels = (value: number): string => `${value} px`;
 
 function range(key: NumberKey, label: string, hint: string, min: number, max: number, step: number,
                format: (value: number) => string): Field {
     return {
         key, label, hint,
         control(save) {
-            const output = h('output', { class: 'vf-pref__value' }, format(preferences[key]));
+            const output = h('output', { class: 'vf-slider-value' });
             const input = h('input', {
-                type: 'range', min: String(min), max: String(max), step: String(step),
+                type: 'range', class: 'vf-slider', min: String(min), max: String(max), step: String(step),
                 value: String(preferences[key]), 'aria-label': label, 'data-pref': key,
             });
+            bindSlider(input, output, format);
             const change = (): Partial<Preferences> => {
                 const values: Partial<Preferences> = {};
                 values[key] = Number(input.value);
-                output.textContent = format(values[key]);
                 return values;
             };
             input.addEventListener('input', () => previewPreferences(change()));
             input.addEventListener('change', () => save(change()));
-            return h('span', { class: 'vf-pref__range' }, input, output);
+            return h('span', { class: 'vf-slider-field' }, input, output);
         },
     };
 }
@@ -149,16 +148,16 @@ export const PREFERENCE_GROUPS: ReadonlyArray<{ title: string; icon: string; fie
     {
         title: 'Annotations', icon: 'fa-vector-square', fields: [
             range('annotation_opacity', 'Opacity', 'Fade your annotations to see the image under them.',
-                  0.1, 1, 0.05, percent),
+                  0.1, 1, 0.05, asPercent),
             range('annotation_thickness', 'Line thickness', "Scales the line width the project's layout sets.",
-                  0.25, 4, 0.25, percent),
+                  0.25, 4, 0.25, asPercent),
         ],
     },
     {
         title: 'Predictions', icon: 'fa-robot', fields: [
-            range('prediction_opacity', 'Opacity', 'Model and agent proposals waiting for review.', 0.1, 1, 0.05, percent),
+            range('prediction_opacity', 'Opacity', 'Model and agent proposals waiting for review.', 0.1, 1, 0.05, asPercent),
             range('prediction_thickness', 'Line thickness', "Scales the project's line width for predictions.",
-                  0.25, 4, 0.25, percent),
+                  0.25, 4, 0.25, asPercent),
             choice('prediction_outline', 'Outline', 'How a prediction is told apart from an annotation.',
                    [['dashed', 'Dashed'], ['dotted', 'Dotted'], ['solid', 'Solid']]),
         ],
@@ -167,12 +166,12 @@ export const PREFERENCE_GROUPS: ReadonlyArray<{ title: string; icon: string; fie
         title: 'Labels', icon: 'fa-tag', fields: [
             toggle('show_labels', 'Show labels', 'Write the class beside every shape, not only on hover.'),
             toggle('show_confidence', 'Show confidence', "Add a prediction's confidence to its label."),
-            range('label_font_size', 'Label size', 'Text size of labels and the hover tag.', 9, 28, 1, pixels),
+            range('label_font_size', 'Label size', 'Text size of labels and the hover tag.', 9, 28, 1, asPixels),
         ],
     },
     {
         title: 'Editing', icon: 'fa-pen', fields: [
-            range('handle_size', 'Handle size', 'Vertices and resize handles of the selected shape.', 2, 14, 1, pixels),
+            range('handle_size', 'Handle size', 'Vertices and resize handles of the selected shape.', 2, 14, 1, asPixels),
             toggle('crosshair', 'Crosshair', 'Guide lines across the image at the pointer.'),
             toggle('dim_unselected', 'Dim unselected', 'Fade every shape but the selected one.'),
             choice('initial_zoom', 'Open images', 'Each image opens fitted to the view, or at 100%.',

@@ -211,6 +211,7 @@
     <main>
         {% block content %}{% endblock %}
     </main>
+    <script type="module" src="/static/js/noBrowserZoom.js"></script>
     {% if account %}
     <script id="vf-preferences" type="application/json">{{ vf_preferences(account).model_dump()|tojson }}</script>
     <script type="module" src="/static/js/workspaceSwitcher.js"></script>

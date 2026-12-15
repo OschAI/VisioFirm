@@ -29,6 +29,7 @@ import { axisDirection, fieldOf, withField, type Box3DField, type HandleAxis } f
 import { pushToUndoStack } from './annotationCore.js';
 import { SceneCache, type ScenePayload, type Vec3 } from './sceneData.js';
 import { createLoaderMark } from './spinnerLoader.js';
+import { asPixels, bindSlider } from './slider.js';
 
 export type ViewMode = 'image' | 'depth' | '3d';
 
@@ -758,6 +759,7 @@ function bindScenePanel(): void {
         viewer.startAdding(shapeFor(selectedClass, [0, 0, 0]), selectedClass);
     });
     const size = byId<HTMLInputElement>('scene-point-size');
+    bindSlider(size, byId('scene-point-size-value'), asPixels);
     size.addEventListener('input', () => viewer?.setPointSize(Number(size.value)));
     const colour = byId<HTMLSelectElement>('scene-colour');
     colour.addEventListener('change', () => viewer?.setColourMode(colour.value as ColourMode));

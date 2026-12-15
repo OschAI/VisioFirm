@@ -404,21 +404,8 @@ new ResizeObserver(() => {
     resizeTimelineCanvas();
 }).observe(stage);
 
-// Shift-drag pans; the interaction module leaves Shift alone for this.
-canvas.addEventListener('mousedown', e => {
-    pause();
-    if (!e.shiftKey) return;
-    globals.isPanning = true;
-    globals.panStart = { x: e.clientX, y: e.clientY };
-});
-window.addEventListener('mousemove', e => {
-    if (!globals.isPanning || !globals.panStart) return;
-    globals.viewport.x += e.clientX - globals.panStart.x;
-    globals.viewport.y += e.clientY - globals.panStart.y;
-    globals.panStart = { x: e.clientX, y: e.clientY };
-    drawImage();
-});
-window.addEventListener('mouseup', () => { globals.isPanning = false; });
+// Drawing on the frame stops playback; Shift and drag pans it (see panning.ts).
+canvas.addEventListener('mousedown', pause);
 
 // ------------------------------------------------------------------- player
 

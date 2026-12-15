@@ -8,6 +8,7 @@
 import { call } from './assistantApi.js';
 import { classColour, defaultClassColour, isRenderMode, normalizeStyleConfig, RENDER_MODES, setCurrentStyleConfig, } from './annotationStyles.js';
 import { errorText, flash, h, plural, query, readConfig, requireId } from './dom.js';
+import { asPercent, bindSlider } from './slider.js';
 let settings = readConfig('project-settings');
 const base = `/projects/${encodeURIComponent(settings.project)}`;
 let style = normalizeStyleConfig(settings.annotation_style, settings.classes);
@@ -166,11 +167,8 @@ requireId('layout-save').addEventListener('click', async () => {
 });
 // --------------------------------------------------------------- pre-annotation
 const preannotation = requireId('preannotation-form');
-preannotation.querySelectorAll('input[type=range]').forEach((input) => {
-    const output = query('output', input.parentElement ?? preannotation);
-    const show = () => { output.textContent = `${Math.round(Number(input.value) * 100)}%`; };
-    input.addEventListener('input', show);
-    show();
+preannotation.querySelectorAll('.vf-slider').forEach((input) => {
+    bindSlider(input, query('output', input.parentElement ?? preannotation), asPercent);
 });
 preannotation.addEventListener('submit', async (event) => {
     event.preventDefault();

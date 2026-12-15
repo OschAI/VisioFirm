@@ -19,6 +19,7 @@ import { hexToRgb } from './color.js';
 import { preferences } from './preferences.js';
 import { api } from './api.js';
 import { byId } from './dom.js';
+import { asPercent, bindSlider, setSlider } from './slider.js';
 import {
     blankMap, brushLine, encodeAll, floodFill, paintCover, paintMask, union, valuesIn, type LabelMap, type Region,
 } from './labelMap.js';
@@ -32,10 +33,14 @@ export function isPaintTool(mode: string): mode is PaintTool {
 }
 
 const settings = {
-    /** The brush's radius, in image pixels. */
-    radius: 12,
+    /**
+     * The brush size, 0 to 1. It grows exponentially, from 1 pixel to a tenth
+     * of the image's longer side, so small sizes get fine steps and the
+     * largest brush suits the image whatever its resolution.
+     */
+    size: 0.55,
     onlyUnlabelled: false,
-    opacity: 0.55,
+    opacity: 0.35,
     renderMode: 'outline_fill' as RenderMode,
 };
 
@@ -48,11 +53,30 @@ let composed: Array<[Annotation, boolean]> = [];
 
 const overlay = document.createElement('canvas');
 let pixels: ImageData | null = null;
+/**
+ * The selected class's painted pixels -- what the eraser clears; predictions
+ * are not erasable -- in white, drawn over the map when it is picked and
+ * while erasing. Built only when first shown, then kept up to date with
+ * the strokes; `marked` is the class it holds, null when it must be rebuilt.
+ */
+const highlight = document.createElement('canvas');
+let marks: ImageData | null = null;
+let marked: string | null = null;
 let renderKey = '';
+/** The class last picked, and when: picking one makes its pixels pulse for `PULSE_MS`. */
+let pulsed: string | null = null;
+let pulseFrom = 0;
+const PULSE_MS = 900;
 
 let stroke: { tool: PaintTool; last: Point; region: Region | null } | null = null;
 let pointer: Point | null = null;
 let saving: Promise<void> = Promise.resolve();
+
+/** The brush's radius, in image pixels, for the image being painted. */
+function brushRadius(): number {
+    const longest = human ? Math.max(human.width, human.height) : 0;
+    return Math.max(1, Math.round(Math.max(2, longest / 10) ** settings.size));
+}
 
 function indexOf(label: string): number {
     let index = labels.indexOf(label);
@@ -113,6 +137,7 @@ function render(region: Region | null): void {
     const colours = labels.map(label => (isAnnotationLabelHidden(label) ? null : hexToRgb(classColour(label))));
     const fill = settings.renderMode !== 'outline';
     const outline = settings.renderMode !== 'fill';
+    // At full opacity a painted area hides the image; at zero it is invisible.
     const people = settings.opacity * preferences.annotation_opacity * 255;
     const models = settings.opacity * preferences.prediction_opacity * 0.6 * 255;
     const out = pixels.data;
@@ -128,23 +153,68 @@ function render(region: Region | null): void {
                 out[o + 3] = 0;
                 continue;
             }
-            const edge = outline && (
-                (x > 0 && map.data[at - 1] !== value) || (x < width - 1 && map.data[at + 1] !== value)
-                || (y > 0 && map.data[at - width] !== value) || (y < height - 1 && map.data[at + width] !== value));
             const strength = own ? people : models;
             out[o] = colour.r;
             out[o + 1] = colour.g;
             out[o + 2] = colour.b;
-            out[o + 3] = edge ? Math.min(255, strength * 1.8) : fill ? strength * 0.6 : 0;
+            out[o + 3] = outline && onBorder(map, at, x, y) ? Math.min(255, strength * 1.5) : fill ? strength : 0;
         }
     }
     overlay.getContext('2d').putImageData(pixels, 0, 0, area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
+    if (!region) marked = null;
+    else if (marked) mark(area);
+}
+
+/** Whether the pixel at `at` (`x`, `y`) touches one of another class in `map`. */
+function onBorder(map: LabelMap, at: number, x: number, y: number): boolean {
+    const value = map.data[at];
+    const { width, height, data } = map;
+    return (x > 0 && data[at - 1] !== value) || (x < width - 1 && data[at + 1] !== value)
+        || (y > 0 && data[at - width] !== value) || (y < height - 1 && data[at + width] !== value);
+}
+
+/** Draw the `marked` class's painted pixels into the highlight over `area`, or over the whole image. */
+function mark(area: Region | null): void {
+    if (!human || !marked) return;
+    const { width, height } = human;
+    if (!marks || marks.width !== width || marks.height !== height) {
+        highlight.width = width;
+        highlight.height = height;
+        marks = new ImageData(width, height);
+        marks.data.fill(255);
+        area = null;
+    }
+    const box = area ?? { x0: 0, y0: 0, x1: width, y1: height };
+    const chosen = labels.indexOf(marked) + 1;
+    const alpha = marks.data;
+    for (let y = box.y0; y < box.y1; y++) {
+        for (let x = box.x0; x < box.x1; x++) {
+            const at = y * width + x;
+            alpha[at * 4 + 3] = human.data[at] !== chosen ? 0 : onBorder(human, at, x, y) ? 255 : 90;
+        }
+    }
+    highlight.getContext('2d').putImageData(marks, 0, 0, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+}
+
+/**
+ * How strongly to show the selected class: a few pulses once it is picked,
+ * then steady while the eraser, which erases only that class, is in hand.
+ */
+function highlightStrength(mode: string, now: number): number {
+    const since = now - pulseFrom;
+    if (since < PULSE_MS) return 0.85 * Math.abs(Math.sin((since / PULSE_MS) * Math.PI * 2));
+    return mode === 'eraser' ? 0.55 : 0;
 }
 
 /** Draw the label map under the shapes, and the brush where the pointer is. */
 export function drawMasks(context: CanvasRenderingContext2D, mode: string): void {
     sync();
     if (!human || !currentImage) return;
+    const now = performance.now();
+    if (selectedClass !== pulsed) {
+        pulsed = selectedClass;
+        pulseFrom = now;
+    }
     const key = currentRenderKey();
     if (key !== renderKey) {
         renderKey = key;
@@ -152,16 +222,26 @@ export function drawMasks(context: CanvasRenderingContext2D, mode: string): void
     }
     context.save();
     context.imageSmoothingEnabled = false;
-    context.drawImage(overlay, viewport.x, viewport.y, currentImage.width * viewport.zoom,
-                      currentImage.height * viewport.zoom);
+    const width = currentImage.width * viewport.zoom;
+    const height = currentImage.height * viewport.zoom;
+    context.drawImage(overlay, viewport.x, viewport.y, width, height);
+    const strength = selectedClass && !isAnnotationLabelHidden(selectedClass) ? highlightStrength(mode, now) : 0;
+    if (strength > 0) {
+        if (marked !== selectedClass) {
+            marked = selectedClass;
+            mark(null);
+        }
+        context.globalAlpha = strength;
+        context.drawImage(highlight, viewport.x, viewport.y, width, height);
+    }
     context.restore();
     if (pointer && (mode === 'brush' || mode === 'eraser')) {
         const at = toCanvasCoords(pointer.x, pointer.y);
         context.save();
         context.beginPath();
-        context.arc(at.x, at.y, settings.radius * viewport.zoom, 0, Math.PI * 2);
+        context.arc(at.x, at.y, brushRadius() * viewport.zoom, 0, Math.PI * 2);
         context.lineWidth = 1.5;
-        context.strokeStyle = mode === 'eraser' ? '#ffffff' : classColour(selectedClass ?? '');
+        context.strokeStyle = mode === 'eraser' && !selectedClass ? '#ffffff' : classColour(selectedClass ?? '');
         context.setLineDash(mode === 'eraser' ? [4, 3] : []);
         context.stroke();
         context.restore();
@@ -178,6 +258,16 @@ function activeValue(tool: PaintTool): number | null {
     return selectedClass ? indexOf(selectedClass) : null;
 }
 
+/**
+ * The only class a stroke may paint over, or null for any: the eraser takes
+ * off only the selected class, so masks that touch or overlap it stay; the
+ * brush, with "Unlabelled only", paints only unlabelled pixels.
+ */
+function paintsOver(tool: PaintTool): number | null {
+    if (tool === 'eraser') return selectedClass ? indexOf(selectedClass) : null;
+    return settings.onlyUnlabelled ? 0 : null;
+}
+
 /** Begin a stroke, or fill at `at`. False when there is nothing to paint with. */
 export function startStroke(tool: PaintTool, at: Point): boolean {
     sync();
@@ -189,7 +279,7 @@ export function startStroke(tool: PaintTool, at: Point): boolean {
         if (changed) finish(changed);
         return true;
     }
-    const region = brushLine(human, at, at, settings.radius, value, settings.onlyUnlabelled && tool !== 'eraser');
+    const region = brushLine(human, at, at, brushRadius(), value, paintsOver(tool));
     stroke = { tool, last: at, region };
     render(region);
     return true;
@@ -203,8 +293,7 @@ export function continueStroke(at: Point): void {
     if (!stroke || !human) return;
     const value = activeValue(stroke.tool);
     if (value === null) return;
-    const region = brushLine(human, stroke.last, at, settings.radius, value,
-                             settings.onlyUnlabelled && stroke.tool !== 'eraser');
+    const region = brushLine(human, stroke.last, at, brushRadius(), value, paintsOver(stroke.tool));
     render(region);
     stroke.region = union(stroke.region, region);
     stroke.last = at;
@@ -289,33 +378,31 @@ function saveDraft(): void {
         .then((): void => undefined, (error: Error): void => console.error('Could not save the label map:', error));
 }
 
-function stepRadius(factor: number): void {
-    settings.radius = Math.max(1, Math.min(200, Math.round(settings.radius * factor)));
+/** Grow or shrink the brush by `step` of its 0 to 1 size: `[` and `]` take 0.05, a Ctrl+scroll notch 0.02. */
+export function resizeBrush(step: number): void {
+    settings.size = Math.max(0, Math.min(1, settings.size + step));
     const size = byId<HTMLInputElement>('mask-size');
-    if (size) size.value = String(settings.radius);
-}
-
-/** `[` and `]`: the brush smaller or larger. */
-export function resizeBrush(larger: boolean): void {
-    stepRadius(larger ? 1.25 : 0.8);
+    if (size) setSlider(size, settings.size);
 }
 
 /** Bind the mask strip's controls, and save the draft again after an undo. */
 export function initMaskEditor(): void {
     const size = byId<HTMLInputElement>('mask-size');
-    size?.addEventListener('input', () => { settings.radius = Number(size.value); });
+    bindSlider(size, byId('mask-size-value'), asPercent);
+    size.addEventListener('input', () => { settings.size = Number(size.value); });
     const only = byId<HTMLInputElement>('mask-only-unlabelled');
-    only?.addEventListener('change', () => { settings.onlyUnlabelled = only.checked; });
+    only.addEventListener('change', () => { settings.onlyUnlabelled = only.checked; });
     const opacity = byId<HTMLInputElement>('mask-opacity');
-    opacity?.addEventListener('input', () => { settings.opacity = Number(opacity.value); });
+    bindSlider(opacity, byId('mask-opacity-value'), asPercent);
+    opacity.addEventListener('input', () => { settings.opacity = Number(opacity.value); });
     const renderMode = byId<HTMLSelectElement>('mask-render');
-    renderMode?.addEventListener('change', () => {
+    renderMode.addEventListener('change', () => {
         const chosen = RENDER_MODES.find(m => m === renderMode.value);
         if (chosen) settings.renderMode = chosen;
     });
     // Let go of the control once it is set, so B, E, F and [ ] reach the editor again.
     for (const control of [size, only, opacity, renderMode]) {
-        control?.addEventListener('change', () => control.blur());
+        control.addEventListener('change', () => control.blur());
     }
     onHistoryChange(saveDraft);
 }

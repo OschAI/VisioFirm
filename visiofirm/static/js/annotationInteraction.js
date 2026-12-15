@@ -3,13 +3,14 @@ import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation, setPointer } from './annotationDrawing.js';
 import { preferences } from './preferences.js';
 import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, clampAnnotationToBounds, obbOf, onCanvas } from './annotationCore.js';
+import { enableShiftPan } from './panning.js';
 import { ROTATION_HANDLE, ROTATION_LIFT, obbCursor, obbHandleAt, obbRotationTowards, resizeObb } from './obbHandles.js';
 import { segmentArea } from './sam.js';
 import { axisDirection, handles, project, silhouetteContains, withField } from './camera3d.js';
 import { adopt, markBox3DEdited } from './viewModes.js';
 import { liftToBox3D } from './box3dLift.js';
 import { blockContextMenu } from './dom.js';
-import { continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, setMaskPointer, startStroke } from './maskEditor.js';
+import { continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, resizeBrush, setMaskPointer, startStroke, } from './maskEditor.js';
 let box3dDrag = null;
 /** How close to a handle a click counts, in image pixels. */
 const HANDLE_GRAB = 9;
@@ -225,14 +226,6 @@ function handleMouseDown(e) {
         drawImage();
         return;
     }
-    if (e.shiftKey) {
-        setIsDragging(true);
-        setSelectedAnnotation(null);
-        updateTagHighlights();
-        setStartX(pos.x - viewport.x);
-        setStartY(pos.y - viewport.y);
-        return;
-    }
     if (isPaintTool(mode) && e.button === 0) {
         startStroke(mode, clampToImageBounds(imgPos));
         drawImage();
@@ -335,11 +328,6 @@ function handleMouseMove(e) {
         selectedAnnotation.rotation = obbRotationTowards(obbOf(selectedAnnotation), imgPos);
         drawImage();
         return;
-    }
-    else if (e.shiftKey && isDragging) {
-        viewport.x = pos.x - startX;
-        viewport.y = pos.y - startY;
-        drawImage();
     }
     else if ((mode === 'rect' || mode === 'box3d') && isDrawing && currentAnnotation) {
         const clampedPos = clampToImageBounds(imgPos);
@@ -495,6 +483,11 @@ function handleMouseUp(e) {
 }
 function handleWheel(e) {
     e.preventDefault();
+    if (e.ctrlKey && (mode === 'brush' || mode === 'eraser')) {
+        resizeBrush(e.deltaY < 0 ? 0.02 : -0.02);
+        drawImage();
+        return;
+    }
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
     let zoomFactor = e.altKey ? (e.deltaY > 0 ? 0.99 : 1.01) : (e.deltaY > 0 ? 0.9 : 1.1);
@@ -532,6 +525,7 @@ export function initAnnotationInteraction() {
         console.error('Canvas not initialized. Call initGlobals() first.');
         return;
     }
+    enableShiftPan(canvas, viewport, drawImage);
     canvas.addEventListener('mousedown', handleMouseDown);
     // Hover highlighting only wants events actually over the image.
     canvas.addEventListener('mousemove', handleMouseMove);

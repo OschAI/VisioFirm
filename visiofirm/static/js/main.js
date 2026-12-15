@@ -20,6 +20,7 @@ import { createImporter } from './importHandler.js';
 import { showLoadingOverlay, hideLoadingOverlay } from './spinnerLoader.js';
 import { mountDisplayPopover } from './preferences.js';
 import { inkOn, normalizeHex } from './color.js';
+import { bindSlider, setSlider } from './slider.js';
 function generateClassTags() {
     const container = document.getElementById('class-tags-container');
     container.innerHTML = '';
@@ -245,6 +246,8 @@ document.addEventListener('DOMContentLoaded', function () {
             adjustRatios();
         });
     });
+    // The number beside each ratio slider is its value, and can be typed in.
+    queryAll('.ratio-control .vf-slider').forEach(input => bindSlider(input));
     // Scoped to the ratio controls: bound to every numeric input on the page
     // this threw on the confidence slider and on any other panel's inputs,
     // because they have no .ratio-control to read a split name from.
@@ -259,7 +262,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 requireId(`${split}-ratio-value`).value = String(value);
             }
             else {
-                requireId(`${split}-ratio`).value = String(value);
+                setSlider(requireId(`${split}-ratio`), value);
             }
             ratios[split] = value;
             adjustRatios();
@@ -309,7 +312,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     function updateRatioInputs() {
         for (const split in ratios) {
-            requireId(`${split}-ratio`).value = String(ratios[split]);
+            setSlider(requireId(`${split}-ratio`), ratios[split]);
             requireId(`${split}-ratio-value`).value = String(ratios[split]);
         }
     }
