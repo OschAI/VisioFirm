@@ -180,7 +180,7 @@ export function initKeyboardShortcuts() {
         }
         else if ((e.key === '[' || e.key === ']') && setupType === 'Semantic Segmentation') {
             e.preventDefault();
-            resizeBrush(e.key === ']');
+            resizeBrush(e.key === ']' ? 0.05 : -0.05);
             drawImage();
         }
     });

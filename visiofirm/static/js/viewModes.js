@@ -22,7 +22,7 @@ import { axisDirection, fieldOf, withField } from './camera3d.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { SceneCache } from './sceneData.js';
 import { createLoaderMark } from './spinnerLoader.js';
-import { bindSlider } from './slider.js';
+import { asPixels, bindSlider } from './slider.js';
 /** Sample every Nth pixel. Two keeps a 1080p image near 260 000 points. */
 const CLOUD_STRIDE = 2;
 /** What a box placed on a photograph's cloud measures, before the annotator adjusts it: a car. */
@@ -742,7 +742,7 @@ function bindScenePanel() {
         viewer.startAdding(shapeFor(selectedClass, [0, 0, 0]), selectedClass);
     });
     const size = byId('scene-point-size');
-    bindSlider(size, byId('scene-point-size-value'), (value) => `${value} px`);
+    bindSlider(size, byId('scene-point-size-value'), asPixels);
     size.addEventListener('input', () => viewer?.setPointSize(Number(size.value)));
     const colour = byId('scene-colour');
     colour.addEventListener('change', () => viewer?.setColourMode(colour.value));

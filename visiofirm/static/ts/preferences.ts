@@ -9,7 +9,7 @@
 
 import { call } from './assistantApi.js';
 import { byId, errorText, h, initPopover, query, readConfig } from './dom.js';
-import { asPercent, bindSlider } from './slider.js';
+import { asPercent, asPixels, bindSlider } from './slider.js';
 
 export interface Preferences {
     annotation_opacity: number;
@@ -81,7 +81,6 @@ interface Field {
     control(save: (changes: Partial<Preferences>) => void): HTMLElement;
 }
 
-const pixels = (value: number): string => `${value} px`;
 
 function range(key: NumberKey, label: string, hint: string, min: number, max: number, step: number,
                format: (value: number) => string): Field {
@@ -167,12 +166,12 @@ export const PREFERENCE_GROUPS: ReadonlyArray<{ title: string; icon: string; fie
         title: 'Labels', icon: 'fa-tag', fields: [
             toggle('show_labels', 'Show labels', 'Write the class beside every shape, not only on hover.'),
             toggle('show_confidence', 'Show confidence', "Add a prediction's confidence to its label."),
-            range('label_font_size', 'Label size', 'Text size of labels and the hover tag.', 9, 28, 1, pixels),
+            range('label_font_size', 'Label size', 'Text size of labels and the hover tag.', 9, 28, 1, asPixels),
         ],
     },
     {
         title: 'Editing', icon: 'fa-pen', fields: [
-            range('handle_size', 'Handle size', 'Vertices and resize handles of the selected shape.', 2, 14, 1, pixels),
+            range('handle_size', 'Handle size', 'Vertices and resize handles of the selected shape.', 2, 14, 1, asPixels),
             toggle('crosshair', 'Crosshair', 'Guide lines across the image at the pointer.'),
             toggle('dim_unselected', 'Dim unselected', 'Fade every shape but the selected one.'),
             choice('initial_zoom', 'Open images', 'Each image opens fitted to the view, or at 100%.',

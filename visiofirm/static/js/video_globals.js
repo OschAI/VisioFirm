@@ -18,8 +18,6 @@ export const globals = {
     isDragging: false,
     isTranslating: false,
     moved: false,
-    isPanning: false,
-    panStart: null,
     startImgX: 0,
     startImgY: 0,
     previewPoint: null,

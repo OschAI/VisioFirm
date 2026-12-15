@@ -7,6 +7,7 @@
  */
 export const asPercent = (value) => `${Math.round(value * 100)}%`;
 export const asDecimal = (value) => value.toFixed(2);
+export const asPixels = (value) => `${value} px`;
 const refreshers = new WeakMap();
 /** Make `input` follow its value as it moves: its filled track, and `output` when given. */
 export function bindSlider(input, output = null, format = String) {

@@ -539,7 +539,7 @@ function handleMouseUp(e: MouseEvent): void {
 function handleWheel(e: WheelEvent): void {
     e.preventDefault();
     if (e.ctrlKey && (mode === 'brush' || mode === 'eraser')) {
-        resizeBrush(e.deltaY < 0, 0.02);
+        resizeBrush(e.deltaY < 0 ? 0.02 : -0.02);
         drawImage();
         return;
     }

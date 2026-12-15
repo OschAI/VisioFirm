@@ -53,9 +53,14 @@ let composed: Array<[Annotation, boolean]> = [];
 
 const overlay = document.createElement('canvas');
 let pixels: ImageData | null = null;
-/** The selected class's pixels in white, drawn over the map when it is picked and while erasing. */
+/**
+ * The selected class's pixels in white, drawn over the map when it is picked
+ * and while erasing. Built only when first shown, then kept up to date with
+ * the strokes; `marked` is the class it holds, null when it must be rebuilt.
+ */
 const highlight = document.createElement('canvas');
 let marks: ImageData | null = null;
+let marked: string | null = null;
 let renderKey = '';
 /** The class last picked, and when: picking one makes its pixels pulse for `PULSE_MS`. */
 let pulsed: string | null = null;
@@ -108,22 +113,20 @@ function remember(): void {
 function currentRenderKey(): string {
     const hidden = labels.filter(isAnnotationLabelHidden).join('\u0001');
     return [settings.opacity, settings.renderMode, preferences.annotation_opacity, preferences.prediction_opacity,
-            hidden, labels.length, selectedClass].join('|');
+            hidden, labels.length].join('|');
 }
 
 /**
  * Colour `region` of the overlay from the maps: fill and outline by the
- * render mode, proposals fainter, hidden classes not at all. The selected
- * class's pixels go into the highlight as well.
+ * render mode, proposals fainter, hidden classes not at all.
  */
 function render(region: Region | null): void {
     if (!human || !proposals) return;
     const { width, height } = human;
-    if (!pixels || !marks || pixels.width !== width || pixels.height !== height) {
-        overlay.width = highlight.width = width;
-        overlay.height = highlight.height = height;
+    if (!pixels || pixels.width !== width || pixels.height !== height) {
+        overlay.width = width;
+        overlay.height = height;
         pixels = new ImageData(width, height);
-        marks = new ImageData(width, height);
         region = null;
     }
     const area = region
@@ -136,9 +139,7 @@ function render(region: Region | null): void {
     // At full opacity a painted area hides the image; at zero it is invisible.
     const people = settings.opacity * preferences.annotation_opacity * 255;
     const models = settings.opacity * preferences.prediction_opacity * 0.6 * 255;
-    const chosen = selectedClass ? labels.indexOf(selectedClass) + 1 : 0;
     const out = pixels.data;
-    const marked = marks.data;
     for (let y = area.y0; y < area.y1; y++) {
         for (let x = area.x0; x < area.x1; x++) {
             const at = y * width + x;
@@ -149,22 +150,50 @@ function render(region: Region | null): void {
             const o = at * 4;
             if (!colour) {
                 out[o + 3] = 0;
-                marked[o + 3] = 0;
                 continue;
             }
-            const border = (x > 0 && map.data[at - 1] !== value) || (x < width - 1 && map.data[at + 1] !== value)
-                || (y > 0 && map.data[at - width] !== value) || (y < height - 1 && map.data[at + width] !== value);
             const strength = own ? people : models;
             out[o] = colour.r;
             out[o + 1] = colour.g;
             out[o + 2] = colour.b;
-            out[o + 3] = outline && border ? Math.min(255, strength * 1.5) : fill ? strength : 0;
-            marked[o] = marked[o + 1] = marked[o + 2] = 255;
-            marked[o + 3] = value !== chosen ? 0 : border ? 255 : 90;
+            out[o + 3] = outline && onBorder(map, at, x, y) ? Math.min(255, strength * 1.5) : fill ? strength : 0;
         }
     }
     overlay.getContext('2d').putImageData(pixels, 0, 0, area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
-    highlight.getContext('2d').putImageData(marks, 0, 0, area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
+    if (!region) marked = null;
+    else if (marked) mark(area);
+}
+
+/** Whether the pixel at `at` (`x`, `y`) touches one of another class in `map`. */
+function onBorder(map: LabelMap, at: number, x: number, y: number): boolean {
+    const value = map.data[at];
+    const { width, height, data } = map;
+    return (x > 0 && data[at - 1] !== value) || (x < width - 1 && data[at + 1] !== value)
+        || (y > 0 && data[at - width] !== value) || (y < height - 1 && data[at + width] !== value);
+}
+
+/** Draw the `marked` class into the highlight over `area`, or over the whole image. */
+function mark(area: Region | null): void {
+    if (!human || !proposals || !marked) return;
+    const { width, height } = human;
+    if (!marks || marks.width !== width || marks.height !== height) {
+        highlight.width = width;
+        highlight.height = height;
+        marks = new ImageData(width, height);
+        marks.data.fill(255);
+        area = null;
+    }
+    const box = area ?? { x0: 0, y0: 0, x1: width, y1: height };
+    const chosen = labels.indexOf(marked) + 1;
+    const alpha = marks.data;
+    for (let y = box.y0; y < box.y1; y++) {
+        for (let x = box.x0; x < box.x1; x++) {
+            const at = y * width + x;
+            const map = human.data[at] ? human : proposals;
+            alpha[at * 4 + 3] = map.data[at] !== chosen ? 0 : onBorder(map, at, x, y) ? 255 : 90;
+        }
+    }
+    highlight.getContext('2d').putImageData(marks, 0, 0, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
 }
 
 /**
@@ -196,8 +225,12 @@ export function drawMasks(context: CanvasRenderingContext2D, mode: string): void
     const width = currentImage.width * viewport.zoom;
     const height = currentImage.height * viewport.zoom;
     context.drawImage(overlay, viewport.x, viewport.y, width, height);
-    const strength = selectedClass ? highlightStrength(mode, now) : 0;
+    const strength = selectedClass && !isAnnotationLabelHidden(selectedClass) ? highlightStrength(mode, now) : 0;
     if (strength > 0) {
+        if (marked !== selectedClass) {
+            marked = selectedClass;
+            mark(null);
+        }
         context.globalAlpha = strength;
         context.drawImage(highlight, viewport.x, viewport.y, width, height);
     }
@@ -345,9 +378,9 @@ function saveDraft(): void {
         .then((): void => undefined, (error: Error): void => console.error('Could not save the label map:', error));
 }
 
-/** The brush smaller or larger by `step` (of the 0 to 1 size): `[` and `]` take 0.05, a Ctrl+scroll notch 0.02. */
-export function resizeBrush(larger: boolean, step = 0.05): void {
-    settings.size = Math.max(0, Math.min(1, settings.size + (larger ? step : -step)));
+/** Grow or shrink the brush by `step` of its 0 to 1 size: `[` and `]` take 0.05, a Ctrl+scroll notch 0.02. */
+export function resizeBrush(step: number): void {
+    settings.size = Math.max(0, Math.min(1, settings.size + step));
     const size = byId<HTMLInputElement>('mask-size');
     if (size) setSlider(size, settings.size);
 }

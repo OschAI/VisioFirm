@@ -484,7 +484,7 @@ function handleMouseUp(e) {
 function handleWheel(e) {
     e.preventDefault();
     if (e.ctrlKey && (mode === 'brush' || mode === 'eraser')) {
-        resizeBrush(e.deltaY < 0, 0.02);
+        resizeBrush(e.deltaY < 0 ? 0.02 : -0.02);
         drawImage();
         return;
     }

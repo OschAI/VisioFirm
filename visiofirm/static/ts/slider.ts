@@ -11,6 +11,7 @@ export type SliderFormat = (value: number) => string;
 
 export const asPercent: SliderFormat = (value) => `${Math.round(value * 100)}%`;
 export const asDecimal: SliderFormat = (value) => value.toFixed(2);
+export const asPixels: SliderFormat = (value) => `${value} px`;
 
 const refreshers = new WeakMap<HTMLInputElement, () => void>();
 

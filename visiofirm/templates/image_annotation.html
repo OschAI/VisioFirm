@@ -336,18 +336,17 @@
 /* The label map's strip: the brush's settings, then the view's; in a row, or
    two rows (brush, then view) when the image is narrow. */
 .mask-bar { gap: 0; padding: 6px 4px; white-space: nowrap; }
-.mask-bar__group { display: flex; align-items: center; gap: 8px; padding: 0 12px; }
-.mask-bar__group + .mask-bar__group { border-left: 1px solid var(--vf-line, #e2e8f0); }
-.mask-bar__name { font-weight: 600; color: var(--vf-ink-2, #334155); cursor: inherit; }
-label.mask-bar__group { cursor: pointer; }
+.mask-bar .box3d-rotate-group { gap: 8px; padding: 0 12px; }
+.mask-bar .box3d-rotate-name { margin-right: 0; cursor: inherit; }
+.mask-bar label.box3d-rotate-group { cursor: pointer; }
 .mask-bar .vf-slider-field { gap: 8px; }
 .mask-bar .vf-slider { width: 96px; flex: none; }
 .mask-bar .vf-slider-value { font-size: 12px; }
 .mask-bar select.vf-input { width: auto; padding: 3px 6px; font-size: 12px; }
 @media (max-width: 1100px) {
     .mask-bar { display: grid; grid-template-columns: auto auto; row-gap: 6px; }
-    .mask-bar__group:nth-child(odd) { border-left: 0; }
-    .mask-bar__group:nth-child(odd) > .mask-bar__name { min-width: 48px; }
+    .mask-bar .box3d-rotate-group:nth-child(odd) { border-left: 0; }
+    .mask-bar .box3d-rotate-group:nth-child(odd) > .box3d-rotate-name { min-width: 48px; }
 }
 .box3d-rotate-bar .view3d-step { width: 28px; font-size: 14px; padding: 3px 0; line-height: 1; }
 .view3d-step {
@@ -644,26 +643,26 @@ label.mask-bar__group { cursor: pointer; }
                     {% if setup_type == 'Semantic Segmentation' %}
                     {# The label map's settings, docked under the image like the 3D rotation strip. #}
                     <div id="mask-bar" class="box3d-rotate-bar mask-bar" role="toolbar" aria-label="Label map settings">
-                        <div class="mask-bar__group" title="Brush size, relative to the image ([ and ], or Ctrl+scroll)">
-                            <label class="mask-bar__name" for="mask-size">Size</label>
+                        <div class="box3d-rotate-group" title="Brush size, relative to the image ([ and ], or Ctrl+scroll)">
+                            <label class="box3d-rotate-name" for="mask-size">Size</label>
                             <span class="vf-slider-field">
                                 <input type="range" class="vf-slider" id="mask-size" min="0" max="1" step="0.01" value="0.55">
                                 <output class="vf-slider-value" id="mask-size-value" for="mask-size"></output>
                             </span>
                         </div>
-                        <label class="mask-bar__group" title="Paint, fill and one-click fill only where nothing is labelled yet">
+                        <label class="box3d-rotate-group" title="Paint, fill and one-click fill only where nothing is labelled yet">
                             <span class="vf-switch vf-switch--sm"><input type="checkbox" id="mask-only-unlabelled"><span></span></span>
-                            <span class="mask-bar__name">Unlabelled only</span>
+                            <span class="box3d-rotate-name">Unlabelled only</span>
                         </label>
-                        <div class="mask-bar__group" title="How strongly the label map covers the image">
-                            <label class="mask-bar__name" for="mask-opacity">Opacity</label>
+                        <div class="box3d-rotate-group" title="How strongly the label map covers the image">
+                            <label class="box3d-rotate-name" for="mask-opacity">Opacity</label>
                             <span class="vf-slider-field">
                                 <input type="range" class="vf-slider" id="mask-opacity" min="0" max="1" step="0.05" value="0.35">
                                 <output class="vf-slider-value" id="mask-opacity-value" for="mask-opacity"></output>
                             </span>
                         </div>
-                        <div class="mask-bar__group">
-                            <label class="mask-bar__name" for="mask-render">Show</label>
+                        <div class="box3d-rotate-group">
+                            <label class="box3d-rotate-name" for="mask-render">Show</label>
                             <select id="mask-render" class="vf-input">
                                 <option value="outline_fill">Fill and outline</option>
                                 <option value="fill">Fill</option>
