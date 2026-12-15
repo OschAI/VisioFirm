@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.6.1
+
+### Changed
+
+- **One slider everywhere**: every slider in VisioFirm (brush size and
+  opacity, the predictions confidence filter, the pre-annotation threshold,
+  export split ratios, frame rate, display preferences, 3D point size) is
+  drawn the same in every browser, with a filled track and its value beside it.
+- **Semantic segmentation**:
+  - The brush size is relative to the image, from 1 pixel to a tenth of its
+    longer side, with fine steps at small sizes. Ctrl+scroll resizes the brush.
+  - Opacity runs from fully transparent to fully opaque.
+  - The tool strip is tidied into brush settings and view settings.
+  - The eraser clears only the class picked in the class list, so masks that
+    touch or overlap it stay. Picking a class makes its pixels pulse, and they
+    stay highlighted while the eraser is in hand.
+- **Shift and drag pans** the image and video canvases, with a hand cursor,
+  whatever tool is in hand.
+- Ctrl+scroll, pinch and Ctrl with +, - or 0 no longer zoom the page; the
+  browser's menu still does.
+
 ## 1.6.0
 
 ### Added
