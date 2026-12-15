@@ -54,8 +54,9 @@ let composed: Array<[Annotation, boolean]> = [];
 const overlay = document.createElement('canvas');
 let pixels: ImageData | null = null;
 /**
- * The selected class's pixels in white, drawn over the map when it is picked
- * and while erasing. Built only when first shown, then kept up to date with
+ * The selected class's painted pixels -- what the eraser clears; predictions
+ * are not erasable -- in white, drawn over the map when it is picked and
+ * while erasing. Built only when first shown, then kept up to date with
  * the strokes; `marked` is the class it holds, null when it must be rebuilt.
  */
 const highlight = document.createElement('canvas');
@@ -172,9 +173,9 @@ function onBorder(map: LabelMap, at: number, x: number, y: number): boolean {
         || (y > 0 && data[at - width] !== value) || (y < height - 1 && data[at + width] !== value);
 }
 
-/** Draw the `marked` class into the highlight over `area`, or over the whole image. */
+/** Draw the `marked` class's painted pixels into the highlight over `area`, or over the whole image. */
 function mark(area: Region | null): void {
-    if (!human || !proposals || !marked) return;
+    if (!human || !marked) return;
     const { width, height } = human;
     if (!marks || marks.width !== width || marks.height !== height) {
         highlight.width = width;
@@ -189,8 +190,7 @@ function mark(area: Region | null): void {
     for (let y = box.y0; y < box.y1; y++) {
         for (let x = box.x0; x < box.x1; x++) {
             const at = y * width + x;
-            const map = human.data[at] ? human : proposals;
-            alpha[at * 4 + 3] = map.data[at] !== chosen ? 0 : onBorder(map, at, x, y) ? 255 : 90;
+            alpha[at * 4 + 3] = human.data[at] !== chosen ? 0 : onBorder(human, at, x, y) ? 255 : 90;
         }
     }
     highlight.getContext('2d').putImageData(marks, 0, 0, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);

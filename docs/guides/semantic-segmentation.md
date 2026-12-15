@@ -10,9 +10,11 @@ are one `car` area.
 
 The editor is the one every project has: the class list, the tool rail, the
 image browser, predictions and **Approve**. The tools paint with the class
-picked in the class list. Picking a class makes its pixels pulse, and they
-stay highlighted while the eraser is in hand, so you see what it will clear:
-masks that touch or overlap it are safe.
+picked in the class list. Picking a class makes the pixels painted with it
+pulse, and they stay highlighted while the eraser is in hand, so you see what
+it will clear: masks of other classes that touch or overlap it are safe.
+Predictions are not erased: lower their opacity or filter them in the
+predictions menu, or paint over them.
 
 | Tool | Key | What it does |
 |---|---|---|
