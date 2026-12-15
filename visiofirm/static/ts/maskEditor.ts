@@ -53,7 +53,14 @@ let composed: Array<[Annotation, boolean]> = [];
 
 const overlay = document.createElement('canvas');
 let pixels: ImageData | null = null;
+/** The selected class's pixels in white, drawn over the map when it is picked and while erasing. */
+const highlight = document.createElement('canvas');
+let marks: ImageData | null = null;
 let renderKey = '';
+/** The class last picked, and when: picking one makes its pixels pulse for `PULSE_MS`. */
+let pulsed: string | null = null;
+let pulseFrom = 0;
+const PULSE_MS = 900;
 
 let stroke: { tool: PaintTool; last: Point; region: Region | null } | null = null;
 let pointer: Point | null = null;
@@ -101,20 +108,22 @@ function remember(): void {
 function currentRenderKey(): string {
     const hidden = labels.filter(isAnnotationLabelHidden).join('\u0001');
     return [settings.opacity, settings.renderMode, preferences.annotation_opacity, preferences.prediction_opacity,
-            hidden, labels.length].join('|');
+            hidden, labels.length, selectedClass].join('|');
 }
 
 /**
  * Colour `region` of the overlay from the maps: fill and outline by the
- * render mode, proposals fainter, hidden classes not at all.
+ * render mode, proposals fainter, hidden classes not at all. The selected
+ * class's pixels go into the highlight as well.
  */
 function render(region: Region | null): void {
     if (!human || !proposals) return;
     const { width, height } = human;
-    if (!pixels || pixels.width !== width || pixels.height !== height) {
-        overlay.width = width;
-        overlay.height = height;
+    if (!pixels || !marks || pixels.width !== width || pixels.height !== height) {
+        overlay.width = highlight.width = width;
+        overlay.height = highlight.height = height;
         pixels = new ImageData(width, height);
+        marks = new ImageData(width, height);
         region = null;
     }
     const area = region
@@ -127,7 +136,9 @@ function render(region: Region | null): void {
     // At full opacity a painted area hides the image; at zero it is invisible.
     const people = settings.opacity * preferences.annotation_opacity * 255;
     const models = settings.opacity * preferences.prediction_opacity * 0.6 * 255;
+    const chosen = selectedClass ? labels.indexOf(selectedClass) + 1 : 0;
     const out = pixels.data;
+    const marked = marks.data;
     for (let y = area.y0; y < area.y1; y++) {
         for (let x = area.x0; x < area.x1; x++) {
             const at = y * width + x;
@@ -138,25 +149,43 @@ function render(region: Region | null): void {
             const o = at * 4;
             if (!colour) {
                 out[o + 3] = 0;
+                marked[o + 3] = 0;
                 continue;
             }
-            const edge = outline && (
-                (x > 0 && map.data[at - 1] !== value) || (x < width - 1 && map.data[at + 1] !== value)
-                || (y > 0 && map.data[at - width] !== value) || (y < height - 1 && map.data[at + width] !== value));
+            const border = (x > 0 && map.data[at - 1] !== value) || (x < width - 1 && map.data[at + 1] !== value)
+                || (y > 0 && map.data[at - width] !== value) || (y < height - 1 && map.data[at + width] !== value);
             const strength = own ? people : models;
             out[o] = colour.r;
             out[o + 1] = colour.g;
             out[o + 2] = colour.b;
-            out[o + 3] = edge ? Math.min(255, strength * 1.5) : fill ? strength : 0;
+            out[o + 3] = outline && border ? Math.min(255, strength * 1.5) : fill ? strength : 0;
+            marked[o] = marked[o + 1] = marked[o + 2] = 255;
+            marked[o + 3] = value !== chosen ? 0 : border ? 255 : 90;
         }
     }
     overlay.getContext('2d').putImageData(pixels, 0, 0, area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
+    highlight.getContext('2d').putImageData(marks, 0, 0, area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
+}
+
+/**
+ * How strongly to show the selected class: a few pulses once it is picked,
+ * then steady while the eraser, which erases only that class, is in hand.
+ */
+function highlightStrength(mode: string, now: number): number {
+    const since = now - pulseFrom;
+    if (since < PULSE_MS) return 0.85 * Math.abs(Math.sin((since / PULSE_MS) * Math.PI * 2));
+    return mode === 'eraser' ? 0.55 : 0;
 }
 
 /** Draw the label map under the shapes, and the brush where the pointer is. */
 export function drawMasks(context: CanvasRenderingContext2D, mode: string): void {
     sync();
     if (!human || !currentImage) return;
+    const now = performance.now();
+    if (selectedClass !== pulsed) {
+        pulsed = selectedClass;
+        pulseFrom = now;
+    }
     const key = currentRenderKey();
     if (key !== renderKey) {
         renderKey = key;
@@ -164,8 +193,14 @@ export function drawMasks(context: CanvasRenderingContext2D, mode: string): void
     }
     context.save();
     context.imageSmoothingEnabled = false;
-    context.drawImage(overlay, viewport.x, viewport.y, currentImage.width * viewport.zoom,
-                      currentImage.height * viewport.zoom);
+    const width = currentImage.width * viewport.zoom;
+    const height = currentImage.height * viewport.zoom;
+    context.drawImage(overlay, viewport.x, viewport.y, width, height);
+    const strength = selectedClass ? highlightStrength(mode, now) : 0;
+    if (strength > 0) {
+        context.globalAlpha = strength;
+        context.drawImage(highlight, viewport.x, viewport.y, width, height);
+    }
     context.restore();
     if (pointer && (mode === 'brush' || mode === 'eraser')) {
         const at = toCanvasCoords(pointer.x, pointer.y);
@@ -173,7 +208,7 @@ export function drawMasks(context: CanvasRenderingContext2D, mode: string): void
         context.beginPath();
         context.arc(at.x, at.y, brushRadius() * viewport.zoom, 0, Math.PI * 2);
         context.lineWidth = 1.5;
-        context.strokeStyle = mode === 'eraser' ? '#ffffff' : classColour(selectedClass ?? '');
+        context.strokeStyle = mode === 'eraser' && !selectedClass ? '#ffffff' : classColour(selectedClass ?? '');
         context.setLineDash(mode === 'eraser' ? [4, 3] : []);
         context.stroke();
         context.restore();
@@ -190,6 +225,16 @@ function activeValue(tool: PaintTool): number | null {
     return selectedClass ? indexOf(selectedClass) : null;
 }
 
+/**
+ * The only class a stroke may paint over, or null for any: the eraser takes
+ * off only the selected class, so masks that touch or overlap it stay; the
+ * brush, with "Unlabelled only", paints only unlabelled pixels.
+ */
+function paintsOver(tool: PaintTool): number | null {
+    if (tool === 'eraser') return selectedClass ? indexOf(selectedClass) : null;
+    return settings.onlyUnlabelled ? 0 : null;
+}
+
 /** Begin a stroke, or fill at `at`. False when there is nothing to paint with. */
 export function startStroke(tool: PaintTool, at: Point): boolean {
     sync();
@@ -201,7 +246,7 @@ export function startStroke(tool: PaintTool, at: Point): boolean {
         if (changed) finish(changed);
         return true;
     }
-    const region = brushLine(human, at, at, brushRadius(), value, settings.onlyUnlabelled && tool !== 'eraser');
+    const region = brushLine(human, at, at, brushRadius(), value, paintsOver(tool));
     stroke = { tool, last: at, region };
     render(region);
     return true;
@@ -215,8 +260,7 @@ export function continueStroke(at: Point): void {
     if (!stroke || !human) return;
     const value = activeValue(stroke.tool);
     if (value === null) return;
-    const region = brushLine(human, stroke.last, at, brushRadius(), value,
-                             settings.onlyUnlabelled && stroke.tool !== 'eraser');
+    const region = brushLine(human, stroke.last, at, brushRadius(), value, paintsOver(stroke.tool));
     render(region);
     stroke.region = union(stroke.region, region);
     stroke.last = at;

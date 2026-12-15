@@ -10,12 +10,14 @@ are one `car` area.
 
 The editor is the one every project has: the class list, the tool rail, the
 image browser, predictions and **Approve**. The tools paint with the class
-picked in the class list.
+picked in the class list. Picking a class makes its pixels pulse, and they
+stay highlighted while the eraser is in hand, so you see what it will clear:
+masks that touch or overlap it are safe.
 
 | Tool | Key | What it does |
 |---|---|---|
 | Brush | <kbd>B</kbd> | paints a round brush; <kbd>[</kbd> and <kbd>]</kbd> make it smaller or larger |
-| Eraser | <kbd>E</kbd> | clears what it passes over |
+| Eraser | <kbd>E</kbd> | clears the picked class where it passes, and leaves every other class alone |
 | Fill | <kbd>F</kbd> | fills the area of one class (or the unlabelled area) the click lands in |
 | Polygon fill | <kbd>P</kbd> | click the corners, then the first one again (or <kbd>Esc</kbd>) to fill the shape |
 | One-click fill | | one click and SAM 2.1 (or EfficientSAM3) finds the object; its pixels take the class |

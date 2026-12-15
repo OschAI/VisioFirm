@@ -173,10 +173,11 @@ export function union(region: Region | null, other: Region): Region {
 
 /**
  * A round brush dragged from `from` to `to` (image pixels): `value` on every
- * pixel within `radius` of the segment, or only on unlabelled ones.
+ * pixel within `radius` of the segment, or, given `over`, only on the pixels
+ * that hold it -- 0 for unlabelled ones, a class to erase only that class.
  */
 export function brushLine(map: LabelMap, from: { x: number; y: number }, to: { x: number; y: number },
-                          radius: number, value: number, onlyUnlabelled: boolean): Region {
+                          radius: number, value: number, over: number | null): Region {
     const region = clip(map, {
         x0: Math.min(from.x, to.x) - radius, y0: Math.min(from.y, to.y) - radius,
         x1: Math.max(from.x, to.x) + radius + 1, y1: Math.max(from.y, to.y) + radius + 1,
@@ -195,7 +196,7 @@ export function brushLine(map: LabelMap, from: { x: number; y: number }, to: { x
             const ey = py - t * dy;
             if (ex * ex + ey * ey > reach) continue;
             const at = y * map.width + x;
-            if (!onlyUnlabelled || map.data[at] === 0) map.data[at] = value;
+            if (over === null || map.data[at] === over) map.data[at] = value;
         }
     }
     return region;

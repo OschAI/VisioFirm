@@ -50,7 +50,7 @@ const BY_SETUP: Record<string, Shortcut[]> = {
     ],
     'Semantic Segmentation': [
         [['B'], 'Brush'],
-        [['E'], 'Eraser'],
+        [['E'], 'Eraser (the picked class only)'],
         [['F'], 'Fill an area'],
         [['P'], 'Polygon fill'],
         [['[', ']'], 'Smaller or larger brush'],

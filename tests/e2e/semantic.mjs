@@ -203,10 +203,18 @@ await page.mouse.move(300, 300);
 await page.keyboard.down('Control');
 await page.mouse.wheel(0, -100);
 await page.keyboard.up('Control');
+// With another class picked, the eraser leaves the disc alone.
+await pickClass('block');
+await drag([[110, 200], [270, 200]]);
+await settle();
+const kept = await areas();
+step('the eraser leaves classes that are not picked', kept.disc === found.disc, `${found.disc} -> ${kept.disc}`);
+await pickClass('disc');
 await drag([[110, 200], [270, 200]]);
 await settle();
 const erased = await areas();
-step('the eraser clears labels', erased.disc < found.disc - 3000, `${found.disc} -> ${erased.disc}`);
+step('the eraser clears the picked class', erased.disc < found.disc - 3000 && erased.block === found.block,
+     `${found.disc} -> ${erased.disc}`);
 
 // ------------------------------------------------------------ Shift and drag pans, and paints nothing
 const view = () => page.evaluate(async () => {
