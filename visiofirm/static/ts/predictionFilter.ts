@@ -1,5 +1,6 @@
 import { drawImage } from './annotationDrawing.js';
 import { byId, initPopover, plural, requireId } from './dom.js';
+import { asDecimal, bindSlider } from './slider.js';
 import {
     annotations, classColors, passesPredictionFilter, predictionFilter, predictionSource,
     type PredictionSource,
@@ -83,7 +84,7 @@ export function initPredictionFilter(): void {
     initPopover(root);
     const show = requireId<HTMLInputElement>('pf-show');
     const slider = requireId<HTMLInputElement>('pf-confidence');
-    const value = requireId('pf-confidence-value');
+    bindSlider(slider, requireId('pf-confidence-value'), asDecimal);
     // The page starts the slider where the project's settings say review begins.
     predictionFilter.minConfidence = Number(slider.value);
     show.addEventListener('change', () => {
@@ -93,7 +94,6 @@ export function initPredictionFilter(): void {
     });
     slider.addEventListener('input', () => {
         predictionFilter.minConfidence = Number(slider.value);
-        value.textContent = predictionFilter.minConfidence.toFixed(2);
         applied();
     });
 }

@@ -2,6 +2,7 @@ import { api, waitForJob } from './api.js';
 import { classColors } from './globals.js';
 import { describeOpenVocabulary, describePretrained, populateModelMenus, pretrainedTitle } from './modelPicker.js';
 import type { JobStatus, SetupType } from './types.js';
+import { asDecimal, bindSlider } from './slider.js';
 
 /**
  * The AI pre-annotation dialog: pick where proposals come from (an
@@ -91,9 +92,7 @@ export function initPreannotationDialog(
     pathInput?.addEventListener('input', validate);
 
     // ------------------------------------------------------------ settings
-    const showThreshold = () => { thresholdValue.textContent = Number(threshold.value).toFixed(2); };
-    threshold.addEventListener('input', showThreshold);
-    showThreshold();
+    bindSlider(threshold, thresholdValue, asDecimal);
 
     const deviceButtons = modal.querySelectorAll<HTMLButtonElement>('#pa-device button');
     function setDevice(device: string): void {

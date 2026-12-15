@@ -133,14 +133,6 @@ body:has(#vf-assistant:not([hidden])) .control-panel { padding-right: 84px !impo
 .vf-client.found { border-color: var(--vf-accent-border); background: var(--vf-accent-soft); }
 .vf-snippet { background: var(--vf-surface-3); padding: 10px; border-radius: var(--vf-r-sm); font-size: 12px; overflow: auto; white-space: pre; }
 .vf-settings details summary { cursor: pointer; padding: 4px 0; font-size: 13px; }
-.vf-switch { position: relative; width: 40px; height: 22px; flex: none; }
-.vf-switch input { opacity: 0; width: 0; height: 0; }
-.vf-switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--vf-line-strong); cursor: pointer; transition: background var(--vf-fast); }
-.vf-switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: transform var(--vf-fast); }
-.vf-switch input:checked + span { background: var(--vf-accent); }
-.vf-switch input:checked + span::before { transform: translateX(18px); }
-.vf-switch input:focus-visible + span { box-shadow: var(--vf-ring); }
-.vf-switch input:disabled + span { opacity: .5; cursor: default; }
 @media (max-width: 640px) { .vf-form-grid { grid-template-columns: 1fr; } }
 /* The site's button styles set display, which beats the hidden attribute. */
 #vf-assistant [hidden], .vf-settings [hidden], .vf-btn[hidden] { display: none !important; }

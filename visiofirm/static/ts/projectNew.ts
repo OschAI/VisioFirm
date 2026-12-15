@@ -4,6 +4,7 @@ import { errorText, h, query, queryAll, requireId } from './dom.js';
 import { createImporter, type ImportMedia } from './importHandler.js';
 import { preferences } from './preferences.js';
 import { DOMAINS, TASKS, type TaskDomain, type TaskGroup } from './projectCatalog.js';
+import { bindSlider } from './slider.js';
 import { hideLoadingOverlay, showLoadingOverlay } from './spinnerLoader.js';
 import type { AnnotationFileSummary, SetupType, UpAxis } from './types.js';
 
@@ -213,9 +214,7 @@ list.replaceChildren(...DOMAINS.map(domainFor));
 search.addEventListener('input', filter);
 form.addEventListener('input', refresh);
 classesInput.addEventListener('change', () => void inspectUpload());
-fps.addEventListener('input', () => {
-    requireId('fps-value').textContent = fps.value;
-});
+bindSlider(fps, requireId('fps-value'), (value) => `${value} fps`);
 
 form.addEventListener('submit', async (event) => {
     event.preventDefault();

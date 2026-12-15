@@ -1,6 +1,7 @@
 import { api, waitForJob } from './api.js';
 import { classColors } from './globals.js';
 import { describeOpenVocabulary, describePretrained, populateModelMenus, pretrainedTitle } from './modelPicker.js';
+import { asDecimal, bindSlider } from './slider.js';
 export function initPreannotationDialog(projectName, setupType, classes, onDone) {
     const modal = document.getElementById('ai-preannotator-modal');
     const opener = document.getElementById('ai-preannotator-btn');
@@ -71,9 +72,7 @@ export function initPreannotationDialog(projectName, setupType, classes, onDone)
     pretrainedSelect?.addEventListener('change', hint);
     pathInput?.addEventListener('input', validate);
     // ------------------------------------------------------------ settings
-    const showThreshold = () => { thresholdValue.textContent = Number(threshold.value).toFixed(2); };
-    threshold.addEventListener('input', showThreshold);
-    showThreshold();
+    bindSlider(threshold, thresholdValue, asDecimal);
     const deviceButtons = modal.querySelectorAll('#pa-device button');
     function setDevice(device) {
         deviceInput.value = device;

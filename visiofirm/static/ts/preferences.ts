@@ -9,6 +9,7 @@
 
 import { call } from './assistantApi.js';
 import { byId, errorText, h, initPopover, query, readConfig } from './dom.js';
+import { asPercent, bindSlider } from './slider.js';
 
 export interface Preferences {
     annotation_opacity: number;
@@ -80,7 +81,6 @@ interface Field {
     control(save: (changes: Partial<Preferences>) => void): HTMLElement;
 }
 
-const percent = (value: number): string => `${Math.round(value * 100)}%`;
 const pixels = (value: number): string => `${value} px`;
 
 function range(key: NumberKey, label: string, hint: string, min: number, max: number, step: number,
@@ -88,20 +88,20 @@ function range(key: NumberKey, label: string, hint: string, min: number, max: nu
     return {
         key, label, hint,
         control(save) {
-            const output = h('output', { class: 'vf-pref__value' }, format(preferences[key]));
+            const output = h('output', { class: 'vf-slider-value' });
             const input = h('input', {
-                type: 'range', min: String(min), max: String(max), step: String(step),
+                type: 'range', class: 'vf-slider', min: String(min), max: String(max), step: String(step),
                 value: String(preferences[key]), 'aria-label': label, 'data-pref': key,
             });
+            bindSlider(input, output, format);
             const change = (): Partial<Preferences> => {
                 const values: Partial<Preferences> = {};
                 values[key] = Number(input.value);
-                output.textContent = format(values[key]);
                 return values;
             };
             input.addEventListener('input', () => previewPreferences(change()));
             input.addEventListener('change', () => save(change()));
-            return h('span', { class: 'vf-pref__range' }, input, output);
+            return h('span', { class: 'vf-slider-field' }, input, output);
         },
     };
 }
@@ -149,16 +149,16 @@ export const PREFERENCE_GROUPS: ReadonlyArray<{ title: string; icon: string; fie
     {
         title: 'Annotations', icon: 'fa-vector-square', fields: [
             range('annotation_opacity', 'Opacity', 'Fade your annotations to see the image under them.',
-                  0.1, 1, 0.05, percent),
+                  0.1, 1, 0.05, asPercent),
             range('annotation_thickness', 'Line thickness', "Scales the line width the project's layout sets.",
-                  0.25, 4, 0.25, percent),
+                  0.25, 4, 0.25, asPercent),
         ],
     },
     {
         title: 'Predictions', icon: 'fa-robot', fields: [
-            range('prediction_opacity', 'Opacity', 'Model and agent proposals waiting for review.', 0.1, 1, 0.05, percent),
+            range('prediction_opacity', 'Opacity', 'Model and agent proposals waiting for review.', 0.1, 1, 0.05, asPercent),
             range('prediction_thickness', 'Line thickness', "Scales the project's line width for predictions.",
-                  0.25, 4, 0.25, percent),
+                  0.25, 4, 0.25, asPercent),
             choice('prediction_outline', 'Outline', 'How a prediction is told apart from an annotation.',
                    [['dashed', 'Dashed'], ['dotted', 'Dotted'], ['solid', 'Solid']]),
         ],

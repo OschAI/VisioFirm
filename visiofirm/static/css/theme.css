@@ -220,6 +220,65 @@ body {
 }
 .vf-chip:hover { background: var(--vf-accent-soft); border-color: var(--vf-accent-border); color: var(--vf-accent-hover); }
 
+/* --------------------------------------------------------------- sliders */
+/* One slider everywhere: the native range input, so keyboard and forms work,
+   with every part drawn here so Chrome, Firefox and Safari agree. slider.ts
+   keeps --vf-slider-fill (0 to 1) on it for the filled part of the track. */
+.vf-slider {
+    --vf-slider-thumb: 14px;
+    /* The fill ends under the thumb's centre, which travels inset by half a thumb. */
+    --vf-slider-stop: calc(var(--vf-slider-thumb) / 2 + var(--vf-slider-fill, 0) * (100% - var(--vf-slider-thumb)));
+    -webkit-appearance: none; appearance: none;
+    flex: 1 1 auto; width: 100%; min-width: 64px; height: 18px; margin: 0; padding: 0;
+    background: transparent; border: 0; cursor: pointer;
+}
+.vf-slider::-webkit-slider-runnable-track {
+    height: 4px; border-radius: var(--vf-r-pill);
+    background: linear-gradient(to right, var(--vf-accent) 0 var(--vf-slider-stop), var(--vf-line-strong) var(--vf-slider-stop) 100%);
+}
+.vf-slider::-moz-range-track {
+    height: 4px; border-radius: var(--vf-r-pill);
+    background: linear-gradient(to right, var(--vf-accent) 0 var(--vf-slider-stop), var(--vf-line-strong) var(--vf-slider-stop) 100%);
+}
+.vf-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; box-sizing: border-box;
+    width: var(--vf-slider-thumb); height: var(--vf-slider-thumb); margin-top: calc((4px - var(--vf-slider-thumb)) / 2);
+    border: 2px solid var(--vf-accent); border-radius: 50%; background: var(--vf-surface);
+    box-shadow: var(--vf-shadow-sm); transition: transform var(--vf-fast), box-shadow var(--vf-fast);
+}
+.vf-slider::-moz-range-thumb {
+    box-sizing: border-box; width: var(--vf-slider-thumb); height: var(--vf-slider-thumb);
+    border: 2px solid var(--vf-accent); border-radius: 50%; background: var(--vf-surface);
+    box-shadow: var(--vf-shadow-sm); transition: transform var(--vf-fast), box-shadow var(--vf-fast);
+}
+.vf-slider:hover::-webkit-slider-thumb, .vf-slider:active::-webkit-slider-thumb { transform: scale(1.15); }
+.vf-slider:hover::-moz-range-thumb, .vf-slider:active::-moz-range-thumb { transform: scale(1.15); }
+.vf-slider:focus-visible { outline: none; }
+.vf-slider:focus-visible::-webkit-slider-thumb { box-shadow: var(--vf-ring); }
+.vf-slider:focus-visible::-moz-range-thumb { box-shadow: var(--vf-ring); }
+.vf-slider:disabled { cursor: not-allowed; opacity: .45; }
+/* A slider and its value side by side; the value keeps its width as it changes. */
+.vf-slider-field { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.vf-slider-value {
+    flex: none; min-width: 4.5ch;
+    font-size: 12.5px; font-weight: 500; color: var(--vf-ink-2); font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------- switches */
+/* The checkbox stays on top, invisible, so a click and a test both reach it. */
+.vf-switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
+.vf-switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.vf-switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--vf-line-strong); transition: background var(--vf-fast); }
+.vf-switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: #fff; box-shadow: var(--vf-shadow-sm); transition: transform var(--vf-fast); }
+.vf-switch input:checked + span { background: var(--vf-accent); }
+.vf-switch input:checked + span::before { transform: translateX(18px); }
+.vf-switch input:focus-visible + span { box-shadow: var(--vf-ring); }
+.vf-switch input:disabled { cursor: default; }
+.vf-switch input:disabled + span { opacity: .5; }
+.vf-switch--sm { width: 30px; height: 17px; }
+.vf-switch--sm span::before { width: 13px; height: 13px; left: 2px; top: 2px; }
+.vf-switch--sm input:checked + span::before { transform: translateX(13px); }
+
 /* A class's colour belongs on a dot, not across the whole chip: six saturated
    fills side by side are unreadable, and the colour still has to be legible
    against the annotation it marks. */
@@ -962,7 +1021,6 @@ label .req { color: var(--vf-danger); font-weight: 600; }
 
 /* ----------------------------------------------------- create: the rest */
 .fps-option { margin-top: 16px; }
-.fps-option input[type="range"] { padding: 0; border: none; }
 .class-mapping { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .class-mapping li {
     padding: 3px 10px;
@@ -1116,13 +1174,11 @@ label .req { color: var(--vf-danger); font-weight: 600; }
 
 .pf-panel { display: flex; flex-direction: column; gap: 12px; }
 .pf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--vf-ink-2); }
-.pf-show { justify-content: flex-start; font-weight: 500; cursor: pointer; }
+.pf-show { font-weight: 500; cursor: pointer; }
 .pf-section { display: flex; flex-direction: column; gap: 6px; }
 .pf-section[hidden] { display: none; }
 .pf-panel:has(#pf-show:not(:checked)) .pf-section { opacity: .45; pointer-events: none; }
 .pf-legend { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--vf-ink-3); }
-#pf-confidence { width: 100%; accent-color: var(--vf-accent); }
-#pf-confidence-value { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pf-classes { max-height: 200px; overflow-y: auto; }
 .pf-option { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
 .pf-option input { accent-color: var(--vf-accent); }
@@ -1249,9 +1305,7 @@ kbd {
 .vf-pref__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .vf-pref__label { font-size: 14px; font-weight: 500; color: var(--vf-ink); }
 .vf-pref__hint { font-size: 12.5px; color: var(--vf-ink-3); }
-.vf-pref__range { display: flex; align-items: center; gap: 10px; flex: none; }
-.vf-pref__range input { width: 180px; accent-color: var(--vf-accent); }
-.vf-pref__value, .vf-pref__range output { min-width: 44px; text-align: right; font-size: 13px; color: var(--vf-ink-2); font-variant-numeric: tabular-nums; }
+.vf-pref .vf-slider-field { flex: none; width: 240px; }
 .vf-pref .vb-segmented { flex: none; }
 
 /* ------------------------------------------------------- editor display menu */
@@ -1262,8 +1316,7 @@ kbd {
 .vf-display-panel .vf-pref { padding: 6px 0; gap: 12px; border: 0; }
 .vf-display-panel .vf-pref__hint { display: none; }
 .vf-display-panel .vf-pref__label { font-size: 13px; font-weight: 400; }
-.vf-display-panel .vf-pref__range input { width: 120px; }
-.vf-display-panel .vf-pref__value { min-width: 38px; font-size: 12px; }
+.vf-display-panel .vf-pref .vf-slider-field { width: 170px; }
 .vf-display-panel .vb-segmented button { padding: 4px 8px; font-size: 12px; }
 .vf-display-panel__links {
     display: flex; gap: 14px; align-items: center; margin: 8px 0 0; padding-top: 8px;

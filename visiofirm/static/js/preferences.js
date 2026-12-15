@@ -8,6 +8,7 @@
  */
 import { call } from './assistantApi.js';
 import { byId, errorText, h, initPopover, query, readConfig } from './dom.js';
+import { asPercent, bindSlider } from './slider.js';
 export let preferences = readConfig('vf-preferences');
 const listeners = [];
 const channel = new BroadcastChannel('vf-preferences');
@@ -35,26 +36,25 @@ export async function resetPreferences() {
     apply(saved);
     channel.postMessage(saved);
 }
-const percent = (value) => `${Math.round(value * 100)}%`;
 const pixels = (value) => `${value} px`;
 function range(key, label, hint, min, max, step, format) {
     return {
         key, label, hint,
         control(save) {
-            const output = h('output', { class: 'vf-pref__value' }, format(preferences[key]));
+            const output = h('output', { class: 'vf-slider-value' });
             const input = h('input', {
-                type: 'range', min: String(min), max: String(max), step: String(step),
+                type: 'range', class: 'vf-slider', min: String(min), max: String(max), step: String(step),
                 value: String(preferences[key]), 'aria-label': label, 'data-pref': key,
             });
+            bindSlider(input, output, format);
             const change = () => {
                 const values = {};
                 values[key] = Number(input.value);
-                output.textContent = format(values[key]);
                 return values;
             };
             input.addEventListener('input', () => previewPreferences(change()));
             input.addEventListener('change', () => save(change()));
-            return h('span', { class: 'vf-pref__range' }, input, output);
+            return h('span', { class: 'vf-slider-field' }, input, output);
         },
     };
 }
@@ -96,14 +96,14 @@ function choice(key, label, hint, options) {
 export const PREFERENCE_GROUPS = [
     {
         title: 'Annotations', icon: 'fa-vector-square', fields: [
-            range('annotation_opacity', 'Opacity', 'Fade your annotations to see the image under them.', 0.1, 1, 0.05, percent),
-            range('annotation_thickness', 'Line thickness', "Scales the line width the project's layout sets.", 0.25, 4, 0.25, percent),
+            range('annotation_opacity', 'Opacity', 'Fade your annotations to see the image under them.', 0.1, 1, 0.05, asPercent),
+            range('annotation_thickness', 'Line thickness', "Scales the line width the project's layout sets.", 0.25, 4, 0.25, asPercent),
         ],
     },
     {
         title: 'Predictions', icon: 'fa-robot', fields: [
-            range('prediction_opacity', 'Opacity', 'Model and agent proposals waiting for review.', 0.1, 1, 0.05, percent),
-            range('prediction_thickness', 'Line thickness', "Scales the project's line width for predictions.", 0.25, 4, 0.25, percent),
+            range('prediction_opacity', 'Opacity', 'Model and agent proposals waiting for review.', 0.1, 1, 0.05, asPercent),
+            range('prediction_thickness', 'Line thickness', "Scales the project's line width for predictions.", 0.25, 4, 0.25, asPercent),
             choice('prediction_outline', 'Outline', 'How a prediction is told apart from an annotation.', [['dashed', 'Dashed'], ['dotted', 'Dotted'], ['solid', 'Solid']]),
         ],
     },

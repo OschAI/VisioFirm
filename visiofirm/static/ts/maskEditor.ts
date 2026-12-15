@@ -19,6 +19,7 @@ import { hexToRgb } from './color.js';
 import { preferences } from './preferences.js';
 import { api } from './api.js';
 import { byId } from './dom.js';
+import { asPercent, bindSlider, setSlider } from './slider.js';
 import {
     blankMap, brushLine, encodeAll, floodFill, paintCover, paintMask, union, valuesIn, type LabelMap, type Region,
 } from './labelMap.js';
@@ -304,25 +305,27 @@ function saveDraft(): void {
 export function resizeBrush(larger: boolean, step = 0.05): void {
     settings.size = Math.max(0, Math.min(1, settings.size + (larger ? step : -step)));
     const size = byId<HTMLInputElement>('mask-size');
-    if (size) size.value = String(settings.size);
+    if (size) setSlider(size, settings.size);
 }
 
 /** Bind the mask strip's controls, and save the draft again after an undo. */
 export function initMaskEditor(): void {
     const size = byId<HTMLInputElement>('mask-size');
-    size?.addEventListener('input', () => { settings.size = Number(size.value); });
+    bindSlider(size, byId('mask-size-value'), asPercent);
+    size.addEventListener('input', () => { settings.size = Number(size.value); });
     const only = byId<HTMLInputElement>('mask-only-unlabelled');
-    only?.addEventListener('change', () => { settings.onlyUnlabelled = only.checked; });
+    only.addEventListener('change', () => { settings.onlyUnlabelled = only.checked; });
     const opacity = byId<HTMLInputElement>('mask-opacity');
-    opacity?.addEventListener('input', () => { settings.opacity = Number(opacity.value); });
+    bindSlider(opacity, byId('mask-opacity-value'), asPercent);
+    opacity.addEventListener('input', () => { settings.opacity = Number(opacity.value); });
     const renderMode = byId<HTMLSelectElement>('mask-render');
-    renderMode?.addEventListener('change', () => {
+    renderMode.addEventListener('change', () => {
         const chosen = RENDER_MODES.find(m => m === renderMode.value);
         if (chosen) settings.renderMode = chosen;
     });
     // Let go of the control once it is set, so B, E, F and [ ] reach the editor again.
     for (const control of [size, only, opacity, renderMode]) {
-        control?.addEventListener('change', () => control.blur());
+        control.addEventListener('change', () => control.blur());
     }
     onHistoryChange(saveDraft);
 }
