@@ -42,7 +42,7 @@ class CocoAnnotationParser:
                 if img_id in self.annotations_by_image:
                     annotations = [
                         {
-                            "category_name": self.categories.get(anno["category_id"], "unknown"),
+                            "category_name": self.categories.get(anno.get("category_id"), "unknown"),
                             "bbox": anno.get("bbox"),
                             "segmentation": anno.get("segmentation"),
                         }
