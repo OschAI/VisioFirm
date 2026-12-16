@@ -106,6 +106,8 @@ def _journal(repo: ProjectRepository, image_id: int) -> None:
 
 def _append(session_id: str, role: str, content: dict[str, Any]) -> None:
     with transaction() as conn:
+        # First, so that the session's rows are numbered one at a time (see agent.chat.append).
+        conn.execute(update(agent_session).where(agent_session.c.id == session_id).values(updated_at=_now()))
         seq = conn.execute(
             select(func.coalesce(func.max(agent_message.c.seq), 0) + 1).where(
                 agent_message.c.session_id == session_id

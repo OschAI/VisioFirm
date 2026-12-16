@@ -213,6 +213,71 @@ def test_destructive_call_waits_for_approval(client, project, llm):
     assert not client.get(f"/projects/{project}/images/c0.png/annotations").json()["predictions"]
 
 
+@pytest.fixture
+def held(monkeypatch):
+    """Turns that were started wait here until the test runs them."""
+    from visiofirm.agent import chat
+
+    turns: list = []
+    monkeypatch.setattr(chat._executor, "submit", lambda run, *args: turns.append(lambda: run(*args)))
+    return turns
+
+
+def test_message_to_a_running_session_is_refused_and_not_kept(client, project, llm, held):
+    provider_id = client.get("/agent/providers").json()[0]["id"]
+    session = client.post("/agent/sessions", json={"project": project}).json()
+    url = f"/agent/sessions/{session['id']}"
+    first = client.post(f"{url}/messages", json={"text": "hi", "provider_id": provider_id})
+    assert first.status_code == 202 and first.json()["seq"] == 1
+    assert client.get(url).json()["status"] == "running"
+    second = client.post(f"{url}/messages", json={"text": "hello?", "provider_id": provider_id})
+    assert second.status_code == 409
+    llm.script[:] = [{"text": "Good morning."}]
+    held[0]()
+    assert len(held) == 1
+    assert [m["content"]["text"] for m in _messages(client, session["id"])] == ["hi", "Good morning."]
+
+
+def test_an_approval_is_answered_once(client, project, llm, held):
+    from visiofirm.agent import chat
+
+    provider_id = client.get("/agent/providers").json()[0]["id"]
+    session = client.post("/agent/sessions", json={"project": project}).json()
+    url = f"/agent/sessions/{session['id']}"
+    chat.append(session["id"], "event", {"type": "approval_required", "tool_call_id": "call_1"})
+    chat._set_status(session["id"], "waiting")
+    answer = {"tool_call_id": "call_1", "provider_id": provider_id}
+    assert client.post(f"{url}/approvals", json={**answer, "approve": False}).status_code == 202
+    # No longer waiting, though the turn has not begun.
+    assert client.get(url).json()["status"] == "running"
+    assert client.post(f"{url}/approvals", json={**answer, "approve": True}).status_code == 409
+    kinds = [m["content"]["type"] for m in _messages(client, session["id"])]
+    assert kinds == ["approval_required", "rejected"]
+    llm.script[:] = [{"text": "Understood."}]
+    held[0]()
+    assert client.get(url).json()["status"] == "idle"
+
+
+def test_messages_written_at_once_are_all_kept(client, project):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from visiofirm.agent import chat
+    from visiofirm.services import annotating
+
+    session = client.post("/agent/sessions", json={"project": project}).json()
+
+    def write(i: int) -> None:
+        # The conversation and the undo journal number their rows together.
+        append = chat.append if i % 2 else annotating._append
+        append(session["id"], "user", {"text": str(i)})
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(write, range(40)))
+    written = _messages(client, session["id"])
+    assert [m["seq"] for m in written] == list(range(1, 41))
+    assert {m["content"]["text"] for m in written} == {str(i) for i in range(40)}
+
+
 def test_errors_and_long_poll(client, project, llm):
     provider_id = client.get("/agent/providers").json()[0]["id"]
     session = client.post("/agent/sessions", json={"project": project}).json()
