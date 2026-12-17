@@ -8,7 +8,7 @@
  */
 import { vfConfirm } from './ui/dialog.js';
 import { call } from './assistantApi.js';
-import { byId, errorText, h, initPopover, query, readConfig } from './dom.js';
+import { byId, errorText, h, initPopover, query, readConfig, setPicked } from './dom.js';
 import { asPercent, asPixels, bindSlider } from './slider.js';
 export let preferences = readConfig('vf-preferences');
 const listeners = [];
@@ -80,9 +80,9 @@ function choice(key, label, hint, options) {
             const group = h('span', { class: 'vb-segmented', role: 'group', 'aria-label': label, 'data-pref': key });
             for (const [value, text] of options) {
                 const button = h('button', { type: 'button', 'data-value': value }, text);
-                button.classList.toggle('is-active', preferences[key] === value);
+                setPicked(button, preferences[key] === value);
                 button.addEventListener('click', () => {
-                    group.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b === button));
+                    group.querySelectorAll('button').forEach((b) => setPicked(b, b === button));
                     const values = {};
                     values[key] = value;
                     save(values);

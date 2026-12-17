@@ -18,7 +18,6 @@ A running server also describes itself:
 | URL | What |
 |---|---|
 | `/api/v1/docs` | Swagger UI: try requests against your own data |
-| `/api/v1/redoc` | the same schema, laid out for reading |
 | `/api/v1/openapi.json` | the OpenAPI document, for generating a client |
 
 ## Authentication
@@ -94,6 +93,7 @@ Every failure has the same JSON body:
 | 422 | `invalid_request` | the body or a parameter failed validation; `context.problems` lists each field |
 | 500 | `inference_failed` | a model could not load or run; `detail` says which |
 | 500 | `internal_error` | a bug; the body carries an `incident` id that matches a traceback in the server log |
+| 503 | `database_busy` | another change held the database (SQLite) for over ten seconds: send the request again after `Retry-After` seconds |
 | 507 | `insufficient_storage` | not enough disk space for an upload |
 
 A validation failure names each field:

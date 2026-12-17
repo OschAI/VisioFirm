@@ -11,8 +11,8 @@
     <link rel="stylesheet" href="/static/css/theme.css">
     <link rel="stylesheet" href="/static/css/styles.css">
     <link rel="stylesheet" href="/static/css/schema.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A==" crossorigin="anonymous" referrerpolicy="no-referrer" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
+    <link rel="stylesheet" href="/static/vendor/inter/inter.css">
     <style>
         :root {
             --primary-color: #3498db;
@@ -49,7 +49,7 @@
         }
         
         .top-bar__brand {
-            margin: 0 0 0 16px;
+            margin-left: 10px;
             line-height: 0;
         }
 
@@ -103,6 +103,14 @@
         }
 
         .menu-icon {
+            display: grid;
+            place-items: center;
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            background: none;
+            border: 0;
+            border-radius: var(--vf-r-sm);
             color: var(--text-color);
             font-size: 24px;
             cursor: pointer;
@@ -118,13 +126,11 @@
 <body>
     <header>
         {% set account = user or current_user %}
-        <nav class="top-bar">
-            <div class="menu-icon">
-                <i class="fa-solid fa-bars"></i>
-            </div>
-            <h1 class="top-bar__brand">
-                <a href="/"><img src="/static/img/brand/lexend-word.svg" alt="VisioFirm"></a>
-            </h1>
+        <nav class="top-bar" aria-label="Main">
+            <button type="button" class="menu-icon" aria-label="Menu" aria-expanded="false" aria-controls="account-menu">
+                <i class="fa-solid fa-bars" aria-hidden="true"></i>
+            </button>
+            <a class="top-bar__brand" href="/"><img src="/static/img/brand/lexend-word.svg" alt="VisioFirm"></a>
             {% if account %}
             <div id="vf-workspace" class="vf-popover ws-switch" data-username="{{ account.username }}" hidden></div>
             {% endif %}
@@ -138,7 +144,7 @@
                 <a href="/">Dashboard</a>
             </div>
         </nav>
-        <nav class="sidebar" aria-label="Account menu">
+        <nav class="sidebar" id="account-menu" aria-label="Account menu">
             {% if account %}
             <a class="sidebar-who" href="/settings/account">
                 <span class="sidebar-avatar" aria-hidden="true">{{ account.username[0]|upper }}</span>
@@ -218,17 +224,25 @@
         document.addEventListener('DOMContentLoaded', () => {
             const menuIcon = document.querySelector('.menu-icon');
             const sidebar = document.querySelector('.sidebar');
-            menuIcon.addEventListener('click', () => {
-                sidebar.classList.toggle('open');
+            const setOpen = (open) => {
+                sidebar.classList.toggle('open', open);
+                menuIcon.setAttribute('aria-expanded', String(open));
+            };
+            menuIcon.addEventListener('click', (e) => {
+                setOpen(!sidebar.classList.contains('open'));
+                // From the keyboard, the focus goes into the menu it opened.
+                if (e.detail === 0 && sidebar.classList.contains('open')) sidebar.querySelector('a').focus();
             });
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') sidebar.classList.remove('open');
+                if (e.key !== 'Escape' || !sidebar.classList.contains('open')) return;
+                setOpen(false);
+                menuIcon.focus();
             });
 
             // Close sidebar when clicking outside
             document.addEventListener('click', (e) => {
                 if (!sidebar.contains(e.target) && !menuIcon.contains(e.target)) {
-                    sidebar.classList.remove('open');
+                    setOpen(false);
                 }
             });
         });

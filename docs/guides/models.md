@@ -62,7 +62,9 @@ allows commercial use with restrictions. See
 A closed-set detector trained on COCO's 80 classes, in four sizes:
 `rtdetr-v2-r18`, `-r34`, `-r50` and `-r101`. It is the *Pretrained (COCO)*
 choice when Ultralytics is not installed. Detections are kept when their
-COCO name matches one of your classes.
+COCO name is one of your classes: the same name, its COCO or Pascal VOC synonym
+(`motorbike` for `motorcycle`), or part of it when only one class can be meant
+(`table` for `dining table`). A `hot dog` is never stored as `dog`.
 
 ### Grounding DINO
 

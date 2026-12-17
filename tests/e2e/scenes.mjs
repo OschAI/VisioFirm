@@ -43,7 +43,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 // 340 px wider than the scene needs, for the image details panel beside it:
 // the points below were picked on a scene 1,268 px wide.
 const page = await (await browser.newContext({ viewport: { width: 1840, height: 950 } })).newPage();
-page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${m.text()} ${m.location().url}`); });
 page.on('pageerror', (e) => pageErrors.push(
     `${e.message}\n      ${(e.stack ?? '').split('\n').slice(1, 4).join('\n      ')}`));
 page.on('dialog', (d) => d.accept());
@@ -553,6 +553,11 @@ await imported.click();
 await waitLoaded('hand.ply');
 step('an imported PLY is converted and opens', (await page.locator('#scene-info').innerText()).startsWith('4,000 points'),
     await page.locator('#scene-info').innerText());
+await page.click('#viewport-btn-annotation');
+step('and the grid shows it once it is drawn', await imported.locator('.vb-thumb').evaluate(async (img) => {
+    for (let left = 60; left > 0 && !(img.complete && img.naturalWidth > 1); left -= 1) await new Promise((done) => setTimeout(done, 500));
+    return img.naturalWidth > 1 && !img.parentElement.classList.contains('is-converting');
+}));
 
 /** One file out of a ZIP: walk its local headers, which carry the sizes when the archive is not streamed. */
 const unzip = (zip, wanted) => {
@@ -583,4 +588,4 @@ console.log(`\n--- console errors ---\n  ${consoleErrors.length ? consoleErrors.
 console.log(`--- uncaught page errors ---\n  ${pageErrors.length ? pageErrors.join('\n  ') : 'none'}`);
 console.log(`\nRESULT: ${passed}/${passed + failed} steps passed, ${consoleErrors.length} console errors, ${pageErrors.length} page errors`);
 await browser.close();
-process.exit(failed || pageErrors.length ? 1 : 0);
+process.exit(failed || consoleErrors.length || pageErrors.length ? 1 : 0);

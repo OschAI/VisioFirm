@@ -2307,7 +2307,7 @@ class Kpis(Schema):
 
 
 class UsageDay(Schema):
-    day: str = Field(description="YYYY-MM-DD, UTC.")
+    day: str = Field(description="YYYY-MM-DD, in the report's time zone.")
     people: int = Field(description="Images or frames a person finished (marked reviewed) that day.")
     accepted: int = Field(description="Model and agent predictions accepted that day.")
     rejected: int = Field(default=0, description="Model and agent predictions discarded that day.")
@@ -2329,6 +2329,7 @@ class OrgUsage(Schema):
 
 class Usage(Schema):
     days: int
+    tz: str = Field(default="UTC", description="The time zone the days are in.")
     series: list[UsageDay]
     by_org: list[OrgUsage]
     note: str = Field(

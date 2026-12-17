@@ -1,5 +1,5 @@
 import { api, receiveFile, saveFile } from './api.js';
-import { h, initPopover, readConfig, requireId } from './dom.js';
+import { h, initPopover, readConfig, requireId, setPicked } from './dom.js';
 import { clearSelection, imageCounts, reloadImages, selectedFilenames, bulkSelection } from './imageBrowser.js';
 import { vfConfirm } from './ui/dialog.js';
 import { initSelects } from './ui/select.js';
@@ -112,7 +112,7 @@ export function initBulkActions(project) {
             const people = h('div', { class: 'vb-bulk__people', role: 'group', 'aria-label': 'People' });
             for (const username of config.team ?? []) {
                 const chip = h('button', {
-                    type: 'button', class: 'vf-chip', 'aria-pressed': String(assignTo.has(username)),
+                    type: 'button', class: 'vf-chip',
                     onclick: () => {
                         if (assignTo.has(username))
                             assignTo.delete(username);
@@ -121,12 +121,11 @@ export function initBulkActions(project) {
                         render();
                     },
                 }, username);
-                if (assignTo.has(username))
-                    chip.classList.add('is-active');
+                setPicked(chip, assignTo.has(username));
                 people.append(chip);
             }
             const kinds = h('div', { class: 'vb-segmented', role: 'group', 'aria-label': 'Task' }, ...['annotate', 'review'].map((kind) => h('button', {
-                type: 'button', class: assignKind === kind ? 'is-active' : '',
+                type: 'button', class: assignKind === kind ? 'is-active' : '', 'aria-pressed': String(assignKind === kind),
                 onclick: () => { assignKind = kind; render(); },
             }, kind === 'annotate' ? 'Annotate' : 'Review')));
             params.append(h('span', { class: 'vb-bulk__label' }, 'Give the images to'), (config.team ?? []).length ? people : h('p', { class: 'vf-hint' }, 'No team members listed; leave empty to return them to the pool.'), h('span', { class: 'vb-bulk__label' }, 'Task'), kinds, h('label', { class: 'vb-bulk__check' }, h('span', {}, 'Share them out between the people'), h('span', { class: 'vf-switch vf-switch--sm' }, h('input', {
@@ -179,7 +178,7 @@ export function initBulkActions(project) {
             params.append(h('p', { class: 'vf-hint' }, 'Their annotations and predictions go too. This cannot be undone.'));
         }
         const children = [
-            h('h3', { class: 'vb-bulk__title' }, 'Bulk actions'),
+            h('h2', { class: 'vb-bulk__title' }, 'Bulk actions'),
             scopeSeg,
             actionSelect,
             params,

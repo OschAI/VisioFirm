@@ -640,6 +640,34 @@ prediction_run = Table(
     Index("ix_prediction_run_task", "project_id", "task_id"),
 )
 
+# What each run wrote on each image, as it wrote it. A pending proposal is an
+# ``annotation`` row a person accepts, edits or clears; this copy stays, so a
+# run can be evaluated on the images they have approved. Never shown to
+# annotators; a new run that replaces pending proposals replaces it too.
+run_prediction = Table(
+    "run_prediction",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("run_id", String(32), ForeignKey("prediction_run.id", ondelete="CASCADE"), nullable=False),
+    Column("image_id", Integer, ForeignKey("image.id", ondelete="CASCADE"), nullable=False),
+    Column("task_id", Integer, ForeignKey("project_task.id", ondelete="CASCADE"), nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("label", String(255), nullable=False),
+    Column("confidence", Float, nullable=False),
+    # The geometry and text columns of ``annotation``.
+    Column("x", Float),
+    Column("y", Float),
+    Column("width", Float),
+    Column("height", Float),
+    Column("rotation", Float, nullable=False, default=0.0),
+    Column("segmentation", Text),
+    Column("box3d", Text),
+    Column("geometry", Text),
+    Column("text", Text),
+    Index("ix_run_prediction_run", "run_id", "task_id"),
+    Index("ix_run_prediction_image", "image_id", "run_id"),
+)
+
 # A run measured against the Final (human) annotations, optionally beside a
 # baseline run. The full per-class, confusion-matrix and per-item result is
 # stored as JSON so old evaluations read back exactly as they were computed.

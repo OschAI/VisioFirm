@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
-import { h, queryAll, requireId } from './dom.js';
+import { h, queryAll, requireId, setPicked } from './dom.js';
 import { noteEdit } from './editorSaves.js';
 import {
     activeTask, activeType, annotations, currentEditKey, currentImageKey, ownTask, projectName, readOnly,
@@ -71,7 +71,7 @@ function showTextPane(): void {
     if (!pane) return;
     queryAll<HTMLElement>('.ma-pane', panel).forEach((item) => { item.hidden = item !== pane; });
     queryAll<HTMLElement>('.ma-rail-btn[data-pane]', panel).forEach((button) => {
-        button.classList.toggle('is-active', button.dataset.pane === 'text');
+        setPicked(button, button.dataset.pane === 'text');
     });
     panel.classList.remove('is-folded');
 }
@@ -240,8 +240,7 @@ function renderUnit(): void {
     if (!group) return;
     for (const button of queryAll<HTMLButtonElement>('button[data-unit]', group)) {
         const on = button.dataset.unit === unit;
-        button.classList.toggle('is-active', on);
-        button.setAttribute('aria-pressed', String(on));
+        setPicked(button, on);
         button.disabled = readOnly;
     }
 }

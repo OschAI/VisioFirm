@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
-import { byId, initPopover, plural, requireId } from './dom.js';
+import { byId, initPopover, plural, queryAll, requireId } from './dom.js';
 import { asDecimal, bindSlider } from './slider.js';
 import { annotations, classColors, passesPredictionFilter, predictionFilter, predictionSource, projectName, } from './globals.js';
 import { refreshSelect } from './ui/select.js';
@@ -26,6 +26,7 @@ function option(text, count, shown, onChange, colour) {
     row.className = 'pf-option';
     const box = document.createElement('input');
     box.type = 'checkbox';
+    box.className = 'vf-check';
     box.checked = shown;
     box.addEventListener('change', () => onChange(box.checked));
     const name = document.createElement('span');
@@ -144,6 +145,7 @@ export function initPredictionFilter() {
     show.addEventListener('change', () => {
         predictionFilter.show = show.checked;
         root.classList.toggle('is-off', !show.checked);
+        queryAll('.pf-section', root).forEach((section) => { section.inert = !show.checked; });
         applied();
     });
     slider.addEventListener('input', () => {

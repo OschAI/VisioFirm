@@ -457,12 +457,30 @@ try {
     await page.locator('.vf-note', { hasText: 'Fix the fields before approving' }).waitFor();
     const beforeValue = (await call(page, 'GET', `/projects/${PROJECT}/items/${img2.id}/response?set=0`)).body;
     step('blocking validation stops Approve', beforeValue.values.time_of_day === undefined);
+    // The draft is stored, and its answer is still on its way when Approve is pressed.
+    let stored;
+    const draft = new Promise((resolve) => { stored = resolve; });
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    const drafts = /\/response\?.*draft=true/;
+    await page.route(drafts, async (route) => {
+        const answer = await route.fetch();
+        stored();
+        await released;
+        await route.fulfill({ response: answer });
+    });
     await page.locator('.ma-field[data-field="time_of_day"] .vf-sel__btn').click();
     await page.locator('.vf-sel__pop:popover-open [role="option"]').filter({ hasText: /^night$/ }).click();
     step('a show_if field appears when its condition matches',
         await eventually(() => page.locator('.ma-field[data-field="night_note"]').isVisible(), (on) => on));
     await eventually(() => page.locator('[data-validation-chip]').textContent(), (text) => text.includes('All required fields set'));
+    await draft;
+    const final = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/response?') && r.url().includes('draft=false'));
     await page.locator('#approve-btn').click();
+    await page.waitForTimeout(300);
+    release();
+    step('Approve waits for a draft of the fields that is still being saved', (await final).status() === 200, String((await final).status()));
+    await page.unroute(drafts);
     const response2 = await eventually(async () => (await call(page, 'GET', `/projects/${PROJECT}/items/${img2.id}/response?set=0`)).body,
         (body) => body?.values?.time_of_day === 'night');
     step('fixing the field lets Approve save the item', response2.values.time_of_day === 'night');

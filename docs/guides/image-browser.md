@@ -246,14 +246,14 @@ A filter tree combines rules with `and`, `or` or `not` groups:
   {"key": "confidence", "op": "gte", "value": 0.6},
   {"op": "or", "rules": [
     {"key": "tag", "op": "has", "value": "night"},
-    {"key": "updated", "op": "between", "value": ["2026-12-01", "2026-12-16"]}
+    {"key": "updated", "op": "between", "value": ["2026-12-01", "2026-12-16"], "tz": "Europe/Paris"}
   ]}
 ]}
 ```
 
 Keys: `class`, `attribute` (`name`), `tag`, `annotator`, `reviewer`, `status`,
 `stage`, `confidence`, `agreement` (`target: agreement_ai`), `comments`
-(`kind: issue`), `size` (`dimension`), `origin`, `updated`, `similarity`
+(`kind: issue`), `size` (`dimension`), `origin`, `updated` (`tz`: the time zone of its days, UTC by default), `similarity`
 (`image` or `text`, `min_score`), `split`, `field` (`name`), `meta` (`name`),
 `col` (`column`), `text`, `filename`, `track`, `id`, `objects`, `predictions`,
 `flagged`. Operators are `eq`, `ne`, `in`, `not_in`, `gte`, `gt`, `lte`, `lt`,

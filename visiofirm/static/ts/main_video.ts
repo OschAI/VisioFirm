@@ -1,4 +1,4 @@
-import { byId, h, plural, query, queryAll, readConfig, requireId } from './dom.js';
+import { byId, h, plural, query, queryAll, readConfig, requireId, setPicked } from './dom.js';
 import type {
     Annotation, AppConfig, Keypoint, Point, TrackingOptions, TrackMethod, TrackSeed,
 } from './types.js';
@@ -6,6 +6,7 @@ import { api } from './api.js';
 import { downloadInTray } from './downloads.js';
 import { initEditorSaves, retryable, setEdits, showSavesOf, trackSave } from './editorSaves.js';
 import { vfConfirm } from './ui/dialog.js';
+import { initModal } from './ui/modal.js';
 import { initSelects } from './ui/select.js';
 import { initSteppers, setStepper } from './ui/stepper.js';
 import { followJob, notify, notifyError, reattachJobs, type JobView } from './ui/tray.js';
@@ -85,9 +86,9 @@ const playButton = requireId<HTMLButtonElement>('play-pause');
 const loopButton = requireId<HTMLButtonElement>('loop-btn');
 const frameInput = requireId<HTMLInputElement>('frame-input');
 const rangeLabel = requireId('range-label');
-const trackerModal = requireId('tracker-modal');
+const trackerCard = requireId('tracker-modal');
+const trackerModal = initModal(trackerCard);
 const startTracking = requireId<HTMLButtonElement>('start-tracking');
-const closeTracking = requireId<HTMLButtonElement>('cancel-tracking');
 initSelects();
 initSteppers();
 for (const strip of ['.canvas-controls', '.classes-bottom']) showOverflow(query(strip));
@@ -114,10 +115,6 @@ const TRACKER_NOTES: Record<string, string> = {
     boosting: 'fixed size',
     tld: 're-finds lost objects, jittery',
 };
-
-function openModal(modal: HTMLElement, open: boolean): void {
-    modal.classList.toggle('is-open', open);
-}
 
 // ------------------------------------------------------------------ labels
 
@@ -241,17 +238,17 @@ function setMode(mode: EditorMode): void {
         resetVideoKeypoints(true);
     }
     globals.mode = mode;
-    byId('rect-mode')?.classList.toggle('active', mode === 'rect');
-    byId('polygon-mode')?.classList.toggle('active', mode === 'polygon');
-    byId('keypoints-mode')?.classList.toggle('active', mode === 'keypoints');
-    byId('select-mode')?.classList.toggle('active', mode === 'select');
+    for (const tool of ['rect', 'polygon', 'keypoints', 'select']) {
+        const button = byId(`${tool}-mode`);
+        if (button) setPicked(button, mode === tool, 'active');
+    }
     updateVideoKeypointsHint();
     drawImage();
 }
 
 function setGridEnabled(enabled: boolean): void {
     globals.gridEnabled = enabled;
-    byId('grid-btn')?.classList.toggle('active', enabled);
+    setPicked(requireId('grid-btn'), enabled, 'active');
     drawImage();
 }
 
@@ -948,7 +945,10 @@ async function loadVideo(item: HTMLElement): Promise<void> {
     void saveFrames();
     clearFrames();
     pause();
-    videoItems.forEach(other => other.classList.toggle('selected', other === item));
+    videoItems.forEach(other => {
+        other.classList.toggle('selected', other === item);
+        other.setAttribute('aria-current', String(other === item));
+    });
     globals.currentItem = item;
     globals.currentVideoId = Number(item.dataset.videoId);
     showSavesOf(videoKey(globals.currentVideoId));
@@ -1140,7 +1140,7 @@ function selectMethod(next: TrackMethod | null): void {
         button.classList.toggle('selected', on);
         button.setAttribute('aria-checked', String(on));
     });
-    queryAll('.vv-options', trackerModal).forEach(panel => { panel.hidden = panel.dataset.for !== next; });
+    queryAll('.vv-options', trackerCard).forEach(panel => { panel.hidden = panel.dataset.for !== next; });
     startTracking.disabled = next === null;
 }
 
@@ -1189,7 +1189,7 @@ async function openTracker(): Promise<void> {
         v => v.replace('facebook/sam2.1-hiera-', 'SAM 2.1 ').replace('base-plus', 'base+'));
     const firstUsable = methodButtons.find(b => !b.disabled && !b.hidden);
     selectMethod(asMethod(firstUsable?.dataset.method));
-    openModal(trackerModal, true);
+    trackerModal.open();
 }
 
 const METHOD_NAMES: Record<TrackMethod, string> = {
@@ -1245,13 +1245,12 @@ async function runTracking(): Promise<void> {
         }
     };
     // The tray follows the run: the video stays in reach meanwhile.
-    openModal(trackerModal, false);
+    trackerModal.close();
     await run();
 }
 
 methodButtons.forEach(button => button.addEventListener('click', () => selectMethod(asMethod(button.dataset.method))));
 startTracking.addEventListener('click', () => void runTracking());
-closeTracking.addEventListener('click', () => openModal(trackerModal, false));
 // A run started before this page was opened (or reloaded) is still a job on the server.
 void reattachJobs((job) => {
     const match = job.kind === 'track' ? job.target?.match(/^track:(.+):(\d+)$/) : null;
@@ -1263,12 +1262,15 @@ requireId('vf-tracker-btn').addEventListener('click', () => void openTracker());
 
 // ------------------------------------------------------------------- export
 
-const exportModal = requireId('export-modal');
+const exportCard = requireId('export-modal');
+const exportModal = initModal(exportCard);
 const exportStart = requireId<HTMLButtonElement>('export-start');
 let exportFormat: string | null = null;
 
-queryAll<HTMLButtonElement>('.format-option', exportModal).forEach(option => option.addEventListener('click', () => {
-    queryAll('.format-option', exportModal).forEach(other => other.classList.toggle('selected', other === option));
+queryAll<HTMLButtonElement>('.format-option', exportCard).forEach(option => option.addEventListener('click', () => {
+    queryAll('.format-option', exportCard).forEach(other => {
+        setPicked(other, other === option, 'selected');
+    });
     exportFormat = option.dataset.value ?? null;
     exportStart.disabled = false;
 }));
@@ -1279,9 +1281,8 @@ requireId('export-btn').addEventListener('click', () => {
         const name = item.dataset.filename ?? '';
         return h('label', { class: 'vv-check' }, h('input', { type: 'checkbox', class: 'vf-check', value: name, checked: true }), name);
     }));
-    openModal(exportModal, true);
+    exportModal.open();
 });
-requireId('export-cancel').addEventListener('click', () => openModal(exportModal, false));
 exportStart.addEventListener('click', async () => {
     const videos = queryAll<HTMLInputElement>('#videos-checkboxes input:checked').map(input => input.value);
     const format = exportFormat;
@@ -1292,8 +1293,8 @@ exportStart.addEventListener('click', async () => {
     // The export reads the annotations from the server.
     if (!(await saveFrames())) return;
     const extractFrames = requireId<HTMLInputElement>('extract-frames').checked;
-    const formatName = exportModal.querySelector('.format-option.selected span')?.textContent ?? format;
-    openModal(exportModal, false);
+    const formatName = exportCard.querySelector('.format-option.selected span')?.textContent ?? format;
+    exportModal.close();
     void downloadInTray({
         title: `Exporting ${formatName} · ${plural(videos.length, 'video')}`,
         done: `Exported ${formatName} · ${plural(videos.length, 'video')}`,
@@ -1551,7 +1552,7 @@ initActions({
     editor: 'video',
     // Every task of a video is in hand at once, its events and segments too.
     types: () => [...config.tasks.map(task => task.type), ...timelineTasks().map(task => task.type)],
-    active: () => document.querySelector('.modal.is-open') === null,
+    active: () => true,
     readOnly: () => config.canWrite === false,
     // What is being drawn comes first: its Esc ends it, not the mode around it.
     layers: [videoKeypointsKeys, polygonKeys, attributeModeKeys, escKeys, classLayer, attributeLayer,

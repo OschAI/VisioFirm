@@ -855,6 +855,8 @@ export interface FilterRule {
     min_score?: number;
     limit?: number;
     kind?: 'any' | 'comment' | 'issue';
+    /** updated: the time zone its days are in. */
+    tz?: string;
 }
 
 export interface FilterGroup {
@@ -930,6 +932,7 @@ export interface ProjectAnalytics {
     project: string;
     from_date: string;
     to_date: string;
+    tz: string;
     totals: AnalyticsTotals;
     people: PersonAnalytics[];
     by_day: DayAnalytics[];
@@ -1208,6 +1211,7 @@ export interface TaskEvaluation {
     classes: ClassMetrics[];
     confusion: ConfusionMatrix;
     items: ItemErrorCounts[];
+    unannotated: number;
     ocr: OcrMetrics | null;
 }
 

@@ -97,7 +97,10 @@ stores nothing:
 
 Omit `region` to find and read every text region on the image. The answer
 has the joined `text` and each region's `bbox`, `polygon`, `text`,
-`confidence` and `text_meta`. The editor's text box uses this endpoint.
+`confidence` and `text_meta`. The editor's text box uses this endpoint. A
+region may be drawn tight around its text: the engine is shown a margin of half
+its shorter side around it, and only the text whose middle is in the region is
+returned, cut to the region. A box drawn in the editor stays as drawn.
 
 ## Data model and search
 

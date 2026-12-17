@@ -44,6 +44,25 @@ export function placeNear(floating: HTMLElement, anchor: Element, side: Side = '
     return used;
 }
 
+/**
+ * Slide a panel its stylesheet placed back into what shows it: the window, and
+ * the boxes around it that cut what leaves them.
+ */
+export function keepInside(panel: HTMLElement): void {
+    panel.style.translate = '';
+    let left = 0;
+    let right = window.innerWidth;
+    for (let up = panel.parentElement; up; up = up.parentElement) {
+        if (getComputedStyle(up).overflowX === 'visible') continue;
+        const frame = up.getBoundingClientRect();
+        left = Math.max(left, frame.left);
+        right = Math.min(right, frame.right);
+    }
+    const box = panel.getBoundingClientRect();
+    const slide = Math.max(left + MARGIN - box.left, 0) || Math.min(right - MARGIN - box.right, 0);
+    if (slide) panel.style.translate = `${slide}px`;
+}
+
 let ids = 0;
 /** A unique id for ARIA references between the parts of a component. */
 export function uid(prefix: string): string {

@@ -352,6 +352,7 @@ def inspect_annotations(
                 continue
             skip_counts: dict[str, int] = dict(parser.skip_counts)
             usable_annotations = 0
+            labels = matcher.among(parser.categories.values())
             for image_id, annotations in parser.annotations_by_image.items():
                 usable = 0
                 for annotation in annotations:
@@ -361,7 +362,7 @@ def inspect_annotations(
                         continue
                     usable += 1
                     name = parser.categories.get(annotation.get("category_id"), "unknown")
-                    summary.class_mapping[name] = matcher.match(name)
+                    summary.class_mapping[name] = labels.match(name)
                 if usable and parser.images_dict.get(image_id):
                     summary.annotated_images += 1
                 usable_annotations += usable
@@ -394,8 +395,9 @@ def inspect_annotations(
                 summary.ignored_files.append(IgnoredAnnotationFile(filename=path.name, reason=reason))
                 continue
             summary.yolo_files.append(path.name)
+            labels = matcher.among(parser.classes.values())
             for name in parser.classes.values():
-                summary.class_mapping[name] = matcher.match(name)
+                summary.class_mapping[name] = labels.match(name)
     return summary
 
 

@@ -121,7 +121,7 @@ def _runs(client, project: str, **params: Any) -> list[dict]:
     return response.json()
 
 
-def _tool(client, name: str, **arguments: Any) -> dict:
+def _tool(client, name: str, /, **arguments: Any) -> dict:
     response = client.post(f"/agent/tools/{name}", json={"arguments": arguments})
     assert response.status_code == 200, response.text
     return response.json()
@@ -574,6 +574,137 @@ def test_box_evaluation_metrics_confusion_and_baseline(client):
         == evaluation_id
     )
     assert len(_tool(client, "list_evaluations", project=project)["structuredContent"]["evaluations"]) >= 2
+
+
+def _evaluate(client, project: str, run_id: str, **body: Any) -> dict:
+    made = client.post(f"/projects/{project}/runs/{run_id}/evaluate", json=body)
+    assert made.status_code == 201, made.text
+    return made.json()["result"]["tasks"][0]
+
+
+def test_a_run_is_evaluated_on_the_images_people_approved(client):
+    """Whatever people do with its predictions, a run is measured on what it wrote."""
+    project = _project(client, "Approved", images=5)
+    car, ghost = [10, 10, 100, 100], [300, 10, 40, 40]
+    boxes = [
+        {"label": "car", "bbox": car, "confidence": 0.9},
+        {"label": "car", "bbox": ghost, "confidence": 0.6},
+    ]
+    _predict(client, project, "i0.png", boxes)
+    run = _runs(client, project)[0]["id"]
+    for name in ("i1.png", "i2.png", "i3.png", "i4.png"):
+        _predict(client, project, name, boxes, run_id=run)
+    images = f"/projects/{project}/images"
+
+    # Nobody has looked at any image: there is nothing to measure against.
+    untouched = _evaluate(client, project, run)
+    assert (untouched["predictions"], untouched["items"], untouched["unannotated"]) == (0, [], 5)
+    assert untouched["precision"] is None
+
+    # i0: approved with the first box drawn again.
+    approved = client.put(
+        f"{images}/i0.png/annotations", json={"annotations": [{"label": "car", "bbox": car}]}
+    )
+    assert approved.status_code == 200, approved.text
+    shown = client.get(f"{images}/i0.png/annotations").json()
+    assert shown["predictions"] == [] and len(shown["annotations"]) == 1
+    # i1: one prediction accepted, the other turned down.
+    pending = client.get(f"{images}/i1.png/annotations").json()["predictions"]
+    ids = {item["label"] + str(item["confidence"]): item["id"] for item in pending}
+    for method, url, body in (
+        ("POST", f"/projects/{project}/predictions/accept", {"annotation_ids": [ids["car0.9"]]}),
+        ("POST", f"/projects/{project}/predictions/accept", {"images": ["i2.png"]}),
+    ):
+        done = client.request(method, url, json=body)
+        assert done.status_code == 200, done.text
+    turned_down = client.delete(f"/projects/{project}/predictions", params={"image": "i1.png"})
+    assert turned_down.json()["deleted"] == 1, turned_down.text
+    # i3: approved empty. i4: still pending.
+    assert client.put(f"{images}/i3.png/annotations", json={"annotations": []}).status_code == 200
+
+    task = _evaluate(client, project, run)
+    assert {item["filename"]: (item["tp"], item["fp"], item["fn"]) for item in task["items"]} == {
+        "i0.png": (1, 1, 0),
+        "i1.png": (1, 1, 0),
+        "i2.png": (2, 0, 0),
+        "i3.png": (0, 2, 0),
+    }
+    assert (task["ground_truth"], task["predictions"], task["matched"], task["unannotated"]) == (4, 8, 4, 1)
+    found = client.get(f"/projects/{project}/runs/{run}").json()
+    assert (found["image_count"], found["prediction_count"]) == (5, 10)
+
+    # Editing a proposal, then accepting it, does not flatter the model.
+    edited = client.get(f"{images}/i4.png/annotations").json()["predictions"][1]["id"]
+    assert client.patch(f"/projects/{project}/annotations/{edited}", json={"bbox": [0, 0, 9, 9]}).is_success
+    assert client.post(f"/projects/{project}/predictions/accept", json={"images": ["i4.png"]}).is_success
+    items = {item["filename"]: item for item in _evaluate(client, project, run)["items"]}
+    assert (items["i4.png"]["tp"], items["i4.png"]["fp"], items["i4.png"]["fn"]) == (1, 1, 1)
+
+
+def test_a_new_run_replaces_pending_predictions_and_not_decided_ones(client):
+    project = _project(client, "Rerun", images=2)
+    box = [{"label": "car", "bbox": [10, 10, 100, 100], "confidence": 0.9}]
+    _predict(client, project, "i0.png", box)
+    old = _runs(client, project)[0]["id"]
+    _predict(client, project, "i1.png", box, run_id=old)
+    done = client.put(
+        f"/projects/{project}/images/i0.png/annotations",
+        json={"annotations": [{"label": "car", "bbox": [10, 10, 100, 100]}]},
+    )
+    assert done.status_code == 200, done.text
+    _predict(client, project, "i0.png", [{"label": "person", "bbox": [10, 10, 100, 100], "confidence": 0.8}])
+    new = _runs(client, project)[0]["id"]
+    _predict(client, project, "i1.png", box, run_id=new)
+    counts = {item["id"]: (item["image_count"], item["prediction_count"]) for item in _runs(client, project)}
+    assert counts == {old: (1, 1), new: (2, 2)}
+    # Both runs can be compared on the approved image.
+    made = client.post(f"/projects/{project}/runs/{new}/evaluate", json={"baseline_run_id": old}).json()
+    result, baseline = made["result"]["tasks"][0], made["baseline"]["tasks"][0]
+    assert (result["matched"], result["predictions"], result["unannotated"]) == (0, 1, 1)
+    assert (baseline["matched"], baseline["predictions"], baseline["unannotated"]) == (1, 1, 0)
+
+
+def test_class_edits_reach_what_runs_wrote(client):
+    project = _project(client, "Classes", images=1, classes=("car", "auto", "person"))
+    boxes = [
+        {"label": label, "bbox": [120 * i, 10, 100, 100]} for i, label in enumerate(("car", "auto", "person"))
+    ]
+    _predict(client, project, "i0.png", [{**box, "confidence": 0.9} for box in boxes])
+    run = _runs(client, project)[0]["id"]
+    assert client.put(
+        f"/projects/{project}/images/i0.png/annotations", json={"annotations": boxes}
+    ).is_success
+    _tool(client, "rename_class", project=project, old="car", new="vehicle", confirm=True)
+    _tool(client, "merge_classes", project=project, sources=["auto"], target="vehicle", confirm=True)
+    task = _evaluate(client, project, run)
+    assert (task["ground_truth"], task["predictions"], task["matched"]) == (3, 3, 3)
+    _tool(client, "delete_class", project=project, name="person", delete_annotations=True, confirm=True)
+    task = _evaluate(client, project, run)
+    assert (task["ground_truth"], task["predictions"], task["matched"]) == (2, 2, 2)
+
+
+def test_undoing_an_agent_takes_its_run_back(client):
+    project = _project(client, "Undo", images=1)
+    box = {"label": "car", "bbox": [10, 10, 100, 100]}
+    _predict(client, project, "i0.png", [{**box, "confidence": 0.9}])
+    first = _runs(client, project)[0]["id"]
+    session = client.post("/agent/sessions", json={"project": project, "channel": "mcp"}).json()["id"]
+    written = client.post(
+        "/agent/tools/write_predictions",
+        json={
+            "arguments": {"project": project, "image": "i0.png", "predictions": [{**box, "confidence": 0.5}]}
+        },
+        headers={"X-VisioFirm-Agent-Session": session},
+    )
+    assert written.status_code == 200 and not written.json().get("isError"), written.text
+    agent = next(item["id"] for item in _runs(client, project) if item["id"] != first)
+    undone = client.post(f"/projects/{project}/agent-sessions/{session}/undo", json={}).json()
+    assert undone["restored"], undone
+    assert client.put(
+        f"/projects/{project}/images/i0.png/annotations", json={"annotations": [box]}
+    ).is_success
+    assert _evaluate(client, project, first)["matched"] == 1
+    assert _evaluate(client, project, agent)["predictions"] == 0
 
 
 def test_keypoints_evaluation_uses_oks(client):

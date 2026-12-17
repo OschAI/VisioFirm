@@ -115,10 +115,14 @@ Skipped annotations
   captions.json: 25,014 caption entries skipped, no categories
 ```
 
-Each class name found in a file is matched to one of the project's classes,
-ignoring case and allowing small spelling differences (a similarity of 85% or
-more). A name that matches nothing is listed as skipped, and its annotations
-are not imported. Go back to the Details step to add or rename a class, and
+Each class name found in a file is matched to one of the project's classes.
+The same name always comes first, whatever its case, spaces and punctuation;
+then the other name COCO or Pascal VOC gives the class (`motorbike` and
+`motorcycle`, `aeroplane` and `airplane`, `sofa` and `couch`, `tvmonitor` and
+`tv`), then small spelling differences (a similarity of 85% or more). Two
+classes of a file never become one: with `couch` in both, a `sofa` in the same
+file is skipped. A name that matches nothing is listed as skipped, and its
+annotations are not imported. Go back to the Details step to add or rename a class, and
 the summary is worked out again.
 
 Under *Skipped annotations*, the preview lists annotation files it could not

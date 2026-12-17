@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
-import { h, queryAll, requireId } from './dom.js';
+import { h, queryAll, requireId, setPicked } from './dom.js';
 import { noteEdit } from './editorSaves.js';
 import { activeTask, activeType, annotations, currentEditKey, currentImageKey, ownTask, projectName, readOnly, selectedAnnotation, setSelectedAnnotation, onAnnotationsChange, onSelectionChange, } from './globals.js';
 import { confidenceOf, sortedLines, textMetaOf } from './ocrOrder.js';
@@ -62,7 +62,7 @@ function showTextPane() {
         return;
     queryAll('.ma-pane', panel).forEach((item) => { item.hidden = item !== pane; });
     queryAll('.ma-rail-btn[data-pane]', panel).forEach((button) => {
-        button.classList.toggle('is-active', button.dataset.pane === 'text');
+        setPicked(button, button.dataset.pane === 'text');
     });
     panel.classList.remove('is-folded');
 }
@@ -218,8 +218,7 @@ function renderUnit() {
         return;
     for (const button of queryAll('button[data-unit]', group)) {
         const on = button.dataset.unit === unit;
-        button.classList.toggle('is-active', on);
-        button.setAttribute('aria-pressed', String(on));
+        setPicked(button, on);
         button.disabled = readOnly;
     }
 }

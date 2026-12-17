@@ -71,6 +71,7 @@ from visiofirm.db.tables import (
     project,
     project_class,
     project_task,
+    run_prediction,
     set_annotation,
     timeline_item,
     users,
@@ -1882,6 +1883,18 @@ class ProjectRepository:
                         for proposal in [keep_predictions and a.confidence is not None]
                     ],
                 )
+            if keep_predictions and run_id is not None:
+                # An import's own predictions, beside the person's work it brings.
+                self._keep_run_predictions_conn(
+                    conn,
+                    image_id,
+                    [
+                        {"kind": str(a.kind), "label": a.label, "confidence": a.confidence, **_geometry(a)}
+                        | {"run_id": run_id}
+                        for a in unique
+                        if a.confidence is not None and origins[a][1] is None
+                    ],
+                )
             if mark_reviewed:
                 conn.execute(
                     update(image)
@@ -1927,14 +1940,14 @@ class ProjectRepository:
     def _record_run_writes_conn(
         self, conn: Connection, image_id: int, rows: Sequence[Mapping[str, object]]
     ) -> None:
-        """Count what a prediction run just wrote: classes, predictions and images."""
-        by_run: dict[str, list[str]] = {}
+        """Keep a copy of what a prediction run just wrote, and count it: classes, predictions and images."""
+        by_run: dict[str, list[Mapping[str, object]]] = {}
         for row in rows:
             rid = row.get("run_id")
             if isinstance(rid, str) and rid:
-                by_run.setdefault(rid, []).append(str(row["label"]))
+                by_run.setdefault(rid, []).append(row)
         lock_rows(conn, prediction_run.c.id, by_run)
-        for rid, labels in by_run.items():
+        for rid, written in by_run.items():
             run = (
                 conn.execute(
                     select(prediction_run).where(
@@ -1947,27 +1960,38 @@ class ProjectRepository:
             if run is None:
                 continue
             had = conn.execute(
-                select(annotation.c.id)
-                .where(annotation.c.image_id == image_id, annotation.c.run_id == rid)
+                select(run_prediction.c.id)
+                .where(run_prediction.c.image_id == image_id, run_prediction.c.run_id == rid)
                 .limit(1)
             ).first()
+            self._keep_run_predictions_conn(conn, image_id, written)
             try:
                 by_class = json.loads(run["by_class"] or "{}")
                 if not isinstance(by_class, dict):
                     by_class = {}
             except (TypeError, json.JSONDecodeError):
                 by_class = {}
-            for label in labels:
+            for row in written:
+                label = str(row["label"])
                 by_class[label] = int(by_class.get(label, 0)) + 1
             conn.execute(
                 update(prediction_run)
                 .where(prediction_run.c.id == rid)
                 .values(
                     image_count=int(run["image_count"]) + (0 if had is not None else 1),
-                    prediction_count=int(run["prediction_count"]) + len(labels),
+                    prediction_count=int(run["prediction_count"]) + len(written),
                     by_class=json.dumps(dict(sorted(by_class.items())), sort_keys=True),
                 )
             )
+
+    def _keep_run_predictions_conn(
+        self, conn: Connection, image_id: int, rows: Iterable[Mapping[str, object]]
+    ) -> None:
+        """Copy predictions as their run wrote them, out of reach of what people do with them."""
+        columns = [c.name for c in run_prediction.columns if c.name not in ("id", "image_id")]
+        kept = [{"image_id": image_id, **{name: row[name] for name in columns}} for row in rows]
+        if kept:
+            conn.execute(insert(run_prediction), kept)
 
     def _annotation_scope(
         self,
@@ -2088,38 +2112,52 @@ class ProjectRepository:
             return result.rowcount
 
     def discard_predictions(self, **scope: object) -> int:
+        """Delete pending proposals a person turned down. What their runs wrote stays on record."""
         with transaction() as conn:
             conditions = self._prediction_scope(**scope)
-            removed = conn.execute(
-                select(annotation.c.run_id, annotation.c.image_id, annotation.c.label).where(*conditions)
-            ).all()
-            touched = sorted({int(row[1]) for row in removed})
+            touched = list(
+                conn.execute(select(annotation.c.image_id).where(*conditions).distinct()).scalars()
+            )
             lock_rows(conn, image.c.id, touched)
             count = conn.execute(delete(annotation).where(*conditions)).rowcount
-            removed_by_run: dict[str, tuple[dict[str, int], set[int]]] = {}
-            for run_id, image_id, label in removed:
-                if not run_id:
-                    continue
-                counts, images = removed_by_run.setdefault(run_id, ({}, set()))
-                counts[label] = counts.get(label, 0) - 1
-                images.add(int(image_id))
-            if removed_by_run:
-                from visiofirm.services.runs import adjust_run_counts_conn
-
-                lock_rows(conn, prediction_run.c.id, removed_by_run)
-                for run_id, (counts, images) in removed_by_run.items():
-                    gone = 0
-                    for image_id in images:
-                        still = conn.execute(
-                            select(annotation.c.id)
-                            .where(annotation.c.image_id == image_id, annotation.c.run_id == run_id)
-                            .limit(1)
-                        ).first()
-                        if still is None:
-                            gone += 1
-                    adjust_run_counts_conn(conn, self.project_id, run_id, labels=counts, image_delta=-gone)
             self._touch_conn(conn, touched)
             self._refresh_columns_conn(conn, touched)
+            return count
+
+    def replace_predictions(self, image_id: int) -> int:
+        """Clear an image's pending proposals for a new run, as if their runs had never written there."""
+        from visiofirm.services.runs import adjust_run_counts_conn
+
+        with transaction() as conn:
+            conditions = self._prediction_scope(image_ids=[image_id])
+            replaced = conn.execute(
+                select(annotation.c.run_id).where(*conditions, annotation.c.run_id.is_not(None)).distinct()
+            ).scalars()
+            for run_id in replaced.all():
+                kept = (
+                    run_prediction.c.run_id == run_id,
+                    run_prediction.c.image_id == image_id,
+                    self.in_scope(run_prediction),
+                )
+                labels = conn.execute(
+                    select(run_prediction.c.label, func.count()).where(*kept).group_by(run_prediction.c.label)
+                ).all()
+                conn.execute(delete(run_prediction).where(*kept))
+                elsewhere = conn.execute(
+                    select(run_prediction.c.id)
+                    .where(run_prediction.c.run_id == run_id, run_prediction.c.image_id == image_id)
+                    .limit(1)
+                ).first()
+                adjust_run_counts_conn(
+                    conn,
+                    self.project_id,
+                    run_id,
+                    labels={label: -count for label, count in labels},
+                    image_delta=-1 if elsewhere is None else 0,
+                )
+            count = conn.execute(delete(annotation).where(*conditions)).rowcount
+            self._touch_conn(conn, [image_id])
+            self._refresh_columns_conn(conn, [image_id])
             return count
 
     # ------------------------------------------------------- annotation sets
@@ -2277,6 +2315,7 @@ class ProjectRepository:
         home = self.task.task_id
         with transaction() as conn:
             lock_rows(conn, image.c.id, [image_id])
+            self._restore_run_predictions_conn(conn, image_id, rows)
             conn.execute(delete(annotation).where(annotation.c.image_id == image_id))
             if rows:
                 conn.execute(
@@ -2293,6 +2332,45 @@ class ProjectRepository:
             self._touch_conn(conn, [image_id])
             self._refresh_columns_conn(conn, [image_id])
         return len(rows)
+
+    def _restore_run_predictions_conn(
+        self, conn: Connection, image_id: int, rows: Sequence[Mapping[str, object]]
+    ) -> None:
+        """Forget the runs whose proposals an undo takes back, and put back those it brings back."""
+        pending = {
+            run_id
+            for run_id in conn.execute(
+                select(annotation.c.run_id)
+                .where(
+                    annotation.c.image_id == image_id,
+                    annotation.c.confidence.is_not(None),
+                    annotation.c.run_id.is_not(None),
+                )
+                .distinct()
+            ).scalars()
+        }
+        back = [row for row in rows if row.get("run_id") and row.get("confidence") is not None]
+        undone = pending - {row["run_id"] for row in back}
+        if undone:
+            conn.execute(
+                delete(run_prediction).where(
+                    run_prediction.c.image_id == image_id, run_prediction.c.run_id.in_(undone)
+                )
+            )
+        if back:
+            on_record = set(
+                conn.execute(
+                    select(run_prediction.c.run_id).where(run_prediction.c.image_id == image_id).distinct()
+                ).scalars()
+            )
+            known = set(
+                conn.execute(
+                    select(prediction_run.c.id).where(prediction_run.c.project_id == self.project_id)
+                ).scalars()
+            )
+            self._keep_run_predictions_conn(
+                conn, image_id, (row for row in back if row["run_id"] in known - on_record)
+            )
 
     # --------------------------------------------------------------- OCR text
     def search_text(self, query: str, *, limit: int = 200) -> list[TextRow]:
@@ -2643,6 +2721,11 @@ class ProjectRepository:
                 .values(label=new)
             ).rowcount
             conn.execute(
+                update(run_prediction)
+                .where(self._class_rows(run_prediction), run_prediction.c.label == old)
+                .values(label=new)
+            )
+            conn.execute(
                 update(video_track)
                 .where(
                     video_track.c.video_id.in_(
@@ -2726,6 +2809,11 @@ class ProjectRepository:
                 .values(label=target)
             ).rowcount
             conn.execute(
+                update(run_prediction)
+                .where(self._class_rows(run_prediction), run_prediction.c.label.in_(sources))
+                .values(label=target)
+            )
+            conn.execute(
                 update(video_track)
                 .where(
                     video_track.c.video_id.in_(
@@ -2763,6 +2851,9 @@ class ProjectRepository:
             removed += conn.execute(
                 delete(timeline_item).where(self._class_rows(timeline_item), timeline_item.c.label == name)
             ).rowcount
+            conn.execute(
+                delete(run_prediction).where(self._class_rows(run_prediction), run_prediction.c.label == name)
+            )
             conn.execute(
                 delete(video_track).where(
                     video_track.c.video_id.in_(

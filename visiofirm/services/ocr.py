@@ -260,7 +260,7 @@ def run_ocr_preannotation(
                 is not None
             ]
             if request.images:
-                repo.discard_predictions(image_ids=[image_id])
+                repo.replace_predictions(image_id)
             stored += repo.add_predictions(image_id, annotations, origin=origin, run_id=run.id)
             by_class.update(a.label for a in annotations)
             processed += 1

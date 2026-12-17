@@ -541,7 +541,7 @@ class Annotation:
             confidence=float(confidence) if confidence is not None else None,
             annotation_id=row["id"],
             image_id=row["image_id"],
-            user_id=row["user_id"],
+            user_id=row.get("user_id"),
             origin=row.get("origin"),
             task_id=row.get("task_id"),
             geometry=row.get("geometry"),

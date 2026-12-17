@@ -1,5 +1,5 @@
 import { toCanvasCoords, toImageCoords } from './annotationCore.js';
-import { h } from './dom.js';
+import { h, setPicked } from './dom.js';
 import { canvas } from './globals.js';
 import type { IssueCategory, Point } from './types.js';
 
@@ -24,7 +24,7 @@ export function categoryPicker(
         type: 'button', 'data-category': category, onclick: () => onPick(category),
     }, ISSUE_LABEL[category]));
     container.replaceChildren(...buttons);
-    return (chosen) => buttons.forEach((button) => button.classList.toggle('is-active', button.dataset.category === chosen));
+    return (chosen) => buttons.forEach((button) => setPicked(button, button.dataset.category === chosen));
 }
 
 interface Pin extends Point {

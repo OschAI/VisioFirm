@@ -5,6 +5,7 @@
  */
 
 import { request } from './api.js';
+import { timeZone } from './days.js';
 import { errorText, formatBytes, h, initPopover, plural, requireId } from './dom.js';
 import { TASKS } from './projectCatalog.js';
 import type { SetupType } from './types.js';
@@ -124,7 +125,7 @@ function head(title: string, sub: string, ...actions: HTMLElement[]): HTMLElemen
 
 function panel(title: string, link: [string, string] | null, ...body: Array<Node | null>): HTMLElement {
     return h('section', { class: 'adm-panel' },
-        h('h3', {}, title, h('span', { class: 'adm-spacer' }),
+        h('h2', {}, title, h('span', { class: 'adm-spacer' }),
             link ? h('a', { href: `/admin/${link[0]}`, 'data-section': link[0] }, link[1]) : null),
         ...body);
 }
@@ -234,7 +235,7 @@ type Render = (main: HTMLElement) => Promise<void>;
 let days = 30;
 
 const overview: Render = async (main) => {
-    const data = await get<Overview>('/overview', { days });
+    const data = await get<Overview>('/overview', { days, tz: timeZone });
     const k = data.kpis;
     const live = data.live;
     const running = live.jobs.filter((j) => j.state === 'running').length;
@@ -284,7 +285,7 @@ const usageSection: Render = async (main) => {
     for (const org of orgs) orgSelect.append(new Option(org.personal ? `${org.name} (personal)` : org.name, org.slug));
     const body = h('div', {});
     const load = async (): Promise<void> => {
-        const usage = await get<Usage>('/usage', { days, org: orgSelect.value || null });
+        const usage = await get<Usage>('/usage', { days, tz: timeZone, org: orgSelect.value || null });
         const total = usage.series.reduce((s, d) => s + d.people, 0);
         const accepted = usage.series.reduce((s, d) => s + d.accepted, 0);
         const rejected = usage.series.reduce((s, d) => s + d.rejected, 0);
@@ -899,12 +900,14 @@ async function show(section: string, push = false): Promise<void> {
     if (push) history.pushState({ section }, '', `/admin/${section}`);
     main.dataset.section = section;
     main.setAttribute('aria-busy', 'true');
+    const title = h('h1', { class: 'sr-only' }, 'Admin console');
+    if (!main.hasChildNodes()) main.append(title, h('p', { class: 'vf-muted adm-loading' }, 'Loading…'));
     try {
         await render(main);
         initSelects(main);
         initSteppers(main);
     } catch (error) {
-        main.replaceChildren(h('p', { class: 'vf-flash vf-flash-error' }, `Could not load this section: ${errorText(error)}`));
+        main.replaceChildren(title, h('p', { class: 'vf-flash vf-flash-error' }, `Could not load this section: ${errorText(error)}`));
     } finally {
         main.removeAttribute('aria-busy');
     }

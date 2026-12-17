@@ -147,7 +147,11 @@ the bottom face while nuScenes orders them width-length-height in a different
 frame with a real-first quaternion, and each is silent when written backwards.
 
 The browser side vendors three.js under `static/js/jslib/`, matching Plotly:
-`pip install visiofirm` has to work without a network.
+`pip install visiofirm` has to work without a network. Font Awesome, the Inter
+font and Swagger UI are under `static/vendor/`, each with its licence. No page
+loads anything from another host, which would also tell that host who visits:
+`tests/test_offline_pages.py` reads the sources for it, and `npm run e2e:a11y`
+checks every request of every page.
 
 ## Front-end
 

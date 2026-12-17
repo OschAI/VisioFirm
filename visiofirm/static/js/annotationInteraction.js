@@ -285,9 +285,11 @@ function handleMouseDown(e) {
         return;
     }
     if (mode === 'order' && e.button === 0) {
-        const clicked = findSelectedAnnotation(pos);
+        // Regions by what they cover: their handles reach over the neighbouring lines.
+        const clicked = findHoveredAnnotation(pos);
         if (clicked) {
             followSelection(clicked);
+            setSelectedPointIndex(-1);
             orderAnnotation(clicked);
         }
         drawImage();
@@ -624,7 +626,8 @@ function handleMouseMove(e) {
     }
     else {
         canvas.style.cursor = mode === 'order' ? 'crosshair' : 'default';
-        if (selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
+        if (mode !== 'order' && selectedAnnotation
+            && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
             canvas.style.cursor = obbCursor(obbHandleAt(onCanvas(selectedAnnotation), pos, grabReach(), ROTATION_LIFT / viewport.zoom, activeType.rotates));
         }
     }

@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { errorText, h, requireId } from './dom.js';
+import { errorText, h, plural, requireId } from './dom.js';
 import { initSelects, refreshSelect } from './ui/select.js';
 import { initSteppers } from './ui/stepper.js';
 import { notifyError } from './ui/tray.js';
@@ -18,7 +18,6 @@ const projectName = page.dataset.project ?? '';
 const writable = page.dataset.writable === 'true';
 
 let runs: PredictionRunOut[] = [];
-let selectsReady = false;
 
 const runSelect = requireId<HTMLSelectElement>('runs-run');
 const baselineSelect = requireId<HTMLSelectElement>('runs-baseline');
@@ -58,10 +57,8 @@ function populateSelects(): void {
     if (previousBaseline && (previousBaseline === '' || runs.some((run) => run.id === previousBaseline))) {
         baselineSelect.value = previousBaseline;
     }
-    if (selectsReady) {
-        refreshSelect(runSelect);
-        refreshSelect(baselineSelect);
-    }
+    refreshSelect(runSelect);
+    refreshSelect(baselineSelect);
 }
 
 function renderRunsTable(): void {
@@ -86,13 +83,7 @@ function renderRunsTable(): void {
 
 async function loadRuns(): Promise<void> {
     runs = await api.runs.list(projectName, { limit: 200 });
-    if (!selectsReady) {
-        populateSelects();
-        initSelects(requireId('evaluate-form'));
-        selectsReady = true;
-    } else {
-        populateSelects();
-    }
+    populateSelects();
     renderRunsTable();
 }
 
@@ -142,6 +133,11 @@ function summaryTable(task: TaskEvaluation, baseline: TaskEvaluation | null): HT
         h('table', { class: 'vf-table' }, h('thead', {}, head), h('tbody', {}, ...body)));
 }
 
+/** A table in a box of its own: it scrolls sideways there, with the keyboard too. */
+function scroller(label: string, name: string, table: HTMLTableElement): HTMLElement {
+    return h('div', { class: `vf-table-wrap ${name}`, role: 'region', tabindex: '0', 'aria-label': label }, table);
+}
+
 function classesTable(items: ClassMetrics[], baseline: ClassMetrics[] | null): HTMLElement {
     const baseByLabel = new Map((baseline ?? []).map((item) => [item.label, item]));
     const head = h('tr', {},
@@ -177,7 +173,7 @@ function classesTable(items: ClassMetrics[], baseline: ClassMetrics[] | null): H
             baseline ? h('td', {}, metric(other?.f1 ?? null)) : null,
             baseline ? h('td', {}, metric(other?.ap ?? null)) : null);
     });
-    return h('div', { class: 'vf-table-wrap eval-classes' },
+    return scroller('Per class', 'eval-classes',
         h('table', { class: 'vf-table' }, h('thead', {}, head), h('tbody', {}, ...rows)));
 }
 
@@ -191,7 +187,7 @@ function confusionTable(confusion: ConfusionMatrix, title: string): HTMLElement 
         }, value ? String(value) : '·'))));
     return h('div', { class: 'eval-matrix' },
         h('h4', {}, title),
-        h('div', { class: 'vf-table-wrap' },
+        scroller(title, '',
             h('table', { class: 'vf-table eval-confusion' }, h('thead', {}, head), h('tbody', {}, ...rows))));
 }
 
@@ -266,7 +262,7 @@ function itemsTable(
             baseline ? h('td', {}, String(row.bfn)) : null)));
     }
     applySort();
-    return h('div', { class: 'vf-table-wrap eval-items' },
+    return scroller('Per image', 'eval-items',
         h('table', { class: 'vf-table' }, h('thead', {}, h('tr', {}, ...heads)), tbody));
 }
 
@@ -283,7 +279,7 @@ function ocrLanguagesTable(task: TaskEvaluation): HTMLElement | null {
         h('td', {}, metric(language.cer))));
     return h('div', { class: 'eval-ocr' },
         h('h4', {}, 'OCR by language'),
-        h('div', { class: 'vf-table-wrap' }, h('table', { class: 'vf-table' },
+        scroller('OCR by language', '', h('table', { class: 'vf-table' },
             h('thead', {}, h('tr', {},
                 h('th', { scope: 'col' }, 'Language'), h('th', { scope: 'col' }, 'GT'),
                 h('th', { scope: 'col' }, 'Matched'), h('th', { scope: 'col' }, 'Accuracy'),
@@ -303,11 +299,12 @@ function renderTask(task: TaskEvaluation, baseline: TaskEvaluation | null): HTML
             h('h3', {}, `${task.task} · ${task.type}`),
             h('span', { class: 'eval-badge' }, task.metric),
             h('span', { class: 'vf-muted' }, `IoU ${task.iou_threshold} · confidence ≥ ${task.confidence_threshold}`)),
+        task.unannotated ? h('p', { class: 'vf-muted eval-unannotated' },
+            `${plural(task.unannotated, 'image')} with predictions left out: not annotated or approved yet.`) : null,
         summaryTable(task, baseline),
         h('h4', {}, 'Per class'),
         classesTable(task.classes, baseline?.classes ?? null),
         ocrLanguagesTable(task),
-        h('h4', {}, 'Confusion matrix'),
         matrices,
         h('h4', {}, 'Per image'),
         h('p', { class: 'vf-muted eval-items-note' }, 'Click a column heading to sort by FP or FN.'),
@@ -402,6 +399,7 @@ requireId<HTMLFormElement>('evaluate-form').addEventListener('submit', (event) =
 });
 
 initSteppers();
+initSelects(requireId('evaluate-form'));
 void (async () => {
     try {
         await loadRuns();

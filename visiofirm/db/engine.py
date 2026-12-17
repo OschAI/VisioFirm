@@ -31,6 +31,7 @@ from sqlalchemy import (
     Engine,
     ExceptionContext,
     Table,
+    Update,
     any_,
     create_engine,
     event,
@@ -41,10 +42,13 @@ from sqlalchemy import (
 from sqlalchemy.engine import make_url
 from sqlalchemy.sql.dml import Insert
 
-from visiofirm.errors import Conflict, ValidationFailed
+from visiofirm.errors import Conflict, DatabaseBusy, ValidationFailed, VisioFirmError
 from visiofirm.fields import instant_or_none
 
 logger = logging.getLogger(__name__)
+
+# How long a write waits for another's to end.
+BUSY_TIMEOUT_MS = 10_000
 
 T = TypeVar("T", int, str)
 
@@ -60,7 +64,7 @@ def _configure_sqlite(engine: Engine) -> None:
             cursor.execute("PRAGMA journal_mode = WAL")
             cursor.execute("PRAGMA synchronous = NORMAL")
             cursor.execute("PRAGMA foreign_keys = ON")
-            cursor.execute("PRAGMA busy_timeout = 10000")
+            cursor.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
         finally:
             cursor.close()
         # SQLite's own date functions miss some ISO 8601 spellings and round to
@@ -80,16 +84,15 @@ def _configure_postgresql(engine: Engine) -> None:
 
 def _configure_conflicts(engine: Engine) -> None:
     @event.listens_for(engine, "handle_error")
-    def _conflict(context: ExceptionContext) -> Conflict | None:
+    def _conflict(context: ExceptionContext) -> VisioFirmError | None:
         """Having to give way to another writer is an answer for the caller, not a fault of the server."""
         error = context.original_exception
-        # PostgreSQL's deadlock and serialization failure; SQLite's lock still held after the wait.
-        gave_way = getattr(error, "sqlstate", None) in ("40P01", "40001") or (
-            getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY
-        )
-        if not gave_way:
-            return None
-        return Conflict("Someone else was changing the same data, so nothing was stored: try again")
+        if getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY:
+            return DatabaseBusy("The database is busy with another change. Try again in a moment")
+        # A deadlock or a serialization failure.
+        if getattr(error, "sqlstate", None) in ("40P01", "40001"):
+            return Conflict("Someone else was changing the same data, so nothing was stored: try again")
+        return None
 
 
 def create(url: str) -> Engine:
@@ -172,6 +175,26 @@ def transaction() -> Iterator[Connection]:
         return
     with get_engine().begin() as conn:
         yield conn
+
+
+def write_if_free(statement: Update) -> None:
+    """A write that can be left out, such as when something was last used: no request waits for it.
+
+    SQLite has one writer at a time, and the next request writes the same again.
+    """
+    with get_engine().connect() as conn:
+        if not is_sqlite(conn):
+            conn.execute(statement)
+            conn.commit()
+            return
+        conn.exec_driver_sql("PRAGMA busy_timeout = 0")
+        try:
+            conn.execute(statement)
+            conn.commit()
+        except DatabaseBusy:
+            conn.rollback()
+        finally:
+            conn.exec_driver_sql(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
 
 
 @contextmanager

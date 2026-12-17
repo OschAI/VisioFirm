@@ -5615,7 +5615,7 @@
         "additionalProperties": false,
         "properties": {
           "day": {
-            "description": "YYYY-MM-DD, UTC.",
+            "description": "YYYY-MM-DD, in the report's time zone.",
             "title": "Day",
             "type": "string"
           },
@@ -6694,6 +6694,19 @@
               }
             ],
             "title": "Text"
+          },
+          "tz": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "updated: IANA time zone the days are in, such as Europe/Paris; UTC when omitted.",
+            "title": "Tz"
           },
           "value": {
             "$ref": "#/components/schemas/JsonValue"
@@ -11271,7 +11284,7 @@
             "type": "array"
           },
           "from_date": {
-            "description": "YYYY-MM-DD, UTC, inclusive.",
+            "description": "YYYY-MM-DD, inclusive.",
             "title": "From Date",
             "type": "string"
           },
@@ -11287,12 +11300,18 @@
             "type": "string"
           },
           "to_date": {
-            "description": "YYYY-MM-DD, UTC, inclusive.",
+            "description": "YYYY-MM-DD, inclusive.",
             "title": "To Date",
             "type": "string"
           },
           "totals": {
             "$ref": "#/components/schemas/AnalyticsTotals"
+          },
+          "tz": {
+            "default": "UTC",
+            "description": "The time zone the days are in.",
+            "title": "Tz",
+            "type": "string"
           }
         },
         "required": [
@@ -14532,6 +14551,12 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "unannotated": {
+            "default": 0,
+            "description": "Images with predictions of the run left out: no one has annotated or approved them.",
+            "title": "Unannotated",
+            "type": "integer"
           }
         },
         "required": [
@@ -16211,6 +16236,12 @@
             },
             "title": "Series",
             "type": "array"
+          },
+          "tz": {
+            "default": "UTC",
+            "description": "The time zone the days are in.",
+            "title": "Tz",
+            "type": "string"
           }
         },
         "required": [
@@ -16243,7 +16274,7 @@
             "title": "Accuracy"
           },
           "day": {
-            "description": "YYYY-MM-DD, UTC.",
+            "description": "YYYY-MM-DD, in the report's time zone.",
             "title": "Day",
             "type": "string"
           },
@@ -17065,7 +17096,7 @@
   "info": {
     "description": "Fast AI-powered image annotation tool",
     "title": "VisioFirm",
-    "version": "1.6.2.dev163+g52cdebe9f.d20261217"
+    "version": "1.6.2.dev208+g7433f5005"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -18598,6 +18629,25 @@
             }
           },
           {
+            "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted.",
+              "title": "Tz"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -19873,6 +19923,25 @@
               ],
               "description": "Only this organisation's projects (its slug).",
               "title": "Org"
+            }
+          },
+          {
+            "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted.",
+              "title": "Tz"
             }
           },
           {
@@ -28058,7 +28127,7 @@
             }
           },
           {
-            "description": "First day (YYYY-MM-DD, UTC).",
+            "description": "First day (YYYY-MM-DD).",
             "in": "query",
             "name": "from",
             "required": false,
@@ -28072,12 +28141,12 @@
                   "type": "null"
                 }
               ],
-              "description": "First day (YYYY-MM-DD, UTC).",
+              "description": "First day (YYYY-MM-DD).",
               "title": "From"
             }
           },
           {
-            "description": "Last day (YYYY-MM-DD, UTC), inclusive.",
+            "description": "Last day (YYYY-MM-DD), inclusive.",
             "in": "query",
             "name": "to",
             "required": false,
@@ -28091,7 +28160,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Last day (YYYY-MM-DD, UTC), inclusive.",
+              "description": "Last day (YYYY-MM-DD), inclusive.",
               "title": "To"
             }
           },
@@ -28107,6 +28176,25 @@
               "minimum": 1,
               "title": "Days",
               "type": "integer"
+            }
+          },
+          {
+            "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted.",
+              "title": "Tz"
             }
           },
           {
@@ -39322,7 +39410,7 @@
     },
     "/api/v1/projects/{name}/images/{filename}/thumbnail": {
       "get": {
-        "description": "A WebP no larger than 256 px, made on first request and kept beside the project.\n\nGrids show hundreds of these at once; sending the originals cost megabytes\nper screen. The file never changes for a given image, so browsers may\nkeep it for a year.",
+        "description": "A WebP no larger than 256 px, made on first request and kept beside the project.\n\nGrids show hundreds of these at once; sending the originals cost megabytes\nper screen. The file never changes for a given image, so browsers may\nkeep it for a year. A 3D scene's is drawn when it is converted: until then\nthe answer is 202 with one empty pixel, to be asked for again.",
         "operationId": "image_thumbnail",
         "parameters": [
           {
@@ -39366,6 +39454,12 @@
               "image/webp": {}
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "image/webp": {}
+            },
+            "description": "A 3D scene being converted: one empty pixel"
           },
           "400": {
             "content": {

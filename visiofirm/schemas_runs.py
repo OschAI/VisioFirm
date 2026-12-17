@@ -127,6 +127,10 @@ class TaskEvaluation(Schema):
     classes: list[ClassMetrics] = Field(default_factory=list)
     confusion: ConfusionMatrix
     items: list[ItemErrorCounts] = Field(default_factory=list)
+    unannotated: int = Field(
+        default=0,
+        description="Images with predictions of the run left out: no one has annotated or approved them.",
+    )
     ocr: OcrMetrics | None = None
 
 

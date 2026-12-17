@@ -306,6 +306,45 @@ def test_synchronous_ocr_reads_the_image_and_one_region(client, project, engine)
     assert client.get(f"/projects/{project}/images/a.png/annotations").json()["annotations"] == []
 
 
+class NeedsMargin(OcrEngine):
+    """Finds dark lines as a text detector does: not one that touches the edge of what it is shown."""
+
+    name = "needs-margin"
+
+    def _read(self, image: Image.Image, *, languages: Any, granularity: str) -> list[TextBox]:
+        dark = np.asarray(image.convert("L")) < 128
+        found = []
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], dark.any(axis=1).astype(int), [0]])))
+        for top, bottom in zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True):
+            columns = np.flatnonzero(dark[top:bottom].any(axis=0))
+            left, right = int(columns[0]), int(columns[-1]) + 1
+            if top == 0 or left == 0 or bottom == image.height or right == image.width:
+                continue
+            corners = (left, top, right, top, right, bottom, left, bottom)
+            box = (float(left), float(top), float(right - left), float(bottom - top))
+            found.append(TextBox(f"{right - left} wide", 0.9, box, tuple(float(v) for v in corners)))
+        return found
+
+
+def test_a_region_drawn_tight_is_read_with_a_margin():
+    page = Image.new("L", (300, 200), 255)
+    for top, width in ((40, 120), (70, 160), (100, 140)):
+        page.paste(0, (50, top, 50 + width, top + 20))
+    reader = NeedsMargin()
+    # Exactly around the middle line: it is found, and nothing of its neighbours.
+    [line] = reader.read(page, region=(50, 70, 160, 20))
+    assert line.text == "160 wide"
+    assert line.box == (50.0, 70.0, 160.0, 20.0)
+    assert line.polygon == (50.0, 70.0, 210.0, 70.0, 210.0, 90.0, 50.0, 90.0)
+    # Around two lines, and drawn a little into them: both, cut to what was drawn.
+    both = reader.read(page, region=(50, 73, 160, 45))
+    assert [b.text for b in both] == ["160 wide", "140 wide"]
+    assert all(b.box[1] >= 73 and b.box[1] + b.box[3] <= 118 for b in both)
+    # The margin stays in the picture.
+    assert reader.read(page, region=(-10, -10, 400, 300)) == reader.read(page)
+    assert reader.read(page, region=(400, 10, 20, 20)) == []
+
+
 def test_ocr_preannotation_stores_reading_order_predictions(client, project, engine, monkeypatch):
     from visiofirm.api.deps import project_root
     from visiofirm.db.repository import ProjectRepository

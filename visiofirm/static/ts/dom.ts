@@ -8,6 +8,7 @@
  */
 
 import { ApiError } from './errorReporter.js';
+import { keepInside } from './ui/place.js';
 
 /** Look up by id, or `null` when absent. */
 export function byId<T extends HTMLElement = HTMLElement>(id: string): T | null {
@@ -40,6 +41,17 @@ export function readConfig<T>(id = 'app-config'): T {
     return JSON.parse(requireId(id).textContent ?? '{}') as T;
 }
 
+/** Show a choice's button as picked or not, to the eye and to a screen reader. */
+export function setPicked(button: Element, picked: boolean, className = 'is-active'): void {
+    button.classList.toggle(className, picked);
+    button.setAttribute('aria-pressed', String(picked));
+}
+
+/** Whether a dialog is open: it owns every key while it is. */
+export function dialogIsOpen(): boolean {
+    return document.querySelector('dialog:modal, .modal.is-open') !== null;
+}
+
 /**
  * Whether an event target is somewhere the user is typing.
  *
@@ -48,8 +60,7 @@ export function readConfig<T>(id = 'app-config'): T {
  * `EventTarget` that does not have it.
  */
 export function isTypingTarget(target: EventTarget | null): boolean {
-    // A modal dialog (a confirm, say) owns every key while it is open.
-    if (document.querySelector('dialog:modal')) return true;
+    if (dialogIsOpen()) return true;
     if (!(target instanceof HTMLElement)) return false;
     return target.tagName === 'INPUT'
         || target.tagName === 'TEXTAREA'
@@ -60,18 +71,43 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 /**
  * A button that opens a panel below it. The panel closes on a click outside
  * it or on Escape; a drag that starts inside and ends outside (a slider) does
- * not count as outside. Returns what closes it, for an action in the panel.
+ * not count as outside. In a menu the arrow keys, Home and End move and Tab
+ * leaves it. Returns what closes it, for an action in the panel.
  */
-export function initPopover(root: HTMLElement): () => void {
-    const toggle = query<HTMLButtonElement>(':scope > button', root);
-    const panel = query(':scope > .vf-popover__panel', root);
+export function initPopover(
+    root: HTMLElement,
+    toggle = query<HTMLButtonElement>(':scope > button', root),
+    panel = query(':scope > .vf-popover__panel', root),
+): () => void {
+    const menu = panel.getAttribute('role') === 'menu';
+    const items = () => queryAll<HTMLElement>('[role^="menuitem"]', panel);
     const setOpen = (open: boolean) => {
         panel.hidden = !open;
         toggle.setAttribute('aria-expanded', String(open));
+        if (open) keepInside(panel);
     };
-    toggle.addEventListener('click', () => setOpen(panel.hidden));
+    toggle.addEventListener('click', (event) => {
+        setOpen(panel.hidden);
+        // A click from the keyboard has no position: the menu takes the focus.
+        if (menu && !panel.hidden && event.detail === 0) items()[0]?.focus();
+    });
+    if (menu) {
+        panel.addEventListener('keydown', (event) => {
+            const all = items();
+            const at = all.indexOf(document.activeElement as HTMLElement);
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[event.key];
+            if (to !== undefined) {
+                event.preventDefault();
+                all.at(to % all.length)?.focus();
+            } else if (event.key === 'Tab') {
+                setOpen(false);
+                toggle.focus();
+            }
+        });
+    }
     document.addEventListener('pointerdown', (event) => {
-        if (!panel.hidden && !root.contains(event.target as Node)) setOpen(false);
+        const target = event.target as Node;
+        if (!panel.hidden && !toggle.contains(target) && !panel.contains(target)) setOpen(false);
     });
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !panel.hidden) {

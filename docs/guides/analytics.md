@@ -23,7 +23,9 @@ project progresses day by day.
 
 *Images annotated*, *objects*, *active time*, *reviewed*, *predictions
 accepted* and *predictions rejected* for every day of the period. The period
-follows the UTC calendar.
+is in your browser's time zone, named beside the dates: a day runs from your
+midnight to the next, over clock changes too. The API, SDK, CLI and agents count
+in UTC unless they name a zone (`tz`).
 
 **Export CSV** downloads the totals, people and days as one file
 (`section,name,username,day,images,objects,time_seconds,...`).
@@ -40,7 +42,7 @@ return to the grid, and when the page is hidden or closed.
 
 The **Usage** page of the admin console
 ([Settings](settings.md#the-admin-console)) shows the same active time and
-accuracy per day and per organisation, beside the people and accepted
+accuracy per day (in your time zone) and per organisation, beside the people and accepted
 predictions it already counted.
 
 ## Through the API, SDK, CLI and agents
@@ -51,7 +53,7 @@ KEY=vfp_...
 
 # Project analytics for the last 30 days, or an explicit range
 curl -s "$VF/projects/Harbour/analytics?days=30" -H "Authorization: Bearer $KEY"
-curl -s "$VF/projects/Harbour/analytics?from=2026-12-01&to=2026-12-16" -H "Authorization: Bearer $KEY"
+curl -s "$VF/projects/Harbour/analytics?from=2026-12-01&to=2026-12-16&tz=Europe/Paris" -H "Authorization: Bearer $KEY"
 # CSV download
 curl -s "$VF/projects/Harbour/analytics?format=csv" -H "Authorization: Bearer $KEY" -o analytics.csv
 # Report active seconds on one image visit
@@ -61,15 +63,15 @@ curl -s -X POST "$VF/projects/Harbour/images/img0001.jpg/time" \
 
 | Endpoint | |
 |---|---|
-| `GET /projects/{name}/analytics` | `from`, `to` (`YYYY-MM-DD`, UTC), `days` (default 30), `format=json\|csv` |
+| `GET /projects/{name}/analytics` | `from`, `to` (`YYYY-MM-DD`), `days` (default 30), `tz` (an IANA time zone such as `Europe/Paris`; UTC by default), `format=json\|csv` |
 | `POST /projects/{name}/images/{filename}/time` | `{"seconds": 42.5}` → `{"image", "recorded", "total"}` |
 
-**SDK:** `project.analytics(from_date=..., to_date=..., days=..., format="json"|"csv")`,
+**SDK:** `project.analytics(from_date=..., to_date=..., days=..., tz=..., format="json"|"csv")`,
 `project.log_time(filename, seconds)` and `image.track_time(seconds)`.
 
 **CLI:** `visiofirm analytics` prints the tables for the last 30 days;
-`--from`/`--to`/`--days` pick the period, `--csv` prints the CSV and `--json`
+`--from`/`--to`/`--days` pick the period, `--tz` the time zone of its days, `--csv` prints the CSV and `--json`
 the API answer.
 
-**MCP and the assistant:** `project_analytics` (also `format=csv`) and
+**MCP and the assistant:** `project_analytics` (also `tz` and `format=csv`) and
 `log_time`; see [MCP and your own agents](mcp.md).

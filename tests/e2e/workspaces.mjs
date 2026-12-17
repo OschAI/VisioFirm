@@ -205,13 +205,13 @@ try {
     const kpis = await admin.locator('.adm-kpi').count();
     const users = Number(await admin.locator('.adm-kpi').first().locator('.adm-kpi__value').innerText());
     step('the overview shows its tiles', kpis === 7 && users >= 5, `${kpis} tiles, ${users} users`);
-    step('and its panels', await admin.locator('.adm-panel h3').count() >= 6);
+    step('and its panels', await admin.locator('.adm-panel h2').count() >= 6);
     step('work per day counts the image finished today', await admin.locator('.adm-chart .adm-col').count() === 30
         // Other suites on the same server finish images too: at least ours.
         && /: [1-9]\d* by people/.test(await admin.locator('.adm-chart .adm-col').last().getAttribute('data-tip')));
     if (SHOTS) await admin.screenshot({ path: `${SHOTS}/admin-overview.png`, fullPage: true });
 
-    await admin.locator('.adm-panel h3 a', { hasText: 'By organisation' }).click();
+    await admin.locator('.adm-panel h2 a', { hasText: 'By organisation' }).click();
     await admin.waitForURL(/\/admin\/usage/);
     await admin.locator('.adm-table').waitFor();
     step('a panel opens its deeper page', admin.url().endsWith('/admin/usage') && (await admin.locator('.adm-head h1').innerText()) === 'Usage');

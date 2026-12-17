@@ -36,6 +36,7 @@ from pydantic import BaseModel, JsonValue
 
 from visiofirm.actor import Via
 from visiofirm.cli import console
+from visiofirm.days import TZ_HELP
 from visiofirm.domain import IncidentSource, IncidentStatus, SignupMode
 from visiofirm.errors import AuthenticationFailed, ValidationFailed, VisioFirmError
 from visiofirm.keys import label
@@ -497,6 +498,7 @@ def analytics(args: argparse.Namespace) -> int:
         from_date=args.from_date,
         to_date=args.to_date,
         days=args.days,
+        tz=args.tz,
         format="csv" if args.csv else "json",
     )
     if isinstance(found, str):
@@ -505,7 +507,7 @@ def analytics(args: argparse.Namespace) -> int:
     if args.json:
         print_json(found)
         return 0
-    console.heading(f"{found.project}: {found.from_date} to {found.to_date}")
+    console.heading(f"{found.project}: {found.from_date} to {found.to_date} ({found.tz})")
     totals = found.totals
     console.info(
         f"{totals.images} images, {totals.annotated_images} worked on, {totals.reviewed_images} reviewed, "
@@ -834,7 +836,7 @@ def admin(args: argparse.Namespace) -> int:
             raise ValidationFailed("Say the sign-up mode: open, invite or closed")
         answer = console_admin.set_signup(args.mode, require_two_factor=args.require_two_factor)
     elif args.what == "overview":
-        answer = console_admin.overview(days=args.days)
+        answer = console_admin.overview(days=args.days, tz=args.tz)
     elif args.what == "users":
         answer = console_admin.users(search=args.search)
     elif args.what == "orgs":
@@ -1367,9 +1369,10 @@ def add_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
 
     p = sub.add_parser("analytics", help="Per-person and per-day project analytics (or --csv).")
     common(p)
-    p.add_argument("--from", dest="from_date", help="First day, YYYY-MM-DD (UTC).")
-    p.add_argument("--to", dest="to_date", help="Last day, YYYY-MM-DD (UTC), inclusive.")
+    p.add_argument("--from", dest="from_date", help="First day, YYYY-MM-DD.")
+    p.add_argument("--to", dest="to_date", help="Last day, YYYY-MM-DD, inclusive.")
     p.add_argument("--days", type=int, default=30, help="Period ending today, when --from/--to are omitted.")
+    p.add_argument("--tz", help=TZ_HELP)
     p.add_argument("--csv", action="store_true", help="Print the CSV tables instead of the summary.")
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=analytics)
@@ -1578,6 +1581,7 @@ def add_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         help="signup: require two-step sign-in, or stop; left out, that stays as it is.",
     )
     p.add_argument("--days", type=int, default=30, help="overview, audit: how many days back.")
+    p.add_argument("--tz", help="overview: " + TZ_HELP)
     p.add_argument("--channel", choices=get_args(Via), help="audit only.")
     p.add_argument("--search", metavar="TEXT", help="users, audit: only what matches.")
     p.add_argument("--limit", type=int, default=50, help="audit: at most this many entries.")

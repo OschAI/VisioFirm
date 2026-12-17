@@ -172,6 +172,7 @@ export function createImporter(root, onReady) {
             filesInput.accept = FORMATS[next].accept.join(',');
         },
         showResult(added, noun, serverRejected) {
+            uploadId = null;
             panel.hidden = false;
             label.textContent = `Added ${plural(added, noun)}`;
             bytes.textContent = '';

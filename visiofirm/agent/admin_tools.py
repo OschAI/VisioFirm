@@ -13,6 +13,7 @@ from typing import get_args
 from visiofirm.actor import Via
 from visiofirm.admin import set_signup_policy
 from visiofirm.agent.tools import JSON, Tool, ToolContext, ToolResult, _confirm, _obj
+from visiofirm.days import TZ_HELP
 from visiofirm.db.accounts import get_account_store
 from visiofirm.domain import SignupMode, UserActionName
 from visiofirm.errors import NotFound, ValidationFailed
@@ -24,9 +25,10 @@ DAYS = {"type": "integer", "minimum": 1, "maximum": 365, "description": "How man
 
 def overview(ctx: ToolContext, args: JSON) -> ToolResult:
     days = int(args.get("days") or 30)
-    found = administration.overview(ctx.require_jobs(), days).model_dump(mode="json")
+    tz = args.get("tz")
+    found = administration.overview(ctx.require_jobs(), days, tz).model_dump(mode="json")
     if args.get("org"):
-        found["org_usage"] = administration.usage(days, str(args["org"])).model_dump(mode="json")
+        found["org_usage"] = administration.usage(days, str(args["org"]), tz).model_dump(mode="json")
     return ToolResult(data=found)
 
 
@@ -86,6 +88,7 @@ ADMIN_TOOLS: list[Tool] = [
         _obj(
             days=DAYS,
             org={"type": "string", "description": "Also the work per day of this organisation, by its slug."},
+            tz={"type": "string", "description": TZ_HELP},
         ),
         overview,
         admin=True,

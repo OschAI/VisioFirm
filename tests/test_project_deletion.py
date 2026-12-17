@@ -7,14 +7,16 @@ neither may hand it the old settings, views, members or access.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from visiofirm import settings_store, tokens
-from visiofirm.db.engine import connection, transaction
+from visiofirm.db.engine import connection, get_engine, transaction
 from visiofirm.db.tables import (
+    access_token,
     metadata,
     organisation,
     platform_setting,
@@ -160,3 +162,50 @@ def test_every_table_that_names_a_project_goes_with_it() -> None:
                 assert {key.ondelete for key in column.foreign_keys} <= {"CASCADE", "SET NULL"} or (
                     table.name == "agent_session"
                 ), table.name
+
+
+def test_the_migration_clears_what_earlier_deletes_left(client: TestClient) -> None:
+    import importlib.util
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    from visiofirm.db.migrations.versions import __path__ as versions
+
+    spec = importlib.util.spec_from_file_location("m0024", f"{list(versions)[0]}/0024_deleted_projects.py")
+    assert spec and spec.loader
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    kept = _create(client)
+    gone = kept + 1000
+    owner = _user_id("deleter")
+    before = datetime.now(UTC) - timedelta(days=30)
+    settings_store.put("project", kept, "annotators", {"blind": False})
+    settings_store.put("project", kept, "workflow", {"overlap": 3})
+    settings_store.put("project", gone, "annotators", {"blind": False})
+    settings_store.put("user", owner, settings_store.grid_view_key(kept), {"per_row": 2})
+    settings_store.put("user", owner, settings_store.grid_view_key(gone), {"per_row": 3})
+    _, current = tokens.create(owner, "current", projects=[NAME, "Gone"])
+    _, inherited = tokens.create(owner, "inherited", projects=[NAME])
+    _, everywhere = tokens.create(owner, "everywhere")
+    with transaction() as conn:
+        # Older than the project they point at: left by one that had its id, or its name.
+        conn.execute(
+            platform_setting.update()
+            .where(platform_setting.c.scope_id == kept, platform_setting.c.key == "workflow")
+            .values(updated_at=before)
+        )
+        conn.execute(access_token.update().where(access_token.c.id == inherited.id).values(created_at=before))
+
+    with get_engine().begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        migration.upgrade()
+
+    assert settings_store.get("project", kept, "annotators") == {"blind": False}
+    assert settings_store.get("project", kept, "workflow") is None
+    assert settings_store.get("project", gone, "annotators") is None
+    assert settings_store.get("user", owner, settings_store.grid_view_key(kept)) == {"per_row": 2}
+    assert settings_store.get("user", owner, settings_store.grid_view_key(gone)) is None
+    assert tokens.get(current.id).projects == (NAME,)
+    assert tokens.get(inherited.id).projects == ()
+    assert tokens.get(everywhere.id).projects is None

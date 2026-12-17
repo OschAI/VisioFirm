@@ -48,6 +48,10 @@ export function watch(page, who) {
         // Leaving all the same, so one problem is not the end of every later step.
         void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss());
     });
+    page.on('request', (r) => {
+        // Pages work offline, and no one else is told who opens them.
+        if (/^(https?|wss?):/.test(r.url()) && new URL(r.url()).host !== new URL(BASE).host) problems.push(`${who} asked another host: ${r.url()}`);
+    });
     page.on('requestfailed', (r) => {
         // A page left while it loads gives up its requests.
         if (r.failure()?.errorText !== 'net::ERR_ABORTED') problems.push(`${who} failed ${r.url()} ${r.failure()?.errorText}`);

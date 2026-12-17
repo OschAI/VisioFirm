@@ -8,7 +8,7 @@
  * shows no switcher and works as it always has.
  */
 import { annotationTypeUI } from './annotypes/registry.js';
-import { h, queryAll } from './dom.js';
+import { h, queryAll, setPicked } from './dom.js';
 import { activeTask, activeType, annotations, otherTasks, ownTask, readOnly, isAnnotationVisible, mode, setActiveTask, setMode, setOtherTasks, setSelectedAnnotation, setSelectedLabel, tasks, } from './globals.js';
 import { keyCaps } from './ui/keyCaps.js';
 let hooks = null;
@@ -90,8 +90,7 @@ export function refreshTaskSwitcher() {
         chip.querySelector('.task-chip__count').textContent = text.get(chip.dataset.task ?? '') ?? '';
     }
     for (const button of queryAll('[data-other-tasks]', strip)) {
-        button.classList.toggle('active', button.dataset.otherTasks === otherTasks);
-        button.setAttribute('aria-pressed', String(button.dataset.otherTasks === otherTasks));
+        setPicked(button, button.dataset.otherTasks === otherTasks, 'active');
     }
 }
 function chip(task, index) {

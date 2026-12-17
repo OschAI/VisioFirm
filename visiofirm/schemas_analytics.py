@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import AliasChoices, Field, JsonValue, model_validator
 
+from visiofirm.days import TZ_HELP
 from visiofirm.domain import QueueKind, Stage
 from visiofirm.schemas import Schema
 
@@ -62,6 +63,8 @@ class FilterRule(Schema):
         le=10_000,
         description="Similarity: keep at most this many matches (default 1000).",
     )
+    # updated: the time zone its dates are in.
+    tz: str | None = Field(default=None, max_length=64, description="updated: " + TZ_HELP)
     # comments: any (default), comment or issue.
     kind: Literal["any", "comment", "issue"] | None = None
 
@@ -195,7 +198,7 @@ class PersonAnalytics(Schema):
 
 
 class DayAnalytics(Schema):
-    day: str = Field(description="YYYY-MM-DD, UTC.")
+    day: str = Field(description="YYYY-MM-DD, in the report's time zone.")
     images: int = Field(description="Images that received human annotations that day.")
     objects: int = Field(description="Human annotations created or updated that day.")
     time_seconds: float = Field(description="Active time reported that day.")
@@ -221,8 +224,9 @@ class ProjectAnalytics(Schema):
     """A project's work in a period: per person and per day."""
 
     project: str
-    from_date: str = Field(description="YYYY-MM-DD, UTC, inclusive.")
-    to_date: str = Field(description="YYYY-MM-DD, UTC, inclusive.")
+    from_date: str = Field(description="YYYY-MM-DD, inclusive.")
+    to_date: str = Field(description="YYYY-MM-DD, inclusive.")
+    tz: str = Field(default="UTC", description="The time zone the days are in.")
     totals: AnalyticsTotals
     people: list[PersonAnalytics]
     by_day: list[DayAnalytics]

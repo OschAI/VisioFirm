@@ -142,7 +142,7 @@ function renderPanel(comparison: Comparison, canReview: boolean, onApprove: () =
         return String(value);
     };
     const taskTable = tasks.length ? h('section', { class: 'ma-compare__extra', 'aria-label': 'Agreement by task' },
-        h('h4', { class: 'ma-compare__subhead' }, 'By task'),
+        h('h2', { class: 'ma-compare__subhead' }, 'By task'),
         h('div', { class: 'ma-compare__scroll' }, h('table', { class: 'ma-compare__sub ma-cmp-tasks' },
             h('thead', {}, h('tr', {},
                 h('th', {}, 'Task'), h('th', {}, 'Metric'), h('th', {}, 'Weight'), h('th', {}, 'Agreement'))),
@@ -155,7 +155,7 @@ function renderPanel(comparison: Comparison, canReview: boolean, onApprove: () =
                         percent(task.agreement))));
             }))))) : null;
     const fieldTable = fields.length ? h('section', { class: 'ma-compare__extra', 'aria-label': 'Agreement by field' },
-        h('h4', { class: 'ma-compare__subhead' }, 'By field'),
+        h('h2', { class: 'ma-compare__subhead' }, 'By field'),
         h('div', { class: 'ma-compare__scroll' }, h('table', { class: 'ma-compare__sub ma-cmp-fields' },
             h('thead', {}, h('tr', {},
                 h('th', {}, 'Field'), h('th', {}, 'Type'), h('th', {}, 'Weight'),

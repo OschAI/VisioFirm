@@ -1,9 +1,10 @@
 import { api } from './api.js';
 import { classPicker, parseClasses } from './classPicker.js';
-import { h, plural, query, queryAll, requireId } from './dom.js';
+import { h, initPopover, plural, query, queryAll, requireId } from './dom.js';
 import { createImporter, type ImportMedia } from './importHandler.js';
 import { hideLoadingOverlay, showLoadingOverlay } from './spinnerLoader.js';
 import type { ClassBalance, ClassBalanceRow, ProjectStatistics } from './types.js';
+import { initModal } from './ui/modal.js';
 import { notifyError } from './ui/tray.js';
 
 /** The dashboard: project cards and their import, classes and overview dialogs. */
@@ -13,24 +14,18 @@ declare const Plotly: {
     newPlot(element: HTMLElement, data: object[], layout: object, config?: object): Promise<void>;
 };
 
-function openModal(modal: HTMLElement): void {
-    modal.style.display = 'flex';
-}
-
-function closeModal(modal: HTMLElement): void {
-    modal.style.display = 'none';
-}
+const overviewModal = initModal(requireId('overview-modal'));
 
 // ------------------------------------------------------------ card actions
 
 function initCardActions(): void {
-    const importModal = requireId('import-modal');
     const importForm = requireId<HTMLFormElement>('import-form');
     const importSubmit = query<HTMLButtonElement>('button[type="submit"]', importForm);
     const importer = createImporter(requireId('import-zone'), (ready) => {
         importSubmit.disabled = !ready;
     });
-    const classesModal = requireId('classes-modal');
+    const importModal = initModal(requireId('import-modal'), () => importer.reset());
+    const classesModal = initModal(requireId('classes-modal'));
     const classesForm = requireId<HTMLFormElement>('classes-form');
     const classesInput = requireId<HTMLInputElement>('new-class-names');
     const classesSubmit = query<HTMLButtonElement>('button[type="submit"]', classesForm);
@@ -47,14 +42,14 @@ function initCardActions(): void {
             imported = false;
             importSubmit.textContent = 'Import';
             requireId('import-project-name').textContent = project;
-            openModal(importModal);
+            importModal.open();
         },
         classes: async () => {
             requireId('classes-project-name').textContent = project;
             existing = [];
             picker.reset();
             classesSubmit.disabled = true;
-            openModal(classesModal);
+            classesModal.open();
             const note = requireId('existing-classes');
             try {
                 const classes = await api.projects.classes(project);
@@ -69,23 +64,20 @@ function initCardActions(): void {
 
     queryAll('.project-card').forEach((card) => {
         const menu = query('.menu-dropdown', card);
-        query('.menu-btn', card).addEventListener('click', (event) => {
-            event.stopPropagation();
-            const opening = menu.hidden;
-            queryAll('.menu-dropdown').forEach((m) => { m.hidden = true; });
-            menu.hidden = !opening;
-        });
+        const toggle = query<HTMLButtonElement>('.menu-btn', card);
+        const close = initPopover(card, toggle, menu);
         queryAll<HTMLButtonElement>('[data-action]', menu).forEach((button) => {
-            button.addEventListener('click', (event) => {
-                event.stopPropagation();
-                menu.hidden = true;
+            button.addEventListener('click', () => {
+                close();
+                // The dialog gives the focus back to what is still there.
+                toggle.focus();
                 project = card.dataset.project;
                 actions[button.dataset.action](button);
             });
         });
         card.addEventListener('click', (event) => {
-            // Links on the card (its settings) go where they point.
-            if (event.target instanceof Element && event.target.closest('a')) return;
+            // The card's links go where they point, and its menu is its own.
+            if (event.target instanceof Element && event.target.closest('a, button, .menu-dropdown')) return;
             const url = `/annotation/${encodeURIComponent(card.dataset.project)}`;
             // Modifier-click opens a new tab, as on any link.
             if (event.ctrlKey || event.metaKey || event.shiftKey) {
@@ -96,12 +88,7 @@ function initCardActions(): void {
             window.location.href = url;
         });
     });
-    document.addEventListener('click', () => queryAll('.menu-dropdown').forEach((m) => { m.hidden = true; }));
 
-    query('.close-btn', importModal).addEventListener('click', () => {
-        closeModal(importModal);
-        importer.reset();
-    });
     importForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (imported) {
@@ -130,7 +117,6 @@ function initCardActions(): void {
         }
     });
 
-    query('.close-btn', classesModal).addEventListener('click', () => closeModal(classesModal));
     classesInput.addEventListener('input', () => {
         classesSubmit.disabled = !parseClasses(classesInput.value).some((c) => !existing.includes(c.toLowerCase()));
     });
@@ -141,15 +127,12 @@ function initCardActions(): void {
         classesSubmit.disabled = true;
         try {
             await api.projects.addClasses(project, fresh);
-            closeModal(classesModal);
+            classesModal.close();
         } catch (error) {
             notifyError('Could not add the classes', error);
             classesSubmit.disabled = false;
         }
     });
-
-    const overviewModal = requireId('overview-modal');
-    query('.close-btn', overviewModal).addEventListener('click', () => closeModal(overviewModal));
 }
 
 // --------------------------------------------------------------- overview
@@ -176,7 +159,7 @@ async function showOverview(project: string): Promise<void> {
     requireId('overview-project-name').textContent = project;
     requireId('overview-total').textContent = 'Loading…';
     requireId('class-balance').replaceChildren();
-    openModal(requireId('overview-modal'));
+    overviewModal.open();
     let stats: ProjectStatistics;
     let balance: ClassBalance;
     try {

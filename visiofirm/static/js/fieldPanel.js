@@ -35,12 +35,13 @@ export class ItemResponseStore {
     issues = [];
     writable = true;
     loaded = false;
-    saving = false;
     serverErrors = new Map();
     revision = 0;
     generation = 0;
     validateTimer = 0;
     saveTimer = 0;
+    /** The save on its way. The next one waits for it: it comes after it, and checks against what it stored. */
+    underway = Promise.resolve();
     listeners = new Set();
     annotations;
     constructor(options) {
@@ -262,15 +263,22 @@ export class ItemResponseStore {
         const set = this.set;
         const generation = this.generation;
         const revision = this.revision;
-        this.saving = true;
+        const body = this.body();
+        const etag = this.etag;
+        const request = this.underway.then(async () => {
+            const saved = await api.responses.save(this.options.project, itemId, body, {
+                set, draft, ifMatch: draft ? null : generation === this.generation ? this.etag : etag,
+            });
+            if (generation === this.generation)
+                this.etag = saved.etag ?? this.etag;
+            return saved;
+        });
+        this.underway = request.then(() => { }, () => { });
         this.emit('saving');
         try {
-            const saved = await api.responses.save(this.options.project, itemId, this.body(), {
-                set, draft, ifMatch: draft ? null : this.etag,
-            });
+            const saved = await request;
             if (generation !== this.generation)
                 return true;
-            this.etag = saved.etag ?? this.etag;
             this.schemaVersion = saved.schema_version;
             this.meta = { ...(saved.meta ?? this.meta) };
             if (revision === this.revision) {
@@ -298,7 +306,6 @@ export class ItemResponseStore {
             throw error;
         }
         finally {
-            this.saving = false;
             if (generation === this.generation)
                 this.emit('saving');
         }
@@ -422,7 +429,8 @@ function renderColumnCard(store, column, options) {
                 onChange: (value) => store.setValue(source.field, value, options.origin),
             });
             const value = h('div', { class: 'ma-col__value ma-col__value--edit' }, widget.element);
-            const card = h('div', { class: 'ma-col', 'data-column': column.key }, h('div', { class: 'ma-col__head' }, h('strong', {}, columnLabel(column)), h('span', { class: 'ma-col__tag' }, attributeLabel(source.field)), h('span', { class: 'ma-col__badge' }, 'editable')), value);
+            const card = h('div', { class: 'ma-col', 'data-column': column.key }, h('div', { class: 'ma-col__head' }, h('strong', {}, columnLabel(column)), attributeLabel(source.field) === columnLabel(column) ? null
+                : h('span', { class: 'ma-col__tag' }, attributeLabel(source.field)), h('span', { class: 'ma-col__badge' }, 'editable')), value);
             return { card, value, widget, defn: column };
         }
     }
@@ -444,7 +452,7 @@ export function renderColumnsSection(store, options) {
         refs.push({ card: built.card, value: built.value, widget: built.widget, defn: column });
         return built.card;
     });
-    const element = h('section', { class: 'ma-editor-columns' }, h('h3', { class: 'ma-section-title' }, 'Columns shown in the editor'), cards.length ? h('div', { class: 'ma-col-grid' }, ...cards)
+    const element = h('section', { class: 'ma-editor-columns' }, h('h2', { class: 'ma-section-title' }, 'Columns shown in the editor'), cards.length ? h('div', { class: 'ma-col-grid' }, ...cards)
         : h('p', { class: 'ma-muted' }, 'No columns are shown in the editor yet.'));
     return { element, refs };
 }
@@ -571,7 +579,7 @@ function renderImageFieldsSection() {
         origin: 'field', disabled: !imageStore.writable, prefix: 'ifld',
     });
     fieldRefs = built.refs;
-    fieldsHost.replaceChildren(h('h3', { class: 'ma-section-title' }, 'Fields'), built.element);
+    fieldsHost.replaceChildren(h('h2', { class: 'ma-section-title' }, 'Fields'), built.element);
     if (!imageStore.fields.length)
         fieldsHost.replaceChildren(h('p', { class: 'ma-muted' }, 'No item fields in this project.'));
 }
@@ -594,7 +602,7 @@ function renderImageTags() {
 function renderImageMeta() {
     if (!imageStore || !metaHost)
         return;
-    metaHost.replaceChildren(h('h3', { class: 'ma-section-title' }, 'Metadata'), metadataChips(imageStore.meta));
+    metaHost.replaceChildren(h('h2', { class: 'ma-section-title' }, 'Metadata'), metadataChips(imageStore.meta));
 }
 function updateImageVisibility() {
     if (!imageStore)

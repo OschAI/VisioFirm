@@ -2,7 +2,7 @@ import { keypointName, mirrorKeypoints, updateKeypointsBox } from './annotypes/k
 import { pushToUndoStack } from './annotationCore.js';
 import { drawImage } from './annotationDrawing.js';
 import { attributesChanged } from './attributeMode.js';
-import { h, requireId } from './dom.js';
+import { h, requireId, setPicked } from './dom.js';
 import { annotations, classColors, currentAnnotation, onSelectionChange, ownTask, projectName, readOnly, schemaFor, selectedAnnotation, selectedPointIndex, setSelectedAnnotation, setSelectedPointIndex, } from './globals.js';
 import { hotkeyOf, missingRequiredAttributes, nextValue, renderAttributeForm, showIfMatches, } from './fields/index.js';
 import { showPane } from './sidePanel.js';
@@ -23,7 +23,7 @@ function schemaOf(annotation) {
     return schemaFor(annotation);
 }
 function sectionTitle(text) {
-    return h('h3', { class: 'ma-section-title' }, text);
+    return h('h2', { class: 'ma-section-title' }, text);
 }
 function renderAttributes(annotation, schema, draft) {
     if (!annotation.attributes)
@@ -54,8 +54,7 @@ function refreshKeypointRow(annotation, index, buttons, count, skeleton) {
     const states = [[2, 0], [1, 1], [0, 2]];
     buttons.forEach((button, at) => {
         const on = states[at][0] === point[2];
-        button.classList.toggle('is-active', on);
-        button.setAttribute('aria-pressed', String(on));
+        setPicked(button, on);
     });
     if (!isDraft(annotation))
         updateKeypointsBox(annotation);
@@ -123,7 +122,6 @@ function renderKeypoints(annotation, schema, draft) {
                 type: 'button',
                 class: 'ma-kp-btn',
                 disabled: locked,
-                'aria-pressed': String(point[2] === value),
                 'aria-label': `${name}: ${meaning}`,
                 'data-v': String(value),
                 onclick: () => {
@@ -135,8 +133,7 @@ function renderKeypoints(annotation, schema, draft) {
                     drawImage();
                 },
             }, letter);
-            if (point[2] === value)
-                button.classList.add('is-active');
+            setPicked(button, point[2] === value);
             buttons.push(button);
         }
         rows.push(h('li', {

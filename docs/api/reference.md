@@ -239,6 +239,7 @@ Everything on the console's first page
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `days` | query | no | integer |
+| `tz` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
@@ -468,6 +469,7 @@ Work per day: by people and by accepted predictions
 |---|---|---|---|
 | `days` | query | no | integer |
 | `org` | query | no | string |
+| `tz` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
@@ -1001,6 +1003,7 @@ Per day: throughput, active time and prediction decisions.
 | `from` | query | no | string |
 | `to` | query | no | string |
 | `days` | query | no | integer |
+| `tz` | query | no | string |
 | `format` | query | no | `json` | `csv` |
 | `authorization` | header | no | string |
 
@@ -3068,7 +3071,8 @@ A WebP no larger than 256 px, made on first request and kept beside the project.
 
 Grids show hundreds of these at once; sending the originals cost megabytes
 per screen. The file never changes for a given image, so browsers may
-keep it for a year.
+keep it for a year. A 3D scene's is drawn when it is converted: until then
+the answer is 202 with one empty pixel, to be asked for again.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -3079,6 +3083,7 @@ keep it for a year.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
+| 202 | `object` |
 | 400 | `ErrorResponse` |
 | 401 | `ErrorResponse` |
 | 403 | `ErrorResponse` |
@@ -7290,7 +7295,7 @@ One thing that happened before an error: an API call, an editor action, a page l
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `day` | string | yes | YYYY-MM-DD, UTC. |
+| `day` | string | yes | YYYY-MM-DD, in the report's time zone. |
 | `images` | integer | yes | Images that received human annotations that day. |
 | `objects` | integer | yes | Human annotations created or updated that day. |
 | `time_seconds` | number | yes | Active time reported that day. |
@@ -7528,6 +7533,7 @@ filename, track, id). ``op`` is the comparison; ``value`` its operand.
 | `text` | string | no |  |
 | `min_score` | number | no |  |
 | `limit` | integer | no | Similarity: keep at most this many matches (default 1000). |
+| `tz` | string | no | updated: IANA time zone the days are in, such as Europe/Paris; UTC when omitted. |
 | `kind` | `any` | `comment` | `issue` | no |  |
 
 ### `FlagIn`
@@ -8536,8 +8542,9 @@ A project's work in a period: per person and per day.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `project` | string | yes |  |
-| `from_date` | string | yes | YYYY-MM-DD, UTC, inclusive. |
-| `to_date` | string | yes | YYYY-MM-DD, UTC, inclusive. |
+| `from_date` | string | yes | YYYY-MM-DD, inclusive. |
+| `to_date` | string | yes | YYYY-MM-DD, inclusive. |
+| `tz` | string | no | The time zone the days are in. |
 | `totals` | AnalyticsTotals | yes |  |
 | `people` | PersonAnalytics[] | yes |  |
 | `by_day` | DayAnalytics[] | yes |  |
@@ -9220,6 +9227,7 @@ One task's evaluation against the Final set.
 | `classes` | ClassMetrics[] | no |  |
 | `confusion` | ConfusionMatrix | yes |  |
 | `items` | ItemErrorCounts[] | no |  |
+| `unannotated` | integer | no | Images with predictions of the run left out: no one has annotated or approved them. |
 | `ocr` | OcrMetrics | no |  |
 
 ### `TaskHolder`
@@ -9586,6 +9594,7 @@ One image in the uncertainty ordering.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `days` | integer | yes |  |
+| `tz` | string | no | The time zone the days are in. |
 | `series` | UsageDay[] | yes |  |
 | `by_org` | OrgUsage[] | yes |  |
 | `note` | string | yes | What the numbers count. A frame counts on the day it was last reviewed; a prediction a person kept by saving the frame counts as that person's frame. |
@@ -9594,7 +9603,7 @@ One image in the uncertainty ordering.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `day` | string | yes | YYYY-MM-DD, UTC. |
+| `day` | string | yes | YYYY-MM-DD, in the report's time zone. |
 | `people` | integer | yes | Images or frames a person finished (marked reviewed) that day. |
 | `accepted` | integer | yes | Model and agent predictions accepted that day. |
 | `rejected` | integer | no | Model and agent predictions discarded that day. |

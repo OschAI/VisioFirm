@@ -21,6 +21,7 @@ from sqlalchemy import ColumnElement, Select, func, select
 
 from visiofirm import admin, audit, events, sessions, tokens, twofactor
 from visiofirm.config import get_settings
+from visiofirm.days import day_start, local_day, today, zone
 from visiofirm.db.accounts import get_account_store
 from visiofirm.db.engine import connection
 from visiofirm.db.tables import (
@@ -155,17 +156,26 @@ def _seconds_grouped(query: Select) -> dict[str, float]:
         return {str(key): float(value or 0.0) for key, value in conn.execute(query).all()}
 
 
-def usage(days: int = 30, org: str | None = None) -> Usage:
-    """Work done per day, by people and predictions, with active time and accuracy, per organisation."""
-    since = _since(days)
+def usage(days: int = 30, org: str | None = None, tz: str | None = None) -> Usage:
+    """Work done per day, by people and predictions, with active time and accuracy, per organisation.
+
+    The days are those of ``tz`` and end today.
+    """
+    clock = zone(tz)
+    last = today(clock)
+    first = last - timedelta(days=days - 1)
+    since, end = day_start(first, clock), day_start(last + timedelta(days=1), clock)
+
+    def day_of(column: ColumnElement[datetime]) -> ColumnElement[str]:
+        return local_day(column, since, end, clock)
+
     narrowed = [project.c.org_id == get_account_store().organisation_by_slug(org).org_id] if org else []
-    people = _by_day(_people_query(since, func.date(image.c.reviewed_at), *narrowed))
-    accepted = _by_day(_accepted_query(since, func.date(prediction_decision.c.ts), *narrowed))
-    rejected = _by_day(_decisions_query(since, func.date(prediction_decision.c.ts), False, *narrowed))
-    seconds = _seconds_grouped(_time_query(since, func.date(annotation_time.c.started_at), *narrowed))
-    first = since.date()
+    people = _by_day(_people_query(since, day_of(image.c.reviewed_at), *narrowed))
+    accepted = _by_day(_accepted_query(since, day_of(prediction_decision.c.ts), *narrowed))
+    rejected = _by_day(_decisions_query(since, day_of(prediction_decision.c.ts), False, *narrowed))
+    seconds = _seconds_grouped(_time_query(since, day_of(annotation_time.c.started_at), *narrowed))
     series = []
-    for d in (first + timedelta(days=i) for i in range(1, days + 1)):
+    for d in (first + timedelta(days=i) for i in range(days)):
         key = str(d)
         day_accepted = int(accepted.get(key, 0))
         day_rejected = int(rejected.get(key, 0))
@@ -202,7 +212,7 @@ def usage(days: int = 30, org: str | None = None) -> Usage:
         or seconds_by_org.get(str(org_id))
     ]
     by_org.sort(key=lambda o: (o.people + o.accepted + o.rejected, o.seconds), reverse=True)
-    return Usage(days=days, series=series, by_org=by_org, note=USAGE_NOTE)
+    return Usage(days=days, tz=str(clock), series=series, by_org=by_org, note=USAGE_NOTE)
 
 
 def _sizes_by_org(sizes: dict[str, int]) -> list[StorageItem]:
@@ -402,11 +412,11 @@ def audit_entries(
     ]
 
 
-def overview(jobs: JobBackend, days: int = 30) -> Overview:
+def overview(jobs: JobBackend, days: int = 30, tz: str | None = None) -> Overview:
     sizes = _project_bytes()
     return Overview(
         kpis=kpis(sizes),
-        usage=usage(days),
+        usage=usage(days, tz=tz),
         storage_by_org=_sizes_by_org(sizes),
         projects_by_type=_projects_by_type(),
         live=live(jobs),

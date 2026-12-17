@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from pathlib import Path
 
 import yaml
@@ -19,6 +19,7 @@ from rapidfuzz.distance import Levenshtein
 
 from visiofirm.domain import BBox, Polygon
 from visiofirm.errors import ValidationFailed
+from visiofirm.utils.class_names import assign, same_name, synonym
 
 logger = logging.getLogger(__name__)
 
@@ -343,29 +344,39 @@ class YoloAnnotationParser:
 
 
 class NameMatcher:
-    def __init__(self, project_classes, similarity_threshold=0.85):
+    """Which of the project's classes a dataset's class is: by name, COCO or VOC synonym, or near spelling."""
+
+    def __init__(self, project_classes: Iterable[str], similarity_threshold: float = 0.85) -> None:
         self.project_classes = [cls.strip() for cls in project_classes if cls.strip()]
         self.similarity_threshold = similarity_threshold
-        logger.info(f"Initialized NameMatcher with {len(self.project_classes)} project classes")
+        self._assigned: dict[str, str] | None = None
 
-    def match(self, annotation_class):
-        if not annotation_class or not self.project_classes:
-            logger.warning("No annotation class or project classes provided for matching")
+    def among(self, names: Iterable[object]) -> NameMatcher:
+        """This matcher for a file with these class names, no two of which become one class.
+
+        A name that is only like a class's gives way to the one that is the class's own.
+        """
+        bound = NameMatcher(self.project_classes, self.similarity_threshold)
+        bound._assigned = assign(
+            (name.strip() for name in names if isinstance(name, str)),
+            self.project_classes,
+            (synonym, self._similar),
+        )
+        return bound
+
+    def match(self, annotation_class: str | None) -> str | None:
+        name = (annotation_class or "").strip()
+        if not name:
             return None
+        if self._assigned is not None:
+            return self._assigned.get(name) or same_name(name, self.project_classes)
+        return assign([name], self.project_classes, (synonym, self._similar)).get(name)
 
-        annotation_class = annotation_class.strip()
-        best_match = None
-        best_similarity = 0.0
-
-        for project_class in self.project_classes:
-            distance = Levenshtein.distance(annotation_class.lower(), project_class.lower())
-            max_len = max(len(annotation_class), len(project_class))
-            if max_len == 0:
-                continue
-            similarity = 1.0 - (distance / max_len)
-
+    def _similar(self, name: str, classes: Sequence[str]) -> str | None:
+        best, best_similarity = None, 0.0
+        for candidate in classes:
+            distance = Levenshtein.distance(name.lower(), candidate.lower())
+            similarity = 1.0 - distance / max(len(name), len(candidate))
             if similarity > best_similarity and similarity >= self.similarity_threshold:
-                best_similarity = similarity
-                best_match = project_class
-
-        return best_match
+                best, best_similarity = candidate, similarity
+        return best

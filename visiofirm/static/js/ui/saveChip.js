@@ -72,7 +72,7 @@ export function mountSaveChip(host, { retry, log }) {
     }
     function renderLog() {
         const entries = log().slice(-LOG_SHOWN).reverse();
-        panel.replaceChildren(h('h3', {}, 'Last saves'), entries.length
+        panel.replaceChildren(h('h2', {}, 'Last saves'), entries.length
             ? h('ol', {}, ...entries.map((entry) => h('li', { class: entry.ok ? '' : 'is-failed' }, h('time', { datetime: new Date(entry.at).toISOString() }, clock(entry.at)), entry.what)))
             : h('p', {}, 'Nothing saved yet in this session.'));
     }

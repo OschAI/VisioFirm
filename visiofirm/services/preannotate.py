@@ -440,7 +440,7 @@ def run_preannotation(
                         found = to_annotations(results, kind)
                 found = _fit_schema(found, schemas)
                 if request.images:
-                    repo.discard_predictions(image_ids=[image_id])
+                    repo.replace_predictions(image_id)
                 stored += repo.add_predictions(image_id, found, origin=origin, run_id=run.id)
                 by_class.update(str(a.label) for a in found)
                 processed += 1

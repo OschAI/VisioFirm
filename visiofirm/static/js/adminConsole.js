@@ -4,6 +4,7 @@
  * each has its own address, so an overview panel links to its deeper page.
  */
 import { request } from './api.js';
+import { timeZone } from './days.js';
 import { errorText, formatBytes, h, initPopover, plural, requireId } from './dom.js';
 import { TASKS } from './projectCatalog.js';
 import { emblem } from './emblem.js';
@@ -39,7 +40,7 @@ function head(title, sub, ...actions) {
     return h('div', { class: 'adm-head' }, h('div', {}, h('h1', {}, title), h('p', {}, sub)), h('span', { class: 'adm-spacer' }), ...actions);
 }
 function panel(title, link, ...body) {
-    return h('section', { class: 'adm-panel' }, h('h3', {}, title, h('span', { class: 'adm-spacer' }), link ? h('a', { href: `/admin/${link[0]}`, 'data-section': link[0] }, link[1]) : null), ...body);
+    return h('section', { class: 'adm-panel' }, h('h2', {}, title, h('span', { class: 'adm-spacer' }), link ? h('a', { href: `/admin/${link[0]}`, 'data-section': link[0] }, link[1]) : null), ...body);
 }
 /** A KPI tile; with a section, a link to it. */
 function tile(label, value, note, section) {
@@ -135,7 +136,7 @@ function auditRow(entry) {
 }
 let days = 30;
 const overview = async (main) => {
-    const data = await get('/overview', { days });
+    const data = await get('/overview', { days, tz: timeZone });
     const k = data.kpis;
     const live = data.live;
     const running = live.jobs.filter((j) => j.state === 'running').length;
@@ -161,7 +162,7 @@ const usageSection = async (main) => {
         orgSelect.append(new Option(org.personal ? `${org.name} (personal)` : org.name, org.slug));
     const body = h('div', {});
     const load = async () => {
-        const usage = await get('/usage', { days, org: orgSelect.value || null });
+        const usage = await get('/usage', { days, tz: timeZone, org: orgSelect.value || null });
         const total = usage.series.reduce((s, d) => s + d.people, 0);
         const accepted = usage.series.reduce((s, d) => s + d.accepted, 0);
         const rejected = usage.series.reduce((s, d) => s + d.rejected, 0);
@@ -649,13 +650,16 @@ async function show(section, push = false) {
         history.pushState({ section }, '', `/admin/${section}`);
     main.dataset.section = section;
     main.setAttribute('aria-busy', 'true');
+    const title = h('h1', { class: 'sr-only' }, 'Admin console');
+    if (!main.hasChildNodes())
+        main.append(title, h('p', { class: 'vf-muted adm-loading' }, 'Loading…'));
     try {
         await render(main);
         initSelects(main);
         initSteppers(main);
     }
     catch (error) {
-        main.replaceChildren(h('p', { class: 'vf-flash vf-flash-error' }, `Could not load this section: ${errorText(error)}`));
+        main.replaceChildren(title, h('p', { class: 'vf-flash vf-flash-error' }, `Could not load this section: ${errorText(error)}`));
     }
     finally {
         main.removeAttribute('aria-busy');

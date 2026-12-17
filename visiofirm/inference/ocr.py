@@ -105,6 +105,27 @@ def _shift(found: list[TextBox], dx: float, dy: float) -> list[TextBox]:
     ]
 
 
+def _within(b: TextBox, bounds: tuple[float, float, float, float]) -> TextBox:
+    """The box cut to ``bounds`` (left, top, right, bottom), which its middle is in."""
+    left, top, right, bottom = bounds
+    x, y = max(left, b.box[0]), max(top, b.box[1])
+    return TextBox(
+        text=b.text,
+        confidence=b.confidence,
+        box=(
+            x,
+            y,
+            max(1e-3, min(right, b.box[0] + b.box[2]) - x),
+            max(1e-3, min(bottom, b.box[1] + b.box[3]) - y),
+        ),
+        polygon=tuple(
+            min(right, max(left, v)) if i % 2 == 0 else min(bottom, max(top, v))
+            for i, v in enumerate(b.polygon)
+        ),
+        rotation=b.rotation,
+    )
+
+
 def reading_order(boxes: Sequence[TextBox]) -> list[TextBox]:
     """Top to bottom, left to right: rows are bands as tall as the median text box."""
     if not boxes:
@@ -117,6 +138,10 @@ def reading_order(boxes: Sequence[TextBox]) -> list[TextBox]:
         return (int(cy // band), b.box[0], b.box[1])
 
     return sorted(boxes, key=key)
+
+
+# Around a region, as a share of its shorter side: half the height of a line drawn tight.
+REGION_MARGIN = 0.5
 
 
 class OcrEngine(ABC):
@@ -136,21 +161,30 @@ class OcrEngine(ABC):
         languages: Sequence[str] = (),
         granularity: str = "line",
     ) -> list[TextBox]:
-        offset_x = offset_y = 0.0
-        picture = image
-        if region is not None:
-            x, y, w, h = region
-            offset_x, offset_y = max(0.0, x), max(0.0, y)
-            left = int(round(offset_x))
-            top = int(round(offset_y))
-            right = min(image.width, int(round(x + w)))
-            bottom = min(image.height, int(round(y + h)))
-            if right <= left or bottom <= top:
-                return []
-            picture = image.crop((left, top, right, bottom))
-            offset_x, offset_y = float(left), float(top)
-        found = self._read(picture, languages=languages, granularity=granularity)
-        return _shift(reading_order(found), offset_x, offset_y)
+        """The text of ``image``, or of ``region`` ([x, y, width, height]) in it."""
+        if region is None:
+            return reading_order(self._read(image, languages=languages, granularity=granularity))
+        x, y, w, h = region
+        left, top = max(0.0, x), max(0.0, y)
+        right, bottom = min(float(image.width), x + w), min(float(image.height), y + h)
+        if round(right) <= round(left) or round(bottom) <= round(top):
+            return []
+        # The text detectors find nothing in a crop that touches the letters, so
+        # they get some of the picture around it. What they read there is not
+        # the region's: a neighbouring line has its middle outside.
+        margin = REGION_MARGIN * min(right - left, bottom - top)
+        crop = (
+            max(0, round(left - margin)),
+            max(0, round(top - margin)),
+            min(image.width, round(right + margin)),
+            min(image.height, round(bottom + margin)),
+        )
+        found = self._read(image.crop(crop), languages=languages, granularity=granularity)
+        return [
+            _within(box, (left, top, right, bottom))
+            for box in _shift(reading_order(found), float(crop[0]), float(crop[1]))
+            if left <= box.box[0] + box.box[2] / 2 <= right and top <= box.box[1] + box.box[3] / 2 <= bottom
+        ]
 
     def close(self) -> None:
         """Release model memory. Idempotent."""

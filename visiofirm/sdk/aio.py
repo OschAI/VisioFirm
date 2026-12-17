@@ -636,12 +636,16 @@ class AsyncAdmin:
     async def settings(self) -> AdminSettings:
         return one(AdminSettings, await self.client._call("GET", "/admin/settings"))
 
-    async def overview(self, *, days: int = 30) -> Overview:
+    async def overview(self, *, days: int = 30, tz: str | None = None) -> Overview:
         """Counts, usage per day, storage per organisation, live jobs, and what needs attention."""
-        return one(Overview, await self.client._call("GET", "/admin/overview", params={"days": days}))
+        return one(
+            Overview, await self.client._call("GET", "/admin/overview", params={"days": days, "tz": tz})
+        )
 
-    async def usage(self, *, days: int = 30, org: str | None = None) -> Usage:
-        return one(Usage, await self.client._call("GET", "/admin/usage", params={"days": days, "org": org}))
+    async def usage(self, *, days: int = 30, org: str | None = None, tz: str | None = None) -> Usage:
+        """Work per day, the days being those of ``tz`` (an IANA name; UTC by default)."""
+        params = {"days": days, "org": org, "tz": tz}
+        return one(Usage, await self.client._call("GET", "/admin/usage", params=params))
 
     async def storage(self) -> Storage:
         return one(Storage, await self.client._call("GET", "/admin/storage"))
@@ -1270,11 +1274,13 @@ class AsyncProject:
         from_date: str | None = None,
         to_date: str | None = None,
         days: int = 30,
+        tz: str | None = None,
         format: Literal["json", "csv"] = "json",
     ) -> ProjectAnalytics | str:
         """Per person and per day: images, objects, time per image, accept/reject rates, agreement,
-        accuracy and throughput. ``format="csv"`` returns the CSV text."""
-        params = {"from": from_date, "to": to_date, "days": days, "format": format}
+        accuracy and throughput. ``format="csv"`` returns the CSV text. ``tz`` is the time zone
+        of the days (an IANA name, UTC by default)."""
+        params = {"from": from_date, "to": to_date, "days": days, "tz": tz, "format": format}
         found = await self.client._call("GET", "/projects/{name}/analytics", self._path(), params=params)
         if format == "csv":
             return found.decode() if isinstance(found, bytes) else str(found or "")
@@ -1519,7 +1525,7 @@ class AsyncProject:
         return found if isinstance(found, bytes) else b""
 
     async def thumbnail(self, filename: str) -> bytes:
-        """The image's small WebP preview, at most 256 pixels a side."""
+        """The image's small WebP preview, at most 256 pixels a side; one empty pixel while a 3D scene is converted."""
         found = await self.client._call(
             "GET", "/projects/{name}/images/{filename}/thumbnail", self._path(filename=filename)
         )

@@ -1,6 +1,6 @@
 import { showingMine } from './annotationTabs.js';
 import { api } from './api.js';
-import { h, initPopover, query, queryAll, readConfig, requireId } from './dom.js';
+import { h, initPopover, query, queryAll, readConfig, requireId, setPicked } from './dom.js';
 import { projectName } from './globals.js';
 import { STAGE_LABEL, holderName } from './gridColumns.js';
 import { chooseSegment, imageIndex, patchImage, reloadImages, selectedImageUrls, showImage, } from './imageBrowser.js';
@@ -221,7 +221,8 @@ function initAssign() {
     }, username)));
     const kinds = queryAll('#assign-kind [data-kind]');
     for (const button of kinds) {
-        button.addEventListener('click', () => kinds.forEach((b) => b.classList.toggle('is-active', b === button)));
+        setPicked(button, button.classList.contains('is-active'));
+        button.addEventListener('click', () => kinds.forEach((b) => setPicked(b, b === button)));
     }
     const send = (to) => {
         const images = selectedImageUrls().map((url) => decodeURIComponent(url.split('/').pop() ?? ''));

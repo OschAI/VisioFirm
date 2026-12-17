@@ -13,7 +13,7 @@
     margin-bottom: 24px;
 }
 
-.dashboard .header h2 {
+.dashboard .header h1 {
     font-size: 1.5rem;
     font-weight: 600;
 }
@@ -138,6 +138,7 @@
     align-items: center;
     justify-content: center;
 }
+.modal.is-open { display: flex; }
 
 .modal-content {
     background: white;
@@ -145,7 +146,6 @@
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
     width: 100%;
     max-width: 1000px;
-    max-height: 100vh;
     overflow-y: auto;
     position: relative;
     padding: 20px;
@@ -281,21 +281,6 @@
 .create-btn:disabled {
     background-color: #cccccc;
     cursor: not-allowed;
-}
-
-.export-close-btn {
-    background: none;
-    border: none;
-    font-size: 24px;
-    cursor: pointer;
-    color: #666;
-    position: absolute;
-    top: 16px;
-    right: 16px;
-}
-
-.export-close-btn:hover {
-    color: #333;
 }
 
 .modal-title {

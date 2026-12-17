@@ -524,6 +524,7 @@ def import_cvat_images(
             continue
         counts: dict[str, int] = {}
         imported = 0
+        labels = matcher.among(shape.get("label") for shape in root.iterfind("image/*"))
         for image_el in root.findall("image"):
             name = image_el.get("name") or ""
             record = by_name.get(Path(name).name.lower()) or by_stem.get(Path(name).stem.lower())
@@ -532,7 +533,7 @@ def import_cvat_images(
                     if child.tag in ("box", "polygon", "polyline", "points", "skeleton"):
                         _bump(counts, NO_MATCHING_IMAGE)
                 continue
-            found = _image_shapes(image_el, type_key, matcher, schemas, counts)
+            found = _image_shapes(image_el, type_key, labels, schemas, counts)
             if found:
                 pending.setdefault(record.image_id, []).extend(found)
                 imported += len(found)
@@ -607,8 +608,9 @@ def import_cvat_videos(
             continue
 
         pending: dict[int, list[Annotation]] = {}
+        labels = matcher.among(track.get("label") for track in root.iterfind("track"))
         for track_el in root.findall("track"):
-            label = matcher.match(track_el.get("label") or "")
+            label = labels.match(track_el.get("label") or "")
             if not label:
                 logger.debug("%s: skipped a track: %s", filename, NO_CLASS)
                 continue

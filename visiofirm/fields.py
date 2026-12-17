@@ -27,7 +27,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
@@ -289,17 +289,17 @@ DATE_TIME = re.compile(
 )
 
 
-def moment_of(value: str, *, end: bool = False) -> datetime:
+def moment_of(value: str, *, end: bool = False, tz: tzinfo = UTC) -> datetime:
     """An ISO date or date-time in UTC; ``ValueError`` when it is not one.
 
-    Without a zone it is UTC. A bare date is its first moment, or with ``end`` its last.
+    Without a zone it is of ``tz``. A bare date is its first moment, or with ``end`` its last.
     """
     text = value.strip()
     moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
     if end and len(text) == 10:
         moment = datetime.combine(moment, time.max)
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=UTC)
+        moment = moment.replace(tzinfo=tz)
     try:
         return moment.astimezone(UTC)
     except OverflowError as exc:  # past year 1 or 9999 once in UTC

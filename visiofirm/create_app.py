@@ -10,7 +10,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Request, status
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -127,8 +128,9 @@ def create_app() -> FastAPI:
         description="Fast AI-powered image annotation tool",
         version=__version__,
         lifespan=lifespan,
-        docs_url="/api/v1/docs",
-        redoc_url="/api/v1/redoc",
+        # Served below from the package: FastAPI's own pages load from a CDN.
+        docs_url=None,
+        redoc_url=None,
         openapi_url="/api/v1/openapi.json",
     )
     install_error_handlers(app_instance)
@@ -170,6 +172,23 @@ def create_app() -> FastAPI:
     app_instance.include_router(pages_router)
     for setup in plugins.app_setup:
         setup(app_instance)
+
+    @app_instance.get("/api/v1/docs", include_in_schema=False)
+    async def api_docs() -> HTMLResponse:
+        return get_swagger_ui_html(
+            openapi_url="/api/v1/openapi.json",
+            title="VisioFirm API",
+            swagger_js_url="/static/vendor/swagger-ui/swagger-ui-bundle.js",
+            swagger_css_url="/static/vendor/swagger-ui/swagger-ui.css",
+            swagger_favicon_url="/static/img/brand/favicon.svg",
+            # Its badge would send the schema's address to validator.swagger.io.
+            swagger_ui_parameters={"validatorUrl": None},
+        )
+
+    @app_instance.get("/api/v1/redoc", include_in_schema=False)
+    async def api_redoc() -> RedirectResponse:
+        """Kept for old links: ReDoc always loads its logo from its maker's server."""
+        return RedirectResponse(url="/api/v1/docs", status_code=status.HTTP_308_PERMANENT_REDIRECT)
 
     @app_instance.get("/")
     async def root(request: Request, current_user: User | None = Depends(get_current_user_optional)):

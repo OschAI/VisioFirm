@@ -387,6 +387,28 @@ try {
   await shot('editor-save-log', page.locator('.control-panel'));
   await page.keyboard.press('Escape');
 
+  // A busy server says when to ask again: what can be repeated is, and nobody sees it.
+  const busyUrl = `${BASE}/api/v1/projects/${PROJECT}/settings`;
+  expected.add(busyUrl);
+  const asked = { GET: 0, PATCH: 0 };
+  await page.route(busyUrl, (route) => {
+    const method = route.request().method();
+    asked[method] += 1;
+    return asked[method] > 1 ? route.continue() : route.fulfill({
+      status: 503, headers: { 'Retry-After': '0' }, contentType: 'application/json',
+      body: '{"error":"database_busy","detail":"The database is busy with another change. Try again in a moment"}',
+    });
+  });
+  const answers = await page.evaluate(async (p) => {
+    const { request } = await import('/static/js/api.js');
+    const read = await request('GET', `/projects/${p}/settings`);
+    const saved = await request('PATCH', `/projects/${p}/settings`, { json: { description: 'kept' } });
+    return [read.name.length > 0, saved.description];
+  }, PROJECT).catch((error) => [String(error)]);
+  step('a busy database: the page asks again and loses nothing', answers[0] === true && answers[1] === 'kept'
+       && asked.GET === 2 && asked.PATCH === 2, JSON.stringify([answers, asked]));
+  await page.unroute(busyUrl);
+
   // A save the network loses: queued, shown, retried when the browser is back online.
   await drawBox(0.5);
   await page.route(saveUrl, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"Unavailable"}' }));

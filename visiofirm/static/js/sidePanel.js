@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
-import { h, query, queryAll, readConfig, requireId } from './dom.js';
+import { h, query, queryAll, readConfig, requireId, setPicked } from './dom.js';
 import { projectName } from './globals.js';
 import { allColumns, relativeTime } from './gridColumns.js';
 import { currentImageSummary } from './imageBrowser.js';
@@ -32,7 +32,7 @@ export function showPane(name, unfold = true) {
     for (const pane of queryAll('.ma-pane', requireId('side-panel')))
         pane.hidden = pane.dataset.pane !== name;
     for (const button of queryAll('.ma-rail-btn[data-pane]', requireId('side-panel'))) {
-        button.classList.toggle('is-active', button.dataset.pane === name);
+        setPicked(button, button.dataset.pane === name);
     }
     if (unfold)
         setFolded(false);
@@ -126,7 +126,7 @@ async function loadComments() {
 function setIssue(category) {
     issue = category;
     for (const button of queryAll('#comment-kind [data-kind]')) {
-        button.classList.toggle('is-active', (button.dataset.kind === 'issue') === (category !== null));
+        setPicked(button, (button.dataset.kind === 'issue') === (category !== null));
     }
     requireId('comment-categories').hidden = category === null;
     markCategory(category);
@@ -134,7 +134,7 @@ function setIssue(category) {
 }
 function setPinned(point) {
     pinnedAt = point;
-    requireId('comment-pin').classList.toggle('is-active', point !== null);
+    setPicked(requireId('comment-pin'), point !== null);
     requireId('comment-pin-label').textContent = point ? `Pinned at ${point.x}, ${point.y}` : 'Pin to the image';
 }
 /** The comment form's kind switch, its categories and its pin. */
@@ -148,7 +148,7 @@ function initIssueForm() {
             setPinned(null);
             return;
         }
-        requireId('comment-pin').classList.add('is-active');
+        setPicked(requireId('comment-pin'), true);
         requireId('comment-pin-label').textContent = 'Click the image…';
         void pickPoint().then(setPinned);
     });

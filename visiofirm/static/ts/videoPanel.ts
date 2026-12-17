@@ -4,7 +4,7 @@
  */
 import { keypointName, updateKeypointsBox } from './annotypes/keypoints.js';
 import { attributesChanged } from './attributeMode.js';
-import { h } from './dom.js';
+import { h, setPicked } from './dom.js';
 import { attributeLabel, renderAttributeForm, showIfMatches, type AttributeForm } from './fields/index.js';
 import { keyOfAction } from './actions.js';
 import { api } from './api.js';
@@ -34,7 +34,7 @@ function host(): HTMLElement | null {
 
 function sectionTitle(text: string, meta?: string): HTMLElement {
     return h('div', { class: 'vv-object__section-head' },
-        h('h3', { class: 'vv-object__heading' }, text),
+        h('h2', { class: 'vv-object__heading' }, text),
         meta ? h('span', { class: 'vv-object__meta' }, meta) : null);
 }
 
@@ -51,9 +51,7 @@ function scopeSwitch(): HTMLElement {
                     globals.frameEditScope = value;
                     const group = button.parentElement;
                     for (const other of group?.querySelectorAll<HTMLButtonElement>('.vv-scope__btn') ?? []) {
-                        const on = other.dataset.scope === value;
-                        other.classList.toggle('is-active', on);
-                        other.setAttribute('aria-pressed', String(on));
+                        setPicked(other, other.dataset.scope === value);
                     }
                 },
             }, label);

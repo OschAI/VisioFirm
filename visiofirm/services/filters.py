@@ -14,7 +14,7 @@ Filter tree shape::
             {"key": "confidence", "op": "gte", "value": 0.7},
             {"key": "attribute", "name": "occluded", "op": "exists", "value": False},
         ]},
-        {"key": "updated", "op": "between", "value": ["2026-01-01", "2026-01-31"]},
+        {"key": "updated", "op": "between", "value": ["2026-01-01", "2026-01-31"], "tz": "Europe/Paris"},
     ]}
 """
 
@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any, Literal
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -48,6 +48,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.sql import ColumnElement
 
+from visiofirm.days import day_start, zone
 from visiofirm.db.engine import among, connection, get_engine
 from visiofirm.db.repository import ImageFilter, ProjectRepository
 from visiofirm.db.tables import (
@@ -205,14 +206,22 @@ def _as_bool(value: JsonValue, *, key: str, default: bool = True) -> bool:
     raise ValidationFailed("The rule needs true or false", key=key, value=value)
 
 
-def _parse_dt(value: JsonValue, *, end: bool = False) -> datetime:
-    """A rule's date or date-time, in UTC; a bare date starts, or with ``end`` ends, its day."""
+def _parse_dt(value: JsonValue, tz: tzinfo = UTC, *, end: bool = False) -> datetime:
+    """A rule's date or date-time of ``tz``, in UTC; a bare date starts, or with ``end`` ends, its day."""
     if not isinstance(value, str) or not value.strip():
         raise ValidationFailed("A date is YYYY-MM-DD or ISO datetime", value=value)
     try:
-        return moment_of(value, end=end)
+        if tz is UTC or len(value.strip()) != 10:
+            return moment_of(value, end=end, tz=tz)
+        day = date.fromisoformat(value.strip())
     except ValueError:
         raise ValidationFailed("A date is YYYY-MM-DD or ISO datetime", value=value) from None
+    try:
+        return (
+            day_start(day + timedelta(days=1), tz) - timedelta(microseconds=1) if end else day_start(day, tz)
+        )
+    except OverflowError:  # the first or the last day there is
+        return (datetime.max if end else datetime.min).replace(tzinfo=UTC)
 
 
 def _instant(value: JsonValue, *, end: bool = False) -> float:
@@ -920,6 +929,7 @@ def _compile_rule(ctx: _CompileContext, rule: FilterRule) -> ColumnElement[bool]
         return not_(found) if rule.op in ("ne", "not_in") else found
     if key == "updated":
         column = image.c.updated_at
+        tz = zone(rule.tz)
         if rule.op == "exists":
             wanted = _as_bool(rule.value, key=key)
             found = column.is_not(None)
@@ -932,11 +942,11 @@ def _compile_rule(ctx: _CompileContext, rule: FilterRule) -> ColumnElement[bool]
                 raw_from, raw_to = values.get("from"), values.get("to")
             else:
                 raise ValidationFailed("updated between takes [from, to]", key=key)
-            low = _parse_dt(raw_from, end=False)  # type: ignore[arg-type]
-            high = _parse_dt(raw_to, end=True)  # type: ignore[arg-type]
+            low = _parse_dt(raw_from, tz)  # type: ignore[arg-type]
+            high = _parse_dt(raw_to, tz, end=True)  # type: ignore[arg-type]
             return and_(column.is_not(None), column >= low, column <= high)
         if rule.op in ("gte", "gt", "lte", "lt"):
-            value = _parse_dt(rule.value, end=rule.op in ("gt", "lte"))
+            value = _parse_dt(rule.value, tz, end=rule.op in ("gt", "lte"))
             return {
                 "gte": lambda: and_(column.is_not(None), column >= value),
                 "gt": lambda: and_(column.is_not(None), column > value),

@@ -323,6 +323,23 @@ try {
         (await page.locator('#compare-panel .ma-compare__table thead').innerText()).replace(/\s+/g, ' '));
     await snap('model-compare-run', page.locator('#compare-panel'));
     await axe('Compare with the Model run picker', '#compare-panel');
+
+    // ------------------------------- a run is still evaluated once its images are approved
+    await page.goto(`${BASE}/annotation/${folder}`, { waitUntil: 'networkidle' });
+    await page.locator('#image-grid .vb-cell[data-tip="i1.png"]').click();
+    await page.locator('#reveal-predictions-btn').click();
+    await page.locator('#approve-btn').click();
+    const approved = await eventually(async () => (await call(page, 'GET', `/projects/${folder}/images/i1.png/annotations`)).body,
+        (body) => body.predictions.length === 0);
+    step('approving an image clears its predictions from the editor', approved.predictions.length === 0,
+        `${approved.predictions.length} left`);
+    await page.goto(`${BASE}/projects/${folder}/runs`, { waitUntil: 'networkidle' });
+    await eventually(() => page.locator('#runs-table-body tr').count(), (n) => n === 2);
+    await pickKit('runs-run', 'yolo11n');
+    await page.locator('#runs-evaluate').click();
+    await page.locator('#evaluation-results .eval-items tbody tr', { hasText: 'i1.png' }).waitFor();
+    const approvedRow = await page.locator('.eval-items tbody tr', { hasText: 'i1.png' }).locator('td').allInnerTexts();
+    step('the run is still measured on the approved image', Number(approvedRow[2]) === 1, approvedRow.join(' '));
 } catch (error) {
     step('ran without throwing', false, error.message.split('\n')[0]);
 }

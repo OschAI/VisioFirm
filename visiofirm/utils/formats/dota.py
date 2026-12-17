@@ -14,9 +14,10 @@ an import drops the mark and says so.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -77,6 +78,15 @@ def _parse_line(line: str) -> tuple[list[float], str, bool] | None:
     return corners, parts[8], parts[9] != "0"
 
 
+def _class_names(files: Iterable[Path]) -> set[str]:
+    """Every class the label files name: there is a file per image, and no list of them."""
+    names: set[str] = set()
+    for path in files:
+        with contextlib.suppress(OSError), path.open(encoding="utf-8-sig", errors="replace") as lines:
+            names.update(parsed[1] for line in lines if (parsed := _parse_line(line)) is not None)
+    return names
+
+
 def import_dota_files(
     repo: ProjectRepository,
     files: Sequence[Path],
@@ -93,6 +103,7 @@ def import_dota_files(
     pending: dict[int, list[Annotation]] = {}
     by_stem: dict[str, ImageRecord] = {Path(record.path).stem.lower(): record for record in by_name.values()}
     root = Path(files[0]).parent if files else Path(".")
+    matcher = matcher.among(sorted(_class_names(files)))
     for path in files:
         filename = str(path.relative_to(root)) if path.is_relative_to(root) else path.name
         try:

@@ -32,7 +32,7 @@ export function refreshShortcutsHelp() {
         if (!rows.length)
             return [];
         return [
-            h('h3', { class: 'shortcuts-group' }, group),
+            h('h2', { class: 'shortcuts-group' }, group),
             ...rows.map((row) => h('div', { class: 'shortcut-item' }, h('span', {}, row.text), h('span', { class: 'shortcut-keys' }, ...combos(row).map((key) => keyCaps(key))))),
         ];
     }));

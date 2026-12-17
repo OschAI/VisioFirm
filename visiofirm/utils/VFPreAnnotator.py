@@ -15,6 +15,7 @@ from visiofirm.inference.detection import Detection
 from visiofirm.inference.device import DevicePolicy
 from visiofirm.inference.hub import DEFAULT_SAM2, sam2_checkpoint
 from visiofirm.inference.registry import ULTRALYTICS_HINT, Segmenter, ultralytics_installed
+from visiofirm.utils.class_names import model_classes
 from visiofirm.utils.downloader import get_or_download_model
 
 os.makedirs(WEIGHTS_FOLDER, exist_ok=True)
@@ -24,11 +25,6 @@ logger = logging.getLogger(__name__)
 # by the model's `text_model` family. CLIP variants come from the `clip`
 # package, which keeps its own cache.
 _TEXT_ENCODERS = {"mobileclip": "mobileclip_blt.ts", "mobileclip2": "mobileclip2_b.ts"}
-
-
-def class_name_map(mapping: dict[str, str], class_name: str) -> str:
-    """The project's spelling of a class the model reported."""
-    return mapping.get(class_name.lower(), class_name)
 
 
 def _shared_result(detections: list[Detection]) -> dict[str, np.ndarray | list[str]]:
@@ -192,17 +188,6 @@ class ImageProcessor:
         )
 
     def _run_yolo(self, image, class_list, conf_threshold):
-        clean_class_set = {c.replace("a ", "").replace("an ", "").strip().lower() for c in class_list}
-        class_mapping = {}
-        for user_class in class_list:
-            user_class_clean = (
-                user_class.replace("a ", "")
-                .replace("an ", "")
-                .replace("photo of ", "")
-                .replace("picture of ", "")
-                .strip()
-            )
-            class_mapping[user_class_clean.lower()] = user_class_clean
         results = self.yolo_model.predict(image, conf=conf_threshold, verbose=self.verbose, retina_masks=True)
         boxes = []
         scores = []
@@ -216,12 +201,12 @@ class ImageProcessor:
         # empty, so reading ``boxes`` alone crashed every OBB model.
         if isinstance(results, list) and results and results[0].obb is not None:
             first = results[0]
-            names = first.names
+            answers = model_classes(first.names.values(), class_list)
             corners = first.obb.xyxyxyxy.cpu().numpy()
             rotated = first.obb.xywhr.cpu().numpy()
             for idx in range(len(rotated)):
-                class_name = names.get(int(first.obb.cls[idx])) if isinstance(names, dict) else None
-                if not class_name or class_name.lower() not in clean_class_set:
+                label = answers.get(first.names.get(int(first.obb.cls[idx])))
+                if label is None:
                     continue
                 xs, ys = corners[idx][:, 0], corners[idx][:, 1]
                 boxes.append([float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())])
@@ -232,7 +217,7 @@ class ImageProcessor:
                     ([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], float(np.degrees(radians)))
                 )
                 scores.append(float(first.obb.conf[idx]))
-                labels.append(class_name_map(class_mapping, class_name))
+                labels.append(label)
             return {
                 "boxes": np.array(boxes, dtype=np.float32).reshape(-1, 4),
                 "scores": np.array(scores, dtype=np.float32),
@@ -246,12 +231,8 @@ class ImageProcessor:
             first = results[0]
             names = first.names
 
-            def resolve_name(idx):
-                if isinstance(names, dict):
-                    return names.get(idx)
-                if isinstance(names, list) and 0 <= idx < len(names):
-                    return names[idx]
-                return None
+            names = dict(enumerate(names)) if isinstance(names, list) else names
+            answers = model_classes(names.values(), class_list)
 
             keypoint_xy = getattr(first, "keypoints", None)
             kp_xy = keypoint_xy.xy.cpu().numpy() if keypoint_xy is not None else None
@@ -265,12 +246,8 @@ class ImageProcessor:
                 x1, y1, x2, y2 = box.xyxy[0]
                 conf = box.conf[0]
                 cls = box.cls[0]
-                icls = int(cls)
-                class_name = resolve_name(icls)
-                if not class_name:
-                    continue
-                if class_name.lower() in clean_class_set:
-                    user_class_name = class_mapping.get(class_name.lower(), class_name)
+                user_class_name = answers.get(names.get(int(cls)))
+                if user_class_name is not None:
                     boxes.append([x1.item(), y1.item(), x2.item(), y2.item()])
                     scores.append(conf.item())
                     labels.append(user_class_name)
@@ -298,24 +275,15 @@ class ImageProcessor:
         # Legacy YOLOv5 output compatibility: results.xyxy[0]
         elif hasattr(results, "xyxy"):
             names = getattr(results, "names", {})
-
-            def resolve_name_legacy(idx):
-                if isinstance(names, dict):
-                    return names.get(idx)
-                if isinstance(names, list) and 0 <= idx < len(names):
-                    return names[idx]
-                return None
+            names = dict(enumerate(names)) if isinstance(names, list) else names
+            answers = model_classes(names.values(), class_list)
 
             for idx, box in enumerate(results.xyxy[0]):
                 x1, y1, x2, y2, conf, cls = box
                 if conf < conf_threshold:
                     continue
-                icls = int(cls)
-                class_name = resolve_name_legacy(icls)
-                if not class_name:
-                    continue
-                if class_name.lower() in clean_class_set:
-                    user_class_name = class_mapping.get(class_name.lower(), class_name)
+                user_class_name = answers.get(names.get(int(cls)))
+                if user_class_name is not None:
                     boxes.append([x1.item(), y1.item(), x2.item(), y2.item()])
                     scores.append(conf.item())
                     labels.append(user_class_name)
@@ -376,7 +344,7 @@ class ImageProcessor:
             masks = None
         else:
             self._prompt_open_vocabulary(clean_labels)
-            result = self._run_yolo(image, prompts, box_threshold)
+            result = self._run_yolo(image, clean_labels, box_threshold)
             masks = result.get("masks", None)
         if isinstance(result["boxes"], torch.Tensor):
             result["boxes"] = result["boxes"].cpu().numpy()

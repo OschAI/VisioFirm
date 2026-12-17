@@ -11,7 +11,7 @@ import {
     classColour, defaultClassColour, isRenderMode, normalizeStyleConfig, RENDER_MODES, setCurrentStyleConfig,
     type ClassStyle, type RenderMode, type StyleConfig,
 } from './annotationStyles.js';
-import { errorText, flash, h, plural, query, readConfig, requireId } from './dom.js';
+import { errorText, flash, h, plural, query, readConfig, requireId, setPicked } from './dom.js';
 import { asPercent, bindSlider } from './slider.js';
 import { initTaskSettings, reloadTaskSettings } from './projectTasks.js';
 import { initProjectSchema, refreshProjectSchema } from './projectSchema.js';
@@ -355,7 +355,7 @@ if (workflowForm instanceof HTMLFormElement) {
     const showChoices = () => {
         for (const group of workflowForm.querySelectorAll<HTMLElement>('[data-field]')) {
             for (const button of group.querySelectorAll<HTMLElement>('[data-value]')) {
-                button.classList.toggle('is-active', button.dataset.value === choices[group.dataset.field ?? '']);
+                setPicked(button, button.dataset.value === choices[group.dataset.field ?? '']);
             }
         }
         for (const row of workflowForm.querySelectorAll<HTMLElement>('[data-shown-when]')) {

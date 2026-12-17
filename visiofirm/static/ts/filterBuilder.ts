@@ -1,3 +1,4 @@
+import { dayIso, parseDay, timeZone } from './days.js';
 import { h, initPopover, requireId } from './dom.js';
 import { initSelects } from './ui/select.js';
 import { enhanceStepper } from './ui/stepper.js';
@@ -75,12 +76,6 @@ const DIMENSIONS: Array<[string, string]> = [
 ];
 const SIM_MODES: Array<[string, string]> = [['image', 'Example image'], ['text', 'Text description']];
 
-function dayIso(date: Date): string {
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${date.getFullYear()}-${month}-${day}`;
-}
-
 function selectOf(options: Array<[string, string]>, value: string, label: string, onChange: (value: string) => void): HTMLSelectElement {
     const select = h('select', { class: 'vf-select', 'data-size': 'sm', 'aria-label': label });
     for (const [optionValue, optionLabel] of options) {
@@ -150,7 +145,7 @@ function defaultRule(key: string, schema: SchemaIndex): FilterRule {
         case 'comments': return { key, op: 'gte', value: 1 };
         case 'size': return { key, op: 'gte', dimension: 'width', value: 64 };
         case 'origin': return { key, op: 'contains', value: 'model' };
-        case 'updated': return { key, op: 'between', value: [dayIso(weekAgo), dayIso(today)] };
+        case 'updated': return { key, op: 'between', value: [dayIso(weekAgo), dayIso(today)], tz: timeZone };
         case 'similarity': return { key, op: 'eq', image: '', min_score: 0.3 };
         case 'split': return { key, op: 'eq', value: 'train' };
         case 'field': {
@@ -252,7 +247,9 @@ function describeRule(rule: FilterRule): string {
     const label = RULE_FIELDS.find(([value]) => value === key)?.[1] ?? key;
     if (key === 'updated') {
         const pair = Array.isArray(rule.value) ? rule.value : [];
-        return `Updated ${String(pair[0] ?? '')} – ${String(pair[1] ?? '')}`;
+        // Another person's link or view keeps their days; say so.
+        const zone = rule.tz ?? 'UTC';
+        return `Updated ${String(pair[0] ?? '')} – ${String(pair[1] ?? '')}${zone === timeZone ? '' : ` (${zone})`}`;
     }
     if (key === 'similarity') {
         const target = rule.image ? rule.image : `“${rule.text ?? ''}”`;
@@ -331,7 +328,7 @@ export function createFilterBuilder(options: {
                 },
             }, 'Apply filters'));
         const children: Array<Node> = [
-            h('h3', { class: 'vb-fb__title' }, 'Filter images'),
+            h('h2', { class: 'vb-fb__title' }, 'Filter images'),
             h('p', { class: 'vf-hint' }, 'Combine rules with AND or OR; groups nest. Applying also saves the view.'),
             body,
         ];
@@ -417,16 +414,11 @@ export function createFilterBuilder(options: {
         const label = 'Value';
         if (key === 'updated') {
             const pair = Array.isArray(rule.value) ? rule.value : [];
-            const parse = (raw: unknown): Date | undefined => {
-                if (typeof raw !== 'string') return undefined;
-                const [year, month, day] = raw.slice(0, 10).split('-').map(Number);
-                return year && month && day ? new Date(year, month - 1, day) : undefined;
-            };
             const today = new Date();
             const fallback: DateSpan = { from: new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6), to: today };
             const span: DateSpan = {
-                from: parse(pair[0]) ?? fallback.from,
-                to: parse(pair[1]) ?? fallback.to,
+                from: parseDay(pair[0]) ?? fallback.from,
+                to: parseDay(pair[1]) ?? fallback.to,
             };
             rule.value = [dayIso(span.from), dayIso(span.to)];
             return dateRange({
@@ -435,6 +427,7 @@ export function createFilterBuilder(options: {
                 latest: new Date(2200, 0, 1),
                 onChange: (next) => {
                     rule.value = [dayIso(next.from), dayIso(next.to)];
+                    rule.tz = timeZone;
                 },
             });
         }

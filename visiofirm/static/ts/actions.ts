@@ -9,7 +9,7 @@
  */
 
 import { call } from './assistantApi.js';
-import { isTypingTarget, queryAll, readConfig } from './dom.js';
+import { dialogIsOpen, isTypingTarget, queryAll, readConfig } from './dom.js';
 import { comboOf } from './keys.js';
 import { keyCaps } from './ui/keyCaps.js';
 import { notify } from './ui/tray.js';
@@ -168,7 +168,7 @@ export function runAction(id: string): void {
 function isTyping(event: KeyboardEvent, combo: string): boolean {
     if (!isTypingTarget(event.target)) return false;
     const box = event.target instanceof HTMLInputElement && event.target.type === 'checkbox';
-    return !(box && /(^|\+)[1-9]$/.test(combo)) || document.querySelector('dialog:modal') !== null;
+    return !(box && /(^|\+)[1-9]$/.test(combo)) || dialogIsOpen();
 }
 
 function onKeyDown(event: KeyboardEvent): void {
@@ -189,7 +189,7 @@ function onKeyDown(event: KeyboardEvent): void {
     const owners = editorActions().filter((action) => action.keys.includes(combo));
     // The palette is asked for from a text field too, as long as its key types nothing.
     const ready = owners.filter((action) => !typing || (action.id === 'palette.open' && /^(ctrl|alt)\+/.test(combo)
-        && !document.querySelector('dialog:modal')));
+        && !dialogIsOpen()));
     const action = ready.find(isAvailable);
     if (!action) {
         // Ctrl+D with nothing selected must not bookmark the page; a text selection still copies.

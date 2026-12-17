@@ -20,7 +20,7 @@ import { saveDraft } from './annotationTabs.js';
 import { unsavedEdits } from './editorSaves.js';
 import { setStepper } from './ui/stepper.js';
 import { notifyError } from './ui/tray.js';
-import { byId, formatBytes, initPopover, queryAll } from './dom.js';
+import { byId, formatBytes, initPopover, queryAll, requireId, setPicked } from './dom.js';
 import { annotations, isAnnotationVisible, currentEditKey, currentImageKey, filenameOf, gridEnabled, mode as tool, onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setOtherView, setSelectedAnnotation, activeType, media, } from './globals.js';
 import { axisDirection, fieldOf, withField } from './camera3d.js';
 import { pushToUndoStack } from './annotationCore.js';
@@ -126,12 +126,12 @@ function withAngle(box, angle, radians) {
 }
 const filename = () => filenameOf(currentImageKey);
 function setBusy(busy) {
-    for (const button of queryAll('.view-switch-btn'))
+    for (const button of queryAll('.view-switch-btn[data-view]'))
         button.disabled = busy;
 }
 function markActive(active) {
-    for (const button of queryAll('.view-switch-btn')) {
-        button.classList.toggle('active', button.dataset.view === active);
+    for (const button of queryAll('.view-switch-btn[data-view]')) {
+        setPicked(button, button.dataset.view === active, 'active');
     }
 }
 /** The depth map for the current image, estimating it the first time. */
@@ -413,7 +413,7 @@ async function openViewer(stage) {
     }
     viewer.start();
     viewer.fit();
-    byId('grid-btn')?.classList.toggle('active', viewer.gridShown());
+    setPicked(requireId('grid-btn'), viewer.gridShown(), 'active');
     return viewer;
 }
 /**
@@ -493,7 +493,7 @@ async function enter3D() {
     showPanel(null, '');
 }
 function leave3D() {
-    byId('grid-btn')?.classList.toggle('active', gridEnabled);
+    setPicked(requireId('grid-btn'), gridEnabled, 'active');
     viewer?.stop();
     byId('view3d-stage')?.classList.add('hide');
     byId('view3d-panel')?.classList.add('hide');
@@ -590,7 +590,7 @@ export function initViewModes(options) {
         // An explicit save covers whatever was pending.
         byId('approve-btn')?.addEventListener('click', () => { editedSinceSave = false; });
     }
-    for (const button of queryAll('.view-switch-btn')) {
+    for (const button of queryAll('.view-switch-btn[data-view]')) {
         button.addEventListener('click', () => {
             const next = button.dataset.view;
             if (next && next !== mode)

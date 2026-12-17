@@ -26,8 +26,9 @@ curl -s http://localhost:8000/api/v1/projects/Cars/runs -H "Authorization: Beare
 Each run carries `id`, `task`, `kind`, `model`, `version` (the installed
 runtime package version when known), `parameters` (thresholds, classes,
 prompt map, engine, language…), `origin`, `created_by`, `created_at`, and the
-counts `image_count`, `prediction_count` and `by_class`. Discarding or replacing
-predictions adjusts the counts. Saving an item response whose timeline events
+counts `image_count`, `prediction_count` and `by_class`. A new run that replaces
+pending predictions takes them out of the older run's counts; accepting, editing
+or discarding predictions leaves the counts of what the run wrote. Saving an item response whose timeline events
 or segments carry a `confidence` records a run for them (or uses the response's
 `run_id`), so timeline tasks can be evaluated too.
 Filter with `task`, `kind` and `limit`. In the UI, **Project settings → Runs &
@@ -50,9 +51,20 @@ evaluation** lists the runs, evaluates them and shows saved evaluations.
 
 ## Evaluating a run against the Final set
 
-`POST /api/v1/projects/{name}/runs/{run_id}/evaluate` measures a run's
-predictions (those with a confidence on that image) against the **Final**
-human annotations, per task:
+`POST /api/v1/projects/{name}/runs/{run_id}/evaluate` measures what a run
+predicted against the **Final** human annotations, per task.
+
+VisioFirm keeps a copy of every prediction as its run wrote it, out of the
+editor's sight. Approve an image, accept its predictions, correct them or
+discard them: the run is still measured on what it predicted, so run the model,
+review the images as usual, then evaluate. A prediction you discarded counts
+against the run, and one you corrected counts as the model drew it. Only the
+predictions that a later run replaced before anyone decided on them are dropped.
+
+Images that no one has annotated or approved yet have no Final annotations to
+measure against: they are left out, and the result says how many
+(`unannotated`). An image approved with nothing on it counts, and every
+prediction there is a false positive.
 
 - **Boxes, rotated boxes, polygons, polylines, points, 3D boxes and masks**:
   matched by IoU at the evaluation threshold (default 0.5; `iou_threshold`).

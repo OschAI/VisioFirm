@@ -257,6 +257,35 @@ const points = await page.evaluate(async () => {
     }));
 });
 const byText = Object.fromEntries(points.map((p) => [p.text, p]));
+// The handle that turns a line hangs over its neighbour: a click there means the neighbour.
+// Told in the canvas's own terms, so whichever line the handle of "Main St" lies over is moved under it.
+const handle = await page.evaluate(async () => {
+    const g = await import('/static/js/globals.js');
+    const { ROTATION_LIFT } = await import('/static/js/obbHandles.js');
+    const rects = g.annotations.filter((a) => a.task === 'text_region' && a.type !== 'polygon');
+    const line = rects.find((a) => a.text === 'Main St');
+    const above = rects.find((a) => a.text === 'CONSTRUCTION SITE');
+    const lift = ROTATION_LIFT / g.viewport.zoom;
+    const was = above.y;
+    above.y = line.y - lift - above.height / 2;
+    const canvas = document.getElementById('labeling-canvas').getBoundingClientRect();
+    return {
+        was,
+        x: canvas.left + g.viewport.x + (line.x + line.width / 2) * g.viewport.zoom,
+        y: canvas.top + g.viewport.y + (line.y - lift) * g.viewport.zoom,
+    };
+});
+await page.mouse.click(handle.x, handle.y);
+const overHandle = await page.evaluate(async (was) => {
+    const g = await import('/static/js/globals.js');
+    const first = g.annotations.find((a) => a.readingOrder === 1);
+    g.annotations.find((a) => a.text === 'CONSTRUCTION SITE').y = was;
+    return { text: first.text, rotating: g.isRotating };
+}, handle.was);
+step('a click on a line under another line\'s handle picks the line', overHandle.text === 'CONSTRUCTION SITE' && !overHandle.rotating,
+    JSON.stringify(overHandle));
+// Picking the tool again starts a new run.
+await page.click('#order-mode');
 for (const text of ['Main St', 'CONSTRUCTION SITE', '60606']) {
     await page.mouse.click(byText[text].x, byText[text].y);
 }

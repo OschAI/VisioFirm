@@ -12,7 +12,7 @@
 .vf-val-chip:hover { background: var(--vf-surface-2); color: var(--vf-ink-2); }
 .vf-val-chip.is-ok { color: #166534; border-color: #bbf7d0; background: var(--vf-success-soft); }
 .vf-val-chip.is-warning { color: #92400e; border-color: #fde68a; background: var(--vf-warning-soft); }
-.vf-val-chip.is-blocking { color: var(--vf-danger); border-color: #fecaca; background: var(--vf-danger-soft); }
+.vf-val-chip.is-blocking { color: var(--vf-danger-ink); border-color: #fecaca; background: var(--vf-danger-soft); }
 
 /* ----------------------------------------------------- item fields pane */
 .ma-section-title {
@@ -98,8 +98,6 @@
 .vb-head__filter .is-on { color: var(--vf-accent); }
 .vb-match-count { font-size: 12px; color: var(--vf-ink-3); white-space: nowrap; }
 .vb-scroller { overflow-x: auto; }
-.is-list .vb-head { width: max-content; min-width: calc(100% - 40px); }
-.is-list .vb-cell { width: max-content; min-width: 100%; }
 .vb-col-filters { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .vb-col-filters[hidden] { display: none; }
 .vb-filter-chip {
@@ -243,7 +241,9 @@
 .vf-sdialog__control .vf-input, .vf-sdialog__control .vf-select, .vf-sdialog__control .vf-sel, .vf-sdialog__control .vf-step { width: 100%; box-sizing: border-box; }
 .vf-sdialog__source { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .vf-sdialog__form > .vf-flash { margin-top: 10px; }
-.vf-sdialog__form > .vf-modal-actions { margin: 14px -20px -18px; }
+/* The buttons stay in view while a long form scrolls under them. */
+.vf-sdialog__form > .vf-modal-actions { position: sticky; bottom: -18px; z-index: 1; margin: 14px -20px -18px; }
+.vf-sdialog__grid > .vf-sdialog__row:is(:only-child, :first-child:has(+ .vf-sdialog__row textarea)) { grid-column: 1 / -1; }
 .vf-sdialog .vf-sdialog__grid > .vf-sdialog__row:has(textarea) { grid-column: 1 / -1; }
 .vf-check-wrap { display: inline-flex; align-items: center; padding-top: 4px; }
 .vf-impact-list { margin: 8px 0 12px; padding-left: 18px; font-size: 13px; max-height: 220px; overflow: auto; }

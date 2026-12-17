@@ -119,6 +119,22 @@ try {
     step('Assign gives the selected images to mate',
         assigned.filter((i) => i.assignees.some((a) => a.name === 'Mate Tester')).length === 3);
 
+    /** A popover of the bottom bar is in front all over, and a click inside leaves it open. */
+    const inFront = async (p, panel) => {
+        await p.locator(panel).waitFor();
+        const covered = await p.evaluate((selector) => {
+            const form = document.querySelector(selector);
+            const box = form.getBoundingClientRect();
+            const points = [[4, 4], [box.width - 4, 4], [4, box.height - 4], [box.width - 4, box.height - 4], [box.width / 2, box.height / 2]];
+            return points.map(([x, y]) => document.elementFromPoint(box.left + x, box.top + y))
+                .filter((el) => !form.contains(el)).map((el) => el?.id || el?.className || 'outside the window');
+        }, panel);
+        const box = await p.locator(panel).boundingBox();
+        await p.mouse.click(box.x + 5, box.y + 5);
+        const open = await p.locator(panel).isVisible();
+        return [covered.length === 0 && open, [...covered, open ? '' : 'a click closed it'].filter(Boolean).join(', ')];
+    };
+
     // ------------------------------------------------------- the soft claim
     const mate = await login('mate');
     await mate.goto(`${BASE}/annotation/${PROJECT}`);
@@ -148,7 +164,9 @@ try {
     step('the submitted image waits for review', stage === 'submitted', stage);
 
     // ------------------------------------------------------------- skipping
+    await mate.setViewportSize({ width: 1280, height: 720 });
     await mate.click('#skip-popover > button');
+    step('the Skip panel is in front of the image strip', ...await inFront(mate, '#skip-form'));
     await shot(mate, 'editor-skip-popover');
     await mate.fill('#skip-reason', 'Too blurry to tell');
     await mate.click('#skip-form button[type="submit"]');
@@ -171,7 +189,13 @@ try {
     step('opening it puts it in review', true, (await chips(owner)).join(' · '));
     // Earlier notes in the tray would sit over the popover in the screenshot.
     for (const dismiss of await owner.locator('.vf-note__x').all()) await dismiss.click();
+    // A list of one image shows one thumbnail, whatever the list before it filled.
+    const thumbs = await owner.evaluate(() => [...document.querySelectorAll('.vb-strip .vg-cell')]
+        .filter((cell) => cell.getBoundingClientRect().height > 0).length);
+    step('the image strip ends where the list does', thumbs === 1, `${thumbs} shown`);
+    await owner.setViewportSize({ width: 1280, height: 720 });
     await owner.click('#reject-popover > button');
+    step('the Reject panel is in front of the image strip', ...await inFront(owner, '#reject-form'));
     await owner.locator('#reject-categories [data-category="missing_object"]').click();
     await owner.fill('#reject-comment', 'The second square is missing');
     await shot(owner, 'editor-reject-popover');

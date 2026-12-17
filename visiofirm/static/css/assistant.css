@@ -106,7 +106,7 @@ body:has(#vf-assistant:not([hidden])) .ma-comment-form button { margin-right: 70
     content: 'Drop files, a folder or a zip'; align-self: center; margin: auto; padding: 8px 14px;
     border-radius: var(--vf-r); background: var(--vf-accent-soft); color: var(--vf-accent);
 }
-.vf-approval-blocked { margin-top: 4px; color: var(--vf-warning); }
+.vf-approval-blocked { margin-top: 4px; color: var(--vf-warning-ink); }
 .vf-assistant-status { flex: 1; font-size: 12px; color: var(--vf-ink-3); }
 
 /* --------------------------------------------------------------- settings page */
@@ -128,7 +128,7 @@ body:has(#vf-assistant:not([hidden])) .ma-comment-form button { margin-right: 70
 .vf-grow { flex: 1; min-width: 0; }
 .vf-mcp-step { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--vf-line); }
 .vf-mcp-step-n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--vf-accent-soft); color: var(--vf-accent); font-size: 12px; font-weight: 600; }
-.vf-mcp-step.done .vf-mcp-step-n { background: var(--vf-success-soft); color: var(--vf-success); }
+.vf-mcp-step.done .vf-mcp-step-n { background: var(--vf-success-soft); color: var(--vf-success-ink); }
 .vf-clients { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin-top: 8px; }
 .vf-client { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--vf-line); border-radius: var(--vf-r); font-size: 13px; }
 .vf-client.found { border-color: var(--vf-accent-border); background: var(--vf-accent-soft); }

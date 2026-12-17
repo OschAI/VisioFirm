@@ -26,7 +26,7 @@ from visiofirm.db.engine import after_commit, atomic, connection, get_engine, lo
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.db.tables import agent_message, agent_session, annotation_save, image, users
 from visiofirm.domain import Annotation, AnnotationKind, BBox
-from visiofirm.errors import Conflict
+from visiofirm.errors import Conflict, DatabaseBusy
 from visiofirm.schemas import AnnotationBatch, BulkRequest
 from visiofirm.services import annotating, bulk, columns, semantic, versioning
 from visiofirm.services.jobs import Job, JobHandle
@@ -446,14 +446,14 @@ def test_an_agents_batch_is_undone_as_one(client: TestClient, project: str) -> N
     assert stored() == before
 
 
-def test_having_to_give_way_to_another_writer_is_a_conflict(client: TestClient, project: str) -> None:
-    """Not a server error: PostgreSQL ends one side of a deadlock, SQLite gives up after a wait."""
+def test_having_to_give_way_to_another_writer_is_not_a_server_error(client: TestClient, project: str) -> None:
+    """PostgreSQL ends one side of a deadlock: a conflict. SQLite gives up after a wait: the database is busy."""
     first, second, _ = (found.image_id for found in _repo(project).images())
     if get_engine().dialect.name == "sqlite":
         with atomic(), get_engine().connect() as other:
             other.exec_driver_sql("PRAGMA busy_timeout = 20")
             try:
-                with pytest.raises(Conflict, match="try again"):
+                with pytest.raises(DatabaseBusy, match="Try again"):
                     other.exec_driver_sql("BEGIN IMMEDIATE")
             finally:
                 other.invalidate()  # its short wait is this test's alone

@@ -156,7 +156,9 @@ export async function mountWebhooks(root: HTMLElement, options: WebhooksOptions)
     const everyLabel = h('label', { class: 'vh-check', for: 'vh-every' }, everyBox, ' Every event');
     const saveButton = h('button', { type: 'submit', class: 'vf-btn vf-btn--primary' }, 'Save subscription');
     const cancelButton = h('button', { type: 'button', class: 'vf-btn', 'data-action': 'cancel-form' }, 'Cancel');
-    const formTitle = h('h3', { class: 'vh-form__title' }, 'New subscription');
+    // Under the settings section's own heading, or straight under the console page's.
+    const level = options.scope === 'project' ? 'h3' : 'h2';
+    const formTitle = h(level, { class: 'vh-form__title' }, 'New subscription');
     const form = h('form', { class: 'vf-form vf-form--plain vh-form', hidden: true, novalidate: true },
         formTitle,
         h('div', { class: 'vh-form__grid' },
@@ -316,7 +318,7 @@ export async function mountWebhooks(root: HTMLElement, options: WebhooksOptions)
 
     // ------------------------------------------------------------------ list
     const listHolder = h('div', { class: 'vh-list' });
-    const logTitle = h('h3', { class: 'vh-log__title' }, 'Delivery log');
+    const logTitle = h(level, { class: 'vh-log__title' }, 'Delivery log');
     const logHolder = h('div', { class: 'vh-log-table' });
     const refreshButton = h('button', {
         type: 'button', class: 'vf-btn vf-btn--sm', 'data-action': 'refresh-deliveries',

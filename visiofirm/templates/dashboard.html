@@ -7,7 +7,7 @@
     {% set ws_name = ('Personal' if workspace.personal else workspace.name) if workspace else None %}
     <div class="header">
         <div class="dash-title">
-            <h2 id="dash-title">{{ ws_name or 'All projects' }}</h2>
+            <h1 id="dash-title">{{ ws_name or 'All projects' }}</h1>
             <p class="dash-sub" id="dash-sub">{{ projects|length }} project{{ '' if projects|length == 1 else 's' }}
                 {%- if workspace %} · you are {{ 'an' if role == 'owner' else 'a' }} {{ role }}{% else %} across {{ workspaces }} workspace{{ '' if workspaces == 1 else 's' }}{% endif %}</p>
         </div>
@@ -49,12 +49,12 @@
                     {% endif %}
                 </div>
                 <div class="project-info">
-                    <span class="project-name" data-tip="{{ project.title or project.name }}">{{ project.title or project.name }}</span>
+                    <a class="project-name" href="/annotation/{{ project.name }}" data-tip="{{ project.title or project.name }}">{{ project.title or project.name }}</a>
                     {% if not workspace %}<span class="project-org" data-tip="Workspace"><span data-emblem="{{ user.username if project.org.personal else project.org.slug }}" {% if project.org.personal %}data-personal{% endif %} data-logo="{{ logos[project.org.slug] or '' }}"></span><span>{{ 'Personal' if project.org.personal else project.org.name }}</span></span>{% endif %}
                     {% if project.archived %}<span class="project-archived" data-tip="Read-only until unarchived">Archived</span>{% endif %}
                     <a class="project-settings" href="/projects/{{ project.name }}/settings" data-tip="Project settings" aria-label="Settings of {{ project.title or project.name }}"><i class="fa-solid fa-gear" aria-hidden="true"></i></a>
-                    <button type="button" class="menu-btn" aria-label="Project actions" aria-haspopup="menu">&#8942;</button>
-                    <div class="menu-dropdown" role="menu" hidden>
+                    <button type="button" class="menu-btn" aria-label="Actions of {{ project.title or project.name }}" aria-haspopup="menu" aria-expanded="false">&#8942;</button>
+                    <div class="menu-dropdown" role="menu" aria-label="Actions of {{ project.title or project.name }}" hidden>
                         <button type="button" role="menuitem" data-action="overview">Overview</button>
                         {% if project.can_write and not project.archived %}
                         <button type="button" role="menuitem" data-action="import"
@@ -90,10 +90,10 @@
     </div>
 </div>
 
-<div class="modal" id="import-modal">
+<div class="modal" id="import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
     <div class="modal-content">
         <button type="button" class="close-btn" aria-label="Close">&times;</button>
-        <h2 class="modal-title">Import into <span id="import-project-name"></span></h2>
+        <h2 class="modal-title" id="import-title">Import into <span id="import-project-name"></span></h2>
         <form id="import-form" class="vf-modal-form">
             <div class="vf-modal-body">{{ import_zone('import-zone') }}</div>
             <div class="vf-modal-actions">
@@ -103,11 +103,11 @@
     </div>
 </div>
 
-<div class="modal" id="overview-modal">
+<div class="modal" id="overview-modal" role="dialog" aria-modal="true" aria-labelledby="overview-title">
     <div class="modal-content">
         <button type="button" class="close-btn" aria-label="Close">&times;</button>
-        <h2 class="modal-title">Overview of <span id="overview-project-name"></span></h2>
-        <div class="vf-modal-body">
+        <h2 class="modal-title" id="overview-title">Overview of <span id="overview-project-name"></span></h2>
+        <div class="vf-modal-body" tabindex="0" role="region" aria-labelledby="overview-title">
             <p class="overview-total" id="overview-total"></p>
             <div class="overview-charts">
                 <div id="image-stats"></div>
@@ -118,10 +118,10 @@
     </div>
 </div>
 
-<div class="modal" id="classes-modal">
+<div class="modal" id="classes-modal" role="dialog" aria-modal="true" aria-labelledby="classes-title">
     <div class="modal-content">
         <button type="button" class="close-btn" aria-label="Close">&times;</button>
-        <h2 class="modal-title">Add classes to <span id="classes-project-name"></span></h2>
+        <h2 class="modal-title" id="classes-title">Add classes to <span id="classes-project-name"></span></h2>
         <form id="classes-form" class="vf-modal-form">
             <div class="vf-modal-body">
                 <div class="form-group">

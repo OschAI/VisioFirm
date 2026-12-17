@@ -5,7 +5,7 @@
  * import/export and copy-from-project.
  */
 import { api, ApiError } from './api.js';
-import { errorText, flash, h, queryAll, requireId } from './dom.js';
+import { errorText, flash, h, queryAll, requireId, setPicked } from './dom.js';
 import { annotationTypeUI, isTimeline } from './annotypes/registry.js';
 import {
     AGGREGATE_OPS, COLUMN_FORMATS, FIELD_TYPE_LABELS, PREDICTION_STATS, SOURCE_LABELS,
@@ -1314,10 +1314,8 @@ function askImpact(impact: SchemaImpact[], message: string): Promise<'archive' |
         const cancel = h('button', { type: 'button', class: 'vf-btn', onclick: () => dialog.close('') }, 'Cancel');
         function pick(next: 'archive' | 'map'): void {
             choice = next;
-            archive.classList.toggle('is-active', choice === 'archive');
-            map.classList.toggle('is-active', choice === 'map');
-            archive.setAttribute('aria-pressed', String(choice === 'archive'));
-            map.setAttribute('aria-pressed', String(choice === 'map'));
+            setPicked(archive, choice === 'archive');
+            setPicked(map, choice === 'map');
             confirm.textContent = `Apply with ${choice}`;
         }
         confirm.addEventListener('click', () => dialog.close('ok'));

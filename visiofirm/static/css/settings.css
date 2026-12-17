@@ -33,8 +33,8 @@
 .vf-settings-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
 .vf-settings-head__side { display: flex; align-items: center; gap: 10px; flex: none; padding-top: 4px; }
 .vf-crumbs { margin: 0 0 6px; font-size: 13px; color: var(--vf-ink-3); }
-.vf-settings .vf-crumbs a { color: var(--vf-ink-3); }
-.vf-settings .vf-crumbs a:hover { color: var(--vf-accent); }
+.vf-crumbs a, .vf-settings .vf-crumbs a { color: inherit; }
+.vf-crumbs a:hover, .vf-settings .vf-crumbs a:hover { color: var(--vf-accent); }
 .vf-hint { margin: 2px 0 10px; font-size: 12px; color: var(--vf-ink-3); }
 .vf-settings-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .vf-settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -151,7 +151,7 @@
 }
 .vf-task-picker__type:hover:not(:disabled), .vf-task-picker__type.is-on { background: var(--vf-accent-soft); color: var(--vf-accent); }
 .vf-task-picker__type:disabled { color: var(--vf-ink-4); cursor: not-allowed; }
-.vf-task-picker__why { margin-left: auto; font-size: 11px; color: var(--vf-ink-4); }
+.vf-task-picker__why { margin-left: auto; font-size: 11px; color: var(--vf-ink-3); }
 .vf-task-picker form { display: flex; gap: 8px; margin-top: 10px; }
 .vf-class-task { display: inline-flex; margin-top: 8px; }
 

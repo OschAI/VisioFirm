@@ -24,6 +24,18 @@
   /projects/{name}/images/{filename}/history`, SDK `history()`). The video
   editor gains redo, duplicate, and field and attribute hotkeys. Migration
   `0022_keyboard`.
+- **Days in your time zone**: the Analytics page, the admin console's *Usage* and
+  *Overview*, and the *Updated* filter count days from your own midnight, over
+  clock changes too; they used to mix the browser's days with UTC's. `tz` (an
+  IANA name, UTC by default) on `GET /projects/{name}/analytics`,
+  `/admin/usage`, `/admin/overview` and the `updated` filter rule, the SDK's
+  `analytics()`, `admin.usage()` and `admin.overview()`, the
+  `project_analytics` tool, and `--tz` on `visiofirm analytics` and
+  `visiofirm admin overview`.
+- **A run can be evaluated on the images you approved**: what each run predicted
+  is kept (`run_prediction`, migration `0023_run_predictions`), whatever people
+  then accept, correct or discard. Images no one has annotated or approved are
+  left out and counted (`unannotated`) instead of reading as false positives.
 - **Every option from every interface.** The SDK reaches every API route and
   option, and the agent and MCP tools every SDK method and argument; what one of
   them leaves out has its reason written beside the test that checks it
@@ -525,6 +537,26 @@
 
 ### Fixed
 
+- **Class names**: RT-DETR, YOLO and imports know the names COCO and Pascal VOC
+  give the same class (`motorbike`, `aeroplane`, `sofa`, `tvmonitor`), so
+  detections of a project's `motorcycle`, `airplane`, `couch` or `tv` are no
+  longer dropped. An exact name always wins, and two classes of a file or a
+  model never become one: the other is skipped. RT-DETR no longer
+  stores a hot dog as `dog`.
+- **OCR of a region** reads boxes drawn tight around a line: the engine sees a
+  margin around them, and the box stays as drawn.
+- **A busy SQLite database** no longer answers 500: reading never waits for
+  another change, and a write that waited ten seconds answers 503
+  (`database_busy`) with `Retry-After`. The pages send it again by themselves,
+  so an edit is kept and tables do not stay blank.
+- **Project settings**: after a class was added, renamed or removed on the Classes
+  card, saving *Tasks & fields* offered to delete the new class, and the dialog
+  this opened swallowed the next click, such as on *Make private*. The card's
+  changes now reach the builder, which keeps its own unsaved edits.
+- **Editor**: the Skip and Reject panels open in front of the image strip; the
+  strip ends where the list does; the reading-order tool picks the line clicked,
+  not the one whose rotation handle lies over it; the 3D panel shows all its
+  fields and the depth model's name on a narrow screen.
 - A tool asked with `confirm: "false"` went ahead: only `true` confirms now, and
   any argument that is true or false refuses anything else.
 - A dry run could promise what the call then refused, such as removing an
@@ -549,12 +581,6 @@
   (`64:ff9b::/96`) are allowed, and a bare `::1` in `NO_PROXY` is honoured.
 - Two owners removing each other at the same moment could leave an organisation
   without one.
-- A deleted project left its settings, people's views of its images and the
-  access tokens limited to it: a token limited to it opened a later project of
-  the same name, and on SQLite a new project could inherit the settings.
-- Project settings: after a class was added or renamed on the Classes card, saving
-  *Tasks & fields* offered to delete the new class. The card's changes now reach
-  the builder, which keeps its own unsaved edits.
 - The `commit` tool wrote to a protected `main` for people the API refuses.
 - A download that was cancelled, timed out or stopped by its progress callback
   left its `.part` file behind.
@@ -591,6 +617,37 @@
   history with the objects of every task.
 - **Small windows**: at 1280x720 every tool of both editors is in view, the
   annotation tabs have a row of their own, and a strip that scrolls shows it.
+- **Accessibility of every page**: the menu, the project cards and their menus,
+  and opening an image from the grid work from the keyboard; dialogs keep the
+  focus inside, close on Esc and give it back; every switch says which choice
+  is on; secondary text is darker. `npm run e2e:a11y` opens each page and main
+  dialog, checks it with axe and for cut, covered or native controls, and goes
+  through the main flows without a mouse.
+- **Layout at 1280x720**: the 3D box panel and the attribute bar keep clear of the
+  tool rail, the task switcher and Compare's *Approve* are whole, the image
+  list's headers stand over their columns, and a long form's buttons stay in
+  view. Images that cannot be loaded say so, with *Retry*, and an empty project
+  says it is empty.
+- The editor no longer shifts up by a few pixels when something in it takes the
+  focus, and an archived project's editor shows its bottom bar whole.
+- **A deleted project leaves nothing behind**: its settings, the people's views of
+  its images and the limits of tokens naming it stayed, so a new project could
+  start with them, and a token limited to a deleted project opened any later one
+  of the same name. They now go with it, an id is never given twice, and
+  migration `0024_deleted_projects` clears what is left from before: a token
+  older than the project it is limited to loses that project, so make a new one
+  if it was meant to have it.
+- *Approve* pressed while the item's fields were still being saved no longer says
+  that they changed since you read them: their saves go one after the other.
+- **Pages load nothing from another host**: the icons (Font Awesome 6.5.2), the
+  Inter font and the API reference's Swagger UI come with the package, each with
+  its licence, so every page works without internet and no third party learns who
+  opens one. `/api/v1/docs` no longer sends the schema's address to Swagger's
+  validator, and `/api/v1/redoc`, which always loaded from its maker, leads there.
+- A 3D scene's thumbnail asked for during its conversion is an empty pixel with
+  `202 Accepted` instead of `404 Not found`, and the grid shows the picture once
+  it is drawn, without a reload. Closing the import dialog after an import no
+  longer asks for an upload the server has already taken.
 - **3D scenes**: the viewer draws the scene only when something in it changes.
   With a box in the scene it was drawn again with every frame, which kept the
   graphics card (or, without one, every processor core) busy.
@@ -619,7 +676,7 @@
   does not hold up other people's saves on SQLite.
 - **Two writers changing the same images** take them in the same order, so on
   PostgreSQL they wait for each other instead of ending in a deadlock. A write
-  that has to give way all the same answers 409, nothing stored, not 500.
+  that has to give way there all the same answers 409, nothing stored, not 500.
 - **Bulk actions** store whole batches of 200 images. A cancelled or failed job
   reports, and announces, exactly what it did; deleting images removes their
   thumbnails, depth maps and converted scenes too.
@@ -663,35 +720,13 @@
 
 ### Known issues
 
-This is a beta. These faults are known, and fixes for most of them are in progress.
+This is a beta. These faults are known.
 
-- **Icons and fonts need internet access.** Pages load them from cdnjs and Google
-  Fonts; without internet the icons are missing. The API reference at
-  `/api/v1/docs` loads from outside too.
-- **Analytics counts days in UTC**, so work done around midnight can land on the
-  wrong day. Choose a period one day longer.
-- **A run cannot be evaluated on images you have approved**: approving removes
-  its predictions. Evaluate the run first.
-- **The Skip panel can open under the image strip**, where a click closes it. The
-  Reject panel may do the same.
-- **The reading-order tool can pick the wrong line** when two lines are close.
-  Click near the end of the line, or use Alt+Up and Alt+Down.
-- **Reading text in a tightly drawn box often finds nothing.** Leave some space
-  around the line.
-- **The 3D box panel can cut off its second column** (width, centre X, depth).
-  Scroll it sideways.
-- **RT-DETR names some classes differently** (motorbike, aeroplane, sofa,
-  tvmonitor), so motorcycle, airplane, couch and tv can be missed.
-- **With SQLite, a page can fail to load while a long change is being saved.**
-  Reload it. For several people at once, use PostgreSQL.
-- **Approving while an image's fields are still being saved can be refused.** Wait
-  for "Saved", then approve again.
-- **The image strip can show leftover thumbnails** past the end of the list, and
-  the grid can miss a 3D scene's picture until the page is reloaded.
-- **Accessibility is incomplete**: some menus and grid images need a mouse, and
-  some small grey text has low contrast.
-- **Settings of projects deleted before this version** can still be picked up by a
-  new project on SQLite. Check Project settings after creating one.
+- **Evaluating a video run** also reads the predictions nobody has accepted yet,
+  in tasks annotated on the timeline. Accept or discard them first.
+- **A new comment, invitation or other addition** that meets a SQLite database
+  held by another change for over ten seconds is refused, and has to be sent
+  again by hand. For several people at once, use PostgreSQL.
 
 ## 1.6.1
 

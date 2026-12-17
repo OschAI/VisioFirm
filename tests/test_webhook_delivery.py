@@ -20,7 +20,7 @@ from tests.test_webhooks import Receiver, _project, _wait_delivery
 from visiofirm import events
 from visiofirm.db.engine import connection, transaction
 from visiofirm.db.tables import _now, project, webhook, webhook_delivery
-from visiofirm.errors import Conflict
+from visiofirm.errors import Conflict, DatabaseBusy
 from visiofirm.services import webhooks
 
 pytestmark = pytest.mark.slow
@@ -263,7 +263,10 @@ def _made(webhook_id: int):
         return conn.execute(select(webhook.c.created_at).where(webhook.c.id == webhook_id)).scalar_one()
 
 
-@pytest.mark.parametrize("failure", [_away, lambda: Conflict("Someone else was changing the same data")])
+@pytest.mark.parametrize(
+    "failure",
+    [_away, lambda: Conflict("Someone else was changing the same data"), lambda: DatabaseBusy("Busy")],
+)
 def test_an_event_is_not_sent_again_because_the_database_was_locked(install, receiver, monkeypatch, failure):
     client = install["client"]
     folder = _project(client)

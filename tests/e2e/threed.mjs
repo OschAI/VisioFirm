@@ -218,6 +218,25 @@ step('a click with the 3D box tool places a box and fills the panel',
     Number.isFinite(placed.cz) && placed.cz > 0 && placed.length > 0,
     `${placed.length}x${placed.width}x${placed.height} m at z=${placed.cz}`);
 
+// Every field of the panel is in the panel, and the depth model shows its name, on a short canvas and a tall one.
+const usual = page.viewportSize();
+for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(300);
+    const cut = await page.evaluate(() => {
+        const panel = document.getElementById('view3d-panel');
+        const edge = panel.getBoundingClientRect().left + panel.clientWidth;
+        const out = [...panel.querySelectorAll('input, button, .vf-step, label')]
+            .filter((el) => el.offsetParent && el.getBoundingClientRect().right > edge + 0.5)
+            .map((el) => el.id || el.textContent.trim().slice(0, 20));
+        const name = panel.querySelector('.vf-sel__value');
+        if (name && name.getBoundingClientRect().width < Math.min(name.scrollWidth, 60)) out.push('the depth model\'s name');
+        return out;
+    });
+    step(`no field of the 3D panel is cut off at ${size.width}x${size.height}`, cut.length === 0, cut.join(', '));
+}
+await page.setViewportSize(usual);
+
 await page.waitForTimeout(400);
 const savesAfterPlacing = saves;
 step('placing a box saves it once', savesAfterPlacing === 1, `${savesAfterPlacing} saves`);

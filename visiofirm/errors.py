@@ -42,6 +42,8 @@ class VisioFirmError(Exception):
 
     status_code: ClassVar[int] = 500
     code: ClassVar[str] = "internal_error"
+    # Seconds after which the same request may well succeed: sent as ``Retry-After``.
+    retry_after: ClassVar[int | None] = None
 
     def __init__(self, detail: str, **context: object) -> None:
         super().__init__(detail)
@@ -173,6 +175,14 @@ class InferenceFailed(VisioFirmError):
     code = "inference_failed"
 
 
+class DatabaseBusy(VisioFirmError):
+    """Another writer held the database for longer than a request waits."""
+
+    status_code = 503
+    code = "database_busy"
+    retry_after = 1
+
+
 class Unreachable(VisioFirmError):
     """Raised by the SDK: the server refused the connection, timed out, or answered 502-504 to every retry."""
 
@@ -191,7 +201,9 @@ def request_id_of(request: Request) -> str:
     return request.scope.get("state", {}).get("request_id") or current_request_id() or new_request_id()
 
 
-def error_response(request: Request, status_code: int, payload: dict[str, object]) -> JSONResponse:
+def error_response(
+    request: Request, status_code: int, payload: dict[str, object], *, retry_after: int | None = None
+) -> JSONResponse:
     """The error envelope, with the request id in the body and the ``X-Request-ID`` header."""
     from fastapi.responses import JSONResponse
 
@@ -201,7 +213,7 @@ def error_response(request: Request, status_code: int, payload: dict[str, object
     return JSONResponse(
         status_code=status_code,
         content={**payload, "request_id": request_id},
-        headers={HEADER: request_id},
+        headers={HEADER: request_id} | ({} if retry_after is None else {"Retry-After": str(retry_after)}),
     )
 
 
@@ -272,7 +284,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(VisioFirmError)
     async def _handle_known(request: Request, exc: VisioFirmError) -> JSONResponse:
         payload = exc.as_payload()
-        if exc.status_code >= 500:
+        if exc.status_code >= 500 and exc.retry_after is None:
             # Raised on purpose, but still the server failing: an administrator wants to see it.
             logger.error("%s on %s %s: %s", exc.code, request.method, request.url.path, exc.detail)
             payload["incident"] = await _record(request, exc, exc.status_code)
@@ -285,7 +297,7 @@ def install_error_handlers(app: FastAPI) -> None:
                 exc.detail,
                 extra={"context": exc.context},
             )
-        return error_response(request, exc.status_code, payload)
+        return error_response(request, exc.status_code, payload, retry_after=exc.retry_after)
 
     # Also the request-id middleware's answer; this registration covers anything outside it.
     app.add_exception_handler(Exception, answer_unexpected)

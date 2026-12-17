@@ -1,4 +1,5 @@
 import { api, receiveFile, saveFile } from './api.js';
+import { dayIso, timeZone } from './days.js';
 import { h, readConfig, requireId } from './dom.js';
 import { dateRange, type DateSpan } from './ui/daterange.js';
 import { notifyError } from './ui/tray.js';
@@ -13,12 +14,6 @@ interface AnalyticsConfig {
 }
 
 const config = readConfig<AnalyticsConfig>('app-config');
-
-function dayIso(date: Date): string {
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${date.getFullYear()}-${month}-${day}`;
-}
 
 function duration(seconds: number): string {
     if (!seconds) return '–';
@@ -144,11 +139,12 @@ async function load(): Promise<void> {
         const data = await api.images.analytics(config.projectName, {
             from: dayIso(span.from),
             to: dayIso(span.to),
+            tz: timeZone,
         });
         renderSummary(data);
         renderPeople(data.people);
         renderDays(data.by_day);
-        feedback.textContent = `${data.from_date} to ${data.to_date} · ${data.people.length} people`;
+        feedback.textContent = `${data.from_date} to ${data.to_date} · ${data.people.length === 1 ? '1 person' : `${data.people.length} people`} · days in ${data.tz}`;
     } catch (error) {
         feedback.textContent = '';
         notifyError('Could not load the analytics', error);
@@ -170,6 +166,7 @@ function init(): void {
         void api.images.analyticsCsv(config.projectName, {
             from: dayIso(span.from),
             to: dayIso(span.to),
+            tz: timeZone,
         }).then((response) => receiveFile(response, `${config.projectName}_analytics.csv`))
             .then(saveFile)
             .catch((error: unknown) => notifyError('Could not export the analytics', error));

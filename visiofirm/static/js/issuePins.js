@@ -1,5 +1,5 @@
 import { toCanvasCoords, toImageCoords } from './annotationCore.js';
-import { h } from './dom.js';
+import { h, setPicked } from './dom.js';
 import { canvas } from './globals.js';
 /**
  * Comments and issues pinned to a point of the image, drawn over it as
@@ -18,7 +18,7 @@ export function categoryPicker(container, onPick) {
         type: 'button', 'data-category': category, onclick: () => onPick(category),
     }, ISSUE_LABEL[category]));
     container.replaceChildren(...buttons);
-    return (chosen) => buttons.forEach((button) => button.classList.toggle('is-active', button.dataset.category === chosen));
+    return (chosen) => buttons.forEach((button) => setPicked(button, button.dataset.category === chosen));
 }
 const RADIUS = 9;
 let pins = [];

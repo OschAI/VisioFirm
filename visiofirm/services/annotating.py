@@ -575,7 +575,7 @@ def store_predictions(
         origin = "model:manual"
     with journalled(repo, [image_id]):
         if replace_existing:
-            repo.discard_predictions(image_ids=[image_id])
+            repo.replace_predictions(image_id)
         stored = repo.add_predictions(
             image_id, [replace(a, run_id=run_id) for a in proposals], origin=origin, run_id=run_id
         )

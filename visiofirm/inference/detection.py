@@ -26,6 +26,7 @@ from visiofirm.errors import InferenceFailed, ValidationFailed
 from visiofirm.inference.device import DevicePolicy
 from visiofirm.inference.hub import pretrained
 from visiofirm.inference.registry import DETECTORS
+from visiofirm.utils.class_names import model_classes
 
 logger = logging.getLogger(__name__)
 
@@ -185,8 +186,9 @@ class RTDetrDetector:
         except Exception as exc:  # noqa: BLE001
             raise InferenceFailed("RT-DETRv2 inference failed", cause=str(exc)) from exc
         detections: list[Detection] = []
+        answers = model_classes(self._names.values(), requested)
         for box, score, label_id in zip(results["boxes"], results["scores"], results["labels"]):
-            matched = _match(self._names[int(label_id)], requested)
+            matched = answers.get(self._names[int(label_id)])
             if matched is None:
                 continue
             x1, y1, x2, y2 = (float(v) for v in box.tolist())

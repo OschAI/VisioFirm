@@ -35,6 +35,7 @@ from visiofirm.db.tables import (
     prediction_run,
     project_class,
     project_task,
+    run_prediction,
     timeline_item,
     users,
     video,
@@ -596,30 +597,33 @@ def _tasks_conn(conn: Connection, project_id: int) -> list[_TaskInfo]:
 
 def _annotations_conn(
     conn: Connection, project_id: int, task_id: int, run_id: str
-) -> dict[int, tuple[str, list[Annotation], list[Annotation]]]:
-    rows = (
-        conn.execute(
-            select(annotation, image.c.path)
-            .join(image, image.c.id == annotation.c.image_id)
-            .where(
-                image.c.project_id == project_id,
-                annotation.c.task_id == task_id,
-                or_(annotation.c.confidence.is_(None), annotation.c.run_id == run_id),
-            )
-            .order_by(annotation.c.id)
-        )
-        .mappings()
-        .all()
-    )
+) -> tuple[dict[int, tuple[str, list[Annotation], list[Annotation]]], int]:
+    """Each image's Final annotations and what the run wrote there, and how many images were left out.
+
+    An image a person has neither annotated nor approved has no Final set to
+    measure against, so the run's predictions on it are not counted.
+    """
     grouped: dict[int, tuple[str, list[Annotation], list[Annotation]]] = {}
-    for row in rows:
-        item = Annotation.from_row(row)
-        entry = grouped.setdefault(row["image_id"], (Path(row["path"]).name, [], []))
-        if item.confidence is None:
-            entry[1].append(item)
-        elif item.run_id == run_id:
-            entry[2].append(item)
-    return {key: value for key, value in grouped.items() if value[1] or value[2]}
+    approved: set[int] = set()
+    written = select(run_prediction, image.c.path, image.c.reviewed_at).where(
+        run_prediction.c.task_id == task_id, run_prediction.c.run_id == run_id
+    )
+    final = select(annotation, image.c.path, image.c.reviewed_at).where(
+        annotation.c.task_id == task_id, annotation.c.confidence.is_(None)
+    )
+    for side, statement, table in ((1, final, annotation), (2, written, run_prediction)):
+        rows = conn.execute(
+            statement.join(image, image.c.id == table.c.image_id)
+            .where(image.c.project_id == project_id)
+            .order_by(table.c.id)
+        ).mappings()
+        for row in rows:
+            entry = grouped.setdefault(row["image_id"], (Path(row["path"]).name, [], []))
+            entry[side].append(Annotation.from_row(row))
+            if row["reviewed_at"] is not None:
+                approved.add(row["image_id"])
+    measured = {key: value for key, value in grouped.items() if value[1] or key in approved}
+    return measured, len(grouped) - len(measured)
 
 
 def _timeline_conn(
@@ -703,7 +707,7 @@ def compute(
                     )
                 )
                 continue
-            grouped = _annotations_conn(conn, repo.project_id, info.task_id, run_id)
+            grouped, left_out = _annotations_conn(conn, repo.project_id, info.task_id, run_id)
             items = [
                 _Item(item_id, filename, gts, preds)
                 for item_id, (filename, gts, preds) in sorted(grouped.items())
@@ -716,7 +720,7 @@ def compute(
                         info.classes,
                         items,
                         confidence_threshold=confidence_threshold,
-                    )
+                    ).model_copy(update={"unannotated": left_out})
                 )
                 continue
             is_ocr = info.type_key == "text_region"
@@ -732,7 +736,7 @@ def compute(
                     iou_threshold=iou_threshold,
                     confidence_threshold=confidence_threshold,
                     include_ocr=is_ocr,
-                )
+                ).model_copy(update={"unannotated": left_out})
             )
     return EvaluationResult(run_id=run_id, task=task, tasks=results)
 

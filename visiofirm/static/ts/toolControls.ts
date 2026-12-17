@@ -6,7 +6,7 @@ import { annotationTypeUI, type Tool } from './annotypes/registry.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { stepImage } from './imageBrowser.js';
 import { deleteSelected, duplicateSelected, redo, undo } from './annotationCore.js';
-import { query, requireId } from './dom.js';
+import { query, requireId, setPicked } from './dom.js';
 import { resetKeypointsPlacement, updateKeypointsHint } from './keypointsTool.js';
 import { showOverflow } from './ui/overflow.js';
 import { setTip } from './ui/tooltip.js';
@@ -153,7 +153,7 @@ export function initToolControls() {
 
     const gridBtn = document.getElementById('grid-btn');
     if (gridBtn) {
-        gridBtn.addEventListener('click', () => gridBtn.classList.toggle('active', toggleGrid()));
+        gridBtn.addEventListener('click', () => setPicked(gridBtn, toggleGrid(), 'active'));
     }
 
     document.getElementById('prev-image-btn')?.addEventListener('click', () => stepImage(-1));
@@ -186,10 +186,6 @@ export function toggleGrid(): boolean {
 
 function updateButtonStates() {
     document.querySelectorAll<HTMLElement>('.control-btn').forEach(btn => {
-        if (btn.id === `${mode}-mode`) {
-            btn.classList.add('active');
-        } else if (btn.id !== 'grid-btn') {
-            btn.classList.remove('active');
-        }
+        if (btn.id.endsWith('-mode')) setPicked(btn, btn.id === `${mode}-mode`, 'active');
     });
 }

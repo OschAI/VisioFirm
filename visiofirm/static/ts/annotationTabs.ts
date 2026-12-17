@@ -1,6 +1,6 @@
 import { api, ApiError } from './api.js';
 import { hideComparison, showComparison } from './compareView.js';
-import { h, plural, readConfig, requireId } from './dom.js';
+import { h, plural, query, readConfig, requireId } from './dom.js';
 import { trackSave } from './editorSaves.js';
 import {
     annotations, currentEditKey, currentImageKey, filenameOf, projectName, readOnly, setReadOnly,
@@ -258,6 +258,7 @@ function renderTabs(): void {
     const approve = requireId<HTMLButtonElement>('approve-btn');
     approve.textContent = shown.kind === 'mine' ? (mine?.status === 'submitted' ? 'Submit again' : 'Submit') : approveLabel();
     requireId('annotation-view').classList.toggle('is-readonly', readOnly);
+    query('.class-selector', requireId('annotation-view')).inert = readOnly;
 }
 
 /**

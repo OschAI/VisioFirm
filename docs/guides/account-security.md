@@ -121,9 +121,10 @@ write, and may only revoke itself. A *Read and annotate* token can draw, edit, s
 cannot accept predictions, edit the labelling guide, reorder classes, change
 visibility, archive, transfer or delete a project, or administer an
 organisation or the server: those need *Everything you can do*. A token
-limited to some projects cannot see the others: it gets `404 Not found` for
-them, and lists leave them out, with their jobs, templates and organisations. It
-cannot read who is in an organisation, manage one or administer the server.
+limited to some projects cannot see the others, nor a later project that takes
+the name of a deleted one: it gets `404 Not found` for them, and lists leave them
+out, with their jobs, templates and organisations. It cannot read who is in an
+organisation, manage one or administer the server.
 
 **Keep track.** Each token is listed with its access, its projects, when it
 was created, when it expires and when it was last used. A token that was never

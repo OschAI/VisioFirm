@@ -12,10 +12,11 @@ from __future__ import annotations
 import csv
 import io
 from collections import defaultdict
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import ColumnElement, func, insert, select
 
+from visiofirm.days import day_start, local_day, today, zone
 from visiofirm.db.engine import among, connection, transaction
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.db.tables import (
@@ -96,17 +97,16 @@ def log_time(
 
 
 # ---------------------------------------------------------------- analytics
-def _window(from_date: date | None, to_date: date | None, days: int) -> tuple[date, date, datetime, datetime]:
-    today = datetime.now(UTC).date()
-    end_day = to_date or today
+def _window(
+    from_date: date | None, to_date: date | None, days: int, tz: tzinfo
+) -> tuple[date, date, datetime, datetime]:
+    end_day = to_date or today(tz)
     start_day = from_date or (end_day - timedelta(days=max(1, days) - 1))
     if start_day > end_day:
         raise ValidationFailed(
             "from cannot be after to", **{"from": start_day.isoformat(), "to": end_day.isoformat()}
         )
-    start = datetime.combine(start_day, time.min, tzinfo=UTC)
-    end = datetime.combine(end_day + timedelta(days=1), time.min, tzinfo=UTC)
-    return start_day, end_day, start, end
+    return start_day, end_day, day_start(start_day, tz), day_start(end_day + timedelta(days=1), tz)
 
 
 def _usernames() -> dict[int, tuple[str, str]]:
@@ -180,9 +180,15 @@ def project_analytics(
     from_date: date | None = None,
     to_date: date | None = None,
     days: int = 30,
+    tz: str | None = None,
 ) -> ProjectAnalytics:
-    """Per-person and per-day counts for a period of one project."""
-    start_day, end_day, start, end = _window(from_date, to_date, days)
+    """Per-person and per-day counts for a period of one project; the days are those of ``tz``."""
+    clock = zone(tz)
+    start_day, end_day, start, end = _window(from_date, to_date, days, clock)
+
+    def day_of(column: ColumnElement[datetime]) -> ColumnElement[str]:
+        return local_day(column, start, end, clock)
+
     project = repo.project_id
     human = annotation.c.confidence.is_(None)
     annotation_ts = func.coalesce(annotation.c.updated_at, annotation.c.created_at)
@@ -337,48 +343,53 @@ def project_analytics(
         # Per day.
         day_images: dict[str, int] = {}
         day_objects: dict[str, int] = {}
+        # One expression in each SELECT and its GROUP BY, or PostgreSQL would not see they are the same.
+        worked = day_of(annotation_ts)
         for day, images_count, objects_count in conn.execute(
             select(
-                func.date(annotation_ts),
+                worked,
                 func.count(func.distinct(annotation.c.image_id)),
                 func.count(annotation.c.id),
             )
             .select_from(annotation.join(image, image.c.id == annotation.c.image_id))
             .where(image.c.project_id == project, human, annotation_ts >= start, annotation_ts < end)
-            .group_by(func.date(annotation_ts))
+            .group_by(worked)
         ):
             key = _day_of(day)
             day_images[key] = int(images_count)
             day_objects[key] = int(objects_count)
+        active = day_of(annotation_time.c.started_at)
         day_time: dict[str, float] = {
             _day_of(day): float(seconds or 0.0)
             for day, seconds in conn.execute(
-                select(func.date(annotation_time.c.started_at), func.sum(annotation_time.c.seconds))
+                select(active, func.sum(annotation_time.c.seconds))
                 .where(
                     annotation_time.c.project_id == project,
                     annotation_time.c.started_at >= start,
                     annotation_time.c.started_at < end,
                 )
-                .group_by(func.date(annotation_time.c.started_at))
+                .group_by(active)
             )
         }
+        reviewed = day_of(image.c.reviewed_at)
         day_reviewed: dict[str, int] = {
             _day_of(day): int(count)
             for day, count in conn.execute(
-                select(func.date(image.c.reviewed_at), func.count(image.c.id))
+                select(reviewed, func.count(image.c.id))
                 .where(
                     image.c.project_id == project,
                     image.c.reviewed_at >= start,
                     image.c.reviewed_at < end,
                 )
-                .group_by(func.date(image.c.reviewed_at))
+                .group_by(reviewed)
             )
         }
         day_accepted: dict[str, int] = {}
         day_rejected: dict[str, int] = {}
+        decided = day_of(prediction_decision.c.ts)
         for day, accepted, rejected in conn.execute(
             select(
-                func.date(prediction_decision.c.ts),
+                decided,
                 func.count(prediction_decision.c.id).filter(prediction_decision.c.accepted.is_(True)),
                 func.count(prediction_decision.c.id).filter(prediction_decision.c.accepted.is_(False)),
             )
@@ -387,7 +398,7 @@ def project_analytics(
                 prediction_decision.c.ts >= start,
                 prediction_decision.c.ts < end,
             )
-            .group_by(func.date(prediction_decision.c.ts))
+            .group_by(decided)
         ):
             key = _day_of(day)
             day_accepted[key] = int(accepted)
@@ -545,6 +556,7 @@ def project_analytics(
         project=repo.folder,
         from_date=start_day.isoformat(),
         to_date=end_day.isoformat(),
+        tz=str(clock),
         totals=totals,
         people=people,
         by_day=by_day,

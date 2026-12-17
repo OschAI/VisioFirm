@@ -44,7 +44,7 @@ from sqlalchemy.exc import OperationalError
 from visiofirm import events, netguard, secretbox
 from visiofirm.db.engine import after_commit, atomic, connection, transaction
 from visiofirm.db.tables import _now, as_utc, organisation, project, webhook, webhook_delivery
-from visiofirm.errors import Conflict, NotFound, ValidationFailed
+from visiofirm.errors import Conflict, DatabaseBusy, NotFound, ValidationFailed
 from visiofirm.schemas import (
     DeliveryStatus,
     WebhookCreated,
@@ -688,7 +688,7 @@ def _record(attempt: _Attempt, label: str | None = None, **values: object) -> No
                         .values(last_status=label[:120], last_delivery_at=_now())
                     )
             return
-        except (Conflict, OperationalError):  # locked, or away
+        except (Conflict, DatabaseBusy, OperationalError):  # locked, or away
             if time.monotonic() + pause > give_up:
                 raise
             time.sleep(pause)

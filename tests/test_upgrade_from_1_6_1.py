@@ -159,6 +159,9 @@ INTENDED = {
     r"/projects/SemaSegm/uncommitted/.*": 9,
     r"/projects/Vide\w+/uncommitted/.*": 12,
     r"/projects/(SemaSegm|Vide\w+)/versions/uncommitted_images": 3,
+    # The install's token was made just before the project it names. One older than its project may
+    # have been for a deleted one of that name, so the upgrade takes the project off it.
+    r"/tokens/0/projects": 1,
 }
 # Images that differ from the last version, after 1.6.1's own count of them: every annotated one,
 # as 1.6.1 committed none of its pixels or tracks.

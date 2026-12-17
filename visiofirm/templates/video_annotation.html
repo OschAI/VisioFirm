@@ -3,6 +3,7 @@
 {% block content %}
 <link rel="stylesheet" href="/static/css/video.css">
 {% include "_archived_strip.html" %}
+<h1 class="vf-sr-only">{{ project_name }}</h1>
 <div class="vv-shell">
     <aside class="vv-sidebar">
         <section class="vv-panel" aria-labelledby="videos-heading">
@@ -177,7 +178,7 @@
             </div>
         </div>
         <div class="vf-modal-actions">
-            <button type="button" class="vf-btn" id="cancel-tracking">Close</button>
+            <button type="button" class="vf-btn" id="cancel-tracking" data-close>Close</button>
             <button type="button" class="vf-btn vf-btn--primary" id="start-tracking" disabled>Run</button>
         </div>
     </div>
@@ -206,7 +207,7 @@
             </div>
         </div>
         <div class="vf-modal-actions">
-            <button type="button" class="vf-btn" id="export-cancel">Cancel</button>
+            <button type="button" class="vf-btn" id="export-cancel" data-close>Cancel</button>
             <button type="button" class="vf-btn vf-btn--primary" id="export-start" disabled>Export</button>
         </div>
     </div>

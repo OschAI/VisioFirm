@@ -50,7 +50,8 @@ def server(cache_dir: Path):
 
     app = visiofirm.create_app()
     uvicorn_server = uvicorn.Server(uvicorn.Config(app=app, host="127.0.0.1", port=PORT, log_level="error"))
-    threading.Thread(target=uvicorn_server.run, daemon=True).start()
+    thread = threading.Thread(target=uvicorn_server.run, daemon=True)
+    thread.start()
 
     api = httpx.Client(base_url=f"{BASE}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=180)
     for _ in range(60):
@@ -68,6 +69,8 @@ def server(cache_dir: Path):
 
     yield api, pages
     uvicorn_server.should_exit = True
+    # Its shutdown closes the job pool of the one app, which the next module opens again.
+    thread.join(timeout=10)
 
 
 @pytest.fixture(scope="module")

@@ -1,5 +1,6 @@
 import { api } from './api.js';
-import { h, initPopover, query, queryAll, requireId } from './dom.js';
+import { dayIso, parseDay } from './days.js';
+import { h, initPopover, query, queryAll, requireId, setPicked } from './dom.js';
 import { currentImageIndex, media, setCurrentImageIndex } from './globals.js';
 import { selectImage } from './imageHandling.js';
 import {
@@ -18,6 +19,7 @@ import { placeNear } from './ui/place.js';
 import { enhanceSelect, refreshSelect } from './ui/select.js';
 import { enhanceStepper } from './ui/stepper.js';
 import { setTip } from './ui/tooltip.js';
+import { notifyError, type Note } from './ui/tray.js';
 import { prefetchScene } from './viewModes.js';
 import { startVisit } from './timeTracking.js';
 
@@ -51,6 +53,8 @@ const FIELDS_PER_LINE = 3;
 const LIST: GridLayout = { minWidth: 10_000, rowHeight: () => 56, gap: 0 };
 const STRIP: GridLayout = { minWidth: 10_000, rowHeight: () => 76, gap: 6 };
 const SAVE_VIEW_DELAY_MS = 400;
+/** About two minutes in all, each wait twice the last. */
+const THUMBNAIL_TRIES = 8;
 
 /** The images matching the current filter, fetched by page on demand. */
 class ImageSource {
@@ -61,6 +65,7 @@ class ImageSource {
     private cursors = new Map<number, string>();
     private loading = new Map<number, Promise<void>>();
     private generation = 0;
+    private failure: Note | null = null;
 
     constructor(private readonly project: string, private readonly changed: () => void) {}
 
@@ -91,13 +96,26 @@ class ImageSource {
     async reload(): Promise<void> {
         this.syncFilters();
         const generation = ++this.generation;
-        const counts = await api.images.counts(this.project, this.filter);
+        let counts: ImageCounts;
+        try {
+            counts = await api.images.counts(this.project, this.filter);
+        } catch (error) {
+            if (generation === this.generation) this.failed(error, () => void this.reload());
+            return;
+        }
         if (generation !== this.generation) return;
         this.counts = counts;
         this.pages.clear();
         this.cursors.clear();
         this.loading.clear();
         this.changed();
+    }
+
+    /** One notice for images that did not load, whatever asked for them. */
+    private failed(error: unknown, retry: () => void): void {
+        this.failure?.close();
+        this.failure = notifyError('Could not load the images', error, { retry });
+        if (!this.counts) requireId('image-grid-empty').textContent = 'The images could not be loaded.';
     }
 
     get(index: number): ImageSummary | undefined {
@@ -135,8 +153,8 @@ class ImageSource {
             if (result.next_cursor) this.cursors.set(page + 1, result.next_cursor);
             this.evict(page);
             this.changed();
-        }).catch((error: Error) => {
-            console.error(`Could not load images ${page * PAGE_SIZE}+:`, error.message);
+        }).catch((error: unknown) => {
+            if (generation === this.generation) this.failed(error, () => void this.load(page));
         }).finally(() => {
             if (generation === this.generation) this.loading.delete(page);
         });
@@ -224,8 +242,11 @@ function cardLayout(): GridLayout {
 }
 
 function gridCell(): HTMLElement {
-    const element = h('div', { class: 'vb-cell' }, h('input', { type: 'checkbox', class: 'vf-check vb-check', 'aria-label': 'Select' }));
-    const thumb = h('img', { class: 'vb-thumb', alt: '', decoding: 'async' });
+    // The whole card opens the image on a click; from the keyboard its Open button, shown when focused, does.
+    const element = h('div', { class: 'vb-cell' },
+        h('input', { type: 'checkbox', class: 'vf-check vb-check' }),
+        h('button', { type: 'button', class: 'vf-btn vf-btn--sm vb-open' }, 'Open'));
+    const thumb = thumbnailImage();
     if (!asList) element.append(thumb);
     for (const column of shown) {
         if (column.key === 'thumbnail') {
@@ -239,18 +260,50 @@ function gridCell(): HTMLElement {
     return element;
 }
 
+/** A thumbnail. A 3D scene has none until it is converted: the server sends one empty pixel, and it is asked again. */
+function thumbnailImage(): HTMLImageElement {
+    const img = h('img', { class: 'vb-thumb', alt: '', decoding: 'async' });
+    let tries = 0;
+    img.addEventListener('load', () => {
+        const url = img.dataset.url;
+        const waiting = img.naturalWidth === 1;
+        img.parentElement?.classList.toggle('is-converting', waiting);
+        if (!url || !waiting) return;
+        if (img.getAttribute('src') === url) tries = 0;
+        if (tries >= THUMBNAIL_TRIES) return;
+        window.setTimeout(() => {
+            if (img.dataset.url !== url || !img.isConnected) return;
+            tries += 1;
+            img.src = `${url}&again=${tries}`;
+        }, 1000 * 2 ** Math.min(tries, 5));
+    });
+    return img;
+}
+
+function showThumbnail(img: HTMLImageElement, url: string | null): void {
+    if (img.dataset.url === (url ?? undefined)) return;
+    img.parentElement?.classList.remove('is-converting');
+    if (url) {
+        img.dataset.url = url;
+        img.src = url;
+    } else {
+        delete img.dataset.url;
+        img.removeAttribute('src');
+    }
+}
+
 function fillGrid(element: HTMLElement, index: number): void {
     const image = source.get(index);
     const img = query<HTMLImageElement>('.vb-thumb', element);
     const cells = queryAll('.vb-f', element);
     element.classList.toggle('is-loading', !image);
     if (!image) {
-        img.removeAttribute('src');
+        showThumbnail(img, null);
         for (const cell of cells) cell.replaceChildren();
         source.ensure(index, index);
         return;
     }
-    if (img.getAttribute('src') !== image.thumbnail) img.src = image.thumbnail;
+    showThumbnail(img, image.thumbnail);
     setTip(element, image.filename);
     element.dataset.status = statusOf(image);
     element.classList.toggle('is-selected', selection.has(image.filename));
@@ -258,12 +311,15 @@ function fillGrid(element: HTMLElement, index: number): void {
         // A card has no header to say a column is empty, so an empty field takes no room.
         cells[slot].hidden = !column.fill(cells[slot], image, index) && !asList;
     });
-    query<HTMLInputElement>('.vb-check', element).checked = selection.has(image.filename);
+    const check = query<HTMLInputElement>('.vb-check', element);
+    check.checked = selection.has(image.filename);
+    check.setAttribute('aria-label', `Select ${image.filename}`);
+    query('.vb-open', element).setAttribute('aria-label', `Open ${image.filename}`);
 }
 
 function stripCell(): HTMLElement {
     return h('div', { class: 'vb-cell' },
-             h('span', { class: 'vb-index' }), h('img', { class: 'vb-thumb', alt: '', decoding: 'async' }));
+             h('span', { class: 'vb-index' }), thumbnailImage());
 }
 
 function fillStrip(element: HTMLElement, index: number): void {
@@ -273,22 +329,16 @@ function fillStrip(element: HTMLElement, index: number): void {
     element.classList.toggle('is-current', index === currentImageIndex);
     query('.vb-index', element).textContent = String(index + 1);
     if (!image) {
-        img.removeAttribute('src');
+        showThumbnail(img, null);
         source.ensure(index, index);
         return;
     }
-    if (img.getAttribute('src') !== image.thumbnail) img.src = image.thumbnail;
+    showThumbnail(img, image.thumbnail);
     setTip(element, image.filename);
     element.dataset.status = statusOf(image);
 }
 
 let columnQueryChanged: () => void = () => {};
-
-function toIsoDay(date: Date): string {
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${date.getFullYear()}-${month}-${day}`;
-}
 
 function describeFilter(column: GridColumn | undefined, entry: FilterEntry): string {
     const fmt = column?.format ?? 'text';
@@ -365,12 +415,6 @@ function openFilterMenu(column: GridColumn, anchor: HTMLElement): void {
     if (fmt === 'date' || fmt === 'datetime') {
         const fromEntry = existing.find((entry) => entry.op === 'gte');
         const toEntry = existing.find((entry) => entry.op === 'lte');
-        const parseDay = (value: string | undefined): Date | undefined => {
-            if (!value) return undefined;
-            const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-            if (!year || !month || !day) return undefined;
-            return new Date(year, month - 1, day);
-        };
         const from = parseDay(fromEntry?.value);
         const to = parseDay(toEntry?.value);
         const today = new Date();
@@ -386,8 +430,8 @@ function openFilterMenu(column: GridColumn, anchor: HTMLElement): void {
                 onChange: (next) => { span = next; },
             }));
         readEntries = () => [
-            { op: 'gte', value: fmt === 'datetime' ? `${toIsoDay(span.from)}T00:00:00` : toIsoDay(span.from) },
-            { op: 'lte', value: fmt === 'datetime' ? `${toIsoDay(span.to)}T23:59:59.999999` : toIsoDay(span.to) },
+            { op: 'gte', value: fmt === 'datetime' ? `${dayIso(span.from)}T00:00:00` : dayIso(span.from) },
+            { op: 'lte', value: fmt === 'datetime' ? `${dayIso(span.to)}T23:59:59.999999` : dayIso(span.to) },
         ];
     } else if (isChoice) {
         const boolField = fmt === 'boolean' || fieldDef?.type === 'bool' || fieldDef?.type === 'boolean';
@@ -409,14 +453,12 @@ function openFilterMenu(column: GridColumn, anchor: HTMLElement): void {
                 const label = boolField ? (option === 'true' ? 'true' : 'false') : option;
                 const button = h('button', {
                     type: 'button', class: 'vf-chip vb-filter__chip', 'data-value': option,
-                    'aria-pressed': String(selected.has(option)),
                 }, label);
-                if (selected.has(option)) button.classList.add('is-active');
+                setPicked(button, selected.has(option));
                 button.addEventListener('click', () => {
                     if (selected.has(option)) selected.delete(option);
                     else selected.add(option);
-                    button.classList.toggle('is-active', selected.has(option));
-                    button.setAttribute('aria-pressed', String(selected.has(option)));
+                    setPicked(button, selected.has(option));
                 });
                 return button;
             });
@@ -487,7 +529,7 @@ function openFilterMenu(column: GridColumn, anchor: HTMLElement): void {
     };
     const pop = h('div', {
         class: 'vf-float vb-filter-pop', role: 'dialog', 'aria-label': `Filter ${column.label}`,
-    }, h('h3', { class: 'vb-filter__title' }, column.label),
+    }, h('h2', { class: 'vb-filter__title' }, column.label),
         body,
         h('div', { class: 'vb-filter__actions' },
             h('button', { type: 'button', class: 'vf-btn vf-btn--sm vf-btn--ghost', onclick: clear }, 'Clear'),
@@ -542,6 +584,9 @@ function renderHeader(gridElement: HTMLElement): void {
     }));
     head.hidden = !asList;
     gridElement.style.setProperty('--vb-columns', shown.map((column) => column.width).join(' '));
+    // Every track at its narrowest (a column's first length), and the row's own padding and borders.
+    const narrowest = shown.reduce((sum, column) => sum + Number(/\d+/.exec(column.width)?.[0] ?? 0), 54);
+    gridElement.style.setProperty('--vb-width', `${narrowest}px`);
 }
 
 function showCounts(): void {
@@ -552,7 +597,9 @@ function showCounts(): void {
     });
     const matchBadge = document.getElementById('matching-count');
     if (matchBadge) matchBadge.hidden = !counts || counts.matching === counts.total;
-    requireId('image-grid-empty').hidden = source.length > 0;
+    const empty = requireId('image-grid-empty');
+    empty.hidden = source.length > 0;
+    empty.textContent = counts?.total === 0 ? 'No images yet: Import adds some.' : 'No images match.';
     showPosition();
 }
 
@@ -719,18 +766,18 @@ function initColumnMenu(current: () => GridView, change: (view: GridView) => voi
         const customs = order.filter((column) => column.custom);
         const all = allColumns();
         const sections: HTMLElement[] = [
-            h('li', { class: 'vb-columns__group', role: 'presentation' },
+            h('li', { class: 'vb-columns__group' },
                 h('span', {}, `Built-in · ${builtins.length}`)),
             ...builtins.map(item),
         ];
         if (customs.length || customColumns().length) {
             sections.push(
-                h('li', { class: 'vb-columns__group', role: 'presentation' },
+                h('li', { class: 'vb-columns__group' },
                     h('span', {}, `Custom · ${customColumns().length} of 10`),
                     h('a', { href: `/projects/${encodeURIComponent(project)}/settings#tasks`, class: 'vb-columns__manage' }, 'Manage')),
                 ...customs.map(item));
         } else {
-            sections.push(h('li', { class: 'vb-columns__group', role: 'presentation' },
+            sections.push(h('li', { class: 'vb-columns__group' },
                 h('span', {}, 'Custom · 0 of 10'),
                 h('a', { href: `/projects/${encodeURIComponent(project)}/settings#tasks`, class: 'vb-columns__manage' }, 'Manage')));
         }
@@ -813,8 +860,8 @@ export function initImageBrowser(
     // only this visit. Columns and cards per row are the project's saved view.
     const relayout = () => {
         gridElement.classList.toggle('is-list', asList);
-        requireId('grid-toggle-btn').classList.toggle('is-active', !asList);
-        requireId('list-toggle-btn').classList.toggle('is-active', asList);
+        setPicked(requireId('grid-toggle-btn'), !asList);
+        setPicked(requireId('list-toggle-btn'), asList);
         renderHeader(gridElement);
         grid.rebuild(asList ? LIST : cardLayout());
         renderColumnMenu();
@@ -945,7 +992,7 @@ export function initImageBrowser(
         const button = queryAll<HTMLButtonElement>('#status-filter [data-status]')
             .find((candidate) => candidate.dataset.status === status && (candidate.dataset.queue ?? null) === queue);
         if (button) {
-            queryAll('#status-filter [data-status]').forEach((b) => b.classList.toggle('is-active', b === button));
+            queryAll('#status-filter [data-status]').forEach((b) => setPicked(b, b === button));
             source.filter = {
                 ...source.filter,
                 status: status === 'all' ? undefined : status as ImageStatus,
@@ -981,7 +1028,7 @@ export function initImageBrowser(
         await source.reload();
     })();
     applySegment = (button) => {
-        queryAll('#status-filter [data-status]').forEach((b) => b.classList.toggle('is-active', b === button));
+        queryAll('#status-filter [data-status]').forEach((b) => setPicked(b, b === button));
         // "My queue" and "Needs review" narrow to what the signed-in person's queue holds.
         const status = button.dataset.status;
         const queue = button.dataset.queue as QueueKind | undefined;

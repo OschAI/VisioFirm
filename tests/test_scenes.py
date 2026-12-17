@@ -16,9 +16,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 from scene_fixtures import SOLIDS, camera_scan, ply_bytes, room
 
-from visiofirm.api.v1.media import THUMBNAIL_SIDE
+from visiofirm.api.v1.media import THUMBNAIL_SIDE, thumbnail_path
+from visiofirm.config import get_settings
+from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Box3D, SetupType
 from visiofirm.errors import InferenceFailed, ValidationFailed
 from visiofirm.services import scenes
@@ -394,6 +397,21 @@ def test_scenes_are_converted_in_the_background_and_streamed(client, project) ->
     assert again.status_code == 304
     thumbnail = client.get(f"/projects/{project}/images/room.ply/thumbnail")
     assert thumbnail.status_code == 200
+
+
+def test_a_thumbnail_waits_for_its_scene(client, project) -> None:
+    """A grid opened while a scene is converted gets an empty pixel it can ask for again, not an error."""
+    _ready(client, project, "room.ply")
+    repo = ProjectRepository.open(get_settings().projects_dir / project)
+    drawn = thumbnail_path(repo, repo.require_image(repo.image_path("room.ply")).image_id)
+    kept = drawn.read_bytes()
+    drawn.unlink()
+    url = f"/projects/{project}/images/room.ply/thumbnail"
+    waiting = client.get(url)
+    assert waiting.status_code == 202 and waiting.headers["cache-control"] == "no-store"
+    assert Image.open(io.BytesIO(waiting.content)).size == (1, 1)
+    drawn.write_bytes(kept)
+    assert client.get(url).content == kept
 
 
 def test_a_file_that_cannot_be_read_says_why(client, project) -> None:

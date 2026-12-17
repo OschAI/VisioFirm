@@ -17,6 +17,7 @@ from visiofirm import admin, events, settings_store
 from visiofirm.admin import admins, require_admin, set_admins
 from visiofirm.agent.switch import KEY, install_enabled
 from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs
+from visiofirm.days import TZ_HELP
 from visiofirm.errors import ValidationFailed
 from visiofirm.schemas import (
     AdminOrg,
@@ -47,6 +48,7 @@ def admin_only(user: CurrentUser) -> None:
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(admin_only)])
 
 Days = Query(default=30, ge=1, le=365, description="How many days back, ending today.")
+TimeZone = Query(default=None, max_length=64, description=TZ_HELP)
 
 
 class AgentsSwitch(Schema):
@@ -121,16 +123,17 @@ def put_signup(body: SignupIn) -> AdminSettings:
 
 # ------------------------------------------------------------------- reads
 @router.get("/overview", response_model=Overview, summary="Everything on the console's first page")
-def overview(jobs: Jobs, days: int = Days) -> Overview:
-    return administration.overview(jobs, days)
+def overview(jobs: Jobs, days: int = Days, tz: str | None = TimeZone) -> Overview:
+    return administration.overview(jobs, days, tz)
 
 
 @router.get("/usage", response_model=Usage, summary="Work per day: by people and by accepted predictions")
 def usage(
     days: int = Days,
     org: str | None = Query(default=None, description="Only this organisation's projects (its slug)."),
+    tz: str | None = TimeZone,
 ) -> Usage:
-    return administration.usage(days, org)
+    return administration.usage(days, org, tz)
 
 
 @router.get("/storage", response_model=Storage, summary="Disk use per organisation and project")

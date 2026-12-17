@@ -20,7 +20,7 @@ from visiofirm.api.deps import (
     WritingUser,
     safe_filename,
 )
-from visiofirm.config import VALID_IMAGE_EXTENSIONS, get_settings
+from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_SCENE_EXTENSIONS, get_settings
 from visiofirm.db.repository import ImageFilter, ImageRow, ProjectRepository
 from visiofirm.db.tables import as_utc
 from visiofirm.domain import ImageRecord, QueueKind, Stage
@@ -43,6 +43,7 @@ from visiofirm.schemas import (
 )
 from visiofirm.services import columns as columns_service
 from visiofirm.services import image_deletion, versioning, workflow
+from visiofirm.services.scenes import failure_path
 from visiofirm.storage import atomic_write, local_path, thumbnail_path
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,8 @@ def thumbnail_url(folder: str, filename: str, image_id: int) -> str:
 
 
 THUMBNAIL_SIDE = 256
+# One transparent pixel: what stands for the thumbnail of a scene being converted.
+_EMPTY_WEBP = bytes.fromhex("524946461a000000574542505650384c0d0000002f00000010071011118888fe0700")
 THUMBNAIL_MAX_AGE = 365 * 24 * 3600
 PAGE_LIMIT = 500
 
@@ -354,7 +357,10 @@ def image_position(
     "/images/{filename}/thumbnail",
     summary="A small preview of the image",
     response_class=Response,
-    responses={200: {"content": {"image/webp": {}}}},
+    responses={
+        200: {"content": {"image/webp": {}}},
+        202: {"content": {"image/webp": {}}, "description": "A 3D scene being converted: one empty pixel"},
+    },
 )
 def image_thumbnail(
     name: str, filename: str, request: Request, user: CurrentUser, repo: ReadableProject
@@ -363,11 +369,20 @@ def image_thumbnail(
 
     Grids show hundreds of these at once; sending the originals cost megabytes
     per screen. The file never changes for a given image, so browsers may
-    keep it for a year.
+    keep it for a year. A 3D scene's is drawn when it is converted: until then
+    the answer is 202 with one empty pixel, to be asked for again.
     """
     record = repo.require_image(repo.image_path(filename))
     target = thumbnail_path(repo, record.image_id)
     if not target.is_file():
+        is_scene = Path(record.path).suffix.lower() in VALID_SCENE_EXTENSIONS
+        if is_scene and not failure_path(repo, record.image_id).is_file():
+            return Response(
+                _EMPTY_WEBP,
+                status_code=202,
+                media_type="image/webp",
+                headers={"Cache-Control": "no-store"},
+            )
         _make_thumbnail(Path(local_path(record.path)), target)
     stat = target.stat()
     etag = f'"{int(stat.st_mtime)}-{stat.st_size}"'

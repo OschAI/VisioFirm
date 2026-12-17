@@ -317,6 +317,8 @@ def import_annotations(
             pending.setdefault(image.image_id, []).append(annotation)
 
     coco_files: list[Path] = []
+    labelme_files: list[Path] = []
+    labelme_names: set[str] = set()
     for path in (f for f in files if f.suffix.lower() == ".json"):
         filename = str(path.relative_to(source))
         try:
@@ -339,15 +341,23 @@ def import_annotations(
             continue
         if detected == LABELME:
             if LABELME in kind.importers:
-                from visiofirm.utils.formats.labelme import import_labelme_files
-
-                imported_lm = import_labelme_files(repo, [path], by_name, matcher, schemas, rejected=rejected)
-                for image_id, items in imported_lm.items():
-                    pending.setdefault(image_id, []).extend(items)
+                labelme_files.append(path)
+                labelme_names.update(
+                    str(s.get("label") or "") for s in document["shapes"] if isinstance(s, dict)
+                )
             else:
                 _ignore_file(rejected, filename, "LabelMe files are not imported for this task")
             continue
         coco_files.append(path)
+
+    if labelme_files:
+        from visiofirm.utils.formats.labelme import import_labelme_files
+
+        # One file per image: which classes the dataset has takes them all.
+        labels = matcher.among(sorted(labelme_names))
+        imported_lm = import_labelme_files(repo, labelme_files, by_name, labels, schemas, rejected=rejected)
+        for image_id, items in imported_lm.items():
+            pending.setdefault(image_id, []).extend(items)
 
     for path in coco_files:
         filename = str(path.relative_to(source))
@@ -358,11 +368,12 @@ def import_annotations(
             continue
         counts: dict[str, int] = dict(parser.skip_counts)
         imported = 0
+        labels = matcher.among(parser.categories.values())
         for image_id, entries in parser.annotations_by_image.items():
             file_name = parser.images_dict.get(image_id)
             image = exact_by_name.get(file_name) if isinstance(file_name, str) else None
             for raw in entries:
-                label = matcher.match(parser.categories.get(raw.get("category_id"), "unknown"))
+                label = labels.match(parser.categories.get(raw.get("category_id"), "unknown"))
                 if not label:
                     _bump(counts, NO_CLASS)
                     continue
@@ -421,6 +432,7 @@ def import_annotations(
 
     # A data.yaml names the label files' class indices; without one they index the project's classes.
     names = _yolo_names((f for f in files if f.suffix.lower() in {".yaml", ".yml"}), rejected, source)
+    yolo_labels = matcher.among((names or {}).values())
     for path in txt_files:
         filename = str(path.relative_to(source))
         stem = path.stem.lower()
@@ -446,7 +458,7 @@ def import_annotations(
             if names is None:
                 label = classes[index] if 0 <= index < len(classes) else None
             else:
-                label = matcher.match(names[index]) if index in names else None
+                label = yolo_labels.match(names[index]) if index in names else None
             if not label:
                 _bump(counts, NO_CLASS)
                 continue
@@ -488,7 +500,7 @@ def import_annotations(
                 human_images.append(image_id)
             elif predictions:
                 # Predictions alone never replace a person's work; they replace old proposals.
-                repo.discard_predictions(image_ids=[image_id])
+                repo.replace_predictions(image_id)
                 repo.add_predictions(image_id, predictions, origin="import", run_id=run.id)
         workflow.imported(repo, human_images)
     else:
@@ -606,11 +618,12 @@ def _import_label_maps(
 
     # A PNG index to the project's: its class by name, or by position without classes.json.
     lookup = np.zeros(256, dtype=np.uint16)
+    index_labels = matcher.among((names or {}).values())
     for index in range(1, semantic.VOID):
         name = (
             names.get(index) if names is not None else (classes[index - 1] if index <= len(classes) else None)
         )
-        label = matcher.match(name) if name else None
+        label = index_labels.match(name) if name else None
         lookup[index] = classes.index(label) + 1 if label else 0
 
     for path in sorted(source_dir.rglob("*")):
@@ -636,12 +649,13 @@ def _import_label_maps(
             continue
         counts: dict[str, int] = dict(parser.skip_counts)
         imported = 0
+        labels = matcher.among(parser.categories.values())
         label_maps: dict[object, tuple[ImageRecord, np.ndarray]] = {}
         for coco_id, raw_entries in parser.annotations_by_image.items():
             file_name = parser.images_dict.get(coco_id)
             image = by_name.get(Path(file_name).name.lower()) if isinstance(file_name, str) else None
             for raw in raw_entries:
-                label = matcher.match(parser.categories.get(raw.get("category_id"), "unknown"))
+                label = labels.match(parser.categories.get(raw.get("category_id"), "unknown"))
                 if not label:
                     _bump(counts, NO_CLASS)
                     continue

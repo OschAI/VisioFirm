@@ -1,4 +1,4 @@
-import { plural, queryAll, readConfig, requireId } from './dom.js';
+import { plural, queryAll, readConfig, requireId, setPicked } from './dom.js';
 import { bindLabelSearch, filterLabels } from './labelSearch.js';
 import { activeTask, activeType, annotations, claim, classColors, currentImage, currentEditKey, currentImageKey, filenameOf, initGlobals, projectName, isAnnotationLabelHidden, selectedAnnotation, selectedClass, selectedLabel, setAnnotations, setCurrentImage, setSelectedAnnotation, setSelectedClass, setSelectedLabel, media, onSelectionChange, ownTask, tasks, toggleHiddenAnnotationLabel, } from './globals.js';
 import { switchToAnnotationView, switchToGridView } from './viewManagement.js';
@@ -33,6 +33,7 @@ import { createImporter } from './importHandler.js';
 import { downloadInTray } from './downloads.js';
 import { initEditorSaves, unsavedEdits } from './editorSaves.js';
 import { vfConfirm } from './ui/dialog.js';
+import { initModal } from './ui/modal.js';
 import { initSelects } from './ui/select.js';
 import { initSteppers, setStepper } from './ui/stepper.js';
 import { keyCaps } from './ui/keyCaps.js';
@@ -273,9 +274,8 @@ document.addEventListener('DOMContentLoaded', function () {
         },
     });
     const exportBtn = document.getElementById('export-btn');
-    const exportModal = document.getElementById('export-modal');
-    const exportCloseBtn = document.querySelector('.export-close-btn');
-    const cancelExportBtn = document.getElementById('cancel-export');
+    const exportCard = requireId('export-modal');
+    const exportModal = initModal(exportCard);
     const confirmExportBtn = document.getElementById('confirm-export');
     const formatCards = document.querySelectorAll('.format-card');
     const nextExportBtn = document.getElementById('next-export-button');
@@ -384,12 +384,12 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
     let ratios = { train: 70, test: 15, val: 15 };
-    const importModalElement = requireId('import-images-modal');
     const importForm = requireId('import-images-form');
     const importSubmitBtn = importForm.querySelector('button[type="submit"]');
     const importer = createImporter(requireId('import-images-zone'), (ready) => {
         importSubmitBtn.disabled = !ready;
     });
+    const importModal = initModal(requireId('import-images-modal'), () => importer.reset());
     const scenes = media === 'scene';
     if (scenes)
         importer.setMedia('scenes');
@@ -400,23 +400,19 @@ document.addEventListener('DOMContentLoaded', function () {
         importer.reset();
         imported = false;
         importSubmitBtn.textContent = 'Import';
-        importModalElement.style.display = 'flex';
+        importModal.open();
     };
     requireId('import-images-btn').addEventListener('click', openImport);
     // Files dragged onto the page open the dialog, ready for the drop.
     document.addEventListener('dragover', (event) => {
-        if (event.dataTransfer?.types.includes('Files') && importModalElement.style.display !== 'flex') {
+        if (event.dataTransfer?.types.includes('Files') && !importModal.isOpen()) {
             openImport();
         }
-    });
-    importModalElement.querySelector('.import-close-btn').addEventListener('click', () => {
-        importModalElement.style.display = 'none';
-        importer.reset();
     });
     importForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (imported) {
-            importModalElement.style.display = 'none';
+            importModal.close();
             return;
         }
         const uploadId = importer.uploadId;
@@ -426,13 +422,13 @@ document.addEventListener('DOMContentLoaded', function () {
         importSubmitBtn.textContent = 'Importing\u2026';
         try {
             const result = await api.projects.importUpload(projectName, { upload_id: uploadId });
+            importer.showResult(result.new_images, noun, result.rejected);
             await reloadImages();
             if (!result.rejected.length) {
-                importModalElement.style.display = 'none';
+                importModal.close();
                 notify({ tone: 'ok', title: `Imported ${plural(result.new_images, noun)}` });
                 return;
             }
-            importer.showResult(result.new_images, noun, result.rejected);
             imported = true;
             importSubmitBtn.textContent = 'Done';
         }
@@ -455,14 +451,15 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
     let selectedFormat = null;
+    const pickFormat = (picked) => formatCards.forEach((card) => setPicked(card, card === picked, 'selected'));
     exportBtn.addEventListener('click', () => {
-        exportModal.style.display = 'flex';
+        exportModal.open();
         // The format clips load only now, not with every page that has the dialog.
-        queryAll('video', exportModal).forEach((clip) => void clip.play().catch(() => { }));
+        queryAll('video', exportCard).forEach((clip) => void clip.play().catch(() => { }));
         selectedFormat = null;
         confirmExportBtn.disabled = true;
         nextExportBtn.disabled = true;
-        formatCards.forEach(card => card.classList.remove('selected'));
+        pickFormat(null);
         tabLinks[0].click();
         enableSplitting.checked = true;
         splitCheckboxes.forEach(cb => {
@@ -489,8 +486,6 @@ document.addEventListener('DOMContentLoaded', function () {
         warningEl.hidden = pending === 0;
         warningEl.textContent = `${pending.toLocaleString()} image${pending === 1 ? ' is' : 's are'} not annotated yet, or only pre-annotated.`;
     });
-    exportCloseBtn.addEventListener('click', () => { exportModal.style.display = 'none'; });
-    cancelExportBtn.addEventListener('click', () => { exportModal.style.display = 'none'; });
     nextExportBtn.addEventListener('click', () => {
         tabLinks[1].click();
     });
@@ -505,8 +500,7 @@ document.addEventListener('DOMContentLoaded', function () {
     };
     formatCards.forEach(card => {
         card.addEventListener('click', () => {
-            formatCards.forEach(c => c.classList.remove('selected'));
-            card.classList.add('selected');
+            pickFormat(card);
             selectedFormat = card.dataset.format;
             nextExportBtn.disabled = false;
         });
@@ -538,7 +532,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const count = imagePaths.length ? plural(imagePaths.length, 'image') : 'all images';
         const formatName = document.querySelector('.format-card.selected strong')?.textContent ?? format;
         // The export runs in the tray: the page stays usable while it builds.
-        exportModal.style.display = 'none';
+        exportModal.close();
         void downloadInTray({
             title: `Exporting ${formatName} · ${count}`,
             done: `Exported ${formatName} · ${count}`,
@@ -569,13 +563,10 @@ document.addEventListener('DOMContentLoaded', function () {
     // A run started before this page was opened (or reloaded) is still a job on the server.
     void reattachJobs((job) => job.kind === 'preannotate' && job.target === `preannotate:${projectName}`
         ? preannotationView(proposals, null, null, null) : null).catch(() => undefined);
-    const blindTrustModal = requireId('blind-trust-modal');
+    const blindTrustModal = initModal(requireId('blind-trust-modal'));
     const blindTrustForm = requireId('blind-trust-form');
     const applyButton = blindTrustForm.querySelector('button[type="submit"]');
-    requireId('ai-blind-trust').addEventListener('click', () => { blindTrustModal.style.display = 'flex'; });
-    blindTrustModal.querySelector('.close-btn').addEventListener('click', () => {
-        blindTrustModal.style.display = 'none';
-    });
+    requireId('ai-blind-trust').addEventListener('click', blindTrustModal.open);
     blindTrustForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         applyButton.disabled = true;
@@ -584,7 +575,7 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             // One UPDATE server-side: there is no progress to poll for.
             const { accepted } = await api.predictions.accept(projectName, { min_confidence: minConfidence });
-            blindTrustModal.style.display = 'none';
+            blindTrustModal.close();
             notify({ tone: 'ok', title: `Accepted ${plural(accepted, 'prediction')}` });
             await reloadImages();
         }

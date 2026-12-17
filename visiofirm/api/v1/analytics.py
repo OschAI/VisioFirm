@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Response, status
 
 from visiofirm.actor import current as current_actor
 from visiofirm.api.deps import CurrentUser, Jobs, Projects, ReadableProject, authorise_project
+from visiofirm.days import TZ_HELP
 from visiofirm.schemas import (
     BulkRequest,
     JobStatus,
@@ -71,20 +72,19 @@ def project_analytics(
     name: str,
     user: CurrentUser,
     repo: ReadableProject,
-    from_date: date | None = Query(default=None, alias="from", description="First day (YYYY-MM-DD, UTC)."),
-    to_date: date | None = Query(
-        default=None, alias="to", description="Last day (YYYY-MM-DD, UTC), inclusive."
-    ),
+    from_date: date | None = Query(default=None, alias="from", description="First day (YYYY-MM-DD)."),
+    to_date: date | None = Query(default=None, alias="to", description="Last day (YYYY-MM-DD), inclusive."),
     days: int = Query(
         default=30, ge=1, le=3660, description="Period ending today, when from/to are omitted."
     ),
+    tz: str | None = Query(default=None, max_length=64, description=TZ_HELP),
     format: Literal["json", "csv"] = Query(
         default="json", description="json, or csv to download the tables."
     ),
 ) -> ProjectAnalytics | Response:
     """Per person: images, objects, time per image, accept/reject rates, agreement and accuracy.
     Per day: throughput, active time and prediction decisions."""
-    data = analytics_service.project_analytics(repo, from_date=from_date, to_date=to_date, days=days)
+    data = analytics_service.project_analytics(repo, from_date=from_date, to_date=to_date, days=days, tz=tz)
     if format == "csv":
         return Response(
             content=analytics_service.analytics_csv(data),

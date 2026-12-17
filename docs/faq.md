@@ -51,8 +51,8 @@ pre-annotation usable. On Apple silicon, `auto` picks `mps`.
 
 ### Can it run without internet access?
 
-Yes, once the models are on disk. They are downloaded on first use into two
-places:
+Yes, once the models are on disk; the pages themselves load nothing from the
+internet. Models are downloaded on first use into two places:
 
 - `weights/` in the cache directory: YOLO and SAM checkpoints, the depth model;
 - the Hugging Face cache (`~/.cache/huggingface`, or `$HF_HOME`): Grounding

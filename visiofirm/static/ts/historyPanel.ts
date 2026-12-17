@@ -164,12 +164,12 @@ function render(): void {
     const sections = [
         h('section', { class: 'ma-object__section' },
             h('div', { class: 'ma-object__section-head' },
-                h('h3', { class: 'ma-section-title' }, 'Edits'),
+                h('h2', { class: 'ma-section-title' }, 'Edits'),
                 h('span', { class: 'ma-object__meta' },
                     ...keys.flatMap(([key, text]) => [keyCaps(key), ` ${text} `]))),
             steps()),
         h('section', { class: 'ma-object__section' },
-            h('h3', { class: 'ma-section-title' }, 'Saves'),
+            h('h2', { class: 'ma-section-title' }, 'Saves'),
             saves.length ? h('ol', { class: 'ma-saves' }, ...saves.map(saveEntry))
                 : h('p', { class: 'ma-muted' }, 'Not saved yet.')),
     ];

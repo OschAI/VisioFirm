@@ -299,7 +299,7 @@ job = project.bulk(
 )
 print(job.wait(progress=True).result)
 
-data = project.analytics(days=30)  # ProjectAnalytics: people, by_day, totals
+data = project.analytics(days=30, tz="Europe/Paris")  # ProjectAnalytics: people, by_day, totals
 csv_text = project.analytics(format="csv")
 project.log_time("img0001.jpg", 42.5)  # active seconds for one visit
 ```

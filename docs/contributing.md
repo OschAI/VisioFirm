@@ -89,6 +89,10 @@ These are not style preferences; each one is load-bearing somewhere.
   `change` listeners and Playwright's `selectOption` work as before. They are
   all on `/dev/ui` of the end-to-end server (`tests/e2e/serve.py`), which
   `npm run e2e:feedback` drives by keyboard and checks with axe.
+  `npm run e2e:a11y` opens every page and main dialog and checks each with axe,
+  for layout faults (`VF_SIZES=1280x720,1920x1080`, `VF_SHOTS=<folder>` for
+  screenshots, `VF_ONLY=<part of a screen's name>`) and from the keyboard alone:
+  add your new page or dialog to its list.
   `tools/check_native_ui.py` (run by `tests/test_native_ui.py`) fails on new
   native UI anywhere; a line that must stay native says why on the line, with
   `native-ok: <reason>`.

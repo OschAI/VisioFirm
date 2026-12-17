@@ -9,7 +9,7 @@
  */
 
 import { annotationTypeUI } from './annotypes/registry.js';
-import { h, queryAll } from './dom.js';
+import { h, queryAll, setPicked } from './dom.js';
 import {
     activeTask,
     activeType,
@@ -113,8 +113,7 @@ export function refreshTaskSwitcher(): void {
         chip.querySelector('.task-chip__count').textContent = text.get(chip.dataset.task ?? '') ?? '';
     }
     for (const button of queryAll<HTMLButtonElement>('[data-other-tasks]', strip)) {
-        button.classList.toggle('active', button.dataset.otherTasks === otherTasks);
-        button.setAttribute('aria-pressed', String(button.dataset.otherTasks === otherTasks));
+        setPicked(button, button.dataset.otherTasks === otherTasks, 'active');
     }
 }
 

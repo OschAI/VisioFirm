@@ -64,6 +64,23 @@ interface ErrorEnvelope {
     request_id?: string;
 }
 
+/** How often a busy server is asked again before its answer is shown. */
+const BUSY_RETRIES = 3;
+
+/**
+ * Ask again when the server says it is busy and for how long (a 503 with
+ * Retry-After, as when another change holds the database). A POST is left to
+ * its caller: part of it may have been done.
+ */
+async function patiently(ask: () => Promise<Response>, method: string): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+        const response = await ask();
+        const wait = Number(response.headers.get('Retry-After') ?? NaN);
+        if (response.status !== 503 || method === 'POST' || attempt === BUSY_RETRIES || !(wait <= 30)) return response;
+        await new Promise((resolve) => window.setTimeout(resolve, wait * 1000));
+    }
+}
+
 /** Raise the server's message rather than a bare status code, as an {@link ApiError}. */
 async function send(method: string, path: string, options: RequestOptions = {}): Promise<Response> {
     const url = new URL((options.root ?? BASE) + path, window.location.origin);
@@ -84,9 +101,13 @@ async function send(method: string, path: string, options: RequestOptions = {}):
         init.body = options.form;
     }
 
-    const started = performance.now();
-    const response = await fetch(url, init);
-    recordRequest(method, url.pathname, response.status, performance.now() - started);
+    const response = await patiently(() => {
+        const started = performance.now();
+        return fetch(url, init).then((answer) => {
+            recordRequest(method, url.pathname, answer.status, performance.now() - started);
+            return answer;
+        });
+    }, method);
     if (response.ok) return response;
 
     let body: ErrorEnvelope = {};
@@ -377,9 +398,9 @@ export const api = {
             }
             await request<TimeRecorded>('POST', path, { json: { seconds } });
         },
-        analytics: (name: string, query: { from?: string; to?: string; days?: number } = {}) =>
+        analytics: (name: string, query: { from?: string; to?: string; days?: number; tz?: string } = {}) =>
             request<ProjectAnalytics>('GET', `${project(name)}/analytics`, { query }),
-        analyticsCsv: (name: string, query: { from?: string; to?: string; days?: number } = {}) =>
+        analyticsCsv: (name: string, query: { from?: string; to?: string; days?: number; tz?: string } = {}) =>
             send('GET', `${project(name)}/analytics`, { query: { ...query, format: 'csv' } }),
         /** Download a kept export the bulk export job prepared. */
         downloadExport: (url: string) => send('GET', url, { root: '' }),

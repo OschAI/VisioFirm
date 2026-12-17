@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { errorText, h, requireId } from './dom.js';
+import { errorText, h, plural, requireId } from './dom.js';
 import { initSelects, refreshSelect } from './ui/select.js';
 import { initSteppers } from './ui/stepper.js';
 import { notifyError } from './ui/tray.js';
@@ -12,7 +12,6 @@ const page = requireId('runs-page');
 const projectName = page.dataset.project ?? '';
 const writable = page.dataset.writable === 'true';
 let runs = [];
-let selectsReady = false;
 const runSelect = requireId('runs-run');
 const baselineSelect = requireId('runs-baseline');
 const evaluateButton = requireId('runs-evaluate');
@@ -44,10 +43,8 @@ function populateSelects() {
     if (previousBaseline && (previousBaseline === '' || runs.some((run) => run.id === previousBaseline))) {
         baselineSelect.value = previousBaseline;
     }
-    if (selectsReady) {
-        refreshSelect(runSelect);
-        refreshSelect(baselineSelect);
-    }
+    refreshSelect(runSelect);
+    refreshSelect(baselineSelect);
 }
 function renderRunsTable() {
     const body = requireId('runs-table-body');
@@ -61,14 +58,7 @@ function renderRunsTable() {
 }
 async function loadRuns() {
     runs = await api.runs.list(projectName, { limit: 200 });
-    if (!selectsReady) {
-        populateSelects();
-        initSelects(requireId('evaluate-form'));
-        selectsReady = true;
-    }
-    else {
-        populateSelects();
-    }
+    populateSelects();
     renderRunsTable();
 }
 function metric(value, digits = 3) {
@@ -100,6 +90,10 @@ function summaryTable(task, baseline) {
     const body = rows.map(([label, primary, other, digits]) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', {}, metric(primary, digits)), baseline ? h('td', {}, metric(other, digits)) : null, baseline ? h('td', {}, delta(primary, other)) : null));
     return h('div', { class: 'vf-table-wrap eval-summary' }, h('table', { class: 'vf-table' }, h('thead', {}, head), h('tbody', {}, ...body)));
 }
+/** A table in a box of its own: it scrolls sideways there, with the keyboard too. */
+function scroller(label, name, table) {
+    return h('div', { class: `vf-table-wrap ${name}`, role: 'region', tabindex: '0', 'aria-label': label }, table);
+}
 function classesTable(items, baseline) {
     const baseByLabel = new Map((baseline ?? []).map((item) => [item.label, item]));
     const head = h('tr', {}, h('th', { scope: 'col' }, 'Class'), h('th', { scope: 'col' }, 'GT'), h('th', { scope: 'col' }, 'Pred'), h('th', { scope: 'col' }, 'TP'), h('th', { scope: 'col' }, 'FP'), h('th', { scope: 'col' }, 'FN'), h('th', { scope: 'col' }, 'Precision'), h('th', { scope: 'col' }, 'Recall'), h('th', { scope: 'col' }, 'F1'), h('th', { scope: 'col' }, 'AP'), baseline ? h('th', { scope: 'col' }, 'Base P') : null, baseline ? h('th', { scope: 'col' }, 'Base R') : null, baseline ? h('th', { scope: 'col' }, 'Base F1') : null, baseline ? h('th', { scope: 'col' }, 'Base AP') : null);
@@ -107,14 +101,14 @@ function classesTable(items, baseline) {
         const other = baseByLabel.get(item.label);
         return h('tr', { 'data-class': item.label }, h('th', { scope: 'row' }, item.label), h('td', {}, String(item.ground_truth)), h('td', {}, String(item.predictions)), h('td', {}, String(item.tp)), h('td', {}, String(item.fp)), h('td', {}, String(item.fn)), h('td', {}, metric(item.precision)), h('td', {}, metric(item.recall)), h('td', {}, metric(item.f1)), h('td', {}, metric(item.ap)), baseline ? h('td', {}, metric(other?.precision ?? null)) : null, baseline ? h('td', {}, metric(other?.recall ?? null)) : null, baseline ? h('td', {}, metric(other?.f1 ?? null)) : null, baseline ? h('td', {}, metric(other?.ap ?? null)) : null);
     });
-    return h('div', { class: 'vf-table-wrap eval-classes' }, h('table', { class: 'vf-table' }, h('thead', {}, head), h('tbody', {}, ...rows)));
+    return scroller('Per class', 'eval-classes', h('table', { class: 'vf-table' }, h('thead', {}, head), h('tbody', {}, ...rows)));
 }
 function confusionTable(confusion, title) {
     const head = h('tr', {}, h('th', { scope: 'col' }, 'Truth \\ Pred'), ...confusion.labels.map((label) => h('th', { scope: 'col' }, label)));
     const rows = confusion.labels.map((rowLabel, row) => h('tr', {}, h('th', { scope: 'row' }, rowLabel), ...confusion.matrix[row].map((value, col) => h('td', {
         class: row === col && value > 0 ? 'is-agree' : (value > 0 ? 'is-error' : ''),
     }, value ? String(value) : '·'))));
-    return h('div', { class: 'eval-matrix' }, h('h4', {}, title), h('div', { class: 'vf-table-wrap' }, h('table', { class: 'vf-table eval-confusion' }, h('thead', {}, head), h('tbody', {}, ...rows))));
+    return h('div', { class: 'eval-matrix' }, h('h4', {}, title), scroller(title, '', h('table', { class: 'vf-table eval-confusion' }, h('thead', {}, head), h('tbody', {}, ...rows))));
 }
 function itemsTable(items, baseline) {
     const baseByKey = new Map((baseline ?? []).map((item) => [`${item.item_id}:${item.filename}`, item]));
@@ -184,19 +178,19 @@ function itemsTable(items, baseline) {
         tbody.replaceChildren(...sorted.map((row) => h('tr', { 'data-item': row.key }, h('td', {}, row.filename), h('td', {}, String(row.gt)), h('td', {}, String(row.pred)), h('td', {}, String(row.tp)), h('td', {}, String(row.fp)), h('td', {}, String(row.fn)), baseline ? h('td', {}, String(row.bfp)) : null, baseline ? h('td', {}, String(row.bfn)) : null)));
     }
     applySort();
-    return h('div', { class: 'vf-table-wrap eval-items' }, h('table', { class: 'vf-table' }, h('thead', {}, h('tr', {}, ...heads)), tbody));
+    return scroller('Per image', 'eval-items', h('table', { class: 'vf-table' }, h('thead', {}, h('tr', {}, ...heads)), tbody));
 }
 function ocrLanguagesTable(task) {
     if (!task.ocr || !task.ocr.languages.length)
         return null;
     const rows = task.ocr.languages.map((language) => h('tr', {}, h('th', { scope: 'row' }, language.language), h('td', {}, String(language.ground_truth)), h('td', {}, String(language.matched)), h('td', {}, metric(language.accuracy)), h('td', {}, metric(language.char_accuracy)), h('td', {}, metric(language.word_accuracy)), h('td', {}, metric(language.wer)), h('td', {}, metric(language.cer))));
-    return h('div', { class: 'eval-ocr' }, h('h4', {}, 'OCR by language'), h('div', { class: 'vf-table-wrap' }, h('table', { class: 'vf-table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Language'), h('th', { scope: 'col' }, 'GT'), h('th', { scope: 'col' }, 'Matched'), h('th', { scope: 'col' }, 'Accuracy'), h('th', { scope: 'col' }, 'Char accuracy'), h('th', { scope: 'col' }, 'Word accuracy'), h('th', { scope: 'col' }, 'WER'), h('th', { scope: 'col' }, 'CER'))), h('tbody', {}, ...rows))));
+    return h('div', { class: 'eval-ocr' }, h('h4', {}, 'OCR by language'), scroller('OCR by language', '', h('table', { class: 'vf-table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Language'), h('th', { scope: 'col' }, 'GT'), h('th', { scope: 'col' }, 'Matched'), h('th', { scope: 'col' }, 'Accuracy'), h('th', { scope: 'col' }, 'Char accuracy'), h('th', { scope: 'col' }, 'Word accuracy'), h('th', { scope: 'col' }, 'WER'), h('th', { scope: 'col' }, 'CER'))), h('tbody', {}, ...rows))));
 }
 function renderTask(task, baseline) {
     const matrices = baseline
         ? h('div', { class: 'eval-matrices' }, confusionTable(task.confusion, 'Confusion matrix'), confusionTable(baseline.confusion, 'Baseline confusion matrix'))
         : confusionTable(task.confusion, 'Confusion matrix');
-    return h('section', { class: 'eval-task', 'data-task': task.task }, h('div', { class: 'eval-task__head' }, h('h3', {}, `${task.task} · ${task.type}`), h('span', { class: 'eval-badge' }, task.metric), h('span', { class: 'vf-muted' }, `IoU ${task.iou_threshold} · confidence ≥ ${task.confidence_threshold}`)), summaryTable(task, baseline), h('h4', {}, 'Per class'), classesTable(task.classes, baseline?.classes ?? null), ocrLanguagesTable(task), h('h4', {}, 'Confusion matrix'), matrices, h('h4', {}, 'Per image'), h('p', { class: 'vf-muted eval-items-note' }, 'Click a column heading to sort by FP or FN.'), itemsTable(task.items, baseline?.items ?? null));
+    return h('section', { class: 'eval-task', 'data-task': task.task }, h('div', { class: 'eval-task__head' }, h('h3', {}, `${task.task} · ${task.type}`), h('span', { class: 'eval-badge' }, task.metric), h('span', { class: 'vf-muted' }, `IoU ${task.iou_threshold} · confidence ≥ ${task.confidence_threshold}`)), task.unannotated ? h('p', { class: 'vf-muted eval-unannotated' }, `${plural(task.unannotated, 'image')} with predictions left out: not annotated or approved yet.`) : null, summaryTable(task, baseline), h('h4', {}, 'Per class'), classesTable(task.classes, baseline?.classes ?? null), ocrLanguagesTable(task), matrices, h('h4', {}, 'Per image'), h('p', { class: 'vf-muted eval-items-note' }, 'Click a column heading to sort by FP or FN.'), itemsTable(task.items, baseline?.items ?? null));
 }
 function renderEvaluation(evaluation, primaryLabel, baselineLabel) {
     const card = requireId('results-card');
@@ -271,6 +265,7 @@ requireId('evaluate-form').addEventListener('submit', (event) => {
     });
 });
 initSteppers();
+initSelects(requireId('evaluate-form'));
 void (async () => {
     try {
         await loadRuns();

@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Connection, Row, insert, select, update
 
 from visiofirm.actor import current
-from visiofirm.db.engine import connection, transaction
+from visiofirm.db.engine import connection, transaction, write_if_free
 from visiofirm.db.tables import access_token, as_utc
 from visiofirm.errors import NotFound, ValidationFailed
 from visiofirm.schemas import TokenOut
@@ -127,16 +127,16 @@ def verify(raw: str) -> Token | None:
     """The live token for ``raw``, or None (unknown, revoked or expired)."""
     if not raw or not raw.startswith(tuple(PREFIX.values())):
         return None
-    with transaction() as conn:
+    with connection() as conn:
         row = conn.execute(select(access_token).where(access_token.c.token_hash == hash_secret(raw))).first()
-        if row is None:
-            return None
-        found = _row(row)
-        now = datetime.now(UTC)
-        if found.revoked_at is not None or (found.expires_at is not None and found.expires_at <= now):
-            return None
-        if found.last_used_at is None or (now - found.last_used_at).total_seconds() > 60:
-            conn.execute(update(access_token).where(access_token.c.id == found.id).values(last_used_at=now))
+    if row is None:
+        return None
+    found = _row(row)
+    now = datetime.now(UTC)
+    if found.revoked_at is not None or (found.expires_at is not None and found.expires_at <= now):
+        return None
+    if found.last_used_at is None or (now - found.last_used_at).total_seconds() > 60:
+        write_if_free(update(access_token).where(access_token.c.id == found.id).values(last_used_at=now))
     return found
 
 

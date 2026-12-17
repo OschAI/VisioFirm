@@ -36,7 +36,7 @@ export interface Importer {
     /** The upload to create or extend a project with; set once files are up. */
     readonly uploadId: string | null;
     setMedia(media: ImportMedia): void;
-    /** Report what the server imported, after the dialog submitted the upload. */
+    /** Report what the server imported. It has taken the upload, which is no longer there to discard. */
     showResult(added: number, noun: string, rejected: RejectedFile[]): void;
     /** Stop any transfer, discard the upload on the server and empty the zone. */
     reset(): void;
@@ -196,6 +196,7 @@ export function createImporter(root: HTMLElement, onReady: (ready: boolean) => v
             filesInput.accept = FORMATS[next].accept.join(',');
         },
         showResult(added: number, noun: string, serverRejected: RejectedFile[]) {
+            uploadId = null;
             panel.hidden = false;
             label.textContent = `Added ${plural(added, noun)}`;
             bytes.textContent = '';

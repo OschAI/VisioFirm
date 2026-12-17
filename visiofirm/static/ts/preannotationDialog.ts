@@ -1,8 +1,9 @@
 import { api } from './api.js';
-import { plural } from './dom.js';
+import { plural, setPicked } from './dom.js';
 import { activeTask, activeType, classColors } from './globals.js';
 import { describeOpenVocabulary, describePretrained, label, populateModelMenus, pretrainedTitle } from './modelPicker.js';
 import { asDecimal, bindSlider } from './slider.js';
+import { initModal } from './ui/modal.js';
 import { refreshSelect } from './ui/select.js';
 import { followJob, notifyError, type JobView } from './ui/tray.js';
 
@@ -212,7 +213,7 @@ export function initPreannotationDialog(projectName: string, page: ProposalsPage
     const deviceButtons = modal.querySelectorAll<HTMLButtonElement>('#pa-device button');
     function setDevice(device: string): void {
         deviceInput.value = device;
-        deviceButtons.forEach((b) => b.classList.toggle('active', b.dataset.device === device));
+        deviceButtons.forEach((b) => setPicked(b, b.dataset.device === device, 'active'));
     }
     deviceButtons.forEach((b) => b.addEventListener('click', () => { if (!b.disabled) setDevice(b.dataset.device!); }));
 
@@ -261,18 +262,10 @@ export function initPreannotationDialog(projectName: string, page: ProposalsPage
     }
 
     // ------------------------------------------------------------ open/close
-    function close(): void {
-        modal!.style.display = 'none';
-    }
-    q<HTMLElement>('.pa-close')?.addEventListener('click', close);
-    q<HTMLElement>('.pa-cancel')?.addEventListener('click', close);
-    modal.addEventListener('mousedown', (event) => { if (event.target === modal) close(); });
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && modal.style.display === 'flex') close();
-    });
+    const { open, close } = initModal(modal);
 
     opener.addEventListener('click', async () => {
-        modal.style.display = 'flex';
+        open();
         forTask();
         if (ocrTask) await populateOcrEngines();
         else await populateModelMenus(activeType.models);

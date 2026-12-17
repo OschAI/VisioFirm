@@ -21,7 +21,7 @@ import { saveDraft } from './annotationTabs.js';
 import { unsavedEdits } from './editorSaves.js';
 import { setStepper } from './ui/stepper.js';
 import { notifyError } from './ui/tray.js';
-import { byId, formatBytes, initPopover, queryAll } from './dom.js';
+import { byId, formatBytes, initPopover, queryAll, requireId, setPicked } from './dom.js';
 import {
     annotations, isAnnotationVisible, currentEditKey, currentImageKey, filenameOf, gridEnabled, mode as tool,
     onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setOtherView, setSelectedAnnotation,
@@ -146,12 +146,12 @@ function withAngle(box: Box3D, angle: Angle, radians: number): Box3D {
 const filename = (): string => filenameOf(currentImageKey);
 
 function setBusy(busy: boolean): void {
-    for (const button of queryAll<HTMLButtonElement>('.view-switch-btn')) button.disabled = busy;
+    for (const button of queryAll<HTMLButtonElement>('.view-switch-btn[data-view]')) button.disabled = busy;
 }
 
 function markActive(active: ViewMode): void {
-    for (const button of queryAll<HTMLElement>('.view-switch-btn')) {
-        button.classList.toggle('active', button.dataset.view === active);
+    for (const button of queryAll<HTMLElement>('.view-switch-btn[data-view]')) {
+        setPicked(button, button.dataset.view === active, 'active');
     }
 }
 
@@ -422,7 +422,7 @@ async function openViewer(stage: HTMLElement): Promise<View3D> {
     }
     viewer.start();
     viewer.fit();
-    byId('grid-btn')?.classList.toggle('active', viewer.gridShown());
+    setPicked(requireId('grid-btn'), viewer.gridShown(), 'active');
     return viewer;
 }
 
@@ -510,7 +510,7 @@ async function enter3D(): Promise<void> {
 }
 
 function leave3D(): void {
-    byId('grid-btn')?.classList.toggle('active', gridEnabled);
+    setPicked(requireId('grid-btn'), gridEnabled, 'active');
     viewer?.stop();
     byId('view3d-stage')?.classList.add('hide');
     byId('view3d-panel')?.classList.add('hide');
@@ -614,7 +614,7 @@ export function initViewModes(options: ViewModeOptions): void {
         byId('approve-btn')?.addEventListener('click', () => { editedSinceSave = false; });
     }
 
-    for (const button of queryAll<HTMLElement>('.view-switch-btn')) {
+    for (const button of queryAll<HTMLElement>('.view-switch-btn[data-view]')) {
         button.addEventListener('click', () => {
             const next = button.dataset.view as ViewMode | undefined;
             if (next && next !== mode) void setViewMode(next, options.redraw);

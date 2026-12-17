@@ -7,7 +7,7 @@
  * it off: it opens again on the next visit, and the button keeps its mark.
  */
 import { api } from './api.js';
-import { h, query } from './dom.js';
+import { dialogIsOpen, h, query } from './dom.js';
 import { relativeTime } from './gridColumns.js';
 import { openDialog } from './ui/dialog.js';
 import { notifyError } from './ui/tray.js';
@@ -131,7 +131,7 @@ export async function offerGuide(fresh = false) {
         // It is read again with the next image, and the button says what went wrong.
         return;
     }
-    if (!guide || !unread() || guide.version === offered || document.querySelector('dialog:modal'))
+    if (!guide || !unread() || guide.version === offered || dialogIsOpen())
         return;
     offered = guide.version;
     await show(guide);

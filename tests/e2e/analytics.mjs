@@ -311,8 +311,16 @@ try {
         await page.waitForTimeout(200);
     }
     await page.click('#viewport-btn-annotation');
-    const today = new Date().toISOString().slice(0, 10);
-    const analyticsTime = await eventually(async () => (await call(page, 'GET', `/projects/${PROJECT}/analytics?from=${today}&to=${today}`)).body,
+    // The browser's own day and zone, as the page sends them.
+    const { today, zone } = await page.evaluate(() => {
+        const now = new Date();
+        const two = (n) => String(n).padStart(2, '0');
+        return {
+            today: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
+            zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        };
+    });
+    const analyticsTime = await eventually(async () => (await call(page, 'GET', `/projects/${PROJECT}/analytics?from=${today}&to=${today}&tz=${encodeURIComponent(zone)}`)).body,
         (body) => (body?.totals?.time_seconds ?? 0) >= 1 && body.people.some((p) => p.time_seconds >= 1));
     step('the editor reports active time for the image visit',
         analyticsTime.totals.time_seconds >= 1 && analyticsTime.people.some((p) => p.username === 'pwuser' && p.time_seconds >= 1),
@@ -339,8 +347,13 @@ try {
     // Date range picker works.
     await page.locator('#an-range .vf-sel__btn').click();
     await page.locator('.vf-date__pop button', { hasText: 'Today' }).click();
-    await eventually(() => readText('#an-feedback'), (text) => text.includes(today));
-    step('the W4 date range picker narrows the period', (await readText('#an-feedback')).includes(today), await readText('#an-feedback'));
+    await eventually(() => readText('#an-feedback'), (text) => text.startsWith(`${today} to ${today}`));
+    const feedback = await readText('#an-feedback');
+    step('the W4 date range picker narrows the period, in the browser\'s time zone',
+        feedback.startsWith(`${today} to ${today}`) && feedback.includes(zone), feedback);
+    step('today has the images annotated today', await page.locator('#an-days-body tr').count() === 1
+        && Number(await page.locator('#an-days-body tr td').first().textContent()) >= 1,
+        await page.locator('#an-days-body').innerText());
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#an-export')]);
     step('Export CSV downloads the analytics file', download.suggestedFilename().endsWith('_analytics.csv'), download.suggestedFilename());
 

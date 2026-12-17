@@ -1,5 +1,5 @@
 import { api, receiveFile, saveFile } from './api.js';
-import { h, initPopover, readConfig, requireId } from './dom.js';
+import { h, initPopover, readConfig, requireId, setPicked } from './dom.js';
 import { clearSelection, imageCounts, reloadImages, selectedFilenames, bulkSelection } from './imageBrowser.js';
 import type {
     AppConfig, AttributeDef, BulkRequest, JobStatus, ProjectSchemaDocument, Stage,
@@ -148,19 +148,19 @@ export function initBulkActions(project: string): void {
             const people = h('div', { class: 'vb-bulk__people', role: 'group', 'aria-label': 'People' });
             for (const username of config.team ?? []) {
                 const chip = h('button', {
-                    type: 'button', class: 'vf-chip', 'aria-pressed': String(assignTo.has(username)),
+                    type: 'button', class: 'vf-chip',
                     onclick: () => {
                         if (assignTo.has(username)) assignTo.delete(username);
                         else assignTo.add(username);
                         render();
                     },
                 }, username);
-                if (assignTo.has(username)) chip.classList.add('is-active');
+                setPicked(chip, assignTo.has(username));
                 people.append(chip);
             }
             const kinds = h('div', { class: 'vb-segmented', role: 'group', 'aria-label': 'Task' },
                 ...(['annotate', 'review'] as const).map((kind) => h('button', {
-                    type: 'button', class: assignKind === kind ? 'is-active' : '',
+                    type: 'button', class: assignKind === kind ? 'is-active' : '', 'aria-pressed': String(assignKind === kind),
                     onclick: () => { assignKind = kind; render(); },
                 }, kind === 'annotate' ? 'Annotate' : 'Review')));
             params.append(
@@ -229,7 +229,7 @@ export function initBulkActions(project: string): void {
         }
 
         const children: Array<Node> = [
-            h('h3', { class: 'vb-bulk__title' }, 'Bulk actions'),
+            h('h2', { class: 'vb-bulk__title' }, 'Bulk actions'),
             scopeSeg,
             actionSelect,
             params,

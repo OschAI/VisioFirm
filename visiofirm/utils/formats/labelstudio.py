@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -219,6 +219,19 @@ def _label_of(region: Mapping[str, Any], value: Mapping[str, Any]) -> str | None
     return None
 
 
+def _label_names(tasks: Iterable[object]) -> Iterator[str]:
+    """The class names of a file's regions."""
+    for task in tasks:
+        for key in ("annotations", "predictions"):
+            entries = task.get(key) if isinstance(task, Mapping) else None
+            for entry in entries if isinstance(entries, list) else ():
+                regions = entry.get("result") if isinstance(entry, Mapping) else None
+                for region in regions if isinstance(regions, list) else ():
+                    value = region.get("value") if isinstance(region, Mapping) else None
+                    if isinstance(value, Mapping) and (name := _label_of(region, value)):
+                        yield name
+
+
 def _points_from_percent(raw: object, width: int, height: int) -> list[tuple[float, float]]:
     if not isinstance(raw, list):
         raise ValueError("points must be a list")
@@ -383,6 +396,7 @@ def import_label_studio_files(
         tasks = document if isinstance(document, list) else [document]
         counts: dict[str, int] = {}
         imported = 0
+        labels = matcher.among(_label_names(tasks))
         for task in tasks:
             if not isinstance(task, Mapping):
                 _bump(counts, MALFORMED)
@@ -403,7 +417,7 @@ def import_label_studio_files(
                 continue
             for key, prediction in (("annotations", False), ("predictions", True)):
                 found = _results_of(
-                    type_key, task.get(key), record, matcher, schemas, counts, prediction=prediction
+                    type_key, task.get(key), record, labels, schemas, counts, prediction=prediction
                 )
                 if found:
                     pending.setdefault(record.image_id, []).extend(found)

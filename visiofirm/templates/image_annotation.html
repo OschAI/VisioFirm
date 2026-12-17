@@ -101,8 +101,8 @@
         transition: border-color var(--vf-fast), box-shadow var(--vf-fast), background var(--vf-fast);
     }
     .pa-source:hover { border-color: var(--vf-accent-border); box-shadow: var(--vf-shadow); }
-    .pa-source:focus-visible { outline: none; box-shadow: var(--vf-ring); }
-    .pa-source.active { border-color: var(--vf-accent); background: var(--vf-accent-soft); box-shadow: var(--vf-ring); }
+    .pa-source.active { border-color: var(--vf-accent); background: var(--vf-accent-soft); }
+    .pa-source:focus-visible { outline: none; border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
     .pa-source i {
         width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--vf-r);
         background: var(--vf-surface-3); color: var(--vf-ink-3); font-size: 13px; margin-bottom: 2px;
@@ -204,11 +204,13 @@
 .scene-loader.is-detail .vf-loader { display: none; }
 .scene-loader.is-detail .scene-loader__text { font-size: 11px; }
 .view3d-inline { display: flex; gap: 6px; align-items: center; }
+.view3d-inline .vf-sel { flex: 1; }
+.view3d-inline .view3d-btn { width: auto; flex: none; }
 
 .view3d-panel {
-    /* Clear of the tool rail pinned to the right edge (56px plus a gap). The
+    /* Clear of the tool rail pinned to the right edge (--vf-rail, theme.css). The
        AI menu that also lives in that corner is hidden in the 3D view. */
-    position: absolute; top: 48px; right: 72px; z-index: 6; width: 268px;
+    position: absolute; top: 48px; right: calc(var(--vf-rail, 48px) + 24px); z-index: 6; width: 268px;
     max-height: calc(100% - 72px); overflow-y: auto;
     background: var(--vf-surface, #fff);
     border: 1px solid var(--vf-line, #e2e8f0);
@@ -235,7 +237,7 @@
     max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .view3d-chip.is-empty {
-    background: var(--vf-surface-3, #f1f5f9); color: var(--vf-ink-4, #94a3b8);
+    background: var(--vf-surface-3, #f1f5f9); color: var(--vf-ink-3);
     border-color: var(--vf-line, #e2e8f0);
 }
 .view3d-section { padding: 12px 14px; border-bottom: 1px solid var(--vf-line, #e2e8f0); }
@@ -244,7 +246,7 @@
 .view3d-legend {
     display: block; margin-bottom: 7px;
     font-size: 10px; font-weight: 650; letter-spacing: .07em;
-    text-transform: uppercase; color: var(--vf-ink-4, #94a3b8);
+    text-transform: uppercase; color: var(--vf-ink-3);
 }
 .view3d-depth select {
     width: 100%; padding: 7px 9px; font-size: 12px;
@@ -260,12 +262,12 @@
     margin: 8px 0 0; min-height: 15px; line-height: 1.45;
     font-size: 11px; color: var(--vf-ink-3, #64748b);
 }
-.view3d-hidden { margin: 6px 0 0; font-size: 11px; color: var(--vf-warning, #d97706); }
-.view3d-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.view3d-hidden { margin: 6px 0 0; font-size: 11px; color: var(--vf-warning-ink); }
+.view3d-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .view3d-fields label {
     display: flex; flex-direction: column; gap: 3px;
     font-size: 10px; font-weight: 600; letter-spacing: .04em;
-    text-transform: uppercase; color: var(--vf-ink-4, #94a3b8);
+    text-transform: uppercase; color: var(--vf-ink-3);
 }
 .view3d-fields .vf-step, .view3d-rotate-row .vf-step { width: 100%; }
 .view3d-fields .vf-step input, .view3d-rotate-row .vf-step input { flex: 1; width: auto; min-width: 0; }
@@ -278,7 +280,7 @@
 }
 .view3d-btn:hover:not(:disabled) {
     background: var(--vf-surface-2, #f8fafc);
-    border-color: var(--vf-ink-4, #94a3b8);
+    border-color: var(--vf-ink-3);
 }
 .view3d-btn:disabled { opacity: .55; cursor: progress; }
 .view3d-btn--danger { color: var(--vf-danger, #dc2626); border-color: #fda29b; }
@@ -295,7 +297,7 @@
    one row, small enough to stay off the box it is turning. */
 .box3d-rotate-bar {
     /* In the middle of what the tool rail leaves free. */
-    position: absolute; left: 12px; right: 70px; bottom: 14px; width: fit-content; margin: 0 auto;
+    position: absolute; left: 12px; right: calc(var(--vf-rail, 48px) + 22px); bottom: 14px; width: fit-content; margin: 0 auto;
     z-index: 6; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
     padding: 6px 10px;
     background: var(--vf-surface, #fff);
@@ -348,6 +350,7 @@
 }
 </style>
 {% include "_archived_strip.html" %}
+    <h1 class="vf-sr-only">{{ project_name }}</h1>
     <!-- Grid View -->
     <div id="grid-view" class="view-container grid-view">
         <div class="vb-toolbar">
@@ -413,15 +416,15 @@
         </div>
         <div class="vb-filters">
             <div class="vb-segmented" id="status-filter" role="group" aria-label="Show">
-                <button type="button" class="is-active" data-status="all">All <span data-count="total"></span></button>
-                <button type="button" data-status="done">Annotated <span data-count="done"></span></button>
-                <button type="button" data-status="pre_annotated">To review <span data-count="pre_annotated"></span></button>
-                <button type="button" data-status="unannotated">Not annotated <span data-count="unannotated"></span></button>
+                <button type="button" class="is-active" aria-pressed="true" data-status="all">All <span data-count="total"></span></button>
+                <button type="button" aria-pressed="false" data-status="done">Annotated <span data-count="done"></span></button>
+                <button type="button" aria-pressed="false" data-status="pre_annotated">To review <span data-count="pre_annotated"></span></button>
+                <button type="button" aria-pressed="false" data-status="unannotated">Not annotated <span data-count="unannotated"></span></button>
                 {% if workflow %}
                 {# The signed-in person's queues: see workflow.ts. #}
-                <button type="button" data-status="all" data-queue="annotate">My queue <span data-queue-count="annotate"></span></button>
+                <button type="button" aria-pressed="false" data-status="all" data-queue="annotate">My queue <span data-queue-count="annotate"></span></button>
                 {% if can_review %}
-                <button type="button" data-status="all" data-queue="review">Needs review <span data-queue-count="review"></span></button>
+                <button type="button" aria-pressed="false" data-status="all" data-queue="review">Needs review <span data-queue-count="review"></span></button>
                 {% endif %}
                 {% endif %}
             </div>
@@ -485,8 +488,8 @@
                 <button type="button" id="list-toggle-btn" aria-label="List" data-tip="List"><i class="fas fa-list" aria-hidden="true"></i></button>
             </div>
         </div>
-        <div class="vb-scroller" id="image-grid" tabindex="0" aria-label="Images"></div>
-        <p class="vb-empty" id="image-grid-empty" hidden>No images match.</p>
+        <div class="vb-scroller" id="image-grid" role="region" tabindex="0" aria-label="Images"></div>
+        <p class="vb-empty" id="image-grid-empty" role="status">Loading images&hellip;</p>
     </div>
     <!-- Annotation View -->
     <div id="annotation-view" class="view-container annotation-container hide">
@@ -499,7 +502,7 @@
             <form class="vb-jump" id="image-jump">
                 <input type="search" class="vf-input" id="image-jump-input" placeholder="Go to file&hellip;" aria-label="Go to file">
             </form>
-            <div class="vb-scroller vb-strip" id="image-strip" aria-label="Images"></div>
+            <div class="vb-scroller vb-strip" id="image-strip" role="group" tabindex="0" aria-label="Images"></div>
         </div>
         <div class="labeling-area">
             <div class="image-info">
@@ -514,9 +517,9 @@
                 {% endif %}
                 {% if 'box3d' in task_types and media == 'image' %}
                 <div class="view-switch" id="view-switch" role="group" aria-label="View mode">
-                    <button type="button" class="view-switch-btn active" data-view="image">Image</button>
-                    <button type="button" class="view-switch-btn" data-view="depth">Depth</button>
-                    <button type="button" class="view-switch-btn" data-view="3d">3D</button>
+                    <button type="button" class="view-switch-btn active" aria-pressed="true" data-view="image">Image</button>
+                    <button type="button" class="view-switch-btn" aria-pressed="false" data-view="depth">Depth</button>
+                    <button type="button" class="view-switch-btn" aria-pressed="false" data-view="3d">3D</button>
                 </div>
                 {% endif %}
                 <span class="image-info__spacer"></span>
@@ -886,8 +889,8 @@
                     <i class="fa-solid fa-rectangle-list" aria-hidden="true"></i></button>
                 <button type="button" class="ma-rail-btn" data-pane="history" data-action="history.open" aria-label="History" data-tip="History">
                     <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
-                <button type="button" class="ma-rail-btn" data-pane="comments" aria-label="Comments" data-tip="Comments">
-                    <i class="fa-solid fa-comment" aria-hidden="true"></i><span class="ma-badge" id="comments-badge" hidden></span></button>
+                <button type="button" class="ma-rail-btn" data-pane="comments" data-tip="Comments">
+                    <i class="fa-solid fa-comment" aria-hidden="true"></i><span class="vf-sr-only">Comments</span><span class="ma-badge" id="comments-badge" hidden></span></button>
                 {% if 'text_region' in task_types %}
                 <button type="button" class="ma-rail-btn" data-pane="text" aria-label="Text lines" data-tip="Text lines">
                     <i class="fa-solid fa-font" aria-hidden="true"></i><span class="ma-badge" id="text-badge" aria-hidden="true" hidden></span></button>
@@ -933,22 +936,22 @@
         </aside>
     </div>
     <!-- Modals -->
-    <div class="modal" id="import-images-modal">
+    <div class="modal" id="import-images-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
         <div class="modal-content">
-            <button class="close-btn import-close-btn" aria-label="Close">&times;</button>
-            <h2 class="modal-title">Import into {{ project_name }}</h2>
-            <form id="import-images-form" class="vf-modal-body">
-                {{ import_zone('import-images-zone') }}
+            <button type="button" class="close-btn" aria-label="Close">&times;</button>
+            <h2 class="modal-title" id="import-title">Import into {{ project_name }}</h2>
+            <form id="import-images-form" class="vf-modal-form">
+                <div class="vf-modal-body">{{ import_zone('import-images-zone') }}</div>
                 <div class="vf-modal-actions">
                     <button type="submit" class="vf-btn vf-btn--primary" disabled>Import</button>
                 </div>
             </form>
         </div>
     </div>
-    <div class="modal" id="export-modal">
+    <div class="modal" id="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
         <div class="modal-content">
-            <button type="button" class="close-btn export-close-btn" aria-label="Close">&times;</button>
-            <h2 class="modal-title">Export</h2>
+            <button type="button" class="close-btn" aria-label="Close">&times;</button>
+            <h2 class="modal-title" id="export-title">Export</h2>
             <div class="vf-modal-form">
                 <div class="tab-headers" role="tablist">
                     <button type="button" class="tab-btn tab-link active" data-tab="format-tab" role="tab" aria-selected="true" aria-controls="format-tab">1. Format</button>
@@ -1148,7 +1151,7 @@
                     </div>
                 </div>
                 <div class="vf-modal-actions">
-                    <button type="button" class="vf-btn" id="cancel-export">Cancel</button>
+                    <button type="button" class="vf-btn" id="cancel-export" data-close>Cancel</button>
                     <button type="button" class="vf-btn" id="back-export-button" data-back hidden>Back</button>
                     <button type="button" class="vf-btn vf-btn--primary" id="next-export-button" disabled>Next</button>
                     <button type="button" class="vf-btn vf-btn--primary" id="confirm-export" hidden>Export</button>
@@ -1270,16 +1273,16 @@
                 </section>
                 <footer class="pa-foot">
                     <span class="pa-run-reason" id="pa-run-reason" aria-live="polite"></span>
-                    <button type="button" class="pa-btn pa-btn-ghost pa-cancel">Cancel</button>
+                    <button type="button" class="pa-btn pa-btn-ghost" data-close>Cancel</button>
                     <button type="submit" class="pa-btn pa-btn-primary"><i class="fas fa-play"></i> <span>Run pre-annotation</span></button>
                 </footer>
             </form>
         </div>
     </div>
-    <div class="modal" id="blind-trust-modal">
+    <div class="modal" id="blind-trust-modal" role="dialog" aria-modal="true" aria-labelledby="blind-trust-title">
         <div class="modal-content vf-modal-sm">
             <button type="button" class="close-btn" aria-label="Close">&times;</button>
-            <h2 class="modal-title">Accept predictions</h2>
+            <h2 class="modal-title" id="blind-trust-title">Accept predictions</h2>
             <form id="blind-trust-form">
                 <div class="vf-modal-body">
                     <p>Turns every prediction at or above this confidence into an annotation, on all images. The rest stay predictions.</p>

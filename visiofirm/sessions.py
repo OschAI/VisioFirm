@@ -20,7 +20,7 @@ from sqlalchemy import Row, insert, select, update
 
 from visiofirm.config import get_settings
 from visiofirm.db.accounts import get_account_store
-from visiofirm.db.engine import connection, transaction
+from visiofirm.db.engine import connection, transaction, write_if_free
 from visiofirm.db.tables import as_utc, user_session
 from visiofirm.errors import NotFound
 from visiofirm.models.user import signed_in
@@ -115,7 +115,7 @@ def end(response: Response, sid: str | None) -> None:
 def live(sid: str, user_id: int) -> Session | None:
     """The session ``sid`` names when it is still valid for ``user_id``."""
     now = datetime.now(UTC)
-    with transaction() as conn:
+    with connection() as conn:
         row = conn.execute(
             select(user_session).where(
                 user_session.c.sid == sid,
@@ -123,13 +123,13 @@ def live(sid: str, user_id: int) -> Session | None:
                 user_session.c.revoked_at.is_(None),
             )
         ).first()
-        if row is None:
-            return None
-        found = _session(row)
-        if found.expires_at <= now:
-            return None
-        if now - found.last_seen_at > _TOUCH_EVERY:
-            conn.execute(update(user_session).where(user_session.c.id == found.id).values(last_seen_at=now))
+    if row is None:
+        return None
+    found = _session(row)
+    if found.expires_at <= now:
+        return None
+    if now - found.last_seen_at > _TOUCH_EVERY:
+        write_if_free(update(user_session).where(user_session.c.id == found.id).values(last_seen_at=now))
     return found
 
 

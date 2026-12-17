@@ -1011,9 +1011,9 @@ async function openImage(page, name) {
 
 /** Everything an action can change that a person sees or the save sends. */
 const shownState = async (page, id) => {
-    // Where the camera of a 3D view stands shows in the picture alone, which takes a second to draw.
+    // Where the camera of a 3D view stands shows in the picture alone, which software WebGL on a busy machine takes long to draw.
     const scene = page.locator('.view3d-stage > canvas').first();
-    const picture = id.startsWith('view.zoom') && await scene.isVisible() ? createHash('md5').update(await scene.screenshot()).digest('hex') : '';
+    const picture = id.startsWith('view.zoom') && await scene.isVisible() ? createHash('md5').update(await scene.screenshot({ timeout: 120_000 })).digest('hex') : '';
     return picture + await page.evaluate(async () => {
         const isVideo = document.getElementById('video-canvas') !== null;
         const g = isVideo ? (await import('/static/js/video_globals.js')).globals : await import('/static/js/globals.js');
@@ -1074,7 +1074,7 @@ async function runAll(kind, open, selects) {
             if (thrown.length > errors && !thrown.at(-1).startsWith(id)) thrown.push(`(during ${id})`);
             await page.evaluate(() => {
                 document.querySelectorAll('dialog:modal').forEach((dialog) => dialog.close());
-                document.querySelectorAll('.modal.is-open').forEach((modal) => modal.classList.remove('is-open'));
+                document.querySelectorAll('.modal.is-open :is(.close-btn, [data-close])').forEach((button) => button.click());
                 window.dispatchEvent(new Event('blur'));
                 document.activeElement?.blur?.();
             });

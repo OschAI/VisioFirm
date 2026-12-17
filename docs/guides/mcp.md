@@ -483,7 +483,7 @@ In a video segmentation project the tracker writes masks.
 | `query_images` | | Query images with a structured filter tree (classes, attributes, tags, annotators, reviewers, status, stage, confidence, agreement, comments, size, origin, updated range, similarity, item fields, metadata, columns, AND/OR/NOT groups) and sorts (updated, confidence, agreement, uncertainty, objects, comments, columns) |
 | `bulk_images` | D | Start a background job on selected images or all matching a filter: assign, status, accept_predictions, discard_predictions, split, tag, flag, export or delete; destructive actions return a dry run unless `confirm: true` |
 | `log_time` | | Report active seconds spent on one image visit (idle gaps above a minute are left out) |
-| `project_analytics` | | Per person: images, objects, active time per image, accept/reject rates, agreement and accuracy; per day: throughput, active time and prediction decisions; `format: csv` for the tables |
+| `project_analytics` | | Per person: images, objects, active time per image, accept/reject rates, agreement and accuracy; per day, in the time zone `tz` names: throughput, active time and prediction decisions; `format: csv` for the tables |
 
 **Webhooks** ([Webhooks](webhooks.md))
 
@@ -553,7 +553,7 @@ anyway, each answers with the reason it is refused.
 
 | Tool | | |
 |---|---|---|
-| `admin_overview` | | Accounts, projects, storage, work per day (of one organisation with `org`), live jobs, what needs attention |
+| `admin_overview` | | Accounts, projects, storage, work per day (of one organisation with `org`, in the time zone `tz`), live jobs, what needs attention |
 | `admin_users` | | Every account, its state, two-step sign-in and last sign-in |
 | `admin_orgs`, `admin_projects`, `admin_storage` | | Organisations, projects (names and sizes, not data), disk use |
 | `admin_audit` | | The audit trail, by channel, period or text |

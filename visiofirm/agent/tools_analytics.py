@@ -8,6 +8,7 @@ from typing import Any
 
 from visiofirm.actor import current as current_actor
 from visiofirm.agent.tools import JSON, PROJECT, Tool, ToolContext, ToolResult, _obj, confirmed
+from visiofirm.days import TZ_HELP
 from visiofirm.db.repository import ImageFilter, ProjectRepository
 from visiofirm.schemas import BulkRequest, TimeReport
 from visiofirm.services import analytics as analytics_service
@@ -110,7 +111,7 @@ def project_analytics(ctx: ToolContext, args: JSON) -> ToolResult:
 
         to_date = date.fromisoformat(str(args["to"]))
     data = analytics_service.project_analytics(
-        repo, from_date=from_date, to_date=to_date, days=int(args.get("days", 30))
+        repo, from_date=from_date, to_date=to_date, days=int(args.get("days", 30)), tz=args.get("tz")
     )
     if args.get("format") == "csv":
         csv_text = analytics_service.analytics_csv(data)
@@ -197,9 +198,10 @@ ANALYTICS_TOOLS: list[Tool] = [
             "type": "object",
             "properties": {
                 "project": PROJECT,
-                "from": {"type": "string", "description": "First day, YYYY-MM-DD (UTC)."},
-                "to": {"type": "string", "description": "Last day, YYYY-MM-DD (UTC), inclusive."},
+                "from": {"type": "string", "description": "First day, YYYY-MM-DD."},
+                "to": {"type": "string", "description": "Last day, YYYY-MM-DD, inclusive."},
                 "days": {"type": "integer", "minimum": 1, "maximum": 3660, "default": 30},
+                "tz": {"type": "string", "description": TZ_HELP},
                 "format": {"type": "string", "enum": ["json", "csv"], "default": "json"},
             },
             "required": ["project"],

@@ -71,7 +71,7 @@ function renderInvitation(org, invitation, reload) {
             notifyError('Could not cancel the invitation', error);
         }
     });
-    return h('li', { class: 'ws-pending' }, h('span', { class: 'ws-member-name' }, invitation.email ?? 'Invite link'), h('span', { class: 'ws-member-email' }, `${invitation.role} · until ${until}`), cancel);
+    return h('li', { class: 'ws-member ws-pending' }, h('span', { class: 'ws-member-name' }, invitation.email ?? 'Invite link'), h('span', { class: 'ws-member-email' }, `${invitation.role} · until ${until}`), cancel);
 }
 /** Invite by email or make a link; an address that already has an account joins at once. */
 function inviteForm(org, reload) {
@@ -139,7 +139,7 @@ async function renderOrg(org, username, reload) {
     const owner = !org.personal && org.role === 'owner';
     const head = h('header', { class: 'ws-head' });
     head.append(workspaceEmblem(org, username));
-    head.append(h('h3', { class: 'ws-name' }, org.personal ? 'Personal' : org.name));
+    head.append(h('h2', { class: 'ws-name' }, org.personal ? 'Personal' : org.name));
     head.append(h('span', { class: 'ws-badge' }, org.personal ? 'personal' : org.role));
     if (owner)
         head.append(logoControls(org, reload));
@@ -152,10 +152,10 @@ async function renderOrg(org, username, reload) {
     if (owner) {
         const pending = await api.orgs.invitations(org.slug);
         if (pending.length) {
-            card.append(h('h4', { class: 'ws-subhead' }, 'Pending invitations'));
+            card.append(h('h3', { class: 'ws-subhead' }, 'Pending invitations'));
             card.append(h('ul', { class: 'ws-members ws-pending-list' }, ...pending.map((i) => renderInvitation(org, i, reload))));
         }
-        card.append(h('h4', { class: 'ws-subhead' }, 'Add someone with an account'));
+        card.append(h('h3', { class: 'ws-subhead' }, 'Add someone with an account'));
         const form = h('form', { class: 'ws-invite' });
         const input = document.createElement('input');
         input.placeholder = 'Username or email';
@@ -178,7 +178,7 @@ async function renderOrg(org, username, reload) {
             }
         });
         card.append(form);
-        card.append(h('h4', { class: 'ws-subhead' }, 'Invite someone new'));
+        card.append(h('h3', { class: 'ws-subhead' }, 'Invite someone new'));
         card.append(inviteForm(org, reload));
     }
     return card;
@@ -196,7 +196,7 @@ export async function mountWorkspaces(container, username) {
             document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
     catch (error) {
-        container.textContent = `Could not load organisations: ${error.message}`;
+        container.replaceChildren(h('p', { class: 'vf-flash vf-flash-error' }, `Could not load organisations: ${error.message}`));
         return;
     }
     const form = h('form', { class: 'ws-create', id: 'create' });

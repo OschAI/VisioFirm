@@ -7,6 +7,7 @@
  * documents what the markup is expected to contain.
  */
 import { ApiError } from './errorReporter.js';
+import { keepInside } from './ui/place.js';
 /** Look up by id, or `null` when absent. */
 export function byId(id) {
     return document.getElementById(id);
@@ -28,6 +29,15 @@ export function queryAll(selector, root = document) {
 export function readConfig(id = 'app-config') {
     return JSON.parse(requireId(id).textContent ?? '{}');
 }
+/** Show a choice's button as picked or not, to the eye and to a screen reader. */
+export function setPicked(button, picked, className = 'is-active') {
+    button.classList.toggle(className, picked);
+    button.setAttribute('aria-pressed', String(picked));
+}
+/** Whether a dialog is open: it owns every key while it is. */
+export function dialogIsOpen() {
+    return document.querySelector('dialog:modal, .modal.is-open') !== null;
+}
 /**
  * Whether an event target is somewhere the user is typing.
  *
@@ -36,8 +46,7 @@ export function readConfig(id = 'app-config') {
  * `EventTarget` that does not have it.
  */
 export function isTypingTarget(target) {
-    // A modal dialog (a confirm, say) owns every key while it is open.
-    if (document.querySelector('dialog:modal'))
+    if (dialogIsOpen())
         return true;
     if (!(target instanceof HTMLElement))
         return false;
@@ -49,18 +58,42 @@ export function isTypingTarget(target) {
 /**
  * A button that opens a panel below it. The panel closes on a click outside
  * it or on Escape; a drag that starts inside and ends outside (a slider) does
- * not count as outside. Returns what closes it, for an action in the panel.
+ * not count as outside. In a menu the arrow keys, Home and End move and Tab
+ * leaves it. Returns what closes it, for an action in the panel.
  */
-export function initPopover(root) {
-    const toggle = query(':scope > button', root);
-    const panel = query(':scope > .vf-popover__panel', root);
+export function initPopover(root, toggle = query(':scope > button', root), panel = query(':scope > .vf-popover__panel', root)) {
+    const menu = panel.getAttribute('role') === 'menu';
+    const items = () => queryAll('[role^="menuitem"]', panel);
     const setOpen = (open) => {
         panel.hidden = !open;
         toggle.setAttribute('aria-expanded', String(open));
+        if (open)
+            keepInside(panel);
     };
-    toggle.addEventListener('click', () => setOpen(panel.hidden));
+    toggle.addEventListener('click', (event) => {
+        setOpen(panel.hidden);
+        // A click from the keyboard has no position: the menu takes the focus.
+        if (menu && !panel.hidden && event.detail === 0)
+            items()[0]?.focus();
+    });
+    if (menu) {
+        panel.addEventListener('keydown', (event) => {
+            const all = items();
+            const at = all.indexOf(document.activeElement);
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[event.key];
+            if (to !== undefined) {
+                event.preventDefault();
+                all.at(to % all.length)?.focus();
+            }
+            else if (event.key === 'Tab') {
+                setOpen(false);
+                toggle.focus();
+            }
+        });
+    }
     document.addEventListener('pointerdown', (event) => {
-        if (!panel.hidden && !root.contains(event.target))
+        const target = event.target;
+        if (!panel.hidden && !toggle.contains(target) && !panel.contains(target))
             setOpen(false);
     });
     document.addEventListener('keydown', (event) => {
