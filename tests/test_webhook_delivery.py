@@ -44,6 +44,12 @@ def _event(folder: str) -> events.Event:
     return events.Event(action="annotations.saved", project_id=found.id, org_id=found.org_id, target="1")
 
 
+def _being_sent() -> list[webhooks._Receiver]:
+    """The webhooks with an attempt under way, copied under the lock: the sending threads change them."""
+    with webhooks._dispatcher._lock:
+        return list(webhooks._dispatcher._sending)
+
+
 def _until(found, *, timeout: float = 8.0):
     """The first true answer of ``found``, asked again and again."""
     deadline = time.monotonic() + timeout
@@ -240,7 +246,7 @@ def test_an_answer_for_a_deleted_webhook_is_not_taken_for_the_next_ones(install,
         _save(client, folder)
         _until(lambda: other.requests)
         receiver.answering.set()  # the old answer comes while the new attempt, also the first, is under way
-        _until(lambda: not [r for r in webhooks._dispatcher._sending if r[1] != _made(new["id"])])
+        _until(lambda: not [r for r in _being_sent() if r[1] != _made(new["id"])])
         waiting = _delivery(client, new["id"])
         assert (waiting["status"], waiting["response_status"]) == ("pending", None)
         assert client.get(f"/webhooks/{new['id']}").json()["last_status"] is None

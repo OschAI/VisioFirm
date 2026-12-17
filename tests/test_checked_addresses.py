@@ -7,6 +7,7 @@ in turn, and everything it leads to is a receiver on this machine, the "forbidde
 from __future__ import annotations
 
 import datetime
+import errno
 import ipaddress
 import json
 import socket
@@ -73,7 +74,13 @@ class Place:
 def places():
     """The receiver names lead to, and the one on the same port that nothing may reach."""
     good = Place(GOOD)
-    other = Place(OTHER, good.port)
+    try:
+        other = Place(OTHER, good.port)
+    except OSError as exc:
+        good.close()
+        if exc.errno != errno.EADDRNOTAVAIL:
+            raise
+        pytest.skip(f"this system has no {OTHER}: macOS sets up 127.0.0.1 alone")
     yield good, other
     good.close()
     other.close()
