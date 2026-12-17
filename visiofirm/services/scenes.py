@@ -724,7 +724,7 @@ def write_thumbnail(target: Path, points: np.ndarray, colours: np.ndarray | None
 
 def _note_failure(failed: Path, message: str) -> None:
     failed.parent.mkdir(parents=True, exist_ok=True)
-    failed.write_text(message)
+    failed.write_text(message, encoding="utf-8")
 
 
 def convert(repo: ProjectRepository, image_id: int, up_axis: UpAxis = "auto") -> SceneHeader:

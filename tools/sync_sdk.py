@@ -71,7 +71,9 @@ def blocking(source: str) -> str:
 
 
 def generated(source: str) -> str:
-    _, *module = (SDK / source).read_text().splitlines(keepends=True)  # the first says what this script does
+    _, *module = (
+        (SDK / source).read_text(encoding="utf-8").splitlines(keepends=True)
+    )  # the first says what this script does
     shared = "".join(line for line in module if not line.rstrip().endswith(ASYNC_ONLY))
     return HEADER.format(source=f"visiofirm/sdk/{source}") + blocking(shared)
 
@@ -79,7 +81,7 @@ def generated(source: str) -> str:
 def main() -> int:
     written = []
     for source, target in PAIRS.items():
-        (SDK / target).write_text(generated(source))
+        (SDK / target).write_text(generated(source), encoding="utf-8")
         written.append(str(SDK / target))
     ruff = [sys.executable, "-m", "ruff"]
     subprocess.run([*ruff, "check", "--quiet", "--select", "I", "--fix", *written], check=True)

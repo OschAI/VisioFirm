@@ -653,6 +653,11 @@
 - Merging a branch into `main` refreshes the custom columns of the images it
   changed, and the class balance of a video project with several tasks counts
   one task's frames only.
+- Counts in custom columns could stay at their old values when annotations were
+  saved while the columns were being recomputed.
+- **Windows**: comments showed the image's full path instead of its name, text
+  read by Tesseract lost its accents, and a bug report or support bundle could
+  keep part of a user name that has a space in it, or the cache folder's path.
 - The async SDK reads and writes files on a thread, so a large upload or
   download no longer holds up everything else on the event loop.
 

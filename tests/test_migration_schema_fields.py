@@ -19,7 +19,7 @@ from visiofirm.db.schema import _config
 from visiofirm.db.tables import metadata
 
 VERSIONS = Path(__file__).resolve().parents[1] / "visiofirm" / "db" / "migrations" / "versions"
-_TEXT = next(VERSIONS.glob("*_schema_fields.py")).read_text()
+_TEXT = next(VERSIONS.glob("*_schema_fields.py")).read_text(encoding="utf-8")
 REVISION = re.search(r'revision = "([^"]+)"', _TEXT).group(1)  # type: ignore[union-attr]
 DOWN = re.search(r'down_revision = "([^"]+)"', _TEXT).group(1)  # type: ignore[union-attr]
 NOW = datetime(2026, 1, 1, tzinfo=UTC)

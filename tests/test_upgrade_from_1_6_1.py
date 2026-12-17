@@ -44,7 +44,9 @@ def cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
         archive.extractall(root)
     script = root / "database.sql"
     with sqlite3.connect(root / "visiofirm.db") as database:
-        database.executescript(script.read_text().replace("@CACHE@", str(root)))
+        rows = script.read_text(encoding="utf-8")
+        # Paths as this system writes them: 1.6.1 stored the ones of the machine it ran on.
+        database.executescript(re.sub(r"@CACHE@([^']*)", lambda m: str(root / m[1].lstrip("/")), rows))
     database.close()
     script.unlink()
     return root

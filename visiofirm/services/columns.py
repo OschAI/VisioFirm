@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
 from statistics import fmean
@@ -23,7 +23,7 @@ from sqlalchemy import Connection, delete, insert, null, select, update
 from sqlalchemy.engine import RowMapping
 
 from visiofirm import actor, events
-from visiofirm.db.engine import among, connection, transaction
+from visiofirm.db.engine import among, atomic, connection, lock_rows, transaction
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.db.tables import (
     _now,
@@ -802,6 +802,25 @@ def _batches(kind: str, ids: Sequence[int]) -> Iterator[Sequence[int]]:
         yield ids[start : start + size]
 
 
+def _refresh_values(
+    conn: Connection,
+    repo: ProjectRepository,
+    kind: str,
+    ids: Sequence[int],
+    only: Collection[int] | None = None,
+) -> None:
+    """Work out these items' values, or those of the columns ``only``, and store them.
+
+    The items are locked before anything is read: two writers of one item take
+    turns, so that neither stores values it worked out before the other's change.
+    """
+    lock_rows(conn, image.c.id if kind == "image" else video.c.id, ids)
+    snap = _load_snapshot(conn, repo, kind, ids)
+    if only is not None:
+        snap.columns = [(row, source) for row, source in snap.columns if row["id"] in only]
+    _write_values(conn, snap, kind, ids)
+
+
 def materialise_items_conn(conn: Connection, repo: ProjectRepository, kind: str, ids: Sequence[int]) -> None:
     """Refresh these items' custom column values inside the caller's transaction."""
     has_columns = conn.execute(
@@ -810,7 +829,7 @@ def materialise_items_conn(conn: Connection, repo: ProjectRepository, kind: str,
     if has_columns is None:
         return
     for batch in _batches(kind, ids):
-        _write_values(conn, _load_snapshot(conn, repo, kind, batch), kind, batch)
+        _refresh_values(conn, repo, kind, batch)
 
 
 def schedule_recompute(jobs: JobBackend | None, repo: ProjectRepository, keys: Sequence[str]) -> str | None:
@@ -858,10 +877,9 @@ def recompute_all(
     for batch in _batches(kind, ids):
         if handle is not None:
             handle.raise_if_cancelled()
-        with transaction() as conn:
-            snap = _load_snapshot(conn, repo, kind, batch)
-            snap.columns = [(row, source) for row, source in snap.columns if row["id"] in chosen]
-            _write_values(conn, snap, kind, batch)
+        # atomic: SQLite would otherwise let another writer in between the reads and the first write.
+        with atomic(), transaction() as conn:
+            _refresh_values(conn, repo, kind, batch, only=chosen)
         done += len(batch)
         if handle is not None:
             handle.progress(

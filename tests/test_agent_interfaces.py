@@ -12,6 +12,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -909,7 +910,7 @@ def test_a_depth_batch_runs_as_a_job_its_owner_alone_can_follow(people, org, mon
     estimated = []
     monkeypatch.setattr(
         "visiofirm.services.depth.estimate_for_image",
-        lambda repo, path, **how: estimated.append((path.rsplit("/", 1)[-1], how["model"])),
+        lambda repo, path, **how: estimated.append((Path(path).name, how["model"])),
     )
     owner, editor, viewer = people["owner"], people["editor"], people["viewer"]
     name = _project(owner, org, "IfDepth", "3D Bounding Box")

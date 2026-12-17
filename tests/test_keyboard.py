@@ -119,7 +119,7 @@ def test_a_stored_key_survives_a_default_added_later() -> None:
 
 
 def test_the_documented_table_matches_the_registry() -> None:
-    text = (ROOT / "docs" / "guides" / "annotating.md").read_text()
+    text = (ROOT / "docs" / "guides" / "annotating.md").read_text(encoding="utf-8")
     for action in shortcuts.ACTIONS:
         keys = action.gesture or ", ".join(f"`{label(key)}`" for key in action.keys) or "none"
         keys = f"`{keys}`" if action.gesture else keys

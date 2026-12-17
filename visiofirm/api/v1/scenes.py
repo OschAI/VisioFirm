@@ -47,7 +47,7 @@ def scene_out(repo: ProjectRepository, image: ImageRecord, jobs: JobBackend) -> 
         job = scenes.schedule(jobs, repo, image.image_id)
     running = JobStatus(**job.snapshot()) if job is not None and not job.state.is_final else None
     if running is not None or not current:
-        error = failed.read_text() if failed.is_file() and running is None else None
+        error = failed.read_text(encoding="utf-8") if failed.is_file() and running is None else None
         return SceneOut(scene=name, ready=False, error=error, job=running)
     header = scenes.read_header(converted)
     return SceneOut(

@@ -644,7 +644,7 @@ def _routes_in(tree: ast.AST) -> set[tuple[str, str]]:
 def _sdk_routes() -> set[tuple[str, str]]:
     """Every route the SDK calls, anywhere in visiofirm/sdk."""
     sources = Path(visiofirm.sdk.__file__).parent.glob("*.py")
-    return set().union(*(_routes_in(ast.parse(source.read_text())) for source in sources))
+    return set().union(*(_routes_in(ast.parse(source.read_text(encoding="utf-8"))) for source in sources))
 
 
 def test_every_route_has_an_sdk_method():
@@ -668,7 +668,9 @@ def _fields(schema: dict, schemas: dict) -> set[str]:
 # The helpers that build a request, and the options their typed mappings carry.
 HELPERS = {
     node.name: node
-    for node in ast.walk(ast.parse((Path(visiofirm.sdk.__file__).parent / "_shared.py").read_text()))
+    for node in ast.walk(
+        ast.parse((Path(visiofirm.sdk.__file__).parent / "_shared.py").read_text(encoding="utf-8"))
+    )
     if isinstance(node, ast.FunctionDef)
 }
 
@@ -703,7 +705,11 @@ def _options(operation: dict, schemas: dict) -> set[str]:
 def _sdk_functions() -> list[ast.FunctionDef]:
     """The blocking client's functions, wherever they are; the async one is its twin."""
     folder = Path(visiofirm.sdk.__file__).parent
-    trees = [ast.parse(p.read_text()) for p in sorted(folder.glob("*.py")) if not p.name.startswith("aio")]
+    trees = [
+        ast.parse(p.read_text(encoding="utf-8"))
+        for p in sorted(folder.glob("*.py"))
+        if not p.name.startswith("aio")
+    ]
     return [node for tree in trees for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
 
 
@@ -774,7 +780,7 @@ def test_the_blocking_client_is_the_one_its_source_makes():
         return names, ast.dump(rest)
 
     for source, target in sync_sdk.PAIRS.items():
-        written = (Path(visiofirm.sdk.__file__).parent / target).read_text()
+        written = (Path(visiofirm.sdk.__file__).parent / target).read_text(encoding="utf-8")
         assert shape(written) == shape(sync_sdk.generated(source)), (
             f"{target} is out of date: change {source}, then run python tools/sync_sdk.py"
         )
@@ -829,7 +835,7 @@ def _tools() -> set[str]:
 
 def _documented_tools() -> set[str]:
     """The tool names in the tables of the MCP guide's Tools section."""
-    text = (ROOT / "docs" / "guides" / "mcp.md").read_text()
+    text = (ROOT / "docs" / "guides" / "mcp.md").read_text(encoding="utf-8")
     section = text.split("\n## Tools\n", 1)[1]
     section = re.split(r"\n#{2,3} ", section, maxsplit=1)[0]
     rows = (line.split("|")[1] for line in section.splitlines() if line.startswith("| `"))
@@ -940,7 +946,7 @@ def _command_calls() -> dict[str, set[str]]:
     groups["shortcuts"] = MyShortcuts
     found: dict[str, set[str]] = {}
     for source in ("remote.py", "work.py"):
-        for node in ast.walk(ast.parse((ROOT / "visiofirm" / "cli" / source).read_text())):
+        for node in ast.walk(ast.parse((ROOT / "visiofirm" / "cli" / source).read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
                 continue
             if node.func.attr == "items" and not node.keywords:  # a dict's

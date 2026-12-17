@@ -14,6 +14,7 @@ environment says: never the default cache, which holds a real install.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -165,6 +166,11 @@ def throwaway_install() -> Iterator[Path]:
             yield cache
         finally:
             engine.dispose()
+            for handler in list(logging.getLogger().handlers):
+                # Windows does not delete a file that is open.
+                if isinstance(handler, logging.FileHandler) and cache in Path(handler.baseFilename).parents:
+                    logging.getLogger().removeHandler(handler)
+                    handler.close()
             for name, value in saved.items():
                 if value is None:
                     os.environ.pop(name, None)

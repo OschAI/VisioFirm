@@ -51,9 +51,9 @@ def test_migration_scripts_are_shipped_as_data() -> None:
     """They are not importable modules, so something else must carry them."""
     versions = PACKAGE / "db" / "migrations" / "versions"
     assert list(versions.glob("*.py")), "no Alembic revisions found"
-    manifest = (ROOT / "MANIFEST.in").read_text()
+    manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
     assert "graft visiofirm/db/migrations" in manifest
-    assert "db/migrations/versions/*.py" in (ROOT / "setup.py").read_text()
+    assert "db/migrations/versions/*.py" in (ROOT / "setup.py").read_text(encoding="utf-8")
 
 
 def test_the_version_is_not_written_down_anywhere() -> None:
@@ -63,17 +63,17 @@ def test_the_version_is_not_written_down_anywhere() -> None:
     to `__init__.py` before tagging, and a mismatch failed the publish job
     after the tag had already been pushed.
     """
-    init = (PACKAGE / "__init__.py").read_text()
+    init = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
     assert '__version__ = "' not in init, "__version__ is hard-coded again"
     assert "_resolve_version" in init
 
-    setup = (ROOT / "setup.py").read_text()
+    setup = (ROOT / "setup.py").read_text(encoding="utf-8")
     assert "version=" not in setup, "setup.py sets a version setuptools_scm should supply"
 
-    project = (ROOT / "pyproject.toml").read_text()
+    project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "[tool.setuptools_scm]" in project
 
-    publish = (ROOT / ".github" / "workflows" / "publish.yml").read_text()
+    publish = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
     # Without the full history setuptools_scm cannot see the tag, and the job
     # would happily publish a development version under a release number.
     assert "fetch-depth: 0" in publish
@@ -90,9 +90,11 @@ def test_the_vendored_licences_ship_with_the_code_they_cover() -> None:
     """Apache 2.0 obliges it for DINOv2, and MIT for MoGe."""
     assert (PACKAGE / "inference" / "moge" / "vendor" / "LICENSE").is_file()
     assert (PACKAGE / "inference" / "moge" / "VENDOR.md").is_file()
-    setup = (ROOT / "setup.py").read_text()
+    setup = (ROOT / "setup.py").read_text(encoding="utf-8")
     assert "inference/moge/vendor/LICENSE" in setup
-    assert "include visiofirm/inference/moge/vendor/LICENSE" in (ROOT / "MANIFEST.in").read_text()
+    assert "include visiofirm/inference/moge/vendor/LICENSE" in (ROOT / "MANIFEST.in").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_every_directory_of_modules_is_a_package() -> None:

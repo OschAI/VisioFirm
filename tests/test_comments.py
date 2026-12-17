@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+from datetime import UTC, datetime
+from pathlib import PureWindowsPath
 
 import numpy as np
 import pytest
@@ -115,3 +117,21 @@ def test_only_the_author_edits_and_an_owner_may_delete(api) -> None:
     assert client.delete(url, headers=keys["cmtview"]).status_code == 403
     assert client.delete(url, headers=keys["cmtlead"]).status_code == 204
     assert client.get("projects/Remarks/images/img1.png/comments", headers=keys["cmtlead"]).json() == []
+
+
+def test_a_comment_names_its_image_on_windows(api, monkeypatch) -> None:
+    """There the stored path has backslashes; the comment shows the file's name, not the folders."""
+    from visiofirm.services import comments
+
+    row = dict.fromkeys(("category", "parent_id", "x", "y", "updated_at", "resolved_at"))
+    row |= {
+        "id": 1,
+        "kind": "comment",
+        "body": "look",
+        "author_id": 1,
+        "author": "ada",
+        "created_at": datetime(2026, 1, 2, tzinfo=UTC),
+    }
+    monkeypatch.setattr(comments, "Path", PureWindowsPath)
+    shown = comments._out({**row, "path": r"C:\Users\ada\cache\projects\Cars\images\im 0.png"}, [], None, 1)
+    assert shown.image == "im 0.png"

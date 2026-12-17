@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from pathlib import Path
+from functools import lru_cache
+from pathlib import Path, PurePath, PureWindowsPath
 
 from pydantic import JsonValue
 
@@ -51,7 +52,12 @@ _MEDIA = re.compile(
 )
 _SITE_PACKAGES = re.compile(r"[^\s\"']*[/\\](?:site|dist)-packages[/\\]")
 # Anyone's home folder, not only this process's: its name is usually a person's.
-_HOMES = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\(?:\\)?Users\\(?:\\)?)[^/\\\s\"']+")
+# On Windows that may hold spaces, and a path is written in any case, with either slash, or escaped.
+_HOMES = re.compile(
+    r"(?i:[a-z]:[/\\]{1,2}|\\{1,2})(?i:users)[/\\]{1,2}"
+    r"(?:[^/\\:*?\"'<>|\r\n]{1,64}(?=[/\\])|[^/\\\s\"']+)"
+    r"|(?:/home/|/Users/)[^/\\\s\"']+"
+)
 
 
 def map_strings(value: JsonValue, change: Callable[[str], str]) -> JsonValue:
@@ -74,13 +80,29 @@ def redact(text: str | None) -> str:
     return text
 
 
+@lru_cache(maxsize=8)
+def _written(folder: PurePath) -> re.Pattern[str]:
+    """Every way ``folder`` is written: a Windows path in any case, with either slash, or escaped."""
+    if isinstance(folder, PureWindowsPath):
+        parts = re.split(r"[/\\]+", str(folder).rstrip("/\\"))
+        return re.compile(r"[/\\]+".join(map(re.escape, parts)), re.IGNORECASE)
+    return re.compile(re.escape(str(folder)))
+
+
+@lru_cache(maxsize=8)
+def _resolved(folder: Path) -> Path:
+    """``folder`` without links or Windows' short names, as stored media paths have it."""
+    return folder.resolve()
+
+
 def redact_public(text: str | None, cache_dir: Path | None = None) -> str:
     """:func:`redact`, then the cache and home folders, installed paths and media file names."""
     text = redact(text)
     if cache_dir is not None:
-        text = text.replace(str(cache_dir), "<cache>")
-    home = str(Path.home())
-    if len(home) > 1:
-        text = text.replace(home, "~")
+        for folder in (_resolved(cache_dir), cache_dir):
+            text = _written(folder).sub("<cache>", text)
+    home = Path.home()
+    if home != Path(home.anchor):
+        text = _written(home).sub("~", text)
     text = _SITE_PACKAGES.sub("", _HOMES.sub("~", text))
     return _MEDIA.sub(lambda m: f"<file>.{m.group(1).lower()}", text)

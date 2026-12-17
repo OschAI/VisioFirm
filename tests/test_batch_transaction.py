@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import io
 import threading
+import time
 import uuid
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import suppress
+from typing import Any
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 from PIL import Image
 from sqlalchemy import insert, select
 
@@ -25,7 +28,7 @@ from visiofirm.db.tables import agent_message, agent_session, annotation_save, i
 from visiofirm.domain import Annotation, AnnotationKind, BBox
 from visiofirm.errors import Conflict
 from visiofirm.schemas import AnnotationBatch, BulkRequest
-from visiofirm.services import annotating, bulk, semantic, versioning
+from visiofirm.services import annotating, bulk, columns, semantic, versioning
 from visiofirm.services.jobs import Job, JobHandle
 
 CAR = {"label": "car", "bbox": [1, 1, 5, 5]}
@@ -194,6 +197,42 @@ def test_counts_follow_a_batch_and_a_merge(client: TestClient, project: str) -> 
     merged = versioning.merge(repo, "fix")
     assert merged["images_applied"] == 1 and cars() == [1, 1, 1]
     assert versioning.uncommitted(repo) == 0
+
+
+def test_a_recompute_keeps_the_counts_of_a_save_made_meanwhile(
+    client: TestClient, project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save that comes after the recompute read the objects, and before it stored their counts."""
+    source = {"type": "count", "task": "box", "class": "car"}
+    column = {"key": "cars", "name": "Cars", "source": source, "format": "number"}
+    assert client.post(f"/projects/{project}/columns", json=column).status_code == 201
+
+    def cars() -> list[float | None]:
+        page = client.get(f"/projects/{project}/images/page", params={"columns": "cars"}).json()
+        return [image["columns"].get("cars", {}).get("num") for image in page["items"]]
+
+    deadline = time.monotonic() + 20
+    while cars() != [2, 0, 0]:  # the job that adding the column started
+        assert time.monotonic() < deadline, cars()
+        time.sleep(0.02)
+    read = columns._load_snapshot
+    batch = {"annotations": {"i0.png": [CAR], "i1.png": [CAR, CAR | {"bbox": [9, 9, 4, 4]}], "i2.png": [CAR]}}
+    saves: list[Future[Response]] = []
+
+    with ThreadPoolExecutor(1) as other:
+
+        def read_then_save(*args: Any) -> object:
+            found = read(*args)
+            if not saves:
+                saves.append(other.submit(client.post, f"/projects/{project}/annotations/batch", json=batch))
+                wait(saves, timeout=1.5)  # it gets through, or waits for the recompute
+            return found
+
+        monkeypatch.setattr(columns, "_load_snapshot", read_then_save)
+        columns.recompute_all(_repo(project), keys=["cars"])
+        saved = saves[0].result(timeout=30)
+    assert saved.status_code == 200, saved.text
+    assert cars() == [1, 2, 1]
 
 
 def _saves(repo: ProjectRepository) -> dict[str, list[tuple[str, int]]]:

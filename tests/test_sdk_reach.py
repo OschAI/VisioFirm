@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import inspect
 import io
+import json
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -181,6 +183,17 @@ async def test_an_administrator_makes_admin_tokens(kind, url):
 @both
 async def test_the_assistant_answers_through_its_own_endpoint(kind, url, tmp_path, monkeypatch):
     from visiofirm.admin import admins, set_admins
+    from visiofirm.agent import mcp_setup
+
+    def installer(argv, *_args, **_kwargs):
+        listed = [
+            {"id": "codex", "name": "Codex", "detected": False, "kind": "cli", "snippet": "codex mcp add"}
+        ]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(listed), "")
+
+    # visiofirm-mcp is a package of its own, which this machine may not have.
+    monkeypatch.setattr(mcp_setup, "command", lambda: ["visiofirm-mcp"])
+    monkeypatch.setattr(mcp_setup, "_run", installer)
 
     name, key, user_id = account("chat", kind)
     before = admins()
@@ -216,7 +229,7 @@ async def test_the_assistant_answers_through_its_own_endpoint(kind, url, tmp_pat
             await got(chat.delete_provider(made.id))
             assert await got(chat.providers()) == []
 
-            assert (await got(chat.mcp())).clients
+            assert [client.id for client in (await got(chat.mcp())).clients] == ["codex"]
             for browser_only in (lambda: chat.set_mcp(True), lambda: chat.connect_mcp(["codex"])):
                 with pytest.raises(VisioFirmError):
                     await got(browser_only())

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import uuid
 import zipfile
 from pathlib import Path
@@ -791,7 +792,7 @@ def test_the_rapidocr_adapter_uses_pp_ocrv5_and_the_cache(monkeypatch, tmp_path)
     assert calls and calls[0]["Det.ocr_version"] is FakeVersion.PPOCRV5
     assert calls[0]["Rec.ocr_version"] is FakeVersion.PPOCRV5
     assert calls[0]["Rec.lang_type"] is FakeLang.LATIN
-    assert calls[0]["Global.model_root_dir"].endswith("models/rapidocr")
+    assert Path(calls[0]["Global.model_root_dir"]).parts[-2:] == ("models", "rapidocr")
 
     words = engine.read(Image.new("RGB", (200, 100)), languages=["en"], granularity="word")
     assert [w.text for w in words] == ["hello", "world"]
@@ -810,30 +811,33 @@ def test_the_rapidocr_adapter_uses_pp_ocrv5_and_the_cache(monkeypatch, tmp_path)
 def test_the_tesseract_adapter_groups_words_lines_and_blocks(tmp_path):
     from visiofirm.inference.ocr import TesseractEngine, tesseract_language
 
-    script = tmp_path / "fake-tesseract"
-    script.write_text(
-        "#!/bin/sh\n"
-        "cat <<'TSV'\n"
+    (tmp_path / "page.tsv").write_text(
         "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
-        "5\t1\t1\t1\t1\t1\t10\t20\t40\t16\t90\tHello\n"
+        "5\t1\t1\t1\t1\t1\t10\t20\t40\t16\t90\tHéllo\n"
         "5\t1\t1\t1\t1\t2\t55\t20\t30\t16\t80\tWorld\n"
-        "5\t1\t1\t1\t2\t1\t10\t50\t20\t16\t40\t###\n"
-        "TSV\n"
+        "5\t1\t1\t1\t2\t1\t10\t50\t20\t16\t40\t###\n",
+        encoding="utf-8",
     )
-    script.chmod(0o755)
+    if os.name == "nt":
+        script = tmp_path / "fake-tesseract.cmd"
+        script.write_text('@type "%~dp0page.tsv"\n')
+    else:
+        script = tmp_path / "fake-tesseract"
+        script.write_text('#!/bin/sh\ncat "$(dirname "$0")/page.tsv"\n')
+        script.chmod(0o755)
     engine = TesseractEngine(binary=str(script))
     image = Image.new("RGB", (120, 90))
 
     lines = engine.read(image, languages=["en"], granularity="line")
     assert [(box.text, round(box.confidence, 2)) for box in lines] == [
-        ("Hello World", 0.85),
+        ("Héllo World", 0.85),
         ("###", 0.4),
     ]
     assert lines[0].box == (10.0, 20.0, 75.0, 16.0)
     words = engine.read(image, languages=["en"], granularity="word")
-    assert [box.text for box in words] == ["Hello", "World", "###"]
+    assert [box.text for box in words] == ["Héllo", "World", "###"]
     blocks = engine.read(image, languages=["en"], granularity="block")
-    assert len(blocks) == 1 and blocks[0].text == "Hello World\n###"
+    assert len(blocks) == 1 and blocks[0].text == "Héllo World\n###"
     assert tesseract_language(["fr-FR", "zh", "en"]) == "fra+chi_sim+eng"
     assert tesseract_language([]) == "eng"
 

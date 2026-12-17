@@ -39,6 +39,7 @@ import numpy as np
 import pytest
 from conftest import ensure_organisation
 from PIL import Image
+from v161.observe import pixels
 
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import (
@@ -296,13 +297,15 @@ def export_digest(
                 members[name] = f"copy of {inputs[digest]}"
             elif name.endswith(_ENCODED):
                 members[name] = "encoded video"
+            elif name.endswith(".png"):
+                members[name] = hashlib.sha256(pixels(data)).hexdigest()
             else:
                 members[name] = hashlib.sha256(_renumbered(name, data, places)).hexdigest()
     return {"members": members}
 
 
 def _load() -> dict[str, dict]:
-    return json.loads(GOLDEN.read_text()) if GOLDEN.is_file() else {}
+    return json.loads(GOLDEN.read_text(encoding="utf-8")) if GOLDEN.is_file() else {}
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.key)

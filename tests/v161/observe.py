@@ -16,6 +16,8 @@ import zipfile
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from PIL import Image
+
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
@@ -117,10 +119,18 @@ def _export(client: TestClient, at: str, fmt: str, ref: str) -> dict[str, str]:
         return {name: _digest(name, archive.read(name)) for name in sorted(archive.namelist())}
 
 
+def pixels(png: bytes) -> bytes:
+    """What an image shows, without its encoding: the same pixels compress differently on each system."""
+    with Image.open(io.BytesIO(png)) as image:
+        return repr((image.mode, image.size, image.getpalette())).encode() + image.tobytes()
+
+
 def _digest(name: str, data: bytes) -> str:
     suffix = PurePosixPath(name).suffix
     if suffix in (".mp4", ".avi"):
         return "video"
+    if suffix == ".png":
+        data = pixels(data)
     if suffix == ".json":
         data = json.dumps(json.loads(_STAMP.sub('"stamp": 0', data.decode())), sort_keys=True).encode()
     return hashlib.sha256(data).hexdigest()[:16]

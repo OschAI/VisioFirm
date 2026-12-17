@@ -423,7 +423,8 @@ class TesseractEngine(OcrEngine):
             completed = subprocess.run(
                 [self.binary, str(path), "stdout", "-l", tesseract_language(languages), "--psm", "3", "tsv"],
                 capture_output=True,
-                text=True,
+                encoding="utf-8",  # what Tesseract writes on every system
+                errors="replace",
                 timeout=120,
                 check=False,
             )

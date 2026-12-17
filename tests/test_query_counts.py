@@ -79,7 +79,8 @@ def sizes(client: TestClient) -> tuple[Size, Size]:
 def _build(client: TestClient, count: int) -> Size:
     images = _project(client, "Bounding Box")
     images.images_dir.mkdir(parents=True, exist_ok=True)
-    paths = [images.images_dir / f"i{index:03d}.png" for index in range(count)]
+    folder = images.images_dir.resolve()  # an import stores resolved paths
+    paths = [folder / f"i{index:03d}.png" for index in range(count)]
     for path in paths:
         Image.new("RGB", (16, 16)).save(path)
     images.add_images([(str(path), 16, 16) for path in paths])
@@ -88,7 +89,7 @@ def _build(client: TestClient, count: int) -> Size:
         images.set_reviewed(image_id, 1, True)
 
     clip = _project(client, "Video Detection")
-    path = clip.root / "videos" / "clip.mp4"
+    path = (clip.root / "videos" / "clip.mp4").resolve()
     record = VideoRecord(
         video_id=0, path=str(path), name=path.name, duration=count / 10, fps=10.0, frame_count=count,
         width=16, height=16,

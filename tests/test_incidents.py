@@ -121,6 +121,42 @@ def test_redact_takes_out_secrets_and_e_mails():
     assert redact_public('File "/home/alice/vf/x.py" or C:\\Users\\bob\\vf') == 'File "~/vf/x.py" or ~\\vf'
 
 
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        (r"C:\Users\Ada Lovelace\AppData\Local\vf\x.py", r"~\AppData\Local\vf\x.py"),
+        (r"c:\users\ada\vf", r"~\vf"),
+        ("C:/Users/Ada Lovelace/vf", "~/vf"),
+        (r'{"path": "C:\\Users\\Ada Lovelace\\vf"}', r'{"path": "~\\vf"}'),
+        (r"\\server\Users\ada\vf", r"\\server~\vf"),
+        (r"C:\Users\ada", "~"),
+        ("GET /api/v1/admin/users/12", "GET /api/v1/admin/users/12"),
+    ],
+)
+def test_a_windows_user_name_does_not_leave_the_install(text: str, shown: str) -> None:
+    from visiofirm.observability.redact import redact_public
+
+    assert redact_public(text) == shown
+
+
+def test_the_cache_folder_is_hidden_however_it_is_written(tmp_path) -> None:
+    from pathlib import PureWindowsPath
+
+    from visiofirm.observability.redact import _written, redact_public
+
+    cache = _written(PureWindowsPath(r"D:\data\VisioFirm"))
+    for text in (r"D:\data\VisioFirm\logs", "d:/data/visiofirm/logs", r"D:\\data\\VisioFirm\\logs"):
+        assert cache.sub("<cache>", text).startswith("<cache>") and "data" not in cache.sub("<cache>", text)
+    # Media are stored under the resolved folder, which a link or a short Windows name does not show.
+    real, link = tmp_path / "real", tmp_path / "link"
+    real.mkdir()
+    link.symlink_to(real, target_is_directory=True)
+    assert (
+        redact_public(f"{real.resolve()}/projects and {link}/logs", link)
+        == "<cache>/projects and <cache>/logs"
+    )
+
+
 def test_fingerprints_group_by_place_not_by_message():
     from visiofirm.observability.incidents import _browser_frames, fingerprint
 
@@ -155,7 +191,7 @@ def test_every_response_carries_a_request_id_and_errors_quote_it(install):
 
 def test_logs_are_json_lines_with_the_request_id(install, cache_dir):
     _api(install).get("/projects/nowhere-to-be-found", headers={"X-Request-ID": "log-line-0042"})
-    lines = (cache_dir / "logs" / "visiofirm.jsonl").read_text().splitlines()
+    lines = (cache_dir / "logs" / "visiofirm.jsonl").read_text(encoding="utf-8").splitlines()
     found = [json.loads(line) for line in lines if "log-line-0042" in line]
     assert found and found[0]["request_id"] == "log-line-0042" and found[0]["level"] == "WARNING"
     assert {"ts", "logger", "message"} <= set(found[0])
@@ -179,7 +215,9 @@ def test_an_unexpected_error_becomes_one_redacted_incident(install, crash):
     latest = incident["latest"]
     assert latest["route"] == "/api/v1/admin/storage" and latest["status"] == 500
     assert latest["username"] == "triager" and latest["context"]["channel"] == "api"
-    assert latest["duration_ms"] is not None and "visiofirm/api/v1/admin.py" in latest["traceback"]
+    assert latest["duration_ms"] is not None and "visiofirm/api/v1/admin.py" in latest["traceback"].replace(
+        "\\", "/"
+    )
     for leaked in ("bob@example.com", SECRET_TOKEN):
         assert leaked not in json.dumps(incident)
 

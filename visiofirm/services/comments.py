@@ -13,6 +13,7 @@ reviewer's rejection opens one, and the image browser counts the open ones.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from sqlalchemy import RowMapping, Select, delete, insert, literal, select, update
 
@@ -61,7 +62,7 @@ def _out(row: RowMapping, mentions: list[str], initials: str | None, user_id: in
         id=row["id"],
         kind=row["kind"],
         category=row["category"],
-        image=row["path"].rsplit("/", 1)[-1],
+        image=Path(row["path"]).name,
         parent_id=row["parent_id"],
         author_id=row["author_id"],
         author=row["author"],

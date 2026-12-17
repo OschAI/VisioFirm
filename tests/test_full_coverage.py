@@ -453,7 +453,7 @@ def test_video_tools(vf, tmp_path, monkeypatch):
 
 def test_every_new_tool_is_exercised():
     """Keep COVERAGE_TOOLS honest: each is called in this file."""
-    source = Path(__file__).read_text()
+    source = Path(__file__).read_text(encoding="utf-8")
     for name in COVERAGE_TOOLS:
         assert f'"{name}"' in source.split("COVERAGE_TOOLS = {")[1].split("}")[0]
         assert source.count(f'"{name}"') >= 2, name
