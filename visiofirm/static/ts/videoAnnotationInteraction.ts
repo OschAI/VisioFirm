@@ -1,6 +1,8 @@
-import { globals } from './video_globals.js';
+import { globals, selectAnnotation } from './video_globals.js';
 import { blockContextMenu } from './dom.js';
 import { enableShiftPan } from './panning.js';
+import { updateKeypointsBox } from './annotypes/keypoints.js';
+import { keypointHandleAt, videoKeypointsClick } from './videoKeypoints.js';
 import {
     toImageCoords,
     clampToImageBounds,
@@ -22,6 +24,8 @@ export interface InteractionHooks {
     clampView(): void;
     /** The frame's annotations changed: store them and refresh the timeline. */
     edited(): void;
+    /** The outline being drawn is finished. */
+    commitPolygon(): void;
 }
 
 export function setupAnnotationInteractions(hooks: InteractionHooks): void {
@@ -30,7 +34,7 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
 
     /** Start moving or resizing a shape; the undo snapshot waits for the first real change. */
     function grab(ann: Annotation, canvasX: number, canvasY: number): void {
-        globals.selectedAnnotation = ann;
+        selectAnnotation(ann);
         globals.moved = false;
         globals.lastX = canvasX;
         globals.lastY = canvasY;
@@ -42,18 +46,6 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
         hooks.snapshot();
         claim(globals.selectedAnnotation);
         globals.moved = true;
-    }
-
-    function closeCurrentPolygon() {
-        if (!globals.currentAnnotation || globals.currentAnnotation.type !== 'polygon') return false;
-        if (globals.currentAnnotation.points.length < 3) return false;
-
-        globals.currentAnnotation.closed = true;
-        globals.annotations.push(globals.currentAnnotation);
-        globals.currentAnnotation = null;
-        globals.previewPoint = null;
-        hooks.edited();
-        return true;
     }
 
     function isClickNearPolygonStart(canvasX: number, canvasY: number): boolean {
@@ -75,6 +67,20 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
 
         // Check finished annotations
         annotations.forEach(ann => {
+            if (ann.type === 'keypoints') {
+                const joint = keypointHandleAt(ann, canvasX, canvasY);
+                if (joint !== null) {
+                    const [x, y] = ann.keypoints?.[joint] ?? [0, 0];
+                    const canvasPoint = toCanvasCoords(x, y, viewport);
+                    const dist = Math.hypot(canvasPoint.x - canvasX, canvasPoint.y - canvasY);
+                    if (dist < closestDist) {
+                        closestDist = dist;
+                        closestAnn = ann;
+                        closestIndex = joint;
+                    }
+                }
+                return;
+            }
             let handles: Point[] = [];
             if (ann.type === 'rect') {
                 handles = [
@@ -129,7 +135,11 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
         // Prioritize modifying an existing annotation, in any mode
         if (e.button === 0) {
             if (globals.mode === 'polygon' && isClickNearPolygonStart(canvasX, canvasY)) {
-                closeCurrentPolygon();
+                hooks.commitPolygon();
+                return;
+            }
+            if (globals.mode === 'keypoints') {
+                videoKeypointsClick(imgPoint);
                 hooks.draw();
                 return;
             }
@@ -154,11 +164,11 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
 
             // No hit: handle mode-specific actions or deselection
             if (globals.mode === 'select') {
-                globals.selectedAnnotation = null;
+                selectAnnotation(null);
             } else if (globals.mode === 'rect') {
                 if (!globals.selectedClass) return;
                 hooks.snapshot();
-                globals.selectedAnnotation = null;  // Deselect any previous
+                selectAnnotation(null);  // Deselect any previous
                 globals.currentAnnotation = {
                     type: 'rect', x: imgPoint.x, y: imgPoint.y, width: 0, height: 0,
                     label: globals.selectedClass, rotation: 0, isPreannotation: false,
@@ -174,8 +184,7 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
                 if (!globals.selectedClass) return;
                 const isNewAnnotation = !globals.currentAnnotation;
                 if (isNewAnnotation) {
-                    hooks.snapshot();  // Only on first point
-                    globals.selectedAnnotation = null;  // Deselect any previous
+                    selectAnnotation(null);  // Deselect any previous
                     globals.currentAnnotation = {
                         type: 'polygon', points: [], closed: false,
                         label: globals.selectedClass, rotation: 0, isPreannotation: false,
@@ -217,11 +226,24 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
             const dx = (canvasX - globals.lastX) / globals.viewport.zoom;
             const dy = (canvasY - globals.lastY) / globals.viewport.zoom;
             const handleIndex = globals.selectedPointIndex;
-            resizeAnnotation(globals.selectedAnnotation, handleIndex, dx, dy);
-            if (globals.selectedAnnotation.type === 'polygon' && handleIndex >= 0) {
-                globals.selectedAnnotation.points[handleIndex] = clampToImageBounds(globals.selectedAnnotation.points[handleIndex], globals.currentVideo);
+            if (globals.selectedAnnotation.type === 'keypoints' && handleIndex >= 0 && globals.selectedAnnotation.keypoints?.[handleIndex]) {
+                const [, , v] = globals.selectedAnnotation.keypoints[handleIndex];
+                if (v > 0) {
+                    globals.selectedAnnotation.keypoints[handleIndex] = [imgPoint.x, imgPoint.y, v];
+                    globals.selectedAnnotation.keypoints = globals.selectedAnnotation.keypoints.map(([kx, ky, kv]) => {
+                        if (kv === 0) return [kx, ky, kv] as [number, number, 0 | 1 | 2];
+                        const clamped = clampToImageBounds({ x: kx, y: ky }, globals.currentVideo);
+                        return [clamped.x, clamped.y, kv] as [number, number, 0 | 1 | 2];
+                    });
+                    updateKeypointsBox(globals.selectedAnnotation);
+                }
             } else {
-                clampPosition(globals.selectedAnnotation, globals.currentVideo);
+                resizeAnnotation(globals.selectedAnnotation, handleIndex, dx, dy);
+                if (globals.selectedAnnotation.type === 'polygon' && handleIndex >= 0) {
+                    globals.selectedAnnotation.points[handleIndex] = clampToImageBounds(globals.selectedAnnotation.points[handleIndex], globals.currentVideo);
+                } else {
+                    clampPosition(globals.selectedAnnotation, globals.currentVideo);
+                }
             }
             globals.lastX = canvasX;
             globals.lastY = canvasY;
@@ -230,7 +252,14 @@ export function setupAnnotationInteractions(hooks: InteractionHooks): void {
             firstChange();
             const dx = (canvasX - globals.lastX) / globals.viewport.zoom;
             const dy = (canvasY - globals.lastY) / globals.viewport.zoom;
-            if (globals.selectedAnnotation.type === 'rect') {
+            if (globals.selectedAnnotation.type === 'keypoints' && globals.selectedAnnotation.keypoints) {
+                globals.selectedAnnotation.keypoints = globals.selectedAnnotation.keypoints.map(([x, y, v]) => {
+                    if (v === 0) return [x, y, v] as [number, number, 0 | 1 | 2];
+                    const point = clampToImageBounds({ x: x + dx, y: y + dy }, globals.currentVideo);
+                    return [point.x, point.y, v] as [number, number, 0 | 1 | 2];
+                });
+                updateKeypointsBox(globals.selectedAnnotation);
+            } else if (globals.selectedAnnotation.type === 'rect') {
                 globals.selectedAnnotation.x += dx;
                 globals.selectedAnnotation.y += dy;
                 // Inline clamping to prevent shrinking: adjust position only, keep size

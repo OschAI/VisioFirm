@@ -12,7 +12,9 @@ import {
     startY,
     selectedAnnotation,
     selectedPointIndex,
-    setupType,
+    activeType,
+    claim,
+    typeOf,
     setIsDrawing,
     setCurrentAnnotation,
     setIsDragging,
@@ -23,9 +25,12 @@ import {
     isRotating,
     setIsRotating,
     selectedClass,
-    updateTagHighlights,
-    isAnnotationVisible
+    isAnnotationPickable,
+    readOnly,
+    currentEditKey,
 } from './globals.js';
+import { followSelection } from './editorTasks.js';
+import { orderAnnotation, readRegionFor } from './ocrPanel.js';
 import { drawImage } from './annotationDrawing.js';
 import { setHoveredAnnotation, setPointer } from './annotationDrawing.js';
 import { preferences } from './preferences.js';
@@ -33,10 +38,14 @@ import { toImageCoords, toCanvasCoords, clampToImageBounds, pushToUndoStack, cla
 import { enableShiftPan } from './panning.js';
 import { ROTATION_HANDLE, ROTATION_LIFT, obbCursor, obbHandleAt, obbRotationTowards, resizeObb } from './obbHandles.js';
 import { segmentArea } from './sam.js';
+import { revealPredictions } from './predictionFilter.js';
 import { axisDirection, handles, project, silhouetteContains, withField, type Handle } from './camera3d.js';
 import { adopt, markBox3DEdited } from './viewModes.js';
 import { liftToBox3D, type LiftRegion } from './box3dLift.js';
 import { blockContextMenu } from './dom.js';
+import { keypointsClick } from './keypointsTool.js';
+import { keypointsBounds, updateKeypointsBox } from './annotypes/keypoints.js';
+import { updatePolylineBox } from './annotypes/polyline.js';
 import {
     continueStroke, endStroke, isPaintTool, isStroking, paintPolygon, resizeBrush, setMaskPointer, startStroke,
 } from './maskEditor.js';
@@ -148,44 +157,98 @@ function isPointInAnnotation(point: Point, annotation: Annotation): boolean {
             if (intersect) inside = !inside;
         }
         return inside;
+    } else if (annotation.type === 'polyline' && annotation.points?.length) {
+        const tolerance = Math.max(5, grabReach() / Math.max(viewport.zoom, 0.01));
+        for (let i = 0; i < annotation.points.length - 1; i++) {
+            if (pointLineDistance(imgPoint, annotation.points[i], annotation.points[i + 1]) <= tolerance) return true;
+        }
+        return annotation.points.some((p) => Math.hypot(p.x - imgPoint.x, p.y - imgPoint.y) <= tolerance);
+    } else if (annotation.type === 'point' && annotation.points?.[0]) {
+        const p = annotation.points[0];
+        const tolerance = Math.max(6, grabReach() / Math.max(viewport.zoom, 0.01));
+        return Math.hypot(p.x - imgPoint.x, p.y - imgPoint.y) <= tolerance;
+    } else if (annotation.type === 'keypoints' && annotation.keypoints?.length) {
+        const tolerance = Math.max(5, grabReach() / Math.max(viewport.zoom, 0.01));
+        if (annotation.keypoints.some(([x, y, v]) => v > 0 && Math.hypot(x - imgPoint.x, y - imgPoint.y) <= tolerance)) {
+            return true;
+        }
+        return Number.isFinite(annotation.x) && annotation.width > 0
+            && annotation.x <= imgPoint.x && imgPoint.x <= annotation.x + annotation.width
+            && annotation.y <= imgPoint.y && imgPoint.y <= annotation.y + annotation.height;
     }
     return false;
+}
+
+/** What the drag in hand moves, and whether the state before it is on the undo stack: it goes there with the first move, as a click changes nothing. */
+let dragged = { item: '', kept: false };
+
+function beginDrag(): void {
+    dragged = { item: currentEditKey, kept: false };
+}
+
+/** Keep the state before the drag; false when it may not change what is in view, or that is another image by now. */
+function keepForUndo(): boolean {
+    if (dragged.item !== currentEditKey) return false;
+    dragged.kept ||= pushToUndoStack();
+    return dragged.kept;
+}
+
+/** Turn the selected box with the pointer until `stopRotating`. */
+export function startRotating(): void {
+    beginDrag();
+    setIsRotating(true);
 }
 
 function findSelectedAnnotation(point: Point): Annotation | null {
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
-        if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
+        if (!isAnnotationPickable(annotation)) continue; // Hidden, or another task's
         if (annotation.type === 'rect' || annotation.type === 'obbox') {
             const handle = obbHandleAt(onCanvas(annotation), point, grabReach(), ROTATION_LIFT / viewport.zoom,
-                                       setupType === 'Oriented Bounding Box');
+                                       typeOf(annotation).rotates);
             if (handle !== null) {
                 setSelectedAnnotation(annotation);
-                updateTagHighlights();
                 setSelectedPointIndex(handle);
                 if (handle === ROTATION_HANDLE) setIsRotating(true);
                 return annotation;
             }
-        } else if (annotation.type === 'polygon') {
+        } else if ((annotation.type === 'polygon' || annotation.type === 'polyline') && annotation.points) {
             for (let j = 0; j < annotation.points.length; j++) {
                 const p = toCanvasCoords(annotation.points[j].x, annotation.points[j].y);
                 const distance = Math.sqrt(Math.pow(point.x - p.x, 2) + Math.pow(point.y - p.y, 2));
                 if (distance < grabReach()) {
                     setSelectedAnnotation(annotation);
-                    updateTagHighlights();
                     setSelectedPointIndex(j);
                     return annotation;
                 }
+            }
+        } else if (annotation.type === 'keypoints' && annotation.keypoints) {
+            for (let j = 0; j < annotation.keypoints.length; j++) {
+                const [x, y, v] = annotation.keypoints[j];
+                if (v === 0) continue;
+                const p = toCanvasCoords(x, y);
+                if (Math.hypot(point.x - p.x, point.y - p.y) < grabReach()) {
+                    setSelectedAnnotation(annotation);
+                    setSelectedPointIndex(j);
+                    return annotation;
+                }
+            }
+        } else if (annotation.type === 'point' && annotation.points?.[0]) {
+            const p = toCanvasCoords(annotation.points[0].x, annotation.points[0].y);
+            if (Math.hypot(point.x - p.x, point.y - p.y) < grabReach()) {
+                setSelectedAnnotation(annotation);
+                setSelectedPointIndex(0);
+                return annotation;
             }
         }
     }
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
-        if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
+        if (!isAnnotationPickable(annotation)) continue; // Hidden, or another task's
         if (isPointInAnnotation(point, annotation)) {
+            followSelection(annotation);
             setSelectedAnnotation(annotation);
-            updateTagHighlights();
-            setSelectedPointIndex(-1);
+            setSelectedPointIndex(annotation.type === 'point' ? 0 : -1);
             return annotation;
         }
     }
@@ -195,7 +258,7 @@ function findSelectedAnnotation(point: Point): Annotation | null {
 function findHoveredAnnotation(point: Point): Annotation | null {
     for (let i = annotations.length - 1; i >= 0; i--) {
         const annotation = annotations[i];
-        if (!isAnnotationVisible(annotation)) continue; // Skip invisible annotations
+        if (!isAnnotationPickable(annotation)) continue; // Hidden, or another task's
         if (isPointInAnnotation(point, annotation)) {
             return annotation;
         }
@@ -238,6 +301,10 @@ function pointLineDistance(point: Point, lineStart: Point, lineEnd: Point): numb
 }
 
 function handleMouseDown(e: MouseEvent): void {
+    // Someone else's annotation: it pans and zooms, nothing more.
+    if (readOnly) return;
+    // Drawing a first region reveals this image's predictions under reveal-on-demand.
+    if (e.button === 0 && mode !== 'select' && mode !== 'order') revealPredictions();
     const pos = getMousePos(canvas, e);
     const imgPos = toImageCoords(pos.x, pos.y);
 
@@ -247,7 +314,7 @@ function handleMouseDown(e: MouseEvent): void {
     if (e.button === 0) {
         const grabbed = handleAt(selectedAnnotation, imgPos);
         if (grabbed) {
-            pushToUndoStack();
+            if (!pushToUndoStack()) return;
             box3dDrag = {
                 annotation: selectedAnnotation,
                 handle: grabbed,
@@ -259,19 +326,37 @@ function handleMouseDown(e: MouseEvent): void {
         }
     }
 
+    if (mode === 'keypoints' && e.button === 0) {
+        keypointsClick(imgPos);
+        return;
+    }
+
+    if (mode === 'order' && e.button === 0) {
+        const clicked = findSelectedAnnotation(pos);
+        if (clicked) {
+            followSelection(clicked);
+            orderAnnotation(clicked);
+        }
+        drawImage();
+        return;
+    }
+
     if (mode === 'magic' && e.button === 0) {
         const clampedPos = clampToImageBounds(imgPos);
         segmentArea(clampedPos);
         return;
     }
 
-    // Ctrl+click with a polygon selected inserts a point into its nearest edge.
-    if (e.button === 0 && e.ctrlKey && selectedAnnotation && selectedAnnotation.type === 'polygon') {
-        pushToUndoStack();
+    // Ctrl+click with a polygon or polyline selected inserts a point into its nearest edge.
+    if (e.button === 0 && e.ctrlKey && selectedAnnotation
+        && (selectedAnnotation.type === 'polygon' || selectedAnnotation.type === 'polyline')
+        && selectedAnnotation.points) {
+        if (!pushToUndoStack()) return;
         const segmentIndex = findClosestPolygonSegment(selectedAnnotation, imgPos);
         const point = clampToImageBounds(imgPos);
         if (segmentIndex >= 0) selectedAnnotation.points.splice(segmentIndex + 1, 0, point);
         else selectedAnnotation.points.push(point);
+        if (selectedAnnotation.type === 'polyline') updatePolylineBox(selectedAnnotation);
         drawImage();
         return;
     }
@@ -285,7 +370,7 @@ function handleMouseDown(e: MouseEvent): void {
     if ((mode === 'rect' || mode === 'box3d') && e.button === 0) {
         setIsDrawing(true);
         const clampedPos = clampToImageBounds(imgPos);
-        if (e.altKey && setupType === "Oriented Bounding Box") {
+        if (e.altKey && activeType.rotates) {
             if (selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
                 setIsDragging(true);
                 setStartX(pos.x);
@@ -294,7 +379,7 @@ function handleMouseDown(e: MouseEvent): void {
             }
         } else {
             setCurrentAnnotation({
-                type: setupType === "Oriented Bounding Box" ? 'obbox' : 'rect',
+                type: activeType.rotates ? 'obbox' : 'rect',
                 origX: clampedPos.x,
                 origY: clampedPos.y,
                 x: clampedPos.x,
@@ -302,7 +387,7 @@ function handleMouseDown(e: MouseEvent): void {
                 width: 0,
                 height: 0,
                 rotation: 0,
-                label: selectedClass,
+                label: selectedClass ?? (activeType.key === 'text_region' ? 'text' : selectedClass),
                 isPreannotation: false,
             });
         }
@@ -314,7 +399,7 @@ function handleMouseDown(e: MouseEvent): void {
                 type: 'polygon',
                 points: [clampToImageBounds(imgPos)],
                 closed: false,
-                label: selectedClass,
+                label: selectedClass ?? (activeType.key === 'text_region' ? 'text' : selectedClass),
                 rotation: 0,
                 isPreannotation: false,
             });
@@ -330,18 +415,50 @@ function handleMouseDown(e: MouseEvent): void {
         drawImage();
     }
 
+    else if (mode === 'polyline' && e.button === 0) {
+        if (!currentAnnotation) {
+            setCurrentAnnotation({
+                type: 'polyline',
+                points: [clampToImageBounds(imgPos)],
+                closed: false,
+                label: selectedClass,
+                rotation: 0,
+                isPreannotation: false,
+            });
+        } else if (currentAnnotation.points.length >= 2) {
+            const first = toCanvasCoords(currentAnnotation.points[0].x, currentAnnotation.points[0].y);
+            if (Math.hypot(pos.x - first.x, pos.y - first.y) < 10) commitPolyline();
+            else currentAnnotation.points.push(clampToImageBounds(imgPos));
+        } else {
+            currentAnnotation.points.push(clampToImageBounds(imgPos));
+        }
+        drawImage();
+    }
+
+    else if (mode === 'point' && e.button === 0) {
+        const clampedPos = clampToImageBounds(imgPos);
+        const point: Annotation = {
+            type: 'point', label: selectedClass ?? '', rotation: 0, isPreannotation: false,
+            x: clampedPos.x, y: clampedPos.y,
+            points: [{ x: clampedPos.x, y: clampedPos.y }],
+        };
+        if (!pushToUndoStack()) return;
+        annotations.push(claim(point));
+        setSelectedAnnotation(point);
+        drawImage();
+    }
+
     else if (mode === 'select' && e.button === 0) {
         const clickedAnnotation = findSelectedAnnotation(pos);
         if (clickedAnnotation) {
+            followSelection(clickedAnnotation);
             setSelectedAnnotation(clickedAnnotation);
-            updateTagHighlights();
             setIsDragging(true);
             setStartX(pos.x);
             setStartY(pos.y);
-            pushToUndoStack();
+            beginDrag();
         } else {
             setSelectedAnnotation(null);
-            updateTagHighlights();
             setSelectedPointIndex(-1);
         }
         drawImage();
@@ -360,6 +477,8 @@ function handleMouseMove(e: MouseEvent): void {
         return;
     }
 
+    // The next image came in while the handle was held: the drag ended with the one before.
+    if (box3dDrag && !annotations.includes(box3dDrag.annotation)) box3dDrag = null;
     if (box3dDrag) {
         if (!box3dDrag.moved) {
             // The first move is when a press on a handle becomes an edit.
@@ -379,6 +498,7 @@ function handleMouseMove(e: MouseEvent): void {
     drawImage();
 
     if (isRotating && selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
+        if (!keepForUndo()) return;
         selectedAnnotation.rotation = obbRotationTowards(obbOf(selectedAnnotation), imgPos);
         drawImage();
         return;
@@ -400,11 +520,13 @@ function handleMouseMove(e: MouseEvent): void {
         const dy = (pos.y - startY) / viewport.zoom;
 
         if (mode === 'select') {
+            if (!dx && !dy) return;
+            if (!keepForUndo()) return;
             if (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox') {
                 if (selectedPointIndex >= 0) {
                     const clampedPos = clampToImageBounds(imgPos);
 
-                    if (setupType === "Oriented Bounding Box") {
+                    if (activeType.rotates) {
                         Object.assign(selectedAnnotation, resizeObb(obbOf(selectedAnnotation), selectedPointIndex, clampedPos, 1));
                         clampAnnotationToBounds(selectedAnnotation);
                     } else {
@@ -489,11 +611,47 @@ function handleMouseMove(e: MouseEvent): void {
                         y: p.y + adjustedDy
                     }));
                 }
+            } else if (selectedAnnotation.type === 'polyline' && selectedAnnotation.points) {
+                if (selectedPointIndex >= 0 && selectedAnnotation.points[selectedPointIndex]) {
+                    selectedAnnotation.points[selectedPointIndex] = clampToImageBounds(imgPos);
+                } else if (selectedAnnotation.points.length) {
+                    const xs = selectedAnnotation.points.map(p => p.x);
+                    const ys = selectedAnnotation.points.map(p => p.y);
+                    const minX = Math.min(...xs), maxX = Math.max(...xs);
+                    const minY = Math.min(...ys), maxY = Math.max(...ys);
+                    const moveX = Math.max(-minX, Math.min(dx, currentImage.width - maxX));
+                    const moveY = Math.max(-minY, Math.min(dy, currentImage.height - maxY));
+                    selectedAnnotation.points = selectedAnnotation.points.map(p => ({
+                        x: p.x + moveX, y: p.y + moveY,
+                    }));
+                }
+                updatePolylineBox(selectedAnnotation);
+            } else if (selectedAnnotation.type === 'point' && selectedAnnotation.points?.[0]) {
+                const p = clampToImageBounds(imgPos);
+                selectedAnnotation.points[0] = p;
+                selectedAnnotation.x = p.x;
+                selectedAnnotation.y = p.y;
+            } else if (selectedAnnotation.type === 'keypoints' && selectedAnnotation.keypoints) {
+                const kps = selectedAnnotation.keypoints;
+                if (selectedPointIndex >= 0 && kps[selectedPointIndex]) {
+                    const p = clampToImageBounds(imgPos);
+                    kps[selectedPointIndex] = [p.x, p.y, kps[selectedPointIndex][2]] as [number, number, 0 | 1 | 2];
+                } else {
+                    const box = keypointsBounds(kps);
+                    if (box) {
+                        const moveX = Math.max(-box.x, Math.min(dx, currentImage.width - (box.x + box.width)));
+                        const moveY = Math.max(-box.y, Math.min(dy, currentImage.height - (box.y + box.height)));
+                        kps.forEach(([x, y, v], index) => {
+                            if (v > 0) kps[index] = [x + moveX, y + moveY, v] as [number, number, 0 | 1 | 2];
+                        });
+                    }
+                }
+                updateKeypointsBox(selectedAnnotation);
             }
             setStartX(pos.x);
             setStartY(pos.y);
             drawImage();
-        } else if (mode === 'rect' && setupType === "Oriented Bounding Box") {
+        } else if (mode === 'rect' && activeType.rotates) {
             const centerX = toCanvasCoords(selectedAnnotation.x + selectedAnnotation.width / 2, selectedAnnotation.y + selectedAnnotation.height / 2).x;
             const centerY = toCanvasCoords(selectedAnnotation.x + selectedAnnotation.width / 2, selectedAnnotation.y + selectedAnnotation.height / 2).y;
             const dx = pos.x - centerX;
@@ -502,10 +660,10 @@ function handleMouseMove(e: MouseEvent): void {
             drawImage();
         }
     } else {
-        canvas.style.cursor = 'default';
+        canvas.style.cursor = mode === 'order' ? 'crosshair' : 'default';
         if (selectedAnnotation && (selectedAnnotation.type === 'rect' || selectedAnnotation.type === 'obbox')) {
             canvas.style.cursor = obbCursor(obbHandleAt(onCanvas(selectedAnnotation), pos, grabReach(),
-                                                        ROTATION_LIFT / viewport.zoom, setupType === 'Oriented Bounding Box'));
+                                                        ROTATION_LIFT / viewport.zoom, activeType.rotates));
         }
     }
 }
@@ -523,10 +681,13 @@ function handleMouseUp(e: MouseEvent): void {
         const big = Math.abs(currentAnnotation.width) > 5 && Math.abs(currentAnnotation.height) > 5;
         if (big && mode === 'box3d') {
             void liftToBox3D(currentAnnotation as LiftRegion, currentAnnotation.label);
-        } else if (big) {
-            pushToUndoStack();
-            annotations.push(currentAnnotation);
-            updateTagHighlights();
+        } else if (big && pushToUndoStack()) {
+            const made = claim(currentAnnotation);
+            annotations.push(made);
+            if (activeType.key === 'text_region') {
+                setSelectedAnnotation(made);
+                void readRegionFor(made);
+            }
         }
         setCurrentAnnotation(null);
         setIsDrawing(false);
@@ -563,15 +724,28 @@ export function commitPolygon(): void {
     const points = drawn?.points ?? [];
     setCurrentAnnotation(null);
     if (drawn && points.length > 2) {
-        if (setupType === 'Semantic Segmentation') {
+        if (activeType.paints) {
             paintPolygon(points);
-        } else {
+        } else if (pushToUndoStack()) {
             drawn.closed = true;
-            pushToUndoStack();
-            annotations.push(drawn);
+            annotations.push(claim(drawn));
             setSelectedAnnotation(drawn);
-            updateTagHighlights();
+            if (activeType.key === 'text_region') void readRegionFor(drawn);
         }
+    }
+    drawImage();
+}
+
+/** Finish the polyline being drawn: two or more points become an annotation, selected. */
+export function commitPolyline(): void {
+    const drawn = currentAnnotation;
+    const points = drawn?.points ?? [];
+    setCurrentAnnotation(null);
+    if (drawn && points.length >= 2 && pushToUndoStack()) {
+        drawn.closed = false;
+        updatePolylineBox(drawn);
+        annotations.push(claim(drawn));
+        setSelectedAnnotation(drawn);
     }
     drawImage();
 }

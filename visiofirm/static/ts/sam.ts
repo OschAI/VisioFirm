@@ -11,9 +11,10 @@
  * sends a heartbeat while it lives and a release as it closes, and the
  * server drops the model when the last editor has gone.
  */
+import { notifyError } from './ui/tray.js';
 import type { Annotation } from './types.js';
-import { annotations, currentImageKey, selectedClass, setupType, updateTagHighlights,
-         setSelectedAnnotation, projectName } from './globals.js';
+import { activeType, annotations, claim, currentEditKey, currentImageKey, filenameOf, media, projectName,
+         selectedClass, setSelectedAnnotation } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { placeBox3D } from './box3dLift.js';
@@ -31,7 +32,7 @@ let heartbeat: number | null = null;
 let preparedFor: string | null = null;
 
 function currentFilename(): string {
-    return decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
+    return filenameOf(currentImageKey);
 }
 
 /** Keep the server's model while this tab uses it; let it go when the tab closes. */
@@ -61,27 +62,15 @@ export function prepareSegmentor(): void {
     });
 }
 
-function toAnnotation(result: { polygon: Array<[number, number]>; x: number; y: number;
-                                 width: number; height: number }): Annotation | null {
-    if (setupType === 'Segmentation') {
-        if (result.polygon.length < 3) return null;
-        return { type: 'polygon', points: result.polygon.map(([x, y]) => ({ x, y })), closed: true,
-                 label: selectedClass } as Annotation;
-    }
-    return {
-        type: setupType === 'Oriented Bounding Box' ? 'obbox' : 'rect',
-        x: result.x, y: result.y, width: result.width, height: result.height,
-        rotation: 0, label: selectedClass,
-    } as Annotation;
-}
-
 /** Segment the object under ``point`` (image pixels) and add it as an annotation. */
 export async function segmentArea(point: { x: number; y: number }): Promise<Annotation | null> {
     const filename = currentFilename();
     if (!filename) return null;
     startHeartbeat();
-    const threeD = setupType === '3D Bounding Box';
-    const semantic = setupType === 'Semantic Segmentation';
+    // A box lifted from the photograph; a 3D scene's one click is fitted to its points instead.
+    const threeD = activeType.shape === 'box3d' && media === 'image';
+    const semantic = activeType.paints;
+    const item = currentEditKey;
     const started = performance.now();
     try {
         const result = await api.segment.click(projectName, filename, {
@@ -96,22 +85,22 @@ export async function segmentArea(point: { x: number; y: number }): Promise<Anno
         });
         console.log(`One-click: ${result.backend} answered in ${Math.round(performance.now() - started)} ms,`
                     + ` score ${result.score.toFixed(2)}`);
-        if (threeD && result.box3d) return await placeBox3D(result.box3d, selectedClass);
+        // The answer is about the image clicked: another may be in view by now.
+        if (currentEditKey !== item) return null;
+        if (threeD && result.box3d) return await placeBox3D(result.box3d, selectedClass, item);
         if (semantic) {
             if (result.mask) paintSegment(result.mask);
             drawImage();
             return null;
         }
-        const annotation = toAnnotation(result);
-        if (!annotation) return null;
-        pushToUndoStack();
-        annotations.push(annotation);
+        const annotation = activeType.fromOutline(result, selectedClass ?? '');
+        if (!annotation || !pushToUndoStack()) return null;
+        annotations.push(claim(annotation));
         setSelectedAnnotation(null);
-        updateTagHighlights();
         drawImage();
         return annotation;
     } catch (error) {
-        alert(`One-click annotation failed: ${(error as Error).message}`);
+        notifyError('One-click annotation failed', error);
         return null;
     }
 }

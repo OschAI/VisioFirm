@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from visiofirm import admin, netguard
 from visiofirm.errors import InferenceFailed
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ class Provider:
     vision: bool = True
     id: int | None = None
     source: str = "user"  # user | org
+    user_id: int | None = None  # whose endpoint it is; None for an organisation's
     timeout: float = 180.0
 
     @property
@@ -82,6 +84,20 @@ def _headers(provider: Provider) -> dict[str, str]:
     return headers
 
 
+def may_be_local(user_id: int | None) -> bool:
+    """Whether the endpoints of this user (None: an organisation's) may be on this machine or a private network."""
+    return user_id is None or admin.is_admin(user_id)
+
+
+def _request(
+    provider: Provider, method: str, path: str, *, timeout: float, json: dict[str, Any] | None = None
+) -> httpx.Response:
+    url = provider.base_url.rstrip("/") + path
+    transport = netguard.CheckedTransport(url, local=may_be_local(provider.user_id))
+    with httpx.Client(transport=transport, timeout=timeout) as client:
+        return client.request(method, url, json=json, headers=_headers(provider))
+
+
 def _upstream_message(response: httpx.Response) -> str:
     """The endpoint's own error text, which says what to fix (key, model name, quota)."""
     try:
@@ -101,9 +117,8 @@ def complete(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
-    url = provider.base_url.rstrip("/") + "/chat/completions"
     try:
-        response = httpx.post(url, json=body, headers=_headers(provider), timeout=provider.timeout)
+        response = _request(provider, "POST", "/chat/completions", json=body, timeout=provider.timeout)
     except httpx.HTTPError as exc:
         raise InferenceFailed(
             "Could not reach the language model", provider=provider.name, cause=str(exc)
@@ -145,9 +160,8 @@ def complete(
 
 
 def list_models(provider: Provider) -> list[str]:
-    url = provider.base_url.rstrip("/") + "/models"
     try:
-        response = httpx.get(url, headers=_headers(provider), timeout=20)
+        response = _request(provider, "GET", "/models", timeout=20)
         response.raise_for_status()
     except httpx.HTTPError as exc:
         raise InferenceFailed("Could not list models", provider=provider.name, cause=str(exc)) from exc

@@ -11,16 +11,18 @@ from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal
 
-from sqlalchemy import delete, func, insert, or_, select, update
+from sqlalchemy import Connection, and_, delete, func, insert, or_, select, update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.sql import ColumnElement
 
-from visiofirm.db.engine import connection, transaction
+from visiofirm.actor import current
+from visiofirm.db.engine import among, atomic, connection, transaction
 from visiofirm.db.tables import _now, membership, organisation, project, users
 from visiofirm.errors import AuthorizationFailed, Conflict, NotFound, ValidationFailed
 from visiofirm.passwords import hash_password
@@ -141,12 +143,17 @@ _RECORD_COLUMNS = (
 
 
 def _visible_to(user_id: int) -> ColumnElement[bool]:
-    """A project row this member may see: any but another member's private project."""
-    return or_(
+    """A project row this member may see: any but another member's private project.
+
+    A token limited to some projects sees those alone.
+    """
+    shared = or_(
         project.c.visibility != "private",
         project.c.created_by == user_id,
         membership.c.role == str(Role.OWNER),
     )
+    reach = current().projects
+    return shared if reach is None else and_(shared, project.c.folder.in_(sorted(reach)))
 
 
 def _account(row: RowMapping) -> Account:
@@ -230,17 +237,20 @@ class AccountStore:
         return _organisation(row)
 
     def organisations_for(self, user_id: int) -> list[tuple[Organisation, Role]]:
-        with connection() as conn:
-            rows = (
-                conn.execute(
-                    select(organisation, membership.c.role)
-                    .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
-                    .where(membership.c.user_id == user_id)
-                    .order_by(organisation.c.id)
-                )
-                .mappings()
-                .all()
+        """The organisations someone belongs to; through a token limited to some projects, only theirs."""
+        mine = (
+            select(organisation, membership.c.role)
+            .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
+            .where(membership.c.user_id == user_id)
+            .order_by(organisation.c.id)
+        )
+        reach = current().projects
+        if reach is not None:
+            mine = mine.where(
+                organisation.c.id.in_(select(project.c.org_id).where(project.c.folder.in_(sorted(reach))))
             )
+        with connection() as conn:
+            rows = conn.execute(mine).mappings().all()
         return [(_organisation(r), Role(r["role"])) for r in rows]
 
     def members(self, org_id: int) -> list[Member]:
@@ -267,14 +277,40 @@ class AccountStore:
             ).all()
         return {org_id: count for org_id, count in rows}
 
-    def add_member(self, org_id: int, user_id: int, role: Role) -> None:
+    @staticmethod
+    def _check_change(conn: Connection, org_id: int, user_id: int, role: Role | None) -> Role | None:
+        """Refuse what may not happen to a member (``role`` None removes them); answers their role now."""
+        of_org = membership.c.org_id == org_id
+        # Every owner's row is locked, in one order: two owners who remove or
+        # demote each other at the same moment must not both succeed.
+        owners = (
+            conn.execute(
+                select(membership.c.user_id)
+                .where(of_org, membership.c.role == str(Role.OWNER))
+                .order_by(membership.c.user_id)
+                .with_for_update()
+            )
+            .scalars()
+            .all()
+        )
+        now = conn.execute(
+            select(membership.c.role).where(of_org, membership.c.user_id == user_id)
+        ).scalar_one_or_none()
+        if now is None and role is None:
+            raise NotFound("Not a member of this organisation", user_id=user_id)
+        if now == str(Role.OWNER) and role is not Role.OWNER and len(owners) <= 1:
+            # Nobody could manage the organisation again.
+            raise Conflict("An organisation must keep at least one owner", org_id=org_id)
+        return Role(now) if now else None
+
+    def check_change(self, org_id: int, user_id: int, role: Role | None) -> Role | None:
+        """What :meth:`add_member` (or with None :meth:`remove_member`) would refuse, changing nothing."""
         with transaction() as conn:
-            existing = conn.execute(
-                select(membership.c.role).where(
-                    membership.c.org_id == org_id, membership.c.user_id == user_id
-                )
-            ).first()
-            if existing is None:
+            return self._check_change(conn, org_id, user_id, role)
+
+    def add_member(self, org_id: int, user_id: int, role: Role) -> None:
+        with atomic(), transaction() as conn:
+            if self._check_change(conn, org_id, user_id, role) is None:
                 conn.execute(insert(membership).values(org_id=org_id, user_id=user_id, role=str(role)))
             else:
                 conn.execute(
@@ -284,21 +320,8 @@ class AccountStore:
                 )
 
     def remove_member(self, org_id: int, user_id: int) -> None:
-        with transaction() as conn:
-            role = conn.execute(
-                select(membership.c.role).where(
-                    membership.c.org_id == org_id, membership.c.user_id == user_id
-                )
-            ).scalar_one_or_none()
-            if role is None:
-                raise NotFound("Not a member of this organisation", user_id=user_id)
-            owners = conn.execute(
-                select(func.count())
-                .select_from(membership)
-                .where(membership.c.org_id == org_id, membership.c.role == str(Role.OWNER))
-            ).scalar_one()
-            if role == str(Role.OWNER) and owners <= 1:
-                raise Conflict("An organisation must keep at least one owner", org_id=org_id)
+        with atomic(), transaction() as conn:
+            self._check_change(conn, org_id, user_id, None)
             conn.execute(
                 delete(membership).where(membership.c.org_id == org_id, membership.c.user_id == user_id)
             )
@@ -409,6 +432,13 @@ class AccountStore:
 
     def by_id(self, user_id: int) -> Account | None:
         return self._account(users.c.id, user_id)
+
+    def by_ids(self, user_ids: Collection[int]) -> list[Account]:
+        if not user_ids:
+            return []
+        with connection() as conn:
+            rows = conn.execute(select(users).where(among(users.c.id, user_ids))).mappings().all()
+        return [_account(row) for row in rows]
 
     def by_username(self, username: str) -> Account | None:
         return self._account(users.c.username, username)

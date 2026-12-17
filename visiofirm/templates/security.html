@@ -58,25 +58,24 @@
             <div class="vf-form-grid">
                 <label>Name <input name="name" class="vf-input" required maxlength="120" placeholder="e.g. training pipeline"></label>
                 <label>Expires
-                    <select name="days" class="vf-input">
+                    <select name="days" class="vf-select">
                         <option value="7">in 7 days</option><option value="30">in 30 days</option>
                         <option value="90" selected>in 90 days</option><option value="365">in a year</option>
                         <option value="">never (not recommended)</option>
                     </select></label>
                 <label>Access
-                    <select name="access" class="vf-input">
+                    <select name="access" class="vf-select">
                         <option value="read">Read only</option>
                         <option value="write">Read and annotate</option>
                         <option value="all" selected>Everything you can do</option>
                     </select></label>
                 <label>Projects
-                    <select name="scope" class="vf-input">
+                    <select name="scope" class="vf-select">
                         <option value="all" selected>All projects</option>
                         <option value="some">Only the ones I pick</option>
                     </select></label>
-                <fieldset id="token-projects" class="vf-span vf-checklist" hidden>
-                    <legend class="vf-muted">Projects this token can reach</legend>
-                </fieldset>
+                <label id="token-projects" class="vf-span" hidden>Projects this token can reach
+                    <select id="token-project-list" name="project" class="vf-select" multiple data-placeholder="Filter, then pick…"></select></label>
             </div>
             <button type="submit" class="vf-btn vf-btn--primary">Create token</button>
         </form>

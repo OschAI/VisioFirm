@@ -1,6 +1,8 @@
-import type { Annotation, DraftAnnotation, FrameSummary, Point } from './types.js';
+import type {
+    Annotation, ClassSchema, DraftAnnotation, FrameAttributeRange, FrameSummary, Point, ProjectTask, VideoTrack,
+} from './types.js';
 
-export type EditorMode = 'rect' | 'polygon' | 'select';
+export type EditorMode = 'rect' | 'polygon' | 'select' | 'keypoints';
 
 /** A span of frames on the timeline, by index into `frames`, both ends included. */
 export interface FrameRange {
@@ -24,6 +26,8 @@ export interface VideoGlobals {
     annotations: Annotation[];
     /** One stack of snapshots per frame: undoStack[frame][step]. */
     undoStack: Annotation[][][];
+    /** What undo took back, per frame; a new edit clears it. */
+    redoStack: Annotation[][][];
     /** The annotations of each frame, indexed like `frames`. */
     annotationMap: Annotation[][];
     /** Frames edited since the last save, by index. */
@@ -58,9 +62,32 @@ export interface VideoGlobals {
     timelineOffset: number;
     animationInterval: number | null;
 
+    // --- tracks, tasks and attributes ---
+    tasks: ProjectTask[];
+    tracks: VideoTrack[];
+    /** How long a per-frame attribute edit lasts, chosen in the side panel. */
+    frameEditScope: FrameAttributeRange;
+    /** The editor's callbacks the side panel uses. */
+    actions: VideoActions;
+    /** Frame indices whose previous poses were drawn as a ghost trail last redraw. */
+    ghostTrail: number[];
+
     // --- elements resolved once the DOM is ready ---
     canvas: HTMLCanvasElement | null;
     tlCanvas: HTMLCanvasElement | null;
+}
+
+export interface VideoActions {
+    makeKeyframe?: () => void;
+    trackSelectedKeypoints?: () => void;
+    openTracker?: () => void;
+    snapshot?: () => void;
+    edited?: () => void;
+    draw?: () => void;
+    refreshTimeline?: () => void;
+    saveFrames?: () => Promise<boolean>;
+    /** Show the frame at a frame index. */
+    seek?: (index: number) => void;
 }
 
 export const globals: VideoGlobals = {
@@ -70,6 +97,7 @@ export const globals: VideoGlobals = {
     selectedAnnotation: null,
     annotations: [],
     undoStack: [],
+    redoStack: [],
     annotationMap: [],
     dirty: new Set(),
     currentAnnotation: null,
@@ -95,6 +123,43 @@ export const globals: VideoGlobals = {
     timelineZoom: 1,
     timelineOffset: 0,
     animationInterval: null,
+    tasks: [],
+    tracks: [],
+    frameEditScope: 'next',
+    actions: {},
+    ghostTrail: [],
     canvas: null,
     tlCanvas: null,
 };
+
+interface SelectionListener {
+    (value: Annotation | null): void;
+}
+
+const selectionListeners: SelectionListener[] = [];
+
+/** Listen for the selected object changing (the side panel does). */
+export function onVideoSelection(listener: SelectionListener): void {
+    selectionListeners.push(listener);
+}
+
+/** Change the selected object and tell the listeners. */
+export function selectAnnotation(value: Annotation | null): void {
+    globals.selectedAnnotation = value;
+    for (const listener of selectionListeners) listener(value);
+}
+
+/** The class schema of a video annotation: the active task's (the video editor shows one task). */
+export function videoSchema(label: string): ClassSchema | undefined {
+    for (const task of globals.tasks) {
+        const found = task.class_schemas?.[label];
+        if (found) return found;
+    }
+    return undefined;
+}
+
+/** A track by id, when it is loaded. */
+export function trackById(trackId: number | null | undefined): VideoTrack | undefined {
+    if (trackId == null) return undefined;
+    return globals.tracks.find(track => track.id === trackId);
+}

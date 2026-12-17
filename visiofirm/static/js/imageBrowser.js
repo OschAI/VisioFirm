@@ -1,10 +1,19 @@
 import { api } from './api.js';
-import { query, queryAll, requireId } from './dom.js';
-import { currentImageIndex, setCurrentImageIndex, setupType } from './globals.js';
+import { h, initPopover, query, queryAll, requireId } from './dom.js';
+import { currentImageIndex, media, setCurrentImageIndex } from './globals.js';
 import { selectImage } from './imageHandling.js';
+import { allColumns, customColumns, menuOrder, setCustomColumns, shownColumns, statusOf, } from './gridColumns.js';
+import { isNumericFormat, resolveFormat } from './schemaData.js';
 import { onPreferencesChange, preferences } from './preferences.js';
+import { createFilterBuilder } from './filterBuilder.js';
 import { VirtualGrid } from './virtualGrid.js';
+import { dateRange } from './ui/daterange.js';
+import { placeNear } from './ui/place.js';
+import { enhanceSelect, refreshSelect } from './ui/select.js';
+import { enhanceStepper } from './ui/stepper.js';
+import { setTip } from './ui/tooltip.js';
 import { prefetchScene } from './viewModes.js';
+import { startVisit } from './timeTracking.js';
 /**
  * The image browser: the grid and list of the grid view, and the strip beside
  * the editor.
@@ -20,24 +29,19 @@ const CACHED_PAGES = 40;
 /** "Select all" stops here: bulk actions on more go through filters, not a checkbox. */
 const SELECT_ALL_LIMIT = 10_000;
 const SEARCH_DELAY_MS = 250;
-/** The grid at each thumbnail size a person can pick in their preferences. */
-const GRID = {
-    small: { minWidth: 130, rowHeight: 160, gap: 10 },
-    medium: { minWidth: 180, rowHeight: 214, gap: 14 },
-    large: { minWidth: 260, rowHeight: 296, gap: 16 },
+/** Cards at each thumbnail size a person can pick in their preferences, unless the project's view fixes a count per row. */
+const CARD_SIZE = {
+    small: { minWidth: 130, gap: 10 },
+    medium: { minWidth: 180, gap: 14 },
+    large: { minWidth: 260, gap: 16 },
 };
-const LIST = { minWidth: 10_000, rowHeight: 56, gap: 0 };
-const STRIP = { minWidth: 10_000, rowHeight: 76, gap: 6 };
-const STATUS_LABEL = {
-    done: 'Annotated',
-    pre_annotated: 'To review',
-    unannotated: 'Not annotated',
-};
-function statusOf(image) {
-    if (image.annotated || image.reviewed)
-        return 'done';
-    return image.predicted ? 'pre_annotated' : 'unannotated';
-}
+const CARD_PADDING = 16;
+const FIELD_LINE = 20;
+/** Short fields share a line on a card, this many to a line. */
+const FIELDS_PER_LINE = 3;
+const LIST = { minWidth: 10_000, rowHeight: () => 56, gap: 0 };
+const STRIP = { minWidth: 10_000, rowHeight: () => 76, gap: 6 };
+const SAVE_VIEW_DELAY_MS = 400;
 /** The images matching the current filter, fetched by page on demand. */
 class ImageSource {
     project;
@@ -56,7 +60,28 @@ class ImageSource {
     get length() {
         return this.counts?.matching ?? 0;
     }
+    /** Push the active custom-column filters, structured rules and sort into the query. */
+    syncFilters() {
+        const filters = [];
+        for (const [key, entries] of columnFilters) {
+            for (const entry of entries) {
+                if (entry.value !== '')
+                    filters.push(`col.${key}__${entry.op}=${entry.value}`);
+            }
+        }
+        const token = currentSortToken();
+        const sort = token ?? undefined;
+        const order = this.filter.order ?? 'id';
+        this.filter = {
+            ...this.filter,
+            order,
+            filters: filters.length ? filters : undefined,
+            filter: ruleFilter ?? undefined,
+            sort,
+        };
+    }
     async reload() {
+        this.syncFilters();
         const generation = ++this.generation;
         const counts = await api.images.counts(this.project, this.filter);
         if (generation !== this.generation)
@@ -152,17 +177,88 @@ let strip;
 /** Selected images, filename to URL. */
 const selection = new Map();
 let onSelectionChange = () => { };
-function cell(withCheckbox) {
-    return () => {
-        const element = document.createElement('div');
-        element.className = 'vb-cell';
-        element.innerHTML = `${withCheckbox ? '<input type="checkbox" class="vb-check" aria-label="Select">' : ''}`
-            + '<span class="vb-index"></span><img class="vb-thumb" alt="" decoding="async">'
-            + '<span class="vb-name"></span><span class="vb-status"></span><span class="vb-annotator"></span>';
-        return element;
+let view = { columns: [], per_row: null };
+let shown = shownColumns([]);
+let asList = false;
+/** The project's schema fields, for deriving custom column formats and choice filters. */
+let schemaFields = [];
+/** Custom column sort and filters, kept in the browser for this visit. */
+let columnSort = null;
+const columnFilters = new Map();
+let closeFilterMenu = null;
+/** Structured filter tree (filter= JSON) and new sort token, kept in the browser for this visit. */
+let ruleFilter = null;
+let sortOrder = null;
+/** Save the view (columns, layout, filter, sort) for this person; set in initImageBrowser. */
+let persistView = () => { };
+let writeUrl = () => { };
+/** The fields after the thumbnail, in the order a card or a row shows them. */
+const fields = () => shown.filter((column) => column.key !== 'thumbnail');
+function cardLayout() {
+    const size = CARD_SIZE[preferences.thumbnail_size];
+    // Lines as the fields flow: a wide one takes a line, short ones share one.
+    let lines = 0;
+    let onLine = 0;
+    for (const column of fields()) {
+        if (column.key === 'status')
+            continue;
+        if (column.wide || onLine === FIELDS_PER_LINE)
+            onLine = 0;
+        if (onLine === 0)
+            lines += 1;
+        onLine = column.wide ? 0 : onLine + 1;
+    }
+    return {
+        ...size,
+        columns: view.per_row ?? undefined,
+        // A 4:3 thumbnail across the card, then one line per row of fields.
+        rowHeight: (width) => Math.round((width - CARD_PADDING) * 0.75) + CARD_PADDING + lines * FIELD_LINE,
     };
 }
-function fill(element, index) {
+function gridCell() {
+    const element = h('div', { class: 'vb-cell' }, h('input', { type: 'checkbox', class: 'vf-check vb-check', 'aria-label': 'Select' }));
+    const thumb = h('img', { class: 'vb-thumb', alt: '', decoding: 'async' });
+    if (!asList)
+        element.append(thumb);
+    for (const column of shown) {
+        if (column.key === 'thumbnail') {
+            if (asList)
+                element.append(thumb);
+            continue;
+        }
+        element.append(h('span', {
+            class: `vb-f${column.wide ? ' vb-f--wide' : ''}`, 'data-col': column.key, 'data-unit': column.unit ?? false,
+        }));
+    }
+    return element;
+}
+function fillGrid(element, index) {
+    const image = source.get(index);
+    const img = query('.vb-thumb', element);
+    const cells = queryAll('.vb-f', element);
+    element.classList.toggle('is-loading', !image);
+    if (!image) {
+        img.removeAttribute('src');
+        for (const cell of cells)
+            cell.replaceChildren();
+        source.ensure(index, index);
+        return;
+    }
+    if (img.getAttribute('src') !== image.thumbnail)
+        img.src = image.thumbnail;
+    setTip(element, image.filename);
+    element.dataset.status = statusOf(image);
+    element.classList.toggle('is-selected', selection.has(image.filename));
+    fields().forEach((column, slot) => {
+        // A card has no header to say a column is empty, so an empty field takes no room.
+        cells[slot].hidden = !column.fill(cells[slot], image, index) && !asList;
+    });
+    query('.vb-check', element).checked = selection.has(image.filename);
+}
+function stripCell() {
+    return h('div', { class: 'vb-cell' }, h('span', { class: 'vb-index' }), h('img', { class: 'vb-thumb', alt: '', decoding: 'async' }));
+}
+function fillStrip(element, index) {
     const image = source.get(index);
     const img = query('.vb-thumb', element);
     element.classList.toggle('is-loading', !image);
@@ -170,24 +266,289 @@ function fill(element, index) {
     query('.vb-index', element).textContent = String(index + 1);
     if (!image) {
         img.removeAttribute('src');
-        query('.vb-name', element).textContent = '';
-        query('.vb-status', element).textContent = '';
-        query('.vb-annotator', element).textContent = '';
         source.ensure(index, index);
         return;
     }
     if (img.getAttribute('src') !== image.thumbnail)
         img.src = image.thumbnail;
-    const status = statusOf(image);
-    element.title = image.filename;
-    element.dataset.status = status;
-    element.classList.toggle('is-selected', selection.has(image.filename));
-    query('.vb-name', element).textContent = image.filename;
-    query('.vb-status', element).textContent = STATUS_LABEL[status];
-    query('.vb-annotator', element).textContent = image.annotator ?? '';
-    const check = element.querySelector('.vb-check');
-    if (check)
-        check.checked = selection.has(image.filename);
+    setTip(element, image.filename);
+    element.dataset.status = statusOf(image);
+}
+let columnQueryChanged = () => { };
+function toIsoDay(date) {
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+}
+function describeFilter(column, entry) {
+    const fmt = column?.format ?? 'text';
+    if (entry.op === 'gte')
+        return `${fmt === 'date' || fmt === 'datetime' ? 'from' : '≥'} ${entry.value}`;
+    if (entry.op === 'lte')
+        return `${fmt === 'date' || fmt === 'datetime' ? 'to' : '≤'} ${entry.value}`;
+    if (entry.op === 'gt')
+        return `> ${entry.value}`;
+    if (entry.op === 'lt')
+        return `< ${entry.value}`;
+    if (entry.op === 'contains')
+        return `contains “${entry.value}”`;
+    if (entry.op === 'has')
+        return `has “${entry.value}”`;
+    if (entry.op === 'in')
+        return `: ${entry.value.split(',').join(', ')}`;
+    if (entry.op === 'ne')
+        return `≠ ${entry.value}`;
+    if (entry.op === 'exists')
+        return entry.value === '0' ? 'empty' : 'set';
+    return `: ${entry.value}`;
+}
+function renderFilterChips() {
+    const host = document.getElementById('column-filters');
+    if (!host)
+        return;
+    const chips = [];
+    for (const [key, entries] of columnFilters) {
+        const column = allColumns().find((candidate) => candidate.key === key);
+        const label = column?.label ?? key;
+        const description = entries.map((entry) => describeFilter(column, entry)).join(' · ');
+        chips.push(h('span', { class: 'vb-filter-chip', 'data-col': key }, h('span', {}, `${label} ${description}`), h('button', {
+            type: 'button', 'aria-label': `Remove ${label} filter`,
+            onclick: () => {
+                columnFilters.delete(key);
+                columnQueryChanged();
+                renderFilterChips();
+                renderHeader(requireId('image-grid'));
+            },
+        }, '×')));
+    }
+    host.replaceChildren(...chips);
+    host.hidden = chips.length === 0;
+}
+function cycleSort(key) {
+    if (!columnSort || columnSort.key !== key)
+        columnSort = { key, dir: 'asc' };
+    else if (columnSort.dir === 'asc')
+        columnSort = { key, dir: 'desc' };
+    else
+        columnSort = null;
+    sortOrder = null;
+    const select = document.getElementById('image-order');
+    if (select) {
+        select.value = 'id';
+        refreshSelect(select);
+    }
+    if (source) {
+        source.filter = { ...source.filter, order: 'id', sort: currentSortToken() ?? undefined };
+    }
+    persistView();
+    writeUrl();
+    columnQueryChanged();
+    renderHeader(requireId('image-grid'));
+}
+function closeFilterPopover() {
+    closeFilterMenu?.();
+}
+function openFilterMenu(column, anchor) {
+    closeFilterPopover();
+    const defn = column.defn;
+    if (!defn)
+        return;
+    const fmt = (defn.format ?? column.format ?? resolveFormat(defn, schemaFields));
+    const fieldDef = defn.source.type === 'field' ? schemaFields.find((defn2) => defn2.key === defn.source.field) : undefined;
+    const existing = columnFilters.get(defn.key) ?? [];
+    const body = h('div', { class: 'vb-filter__body' });
+    let readEntries = () => [];
+    const isChoice = fmt === 'choice' || fmt === 'boolean'
+        || (fieldDef && ['choice', 'select', 'multi', 'bool', 'boolean'].includes(fieldDef.type));
+    if (fmt === 'date' || fmt === 'datetime') {
+        const fromEntry = existing.find((entry) => entry.op === 'gte');
+        const toEntry = existing.find((entry) => entry.op === 'lte');
+        const parseDay = (value) => {
+            if (!value)
+                return undefined;
+            const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+            if (!year || !month || !day)
+                return undefined;
+            return new Date(year, month - 1, day);
+        };
+        const from = parseDay(fromEntry?.value);
+        const to = parseDay(toEntry?.value);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+        // Matches the picker's own default (Last 7 days) when no filter exists yet.
+        let span = from && to ? { from, to } : { from: weekAgo, to: today };
+        body.append(h('p', { class: 'vf-hint' }, 'Pick the first and last day to keep.'), dateRange({
+            label: column.label,
+            value: span,
+            latest: new Date(2200, 0, 1),
+            onChange: (next) => { span = next; },
+        }));
+        readEntries = () => [
+            { op: 'gte', value: fmt === 'datetime' ? `${toIsoDay(span.from)}T00:00:00` : toIsoDay(span.from) },
+            { op: 'lte', value: fmt === 'datetime' ? `${toIsoDay(span.to)}T23:59:59.999999` : toIsoDay(span.to) },
+        ];
+    }
+    else if (isChoice) {
+        const boolField = fmt === 'boolean' || fieldDef?.type === 'bool' || fieldDef?.type === 'boolean';
+        const options = boolField ? ['true', 'false'] : (fieldDef?.options ?? []);
+        const multi = fieldDef?.type === 'multi';
+        const selected = new Set();
+        for (const entry of existing) {
+            if (entry.op === 'contains')
+                selected.add(entry.value);
+            else if (entry.op === 'in' || entry.op === 'eq')
+                entry.value.split(',').forEach((part) => selected.add(part.trim()));
+            else if (entry.op === 'has')
+                selected.add(entry.value);
+        }
+        if (!options.length) {
+            const input = h('input', { type: 'text', class: 'vf-input', placeholder: 'Choose…', 'aria-label': `${column.label} value` });
+            input.value = existing[0]?.value ?? '';
+            body.append(h('label', { class: 'vb-filter__label' }, 'Value', input));
+            readEntries = () => (input.value.trim() ? [{ op: 'in', value: input.value.trim() }] : []);
+        }
+        else {
+            const chips = options.map((option) => {
+                const label = boolField ? (option === 'true' ? 'true' : 'false') : option;
+                const button = h('button', {
+                    type: 'button', class: 'vf-chip vb-filter__chip', 'data-value': option,
+                    'aria-pressed': String(selected.has(option)),
+                }, label);
+                if (selected.has(option))
+                    button.classList.add('is-active');
+                button.addEventListener('click', () => {
+                    if (selected.has(option))
+                        selected.delete(option);
+                    else
+                        selected.add(option);
+                    button.classList.toggle('is-active', selected.has(option));
+                    button.setAttribute('aria-pressed', String(selected.has(option)));
+                });
+                return button;
+            });
+            body.append(h('div', { class: 'vb-filter__chips', role: 'group', 'aria-label': `${column.label} values` }, ...chips));
+            readEntries = () => {
+                if (!selected.size)
+                    return [];
+                const values = [...selected].map((option) => (boolField ? (option === 'true' ? '1' : '0') : option));
+                if (multi)
+                    return values.map((value) => ({ op: 'has', value }));
+                return [{ op: 'in', value: values.join(',') }];
+            };
+        }
+    }
+    else if (isNumericFormat(fmt)) {
+        const minInput = h('input', {
+            type: 'text', class: 'vf-input', 'data-stepper': 'sm', inputmode: 'decimal',
+            'aria-label': `${column.label} minimum`, placeholder: 'Any',
+        });
+        const maxInput = h('input', {
+            type: 'text', class: 'vf-input', 'data-stepper': 'sm', inputmode: 'decimal',
+            'aria-label': `${column.label} maximum`, placeholder: 'Any',
+        });
+        const low = existing.find((entry) => entry.op === 'gte');
+        const high = existing.find((entry) => entry.op === 'lte');
+        if (low)
+            minInput.value = low.value;
+        if (high)
+            maxInput.value = high.value;
+        body.append(h('p', { class: 'vf-hint' }, 'A range of values.'), h('div', { class: 'vb-filter__range' }, h('label', { class: 'vb-filter__label' }, 'Min', minInput), h('label', { class: 'vb-filter__label' }, 'Max', maxInput)));
+        enhanceStepper(minInput);
+        enhanceStepper(maxInput);
+        readEntries = () => {
+            const entries = [];
+            const minText = minInput.value.trim();
+            const maxText = maxInput.value.trim();
+            if (minText !== '' && Number.isFinite(Number(minText)))
+                entries.push({ op: 'gte', value: String(Number(minText)) });
+            if (maxText !== '' && Number.isFinite(Number(maxText)))
+                entries.push({ op: 'lte', value: String(Number(maxText)) });
+            return entries;
+        };
+    }
+    else {
+        const input = h('input', { type: 'text', class: 'vf-input', 'aria-label': `${column.label} contains`, placeholder: 'Contains…' });
+        input.value = existing[0]?.value ?? '';
+        const opSelect = h('select', { class: 'vf-select', 'data-size': 'sm', 'aria-label': 'Filter type' }, h('option', { value: 'contains' }, 'Contains'), h('option', { value: 'eq' }, 'Equals'), h('option', { value: 'ne' }, 'Is not'));
+        opSelect.value = existing[0]?.op ?? 'contains';
+        body.append(h('label', { class: 'vb-filter__label' }, 'Filter', opSelect), h('label', { class: 'vb-filter__label' }, 'Value', input));
+        enhanceSelect(opSelect);
+        readEntries = () => (input.value.trim() ? [{ op: opSelect.value, value: input.value.trim() }] : []);
+    }
+    const apply = () => {
+        const entries = readEntries();
+        if (entries.length)
+            columnFilters.set(defn.key, entries);
+        else
+            columnFilters.delete(defn.key);
+        closeFilterPopover();
+        columnQueryChanged();
+        renderFilterChips();
+        renderHeader(requireId('image-grid'));
+    };
+    const clear = () => {
+        columnFilters.delete(defn.key);
+        closeFilterPopover();
+        columnQueryChanged();
+        renderFilterChips();
+        renderHeader(requireId('image-grid'));
+    };
+    const pop = h('div', {
+        class: 'vf-float vb-filter-pop', role: 'dialog', 'aria-label': `Filter ${column.label}`,
+    }, h('h3', { class: 'vb-filter__title' }, column.label), body, h('div', { class: 'vb-filter__actions' }, h('button', { type: 'button', class: 'vf-btn vf-btn--sm vf-btn--ghost', onclick: clear }, 'Clear'), h('button', { type: 'button', class: 'vf-btn vf-btn--sm vf-btn--ghost', onclick: () => closeFilterPopover() }, 'Cancel'), h('button', { type: 'button', class: 'vf-btn vf-btn--sm vf-btn--primary', onclick: apply }, 'Apply')));
+    pop.popover = 'manual';
+    document.body.append(pop);
+    pop.showPopover();
+    placeNear(pop, anchor, 'bottom', 6, 'start');
+    anchor.setAttribute('aria-expanded', 'true');
+    const outside = (event) => {
+        if (!pop.contains(event.target) && !anchor.contains(event.target))
+            closeFilterPopover();
+    };
+    const escape = (event) => {
+        if (event.key === 'Escape')
+            closeFilterPopover();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    closeFilterMenu = () => {
+        document.removeEventListener('pointerdown', outside);
+        document.removeEventListener('keydown', escape);
+        anchor.setAttribute('aria-expanded', 'false');
+        if (pop.matches(':popover-open'))
+            pop.hidePopover();
+        pop.remove();
+        closeFilterMenu = null;
+    };
+}
+/** The list's header row, sticky inside the scroller, and the tracks its rows share. */
+function renderHeader(gridElement) {
+    const head = requireId('image-grid-head');
+    head.replaceChildren(...shown.map((column) => {
+        if (!column.custom || !column.defn)
+            return h('span', { 'data-col': column.key }, column.label);
+        const sorted = columnSort?.key === column.key ? (columnSort.dir === 'asc' ? ' ↑' : ' ↓') : '';
+        const sortable = column.defn.sortable !== false;
+        const filterable = column.defn.filterable !== false;
+        const title = sortable
+            ? h('button', {
+                type: 'button', class: 'vb-head__sort', 'data-sort': column.key,
+                'aria-label': `Sort by ${column.label}${columnSort?.key === column.key ? ` (${columnSort.dir === 'asc' ? 'ascending' : 'descending'})` : ''}`,
+                onclick: (event) => { event.stopPropagation(); cycleSort(column.key); },
+            }, `${column.label}${sorted}`)
+            : h('span', {}, column.label);
+        const filter = filterable
+            ? h('button', {
+                type: 'button', class: 'vb-head__filter', 'data-filter-col': column.key,
+                'aria-label': `Filter ${column.label}`, 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+                onclick: (event) => { event.stopPropagation(); openFilterMenu(column, event.currentTarget); },
+            }, h('i', { class: `fas fa-filter${columnFilters.has(column.key) ? ' is-on' : ''}`, 'aria-hidden': 'true' }))
+            : null;
+        return h('span', { 'data-col': column.key, class: 'vb-head__custom' }, title, filter);
+    }));
+    head.hidden = !asList;
+    gridElement.style.setProperty('--vb-columns', shown.map((column) => column.width).join(' '));
 }
 function showCounts() {
     const counts = source.counts;
@@ -195,6 +556,9 @@ function showCounts() {
         const value = counts?.[badge.dataset.count];
         badge.textContent = value === undefined ? '' : value.toLocaleString();
     });
+    const matchBadge = document.getElementById('matching-count');
+    if (matchBadge)
+        matchBadge.hidden = !counts || counts.matching === counts.total;
     requireId('image-grid-empty').hidden = source.length > 0;
     showPosition();
 }
@@ -205,6 +569,22 @@ function showPosition() {
         : `${source.length.toLocaleString()} images`;
 }
 /** Open the image at an index in the editor. */
+function currentSortToken() {
+    if (columnSort)
+        return columnSort.dir === 'asc' ? `col:${columnSort.key}` : `-col:${columnSort.key}`;
+    return sortOrder;
+}
+/** The sort token to save and write to the URL, base orders (name, -id) included. */
+function currentViewSort() {
+    const token = currentSortToken();
+    if (token)
+        return token;
+    const order = source?.filter.order;
+    return order && isBaseOrder(order) ? order : null;
+}
+function isBaseOrder(value) {
+    return value === 'id' || value === '-id' || value === 'name' || value === '-name';
+}
 export async function showImage(index) {
     if (index < 0 || index >= source.length)
         return;
@@ -214,8 +594,10 @@ export async function showImage(index) {
     // Set now rather than when the photo has loaded, so a quick run of
     // arrow presses walks on from here.
     setCurrentImageIndex(index);
-    await selectImage(image.url, index);
-    if (setupType === '3D Scene') {
+    if (!(await selectImage(image.url, index)))
+        return;
+    startVisit(image.filename);
+    if (media === 'scene') {
         // Scenes are tens of megabytes: start on the next while this one is looked at.
         // A prefetch that fails costs nothing: the scene loads when opened.
         source.at(index + 1).then((next) => next && prefetchScene(next.filename)).catch(() => { });
@@ -225,15 +607,34 @@ export async function showImage(index) {
     grid.refresh();
     showPosition();
 }
+/** What the browser knows of the image open in the editor. */
+export function currentImageSummary() {
+    return currentImageIndex < 0 ? Promise.resolve(undefined) : source.at(currentImageIndex);
+}
+/** Whether there is an image that far from the one in view. */
+export const canStepImage = (delta) => currentImageIndex + delta >= 0 && currentImageIndex + delta < source.length;
 /** The next or previous image, from wherever the editor is. */
 export function stepImage(delta) {
     void showImage(currentImageIndex + delta);
 }
 /** Reflect a save, or any change of an image's status, everywhere it is shown. */
 export function setImageStatus(filename, done, preannotated) {
-    source.update(filename, { annotated: done, predicted: preannotated, reviewed: done });
+    patchImage(filename, { annotated: done, predicted: preannotated, reviewed: done });
+}
+/** Change what the browser shows of one image, without reading its page again. */
+export function patchImage(filename, change) {
+    source.update(filename, change);
     grid.refresh();
     strip.refresh();
+}
+/** Where an image is in the list as filtered now; null when the filter leaves it out. */
+export function imageIndex(filename) {
+    return source.indexOf(filename);
+}
+let applySegment = () => Promise.resolve();
+/** Show a filter's segment, as a click on it does, once its images are counted. */
+export function chooseSegment(segment) {
+    return applySegment(segment);
 }
 /** Re-read counts and pages, after an import, a delete, or a change made elsewhere. */
 export function reloadImages() {
@@ -244,6 +645,35 @@ export function imageCounts() {
 }
 export function selectedImageUrls() {
     return [...selection.values()];
+}
+/** Selected image filenames, in selection order. */
+export function selectedFilenames() {
+    return [...selection.keys()];
+}
+/** The browser's whole current filter as one structured tree, for "bulk actions on all matching". */
+export function bulkSelection() {
+    const rules = [];
+    if (ruleFilter) {
+        if (ruleFilter.op === 'and')
+            rules.push(...ruleFilter.rules);
+        else
+            rules.push(ruleFilter);
+    }
+    const query = source.filter;
+    if (query.status)
+        rules.push({ key: 'status', op: 'eq', value: query.status });
+    if (query.search)
+        rules.push({ key: 'filename', op: 'contains', value: query.search });
+    if (query.text)
+        rules.push({ key: 'text', op: 'contains', value: query.text });
+    for (const [key, entries] of columnFilters) {
+        for (const entry of entries) {
+            if (entry.value !== '') {
+                rules.push({ key: 'col', column: key, op: entry.op, value: entry.value });
+            }
+        }
+    }
+    return { filter: rules.length ? { op: 'and', rules } : null, queue: query.queue ?? null };
 }
 export function clearSelection() {
     selection.clear();
@@ -257,6 +687,80 @@ function toggle(image, on) {
         selection.delete(image.filename);
     onSelectionChange();
 }
+/** The Columns menu: show, hide and drag columns, cards per row, reset. */
+let renderColumnMenu = () => { };
+function initColumnMenu(current, change, columnCount, project) {
+    initPopover(requireId('columns-popover'));
+    const list = requireId('columns-list');
+    const search = requireId('columns-search');
+    const perRow = requireId('per-row');
+    let dragged = null;
+    const keys = (order, on) => order.filter(on).map((c) => c.key);
+    renderColumnMenu = () => {
+        const order = menuOrder(shown);
+        const needle = search.value.trim().toLowerCase();
+        const item = (column) => {
+            const box = h('input', {
+                type: 'checkbox', checked: shown.includes(column), disabled: column.locked, 'data-key': column.key,
+            });
+            return h('li', {
+                class: column.locked ? 'is-locked' : '', draggable: 'true', 'data-key': column.key,
+                hidden: Boolean(needle) && !column.label.toLowerCase().includes(needle),
+            }, h('span', { class: 'vb-grip', 'aria-hidden': 'true' }, '⋮⋮'), h('label', {}, h('span', { class: 'vf-switch vf-switch--sm' }, box, h('span', {})), column.label));
+        };
+        const builtins = order.filter((column) => !column.custom);
+        const customs = order.filter((column) => column.custom);
+        const all = allColumns();
+        const sections = [
+            h('li', { class: 'vb-columns__group', role: 'presentation' }, h('span', {}, `Built-in · ${builtins.length}`)),
+            ...builtins.map(item),
+        ];
+        if (customs.length || customColumns().length) {
+            sections.push(h('li', { class: 'vb-columns__group', role: 'presentation' }, h('span', {}, `Custom · ${customColumns().length} of 10`), h('a', { href: `/projects/${encodeURIComponent(project)}/settings#tasks`, class: 'vb-columns__manage' }, 'Manage')), ...customs.map(item));
+        }
+        else {
+            sections.push(h('li', { class: 'vb-columns__group', role: 'presentation' }, h('span', {}, 'Custom · 0 of 10'), h('a', { href: `/projects/${encodeURIComponent(project)}/settings#tasks`, class: 'vb-columns__manage' }, 'Manage')));
+        }
+        list.replaceChildren(...sections);
+        requireId('columns-count').textContent = `${shown.length}/${all.length}`;
+        perRow.textContent = view.per_row === null ? 'Auto' : String(view.per_row);
+        requireId('per-row-row').hidden = asList;
+    };
+    list.addEventListener('change', (event) => {
+        const box = event.target;
+        const order = menuOrder(shown);
+        const on = (column) => column.key === box.dataset.key ? box.checked : shown.includes(column);
+        change({ ...current(), columns: keys(order, on) });
+    });
+    list.addEventListener('dragstart', (event) => {
+        const target = event.target;
+        dragged = target.closest('li[data-key]')?.dataset.key ?? null;
+    });
+    list.addEventListener('dragover', (event) => event.preventDefault());
+    list.addEventListener('drop', (event) => {
+        event.preventDefault();
+        const target = event.target.closest('li[data-key]')?.dataset.key;
+        if (!dragged || !target || dragged === target)
+            return;
+        const order = menuOrder(shown).filter((column) => column.key !== dragged);
+        const moved = allColumns().find((column) => column.key === dragged);
+        if (!moved)
+            return;
+        const at = order.findIndex((column) => column.key === target);
+        if (at >= 0)
+            order.splice(at, 0, moved);
+        dragged = null;
+        change({ ...current(), columns: keys(order, (column) => shown.includes(column)) });
+    });
+    search.addEventListener('input', () => renderColumnMenu());
+    const step = (delta) => {
+        const from = view.per_row ?? columnCount();
+        change({ ...current(), per_row: Math.min(12, Math.max(2, from + delta)) });
+    };
+    requireId('per-row-less').addEventListener('click', () => step(-1));
+    requireId('per-row-more').addEventListener('click', () => step(1));
+    requireId('columns-reset').addEventListener('click', () => change({ columns: [], per_row: null }));
+}
 export function initImageBrowser(project, openInEditor, selectionChanged) {
     source = new ImageSource(project, () => {
         showCounts();
@@ -265,66 +769,252 @@ export function initImageBrowser(project, openInEditor, selectionChanged) {
     });
     onSelectionChange = () => selectionChanged(selection.size);
     const gridElement = requireId('image-grid');
-    grid = new VirtualGrid(gridElement, GRID[preferences.thumbnail_size], () => source.length, cell(true), fill);
+    asList = preferences.browser_layout === 'list';
+    grid = new VirtualGrid(gridElement, asList ? LIST : cardLayout(), () => source.length, gridCell, fillGrid);
+    gridElement.prepend(h('div', { class: 'vb-head', id: 'image-grid-head' }));
     gridElement.addEventListener('click', (event) => {
         const index = grid.indexOf(event.target);
-        const image = source.get(index);
-        if (!image)
+        if (index < 0)
             return;
-        if (event.target instanceof HTMLInputElement)
+        if (event.target instanceof HTMLInputElement) {
+            const image = source.get(index);
+            if (!image)
+                return;
             toggle(image, event.target.checked);
-        else
+        }
+        else {
+            // A cell still loading its page opens too: the editor waits for that page.
             openInEditor(index);
+        }
         grid.refresh();
     });
     const stripElement = requireId('image-strip');
-    strip = new VirtualGrid(stripElement, STRIP, () => source.length, cell(false), fill);
+    strip = new VirtualGrid(stripElement, STRIP, () => source.length, stripCell, fillStrip);
     stripElement.addEventListener('click', (event) => {
         const index = strip.indexOf(event.target);
         if (index >= 0)
             void showImage(index);
     });
     // The browser opens as the person's preferences say; the toggle changes
-    // only this visit.
-    let list = preferences.browser_layout === 'list';
-    const setLayout = (asList) => {
-        list = asList;
-        gridElement.classList.toggle('is-list', list);
-        requireId('grid-toggle-btn').classList.toggle('is-active', !list);
-        requireId('list-toggle-btn').classList.toggle('is-active', list);
-        grid.setLayout(list ? LIST : GRID[preferences.thumbnail_size]);
+    // only this visit. Columns and cards per row are the project's saved view.
+    const relayout = () => {
+        gridElement.classList.toggle('is-list', asList);
+        requireId('grid-toggle-btn').classList.toggle('is-active', !asList);
+        requireId('list-toggle-btn').classList.toggle('is-active', asList);
+        renderHeader(gridElement);
+        grid.rebuild(asList ? LIST : cardLayout());
+        renderColumnMenu();
     };
-    setLayout(list);
-    onPreferencesChange(() => setLayout(list));
+    const setLayout = (list) => {
+        asList = list;
+        relayout();
+    };
+    let saveTimer = 0;
+    const saveView = () => {
+        window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => {
+            view = { ...view, filter: ruleFilter, sort: currentViewSort() };
+            api.images.saveGridView(project, view).catch((error) => {
+                console.error('Could not save the grid layout:', error.message);
+            });
+        }, SAVE_VIEW_DELAY_MS);
+    };
+    const changeView = (next) => {
+        view = next;
+        shown = shownColumns(view.columns);
+        relayout();
+        saveView();
+    };
+    const persist = () => {
+        view = { ...view, filter: ruleFilter, sort: currentViewSort() };
+        saveView();
+    };
+    persistView = persist;
+    initColumnMenu(() => view, changeView, () => grid.columnCount, project);
+    relayout();
+    onPreferencesChange(relayout);
     requireId('grid-toggle-btn').addEventListener('click', () => setLayout(false));
     requireId('list-toggle-btn').addEventListener('click', () => setLayout(true));
     const filterChanged = () => {
         selection.clear();
         onSelectionChange();
         gridElement.scrollTop = 0;
-        void source.reload();
+        return source.reload();
+    };
+    columnQueryChanged = () => { void filterChanged(); };
+    const order = requireId('image-order');
+    const search = requireId('image-search');
+    const textSearch = document.getElementById('text-search');
+    const applySortToken = (token) => {
+        columnSort = null;
+        sortOrder = null;
+        if (!token) {
+            order.value = 'id';
+            refreshSelect(order);
+            source.filter = { ...source.filter, order: 'id', sort: undefined };
+            return;
+        }
+        if (token.startsWith('col:') || token.startsWith('-col:') || token.startsWith('col:-')) {
+            const descending = token.startsWith('-') || token.startsWith('col:-');
+            const key = token.startsWith('col:-') ? token.slice(5) : token.startsWith('-col:') ? token.slice(5) : token.slice(4);
+            columnSort = { key, dir: descending ? 'desc' : 'asc' };
+            order.value = 'id';
+            refreshSelect(order);
+            source.filter = { ...source.filter, order: 'id', sort: token };
+            return;
+        }
+        if (isBaseOrder(token)) {
+            order.value = token;
+            refreshSelect(order);
+            source.filter = { ...source.filter, order: token, sort: undefined };
+            return;
+        }
+        sortOrder = token;
+        if ([...order.options].some((option) => option.value === token))
+            order.value = token;
+        refreshSelect(order);
+        source.filter = { ...source.filter, order: 'id', sort: token };
+    };
+    writeUrl = () => {
+        const params = new URLSearchParams(window.location.search);
+        const set = (key, value) => {
+            if (value)
+                params.set(key, value);
+            else
+                params.delete(key);
+        };
+        set('filter', ruleFilter && ruleFilter.rules.length ? JSON.stringify(ruleFilter) : null);
+        set('sort', currentViewSort());
+        const active = document.querySelector('#status-filter [data-status].is-active');
+        const status = active?.dataset.status;
+        const queue = active?.dataset.queue;
+        set('status', status && status !== 'all' ? status : null);
+        set('queue', queue ?? null);
+        set('search', search.value.trim() || null);
+        set('text', textSearch?.value.trim() || null);
+        const query = params.toString();
+        window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    };
+    const filterBuilder = createFilterBuilder({
+        onChange: (tree) => {
+            ruleFilter = tree;
+            persist();
+            writeUrl();
+            void filterChanged();
+        },
+    });
+    const url = new URLSearchParams(window.location.search);
+    const urlFilter = url.get('filter');
+    const urlSort = url.get('sort');
+    if (urlFilter) {
+        try {
+            const parsed = JSON.parse(urlFilter);
+            if (parsed && Array.isArray(parsed.rules))
+                ruleFilter = parsed;
+        }
+        catch (error) {
+            console.error('Ignoring the filter in the URL:', error);
+        }
+    }
+    if (url.get('search')) {
+        search.value = url.get('search') ?? '';
+        source.filter = { ...source.filter, search: search.value.trim() };
+    }
+    if (textSearch && url.get('text')) {
+        textSearch.value = url.get('text') ?? '';
+        source.filter = { ...source.filter, text: textSearch.value.trim() };
+    }
+    if (url.get('status') || url.get('queue')) {
+        const status = url.get('status') ?? 'all';
+        const queue = url.get('queue');
+        const button = queryAll('#status-filter [data-status]')
+            .find((candidate) => candidate.dataset.status === status && (candidate.dataset.queue ?? null) === queue);
+        if (button) {
+            queryAll('#status-filter [data-status]').forEach((b) => b.classList.toggle('is-active', b === button));
+            source.filter = {
+                ...source.filter,
+                status: status === 'all' ? undefined : status,
+                queue: (queue ?? undefined),
+            };
+        }
+    }
+    void (async () => {
+        try {
+            const schema = await api.schema.get(project);
+            schemaFields = schema.fields;
+            setCustomColumns(schema.columns, schema.fields);
+            filterBuilder.setSchema(schema);
+            source.filter = { ...source.filter, columns: schema.columns.map((column) => column.key) };
+        }
+        catch (error) {
+            console.error('Could not load the project schema:', error);
+        }
+        try {
+            view = await api.images.gridView(project);
+        }
+        catch (error) {
+            console.error('Could not load the grid layout:', error);
+        }
+        if (!urlFilter && view.filter && typeof view.filter === 'object' && Array.isArray(view.filter.rules)) {
+            ruleFilter = view.filter;
+        }
+        filterBuilder.setTree(ruleFilter);
+        if (urlSort !== null)
+            applySortToken(urlSort);
+        else
+            applySortToken(view.sort ?? null);
+        shown = shownColumns(view.columns);
+        relayout();
+        renderFilterChips();
+        await source.reload();
+    })();
+    applySegment = (button) => {
+        queryAll('#status-filter [data-status]').forEach((b) => b.classList.toggle('is-active', b === button));
+        // "My queue" and "Needs review" narrow to what the signed-in person's queue holds.
+        const status = button.dataset.status;
+        const queue = button.dataset.queue;
+        source.filter = { ...source.filter, status: status === 'all' ? undefined : status, queue };
+        writeUrl();
+        return filterChanged();
     };
     queryAll('#status-filter [data-status]').forEach((button) => {
-        button.addEventListener('click', () => {
-            queryAll('#status-filter [data-status]').forEach((b) => b.classList.toggle('is-active', b === button));
-            const status = button.dataset.status;
-            source.filter = { ...source.filter, status: status === 'all' ? undefined : status };
-            filterChanged();
-        });
+        button.addEventListener('click', () => void applySegment(button));
     });
     let searchTimer = 0;
-    const search = requireId('image-search');
     search.addEventListener('input', () => {
         window.clearTimeout(searchTimer);
         searchTimer = window.setTimeout(() => {
             source.filter = { ...source.filter, search: search.value.trim() || undefined };
-            filterChanged();
+            writeUrl();
+            void filterChanged();
         }, SEARCH_DELAY_MS);
     });
-    const order = requireId('image-order');
+    let textTimer = 0;
+    if (textSearch) {
+        textSearch.addEventListener('input', () => {
+            window.clearTimeout(textTimer);
+            textTimer = window.setTimeout(() => {
+                source.filter = { ...source.filter, text: textSearch.value.trim() || undefined };
+                writeUrl();
+                void filterChanged();
+            }, SEARCH_DELAY_MS);
+        });
+    }
     order.addEventListener('change', () => {
-        source.filter = { ...source.filter, order: order.value };
-        filterChanged();
+        columnSort = null;
+        sortOrder = null;
+        const value = order.value;
+        if (isBaseOrder(value)) {
+            source.filter = { ...source.filter, order: value, sort: undefined };
+        }
+        else {
+            sortOrder = value;
+            source.filter = { ...source.filter, order: 'id', sort: value };
+        }
+        persist();
+        writeUrl();
+        void filterChanged();
+        renderHeader(gridElement);
     });
     requireId('select-all-btn').addEventListener('change', async (event) => {
         const box = event.target;
@@ -354,6 +1044,5 @@ export function initImageBrowser(project, openInEditor, selectionChanged) {
         if (index !== null)
             await showImage(index);
     });
-    void source.reload();
 }
 //# sourceMappingURL=imageBrowser.js.map

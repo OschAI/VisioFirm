@@ -17,6 +17,7 @@ be written as either.
 | `Classification` | one label per image | CSV |
 | `Video Detection` | boxes on frames | the video formats: COCO video, MOT, masks |
 | `Video Segmentation` | polygons on frames | the video formats except MOT |
+| `Video Keypoints` | skeleton poses on frames, with persistent tracks | COCO video with keypoints |
 | `3D Bounding Box` | boxes in metres on a depth map | KITTI 3D, nuScenes, CSV |
 | `3D Scene` | boxes in point clouds and meshes ([guide](guides/three-d-scenes.md)) | KITTI 3D, nuScenes |
 
@@ -78,7 +79,7 @@ pending invitations and can cancel them.
 
 Manage workspaces under **Settings > Organisations**, or with
 [`visiofirm workspaces`](cli.md#visiofirm-workspaces) and the SDK's
-[`invite`](python-sdk.md#workspaces-and-invitations).
+[`invite`](guides/python-sdk.md#workspaces-and-invitations).
 
 ## Administrators
 

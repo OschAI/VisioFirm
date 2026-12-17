@@ -7,6 +7,8 @@
 import { account, addPasskey, passkeysSupported, type TokenScope } from './account.js';
 import { call, type Token } from './assistantApi.js';
 import { errorText, flash, h, requireId } from './dom.js';
+import { vfConfirm, vfPrompt } from './ui/dialog.js';
+import { initSelects, refreshSelect } from './ui/select.js';
 
 const ACCESS: Record<string, TokenScope[]> = {
     read: ['read'],
@@ -81,13 +83,16 @@ async function renderPasskeys(): Promise<void> {
                 p.last_used_at ? ` · last used ${moment(p.last_used_at)}` : ' · not used yet')),
         h('div', { class: 'vf-row-actions' },
             h('button', { class: 'vf-btn vf-btn--ghost', type: 'button', onclick: async () => {
-                const name = window.prompt('New name for this passkey', p.name)?.trim();
+                const name = await vfPrompt({
+                    title: 'Rename this passkey', label: 'Name', value: p.name, confirm: 'Rename',
+                    validate: (text) => (text ? null : 'Give it a name.'),
+                });
                 if (!name) return;
                 await account.renamePasskey(p.id, name);
                 await renderPasskeys();
             } }, 'Rename'),
             h('button', { class: 'vf-btn vf-btn--ghost', type: 'button', onclick: async () => {
-                if (!window.confirm(`Remove "${p.name}"? It will no longer sign you in.`)) return;
+                if (!(await vfConfirm({ title: `Remove “${p.name}”?`, body: 'It will no longer sign you in.', confirm: 'Remove', danger: true }))) return;
                 try {
                     await account.removePasskey(p.id);
                     await renderPasskeys();
@@ -245,7 +250,7 @@ async function renderTokens(): Promise<void> {
                 t.last_used_at ? ` · last used ${moment(t.last_used_at)}` : ' · never used')),
         h('div', { class: 'vf-row-actions' }, h('button', {
             class: 'vf-btn vf-btn--ghost', type: 'button', onclick: async () => {
-                if (!window.confirm(`Revoke "${t.name}"? Anything using it stops working.`)) return;
+                if (!(await vfConfirm({ title: `Revoke “${t.name}”?`, body: 'Anything using it stops working.', confirm: 'Revoke', danger: true }))) return;
                 await account.revokeToken(t.id);
                 await renderTokens();
             },
@@ -256,13 +261,14 @@ async function renderTokens(): Promise<void> {
 async function wireTokens(): Promise<void> {
     const form = requireId<HTMLFormElement>('token-form');
     const shown = requireId('token-created');
-    const picker = requireId<HTMLFieldSetElement>('token-projects');
+    const picker = requireId('token-projects');
+    const chosen = requireId<HTMLSelectElement>('token-project-list');
     const scope = form.elements.namedItem('scope') as HTMLSelectElement;
     scope.addEventListener('change', async () => {
         picker.hidden = scope.value !== 'some';
-        if (picker.hidden || picker.querySelector('input')) return;
+        if (picker.hidden || chosen.options.length) return;
         const projects = await call<Array<{ name: string }>>('GET', '/projects');
-        picker.append(...projects.map(p => h('label', {}, h('input', { type: 'checkbox', name: 'project', value: p.name }), p.name)));
+        chosen.append(...projects.map(p => new Option(p.name, p.name)));
     });
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -281,6 +287,7 @@ async function wireTokens(): Promise<void> {
             });
             shownOnce(shown, `Token "${made.name}" created.`, made.token);
             form.reset();
+            form.querySelectorAll('select').forEach(refreshSelect);
             picker.hidden = true;
             await renderTokens();
         } catch (error) {
@@ -293,7 +300,7 @@ async function wireTokens(): Promise<void> {
 function wireApiKey(): void {
     const feedback = requireId('api-key-feedback');
     requireId('api-key-rotate').addEventListener('click', async () => {
-        if (!window.confirm('Generate a new key? The current one stops working at once.')) return;
+        if (!(await vfConfirm({ title: 'Generate a new key?', body: 'The current one stops working at once.', confirm: 'Generate', danger: true }))) return;
         try {
             shownOnce(feedback, 'New API key.', (await account.rotateApiKey()).api_key);
         } catch (error) {
@@ -303,6 +310,7 @@ function wireApiKey(): void {
 }
 
 async function main(): Promise<void> {
+    initSelects();
     wirePassword();
     wirePasskeys();
     wireSessions();

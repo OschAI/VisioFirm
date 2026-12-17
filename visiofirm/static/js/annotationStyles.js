@@ -112,10 +112,10 @@ export function getResolvedAnnotationStyle(annotation, { selected = false, dimme
     const opacity = proposal ? preferences.prediction_opacity : preferences.annotation_opacity;
     return {
         renderMode: base.renderMode,
-        strokeColor: base.strokeColor,
+        strokeColor: annotation.tint ?? base.strokeColor,
         strokeWidth: width * thickness,
         dash: proposal ? PREDICTION_DASH[preferences.prediction_outline] : [],
-        fillColor: hexToRgba(base.fillColor, fillOpacity),
+        fillColor: hexToRgba(annotation.tint ?? base.fillColor, fillOpacity),
         alpha: opacity * (dimmed ? DIMMED : 1),
     };
 }

@@ -36,14 +36,40 @@ and how to run offline are in [Models](models.md).
 5. **Minimum confidence**, from 0.05 to 0.95. It starts at the project's
    default (0.20 unless changed in
    [project settings](settings.md#project-settings)).
-6. **Run pre-annotation.** The dialog shows the job's progress in place
-   (*Loading the model…*, then `42% · 84/200 images`); closing it does not
-   stop the run, and reopening it picks the progress up again. When the run
-   finishes, a message gives the number of predictions and images, and the
-   page reloads to show them.
+6. **Run pre-annotation.** The dialog closes and the run goes on in the
+   activity tray, bottom right, so you can keep annotating. Its card shows
+   the progress, the images done (`84 / 200 images`) and the time left;
+   *Hide* folds it away and *Cancel* stops the run. A run still going when
+   you reload the page, or open the editor in another tab, gets its card
+   back. When it finishes, the card gives the number of proposals and
+   images, the browser's statuses update, and *Review predictions* shows the
+   images that need review.
+
+   If the run fails, the card stays until you dismiss it. It says at which
+   image it stopped and why, with *Retry* and, for an unexpected error, the
+   incident id your administrator finds under *Incidents*. When the GPU runs
+   out of memory the run stops at once rather than skip every image after,
+   and *Resume on CPU* starts it again on the CPU: the images already done
+   keep their proposals, so only the rest are processed.
 
 The same run starts with `POST /api/v1/projects/{name}/predictions`, which
 returns a job id at once and reports progress at `GET /api/v1/jobs/{id}`.
+
+Every run is recorded as a **prediction run** with its model, parameters, who
+started it and the counts it produced; each proposal carries the run's id.
+List runs at `GET /api/v1/projects/{name}/runs`, filter predictions by run in
+the editor, and evaluate a run against the Final set — see [Prediction runs
+and evaluation](evaluation.md).
+
+## Reveal predictions on demand
+
+In **Project settings → Pre-annotation**, set *Reveal predictions* to *On
+first draw or request* (`preannotation.reveal: "on_demand"`) to start each
+image with its predictions hidden. Drawing a first region, picking an image
+class or pressing **Reveal predictions** shows them for that image. The
+project settings page also shows the project's reveal choice to everyone;
+per-person prediction opacity and outline style remain in [display
+settings](settings.md).
 
 ## What gets processed
 
@@ -81,15 +107,18 @@ shown either way, but a run with it fails without the extra.
 
 The pretrained list follows the project: segmentation projects get `-seg`
 models, oriented-box projects the DOTA-trained `-obb` models (and is titled
-*Pretrained (DOTA)*).
+*Pretrained (DOTA)*), and keypoints tasks get YOLO-pose `-pose.pt` weights
+(*Pretrained (COCO pose)*, through the `ultralytics` extra) whose detections
+become skeleton proposals.
 
-Over the API, `mode` is one of three values:
+Over the API, `mode` is one of four values:
 
 | `mode` | Model | `model` field means |
 |---|---|---|
 | `zero-shot` | Grounding DINO, YOLOE or YOLO-World | `tiny` / `base` select Grounding DINO; anything else is an open-vocabulary weight name |
 | `custom-model` | RT-DETRv2, or Ultralytics YOLO | `rtdetr-v2-r18`, `-r34`, `-r50` or `-r101`; with the extra, a published YOLO filename or an absolute path to your own `.pt` |
 | `clip` | CLIP | ignored |
+| `ocr` | A local OCR engine on a text region task: RapidOCR (PP-OCRv5 ONNX, the default), docTR or Tesseract | ignored; pick the engine with `engine` (`auto`, `rapidocr`, `doctr`, `tesseract`), plus `languages` and `granularity` (`word`, `line`, `block`). See [OCR projects](ocr.md) |
 
 A Classification project is forced to `clip` whatever you ask for, because the
 other two modes produce geometry it cannot store.
@@ -354,7 +383,12 @@ JOB=$(curl -s -X POST "$VF/projects/Forklifts/predictions" \
 # Poll it
 curl -s "$VF/jobs/$JOB" -H "Authorization: Bearer $KEY"
 # {"id":"8f3a...","kind":"preannotate","state":"running","progress":42.0,
-#  "detail":"84/200 images","result":null}
+#  "detail":"84/200 images","counts":{"done":84,"total":200,"items":"images"},
+#  "started_at":1765900000.0,"eta_s":61.3,"result":null,
+#  "error_code":null,"incident":null, ...}
+# A failed job says why in "detail", safe to show, with "error_code"
+# ("cuda_oom": run it again with "device":"cpu") and, for a bug, an
+# "incident" id that the server's log and the Incidents page carry.
 
 # Or wait for it: ?wait= holds the request until the job ends (up to 120 s)
 curl -s "$VF/jobs/$JOB?wait=120" -H "Authorization: Bearer $KEY"
@@ -368,24 +402,23 @@ curl -s -X POST "$VF/projects/Forklifts/predictions/accept" \
 # {"accepted": 489, "dry_run": false, "would_accept": null}
 ```
 
-The same thing with the [Python SDK](../python-sdk.md):
+The same thing with the [Python SDK](python-sdk.md):
 
 ```python
 from visiofirm import Client
 
-vf = Client("http://localhost:8000", api_key="vfp_...")
+vf = Client.from_env()  # VISIOFIRM_URL and VISIOFIRM_API_KEY
 project = vf.project("Forklifts")
 
 job = project.preannotate(mode="zero-shot", model="base", device="cuda", box_threshold=0.15)
-print(job.wait()["result"])  # blocks, raises if the job failed
+print(job.wait(progress=True).result)  # blocks, raises if the job failed
 
 print(project.accept_predictions(min_confidence=0.5))
-# {'accepted': 489, 'dry_run': False, 'would_accept': None}
+# Accepted(accepted=489, dry_run=False, would_accept=None)
 
 # What is left, image by image
-for image in project.images(annotated=False):
-    page = project.annotations(image["filename"])
-    print(image["filename"], len(page["predictions"]), "left to review")
+for image in project.images(where={"status": "pre_annotated"}):
+    print(image.filename, image.predictions, "left to review")
 ```
 
 `Job.wait()` raises on a failed job rather than returning a status you have to
@@ -397,5 +430,5 @@ remember to check.
 - [Annotating](annotating.md) — reviewing what the model proposed
 - [The assistant](assistant.md) — asking for a run in plain words
 - [Video](video.md) — propagating labels through frames instead
-- [REST API](../api/index.md) · [Python SDK](../python-sdk.md)
+- [REST API](../api/index.md) · [Python SDK](python-sdk.md)
 - [Configuration](../configuration.md) — the default device and job backend

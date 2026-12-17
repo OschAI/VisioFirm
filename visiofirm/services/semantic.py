@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from functools import cache
 
 import cv2
@@ -125,8 +126,22 @@ def disjoint(annotations: Sequence[Annotation], height: int, width: int) -> list
     proposals = [a for a in annotations if a.is_prediction]
     for item in proposals:
         _require_size(item, height, width)
+    extras: dict[str, tuple[str | None, int | None]] = {}
+    for item in people:
+        if item.label not in extras or (extras[item.label][0] is None and item.attributes):
+            extras[item.label] = (item.attributes, item.task_id)
     label_map, labels = compose(people, height, width)
-    return [*split(label_map, labels), *proposals]
+    merged = []
+    for made in split(label_map, labels):
+        attributes, task_id = extras.get(made.label, (None, None))
+        merged.append(
+            replace(
+                made,
+                attributes=attributes,
+                task_id=task_id if task_id is not None else made.task_id,
+            )
+        )
+    return [*merged, *proposals]
 
 
 def coverage(annotations: Sequence[Annotation]) -> dict[str, int]:

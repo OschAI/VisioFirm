@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -10,26 +11,39 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
 
-from visiofirm import events
-from visiofirm.api.deps import MAX_NAME_BYTES, CurrentUser, Projects, ReadableProject, safe_filename
+from visiofirm import events, settings_store
+from visiofirm.api.deps import (
+    MAX_NAME_BYTES,
+    CurrentUser,
+    Projects,
+    ReadableProject,
+    WritingUser,
+    safe_filename,
+)
 from visiofirm.config import VALID_IMAGE_EXTENSIONS, get_settings
 from visiofirm.db.repository import ImageFilter, ImageRow, ProjectRepository
-from visiofirm.domain import ImageRecord
+from visiofirm.db.tables import as_utc
+from visiofirm.domain import ImageRecord, QueueKind, Stage
 from visiofirm.errors import NotFound, ValidationFailed
-from visiofirm.models.user import user_initials
+from visiofirm.models.user import initials_of
 from visiofirm.schemas import (
+    ColumnValueOut,
     Deleted,
     DeleteImagesRequest,
     FrameOut,
+    GridView,
     ImageCountsOut,
     ImageOut,
     ImagePage,
     ImagePosition,
+    SetAnnotator,
     UploadResult,
     VideoOut,
+    changed,
 )
-from visiofirm.services import versioning
-from visiofirm.storage import atomic_write, local_path, removed
+from visiofirm.services import columns as columns_service
+from visiofirm.services import image_deletion, versioning, workflow
+from visiofirm.storage import atomic_write, local_path, thumbnail_path
 
 logger = logging.getLogger(__name__)
 
@@ -55,16 +69,15 @@ def thumbnail_url(folder: str, filename: str, image_id: int) -> str:
     return f"/api/v1/projects/{quote(folder)}/images/{quote(filename)}/thumbnail?v={image_id}"
 
 
-def thumbnail_path(repo: ProjectRepository, image_id: int) -> Path:
-    return repo.root / "thumbnails" / f"{image_id}.webp"
-
-
 THUMBNAIL_SIDE = 256
 THUMBNAIL_MAX_AGE = 365 * 24 * 3600
 PAGE_LIMIT = 500
 
 
 def image_filter(
+    request: Request,
+    user: CurrentUser,
+    repo: ReadableProject,
     annotated: bool | None = Query(default=None, description="Filter on human annotations."),
     predicted: bool | None = Query(default=None, description="Filter on model or agent predictions."),
     reviewed: bool | None = Query(default=None),
@@ -82,11 +95,46 @@ def image_filter(
     flagged: bool | None = Query(default=None, description="Has an open review flag."),
     origin: str | None = Query(default=None, description="Has a row from this origin; '*' is a wildcard."),
     search: str | None = Query(default=None, max_length=200, description="Part of the filename."),
+    text: str | None = Query(
+        default=None, max_length=200, description="OCR: carries a transcription containing this text."
+    ),
     status: Literal["done", "pre_annotated", "unannotated"] | None = Query(
         default=None,
         description="done: annotated or reviewed; pre_annotated: only predictions; unannotated: neither.",
     ),
+    stage: Stage | None = Query(default=None, description="Where the image stands in the team's workflow."),
+    queue: QueueKind | None = Query(
+        default=None, description="Only what your queue holds: annotate, or review."
+    ),
+    split: str | None = Query(default=None, max_length=16, description="Images assigned to this split."),
+    filter: list[str] = Query(
+        default=[],
+        alias="filter",
+        description='Structured rules as JSON ({"op": "and", "rules": [...]}) for class, attribute, '
+        "tag, annotator, reviewer, status, stage, confidence, agreement, comments, size, origin, updated, "
+        "similarity, col, field, meta, split...; or custom column filters col.<key>[__op]=value.",
+    ),
 ) -> ImageFilter:
+    from visiofirm.schemas import FilterGroup, FilterNode
+    from visiofirm.services import filters as filter_service
+
+    column_filters: list[tuple[str, str, str]] = []
+    trees: list[FilterNode] = []
+    for expression in filter:
+        if expression.strip().startswith(("{", "[")):
+            trees.append(filter_service.parse_filter_param(expression))
+        else:
+            column_filters.append(_parse_column_filter(expression))
+    for key, value in request.query_params.multi_items():
+        if key.startswith("col.") and len(key) > len("col."):
+            column_filters.append(_parse_column_filter(f"{key}={value}"))
+    rules: FilterNode | None
+    if len(trees) == 1:
+        rules = trees[0]
+    elif trees:
+        rules = FilterGroup(op="and", rules=trees)
+    else:
+        rules = None
     return ImageFilter(
         annotated=annotated,
         predicted=predicted,
@@ -99,18 +147,70 @@ def image_filter(
         flagged=flagged,
         origin=origin,
         search=search or None,
+        text=text or None,
         status=status,
+        stage=stage,
+        split=split,
+        queue=workflow.scope(workflow.settings(repo), user.id, queue) if queue else None,
+        attrs=tuple(
+            (key[len("attr.") :], value)
+            for key, value in request.query_params.multi_items()
+            if key.startswith("attr.") and len(key) > len("attr.")
+        ),
+        columns=tuple(column_filters),
+        rules=rules,
     )
+
+
+def _parse_column_filter(expression: str) -> tuple[str, str, str]:
+    from visiofirm.services.filters import parse_column_expression
+
+    return parse_column_expression(expression)
 
 
 Filters = Annotated[ImageFilter, Depends(image_filter)]
 Order = Annotated[
-    Literal["id", "-id", "name", "-name"],
-    Query(description="id (upload order), name, or either reversed with a leading '-'."),
+    str,
+    Query(
+        description="id (upload order), name, updated, min_confidence, max_confidence, confidence, "
+        "agreement, agreement_ai, uncertainty, objects, comments, or col:<key>; reversed with a leading '-'."
+    ),
+]
+Sort = Annotated[
+    str | None,
+    Query(
+        description="The same sort tokens as order: id, name, updated, min_confidence, max_confidence, "
+        "confidence, agreement, agreement_ai, uncertainty, objects, comments, col:<key> (or - for descending)."
+    ),
+]
+ColumnsParam = Annotated[
+    str | None,
+    Query(description="Comma-separated custom column keys to include; all when omitted, none when empty."),
+]
+PositionOrder = Annotated[
+    str,
+    Query(
+        description="Any image-page sort token: id, name, updated, confidence, agreement, uncertainty, "
+        "objects, comments, col:<key>, reversed with a leading '-'."
+    ),
 ]
 
 
-def _image_out(repo: ProjectRepository, row: ImageRow) -> ImageOut:
+def _images_out(repo: ProjectRepository, rows: Sequence[ImageRow], columns: str | None) -> list[ImageOut]:
+    values = columns_service.values_for_images(
+        repo, [row.image_id for row in rows], _requested_columns(columns)
+    )
+    people = [row.reviewer_id for row in rows] + [a.user_id for row in rows for a in row.annotators]
+    initials = initials_of(people)
+    return [_image_out(repo, row, values.get(row.image_id, {}), initials) for row in rows]
+
+
+def _image_out(
+    repo: ProjectRepository,
+    row: ImageRow,
+    column_values: dict[str, ColumnValueOut],
+    initials: dict[int, str],
+) -> ImageOut:
     filename = Path(row.path).name
     return ImageOut(
         id=row.image_id,
@@ -122,7 +222,30 @@ def _image_out(repo: ProjectRepository, row: ImageRow) -> ImageOut:
         annotated=row.annotated,
         predicted=row.predicted,
         reviewed=row.reviewed,
-        annotator=user_initials(row.reviewer_id),
+        annotator=initials.get(row.reviewer_id or 0),
+        objects=row.objects,
+        predictions=row.predictions,
+        max_confidence=row.max_confidence,
+        min_confidence=row.min_confidence,
+        uncertainty=row.uncertainty,
+        pre_annotator=row.pre_annotator,
+        classes=list(row.classes),
+        transcription=row.text,
+        updated_at=as_utc(row.updated_at).isoformat() if row.updated_at else None,
+        open_flags=row.open_flags,
+        annotators=[
+            SetAnnotator(user_id=a.user_id, initials=initials.get(a.user_id), status=a.status)
+            for a in row.annotators
+        ],
+        open_comments=row.open_comments,
+        agreement=row.agreement,
+        agreement_ai=row.agreement_ai,
+        stage=row.stage,
+        assignees=[workflow.holder(h) for h in row.assignees],
+        claims=[workflow.holder(h) for h in row.claims],
+        open_issues=row.open_flags + row.open_issue_threads,
+        columns=column_values,
+        split=row.split,
     )
 
 
@@ -133,6 +256,8 @@ def list_images(
     repo: ReadableProject,
     filters: Filters,
     order: Order = "id",
+    sort: Sort = None,
+    columns: ColumnsParam = None,
     random: int | None = Query(default=None, ge=1, le=10_000, description="A random sample of this size."),
     seed: int | None = Query(default=None, description="Seed for a repeatable sample."),
     limit: int = Query(default=0, ge=0, le=10_000, description="0 returns everything."),
@@ -150,8 +275,8 @@ def list_images(
         sample = random_module.Random(seed).sample(ids, min(random, len(ids)))
         rows = repo.rows_by_id(sample[offset : offset + limit] if limit else sample[offset:])
     else:
-        rows = repo.image_page(filters, order=order, after=after, offset=offset, limit=limit or None)
-    return [_image_out(repo, row) for row in rows]
+        rows = repo.image_page(filters, order=sort or order, after=after, offset=offset, limit=limit or None)
+    return _images_out(repo, rows, columns)
 
 
 @router.get("/images/page", response_model=ImagePage, summary="One page of images")
@@ -161,14 +286,42 @@ def image_page(
     repo: ReadableProject,
     filters: Filters,
     order: Order = "id",
+    sort: Sort = None,
+    columns: ColumnsParam = None,
     limit: int = Query(default=100, ge=1, le=PAGE_LIMIT),
     after: str | None = Query(default=None, description="The previous page's next_cursor."),
     offset: int = Query(default=0, ge=0, description="Rows to skip, for jumping to a position."),
 ) -> ImagePage:
-    """Bounded and cursor-based, so the millionth image costs what the first does."""
-    rows = repo.image_page(filters, order=order, after=after, offset=offset, limit=limit)
-    cursor = repo.page_cursor(rows[-1], order) if len(rows) == limit else None
-    return ImagePage(items=[_image_out(repo, row) for row in rows], next_cursor=cursor)
+    """Bounded and cursor-based, so the millionth image costs what the first does. Custom columns
+    sort with ``sort=col:<key>``/``-col:<key>`` and filter with ``filter=col.<key>[__op]=value``."""
+    effective = sort or order
+    rows = repo.image_page(filters, order=effective, after=after, offset=offset, limit=limit)
+    cursor = repo.page_cursor(rows[-1], effective) if len(rows) == limit else None
+    return ImagePage(items=_images_out(repo, rows, columns), next_cursor=cursor)
+
+
+def _requested_columns(raw: str | None) -> list[str] | None:
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return []
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+@router.get("/grid-view", response_model=GridView, summary="My layout of the image browser")
+def get_grid_view(name: str, user: CurrentUser, repo: ReadableProject) -> GridView:
+    """Columns and cards per row, saved per person and per project."""
+    key = settings_store.grid_view_key(repo.project_id)
+    return GridView.model_validate(settings_store.get("user", user.id, key, {}))
+
+
+@router.put("/grid-view", response_model=GridView, summary="Save my layout of the image browser")
+def put_grid_view(name: str, view: GridView, user: WritingUser, repo: ReadableProject) -> GridView:
+    """Anyone who can open the project may arrange it for themselves, viewers included."""
+    saved = changed(get_grid_view(name, user, repo), view)
+    settings_store.put("user", user.id, settings_store.grid_view_key(repo.project_id), saved.model_dump())
+    return saved
 
 
 @router.get("/images/counts", response_model=ImageCountsOut, summary="Image totals by status")
@@ -191,9 +344,10 @@ def image_position(
     repo: ReadableProject,
     filters: Filters,
     filename: str = Query(..., max_length=MAX_NAME_BYTES),
-    order: Order = "id",
+    order: PositionOrder = "id",
+    sort: Sort = None,
 ) -> ImagePosition:
-    return ImagePosition(index=repo.image_position(filters, order, Path(filename).name))
+    return ImagePosition(index=repo.image_position(filters, sort or order, Path(filename).name))
 
 
 @router.get(
@@ -354,23 +508,9 @@ async def upload_images(
 
 def remove_images(repo: ProjectRepository, filenames: list[str]) -> int:
     """Remove images from disk and the database; their annotations cascade."""
-    from visiofirm.services.depth import depth_path
-    from visiofirm.services.scenes import converted_path, failure_path
-
-    deleted = 0
-    for image in images_named(repo, filenames):
-        if repo.delete_image(image.image_id):
-            path = Path(image.path)
-            path.unlink(missing_ok=True)
-            removed(path)
-            # The depth_map row cascades; the PNG beside it does not.
-            depth_path(repo, image.image_id).unlink(missing_ok=True)
-            converted_path(repo, image.image_id).unlink(missing_ok=True)
-            failure_path(repo, image.image_id).unlink(missing_ok=True)
-            thumbnail_path(repo, image.image_id).unlink(missing_ok=True)
-            deleted += 1
-    events.emit("images.deleted", project_id=repo.project_id, count=deleted, images=filenames[:100])
-    return deleted
+    names = image_deletion.delete_images(repo, [i.image_id for i in images_named(repo, filenames)])
+    events.emit("images.deleted", project_id=repo.project_id, count=len(names), images=names[:100])
+    return len(names)
 
 
 def images_named(repo: ProjectRepository, filenames: list[str]) -> list[ImageRecord]:
@@ -405,7 +545,7 @@ def archive_images(
 
 
 @router.get("/videos", response_model=list[VideoOut], summary="List videos")
-async def list_videos(name: str, user: CurrentUser, repo: Projects) -> list[VideoOut]:
+def list_videos(name: str, user: CurrentUser, repo: Projects) -> list[VideoOut]:
     return [
         VideoOut(
             id=v.video_id,
@@ -422,7 +562,7 @@ async def list_videos(name: str, user: CurrentUser, repo: Projects) -> list[Vide
 
 
 @router.get("/videos/{video_id}/frames", response_model=list[FrameOut], summary="List registered frames")
-async def list_frames(name: str, video_id: int, user: CurrentUser, repo: Projects) -> list[FrameOut]:
+def list_frames(name: str, video_id: int, user: CurrentUser, repo: Projects) -> list[FrameOut]:
     repo.require_video(video_id)
     return [
         FrameOut(frame_number=f.frame_number, timestamp=f.timestamp, subsampled=f.subsampled)

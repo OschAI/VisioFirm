@@ -6,6 +6,7 @@
  * every other open VisioFirm tab: an editor open beside the settings page
  * follows it without a reload.
  */
+import { vfConfirm } from './ui/dialog.js';
 import { call } from './assistantApi.js';
 import { byId, errorText, h, initPopover, query, readConfig } from './dom.js';
 import { asPercent, asPixels, bindSlider } from './slider.js';
@@ -159,7 +160,8 @@ export function mountDisplayPopover() {
     initPopover(root);
 }
 /** Whether a shape may go: always, unless the person asked to be asked first. */
-export function deleteConfirmed(label) {
-    return !preferences.confirm_delete || confirm(`Delete this "${label}" annotation?`);
+export async function deleteConfirmed(label) {
+    return !preferences.confirm_delete
+        || vfConfirm({ title: `Delete this “${label}” annotation?`, confirm: 'Delete', danger: true });
 }
 //# sourceMappingURL=preferences.js.map

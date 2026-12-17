@@ -16,8 +16,12 @@
  * them to show (see `OtherView`) instead of the canvas redrawing them.
  */
 import { api } from './api.js';
+import { saveDraft } from './annotationTabs.js';
+import { unsavedEdits } from './editorSaves.js';
+import { setStepper } from './ui/stepper.js';
+import { notifyError } from './ui/tray.js';
 import { byId, formatBytes, initPopover, queryAll } from './dom.js';
-import { annotations, isAnnotationVisible, currentImageKey, gridEnabled, mode as tool, onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setOtherView, setSelectedAnnotation, setupType, } from './globals.js';
+import { annotations, isAnnotationVisible, currentEditKey, currentImageKey, filenameOf, gridEnabled, mode as tool, onSelectionChange, selectedAnnotation, selectedClass, setAnnotations, setOtherView, setSelectedAnnotation, activeType, media, } from './globals.js';
 import { axisDirection, fieldOf, withField } from './camera3d.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { SceneCache } from './sceneData.js';
@@ -75,16 +79,12 @@ export function saveBox3DEdits() {
     if (!editedSinceSave)
         return;
     editedSinceSave = false;
-    const name = filename();
-    if (!name || !projectName)
+    // Undone since, or thrown away for the server's copy.
+    if (!unsavedEdits(currentEditKey))
         return;
-    // Copied now: on a change of image the list is replaced straight after.
-    const snapshot = annotations.map((a) => ({ ...a }));
-    api.images.saveAnnotations(projectName, name, snapshot, { draft: true }).catch((error) => {
-        // Not lost: still in the page, and the next save or Approve sends it.
-        editedSinceSave = true;
-        console.error('Could not save the 3D boxes as a draft:', error);
-    });
+    // Not lost when it fails: still in the page, and the next save or Approve sends it.
+    void saveDraft().then((saved) => { if (!saved)
+        editedSinceSave = true; });
 }
 let redrawCanvas = null;
 /**
@@ -124,9 +124,7 @@ function withAngle(box, angle, radians) {
     const angles = { ...anglesOf(box), [angle]: radians };
     return viewer && isScene() ? viewer.withLevelledAngles(box, angles) : { ...box, ...angles };
 }
-function filename() {
-    return decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
-}
+const filename = () => filenameOf(currentImageKey);
 function setBusy(busy) {
     for (const button of queryAll('.view-switch-btn'))
         button.disabled = busy;
@@ -180,7 +178,7 @@ async function loadDepthModels() {
         const option = document.createElement('option');
         option.value = model.name;
         option.textContent = model.label;
-        option.title = model.note;
+        option.dataset.desc = model.note;
         option.selected = model.default;
         select.append(option);
         if (model.default)
@@ -205,8 +203,7 @@ async function reestimate(force = false) {
         await loadCloud(name);
     }
     catch (error) {
-        console.error('Could not re-estimate depth:', error.message);
-        alert(`Could not re-estimate depth: ${error.message}`);
+        notifyError('Could not re-estimate depth', error, { retry: () => void reestimate(force) });
     }
     finally {
         if (button)
@@ -266,16 +263,16 @@ function showPanel(box, label) {
         const input = byId(id);
         if (!input)
             continue;
-        input.value = box ? String(Number(fieldOf(box, field).toFixed(3))) : '';
         input.disabled = box === null;
+        setStepper(input, box ? Number(fieldOf(box, field).toFixed(3)) : '');
     }
     const angles = box ? anglesOf(box) : null;
     for (const angle of ANGLES) {
         const shown = angles ? Number(wrapDegrees(toDegrees(angles[angle])).toFixed(1)) : 0;
         const input = byId(`box3d-${angle}`);
         if (input) {
-            input.value = box ? String(shown) : '';
             input.disabled = box === null;
+            setStepper(input, box ? shown : '');
         }
         for (const value of queryAll(`.box3d-rotate-value[data-angle="${angle}"]`)) {
             value.textContent = `${shown}\u00b0`;
@@ -291,10 +288,10 @@ function showPanel(box, label) {
     byId('box3d-rotate-bar')?.classList.toggle('hide', mode === '3d' || box === null);
 }
 function is3D() {
-    return setupType === '3D Bounding Box' || isScene();
+    return activeType.shape === 'box3d';
 }
 function isScene() {
-    return setupType === '3D Scene';
+    return media === 'scene';
 }
 /**
  * Apply a change to whichever box is selected, in whichever view.
@@ -303,14 +300,13 @@ function isScene() {
  * on the photograph there is no viewer and the annotation is edited directly.
  */
 function applyToSelected(edit) {
-    pushToUndoStack();
+    const chosen = selectedAnnotation;
+    if (!chosen?.box3d || !pushToUndoStack())
+        return;
     if (mode === '3d' && viewer) {
         viewer.update(edit);
         return;
     }
-    const chosen = selectedAnnotation;
-    if (!chosen?.box3d)
-        return;
     adopt(chosen);
     chosen.box3d = edit(chosen.box3d);
     showPanel(chosen.box3d, chosen.label);
@@ -339,7 +335,7 @@ function bindPanel() {
             return;
         }
         const chosen = selectedAnnotation;
-        if (!chosen)
+        if (!chosen || !pushToUndoStack())
             return;
         setAnnotations(annotations.filter(a => a !== chosen));
         showPanel(null, '');
@@ -431,8 +427,11 @@ async function newBox(at, fitted) {
         return { ...placed, ...DEFAULT_EXTENT };
     sceneNote('');
     if (fitted) {
+        const item = currentEditKey;
         try {
-            return await api.scenes.clickBox(projectName, filename(), at);
+            const box = await api.scenes.clickBox(projectName, filename(), at);
+            // Fitted in the scene clicked: another may be in view by now.
+            return currentEditKey === item ? box : null;
         }
         catch (error) {
             sceneNote(error.message);
@@ -457,18 +456,14 @@ function shapeFor(label, at) {
     };
     return viewer ? viewer.withLevelledAngles(upright, { yaw: 0, pitch: 0, roll: 0 }) : upright;
 }
-/**
- * Move the selected 3D box with an arrow key, along its own axes: left and
- * right across it, up and down along it, or with `vertical` up and down.
- */
-export function nudgeBox3D(key, vertical) {
+export function nudgeBox3D(direction, vertical) {
     const box = selectedAnnotation?.box3d;
     if (!box)
         return;
     const moves = vertical
-        ? { ArrowUp: ['height', -1], ArrowDown: ['height', 1] }
-        : { ArrowLeft: ['width', -1], ArrowRight: ['width', 1], ArrowUp: ['length', 1], ArrowDown: ['length', -1] };
-    const move = moves[key];
+        ? { up: ['height', -1], down: ['height', 1] }
+        : { left: ['width', -1], right: ['width', 1], up: ['length', 1], down: ['length', -1] };
+    const move = moves[direction];
     if (!move)
         return;
     const [axis, sign] = move;
@@ -536,8 +531,7 @@ async function setViewMode(next, redraw) {
         showPanel(selectedAnnotation?.box3d ?? null, selectedAnnotation?.label ?? '');
     }
     catch (error) {
-        console.error('Could not switch view:', error.message);
-        alert(`Could not switch view: ${error.message}`);
+        notifyError('Could not switch view', error);
     }
     finally {
         setBusy(false);
@@ -595,10 +589,6 @@ export function initViewModes(options) {
         });
         // An explicit save covers whatever was pending.
         byId('approve-btn')?.addEventListener('click', () => { editedSinceSave = false; });
-        window.addEventListener('beforeunload', (event) => {
-            if (editedSinceSave)
-                event.preventDefault();
-        });
     }
     for (const button of queryAll('.view-switch-btn')) {
         button.addEventListener('click', () => {

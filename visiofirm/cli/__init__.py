@@ -10,6 +10,7 @@
     visiofirm projects list|show|archive|unarchive|delete
     visiofirm db      status|upgrade|import
     visiofirm doctor                check the install
+    visiofirm support-bundle        a redacted zip for a bug report
 
 ``serve`` and ``worker`` are the two halves of a split deployment: the
 platform serves the API and the UI without a model stack, and workers execute
@@ -23,7 +24,7 @@ import argparse
 import sys
 from typing import TypeAlias
 
-from visiofirm.cli import accounts, console, manage, remote
+from visiofirm.cli import accounts, console, manage, remote, work
 from visiofirm.cli import serve as serve_module
 from visiofirm.cli import setup as setup_module
 
@@ -58,6 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("doctor", help="Report what is installed and reachable.").set_defaults(run=manage.doctor)
     # Talking to a server, git-style: login, clone, pull, push, log, diff, commit, tag.
     remote.add_commands(sub)
+    work.add_commands(sub)
     from visiofirm.plugins import load_plugins, registry
 
     load_plugins()
@@ -219,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(exc, VisioFirmError):
             console.error(exc.detail)
             for name, value in exc.context.items():
-                console.hint(f"  {name}: {value}")
+                console.detail(f"  {name}: {value}")
             return 1
         raise
 

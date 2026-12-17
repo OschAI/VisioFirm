@@ -8,8 +8,9 @@
 
 import { api } from './api.js';
 import { paintEmblems, workspaceEmblem } from './emblem.js';
-import { errorText, h, initPopover, plural, requireId } from './dom.js';
+import { h, initPopover, plural, requireId } from './dom.js';
 import { preferences, savePreferences } from './preferences.js';
+import { notifyError } from './ui/tray.js';
 
 const ALL = 'all';
 
@@ -39,7 +40,7 @@ async function mount(root: HTMLElement): Promise<void> {
     const current = orgs.find((org) => org.slug === preferences.workspace) ?? null;
     const label = current ? (current.personal ? 'Personal' : current.name) : 'All workspaces';
 
-    const button = h('button', { type: 'button', class: 'ws-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Switch workspace' },
+    const button = h('button', { type: 'button', class: 'ws-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-tip': 'Switch workspace' },
         current ? workspaceEmblem(current, username) : allEmblem(),
         h('span', { class: 'ws-button__name' }, label),
         h('i', { class: 'fa-solid fa-chevron-down ws-button__caret', 'aria-hidden': 'true' }),
@@ -69,7 +70,7 @@ async function mount(root: HTMLElement): Promise<void> {
         const item = (event.target as Element).closest<HTMLElement>('[data-workspace]');
         if (!item) return;
         const slug = item.dataset.workspace === ALL ? null : item.dataset.workspace ?? null;
-        void choose(slug).catch((error) => alert(`Could not switch workspace: ${errorText(error)}`));
+        void choose(slug).catch((error) => notifyError('Could not switch workspace', error));
     });
     root.replaceChildren(button, panel);
     root.hidden = false;

@@ -7,10 +7,10 @@ import logging
 from fastapi import APIRouter, File, Header, Query, Response, UploadFile, status
 
 from visiofirm import events
-from visiofirm.api.deps import CurrentUser, Jobs, Projects, ReadableProject, authorise_project
+from visiofirm.api.deps import CurrentUser, Jobs, Projects, ReadableProject, TaskProject, authorise_project
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind
-from visiofirm.errors import NotFound, ValidationFailed
+from visiofirm.errors import InferenceFailed, NotFound, ValidationFailed
 from visiofirm.schemas import (
     Accepted,
     AcceptPredictionsRequest,
@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/projects/{name}", tags=["annotations"])
 
 
-def _image_id(repo: ProjectRepository, name: str, filename: str) -> int:
+def image_id_of(repo: ProjectRepository, name: str, filename: str) -> int:
     path = repo.image_path(filename)
     image = repo.image_by_path(path)
     if image is None:
@@ -56,7 +56,7 @@ async def get_annotations(
     name: str,
     filename: str,
     user: CurrentUser,
-    repo: Projects,
+    repo: TaskProject,
     response: Response,
     ref: str | None = Query(
         default=None, description="A branch, tag or commit; omit for main's working tree."
@@ -64,7 +64,7 @@ async def get_annotations(
 ) -> AnnotationPage:
     """The ``ETag`` header fingerprints the image's rows; send it back as
     ``If-Match`` on a write to refuse that write if someone changed them since."""
-    image_id = _image_id(repo, name, filename)
+    image_id = image_id_of(repo, name, filename)
     if ref and ref != versioning.MAIN:
         items = versioning.annotations_at(repo, image_id, ref)
         return AnnotationPage(
@@ -93,14 +93,14 @@ def save_annotations(
     filename: str,
     body: AnnotationSave,
     user: CurrentUser,
-    repo: Projects,
+    repo: TaskProject,
     response: Response,
     if_match: str | None = Header(default=None),
     ref: str | None = Query(default=None, description="Write to this branch instead of main."),
 ) -> SaveResult:
     # ``def``: settling a semantic image's masks is numpy work, kept off the event loop.
-    image_id = _image_id(repo, name, filename)
-    annotations = [item.to_domain(repo.setup_type) for item in body.annotations]
+    image_id = image_id_of(repo, name, filename)
+    annotations = annotating.parse(repo, body.annotations)
     if ref and ref != versioning.MAIN:
         require_branch_write(repo, ref)
         versioning.write_branch(repo, ref, image_id, annotations)
@@ -118,9 +118,9 @@ def save_annotations(
 
 
 def _semantic_image(repo: ProjectRepository, name: str, filename: str) -> int:
-    if not repo.setup_type.is_semantic:
+    if repo.task.type.kind is not AnnotationKind.MASK:
         raise ValidationFailed("Only Semantic Segmentation projects have label maps", project=name)
-    return _image_id(repo, name, filename)
+    return image_id_of(repo, name, filename)
 
 
 @router.get(
@@ -178,16 +178,22 @@ async def put_predictions(
     filename: str,
     body: PredictionsPut,
     user: CurrentUser,
-    repo: Projects,
+    repo: TaskProject,
     response: Response,
     if_match: str | None = Header(default=None),
 ) -> SaveResult:
     """Human annotations are never touched. Items without a confidence are
     stored at 1.0. By default the image's earlier predictions are replaced."""
-    image_id = _image_id(repo, name, filename)
-    annotations = [item.to_domain(repo.setup_type) for item in body.predictions]
+    image_id = image_id_of(repo, name, filename)
+    annotations = annotating.parse(repo, body.predictions)
     saved, tag = annotating.put_predictions(
-        repo, image_id, annotations, replace_existing=body.replace, if_match=if_match, origin=body.origin
+        repo,
+        image_id,
+        annotations,
+        replace_existing=body.replace,
+        if_match=if_match,
+        origin=body.origin,
+        run_id=body.run_id,
     )
     response.headers["ETag"] = tag
     return SaveResult(saved=saved, etag=tag)
@@ -228,13 +234,14 @@ def _bulk_scope(repo: ProjectRepository, name: str, body: AnnotationScope) -> di
         "annotation_ids": body.annotation_ids,
         "labels": body.classes,
         "origin": body.origin,
+        "run_id": body.run_id,
         "kind": body.kind,
     }
 
 
 @router.post("/annotations/delete", response_model=BulkChange, summary="Delete a set of annotations")
 async def delete_annotation_set(
-    name: str, body: AnnotationScope, user: CurrentUser, repo: Projects
+    name: str, body: AnnotationScope, user: CurrentUser, repo: TaskProject
 ) -> BulkChange:
     """Every annotation and/or prediction the filters match: several boxes on
     one image, one class across some images, everything from one origin…
@@ -252,7 +259,7 @@ async def delete_annotation_set(
 
 @router.post("/annotations/relabel", response_model=BulkChange, summary="Relabel a set of annotations")
 async def relabel_annotation_set(
-    name: str, body: RelabelRequest, user: CurrentUser, repo: Projects
+    name: str, body: RelabelRequest, user: CurrentUser, repo: TaskProject
 ) -> BulkChange:
     """Give every matching annotation and/or prediction the class ``to``,
     which must already exist in the project."""
@@ -272,8 +279,8 @@ async def relabel_annotation_set(
     response_model=dict[int, FrameAnnotations],
     summary="Every annotation of a video, by frame",
 )
-async def video_annotations(
-    name: str, video_id: int, user: CurrentUser, repo: Projects
+def video_annotations(
+    name: str, video_id: int, user: CurrentUser, repo: TaskProject
 ) -> dict[int, FrameAnnotations]:
     repo.require_video(video_id)
     return {
@@ -296,29 +303,25 @@ async def save_frame_annotations(
     frame_number: int,
     body: AnnotationSave,
     user: CurrentUser,
-    repo: Projects,
+    repo: TaskProject,
 ) -> SaveResult:
-    if frame_number < 0:
-        raise ValidationFailed("frame_number must be non-negative", frame_number=frame_number)
-    image_id = repo.frame_image_id(video_id, frame_number)
-    setup_type = repo.setup_type
-    annotations = [item.to_domain(setup_type) for item in body.annotations]
-    return {
-        "saved": repo.replace_annotations(
-            image_id,
-            annotations,
-            user_id=user.id,
-            mark_reviewed=body.mark_reviewed and not body.draft,
-            keep_predictions=body.draft,
-        )
-    }
+    saved = annotating.save_frame(
+        repo,
+        video_id,
+        frame_number,
+        annotating.parse(repo, body.annotations),
+        user_id=user.id,
+        mark_reviewed=body.mark_reviewed,
+        draft=body.draft,
+    )
+    return SaveResult(saved=saved)
 
 
 @router.delete("/annotations", response_model=Deleted, summary="Delete annotations")
 async def delete_annotations(
     name: str,
     user: CurrentUser,
-    repo: Projects,
+    repo: TaskProject,
     image: str | None = Query(default=None, description="Filename; omit for the whole project."),
     video_id: int | None = Query(default=None),
     start_frame: int | None = Query(default=None, ge=0),
@@ -328,7 +331,7 @@ async def delete_annotations(
     dry_run: bool = Query(default=False, description="Count what would be deleted; change nothing."),
 ) -> Deleted:
     frame_range = (start_frame, end_frame) if start_frame is not None and end_frame is not None else None
-    image_id = _image_id(repo, name, image) if image else None
+    image_id = image_id_of(repo, name, image) if image else None
     user_id = user.id if mine_only else None
     if dry_run:
         would = repo.count_deletable(
@@ -344,13 +347,13 @@ async def delete_annotations(
         "annotations.deleted", project_id=repo.project_id, target=image or "*", predictions=predictions
     )
     return Deleted(
-        deleted=repo.delete_annotations(
+        deleted=annotating.delete_scope(
+            repo,
             image_id=image_id,
             video_id=video_id,
             frame_range=frame_range,
             user_id=user_id,
             predictions=predictions,
-            unmark_reviewed=predictions is not True,
         )
     )
 
@@ -364,26 +367,18 @@ async def delete_annotations(
 async def start_preannotation(
     name: str, body: PreannotateRequest, user: CurrentUser, repo: Projects, jobs: Jobs
 ) -> JobStatus:
-    from visiofirm.services.preannotate import run_preannotation
+    from visiofirm.services.preannotate import start_preannotation as start
 
-    job = jobs.submit(
-        "preannotate",
-        f"preannotate:{name}",
-        lambda handle: run_preannotation(repo, body, handle),
-        # Lets a worker process pick this up; a closure cannot cross a process
-        # boundary, so services.tasks rebuilds the run from this payload.
-        payload={"project": name, "request": body.model_dump(mode="json")},
-    )
-    return JobStatus(**job.snapshot())
+    return JobStatus(**start(jobs, repo, body, user.id).snapshot())
 
 
 def _image_ids(repo: ProjectRepository, name: str, filenames: list[str] | None) -> list[int] | None:
-    return None if filenames is None else [_image_id(repo, name, f) for f in filenames]
+    return None if filenames is None else [image_id_of(repo, name, f) for f in filenames]
 
 
 @router.post("/predictions/accept", response_model=Accepted, summary="Promote predictions to annotations")
 async def accept_predictions(
-    name: str, body: AcceptPredictionsRequest, user: CurrentUser, repo: Projects
+    name: str, body: AcceptPredictionsRequest, user: CurrentUser, repo: TaskProject
 ) -> Accepted:
     """Everything above ``min_confidence``, optionally limited to some images,
     some prediction ids or one origin. ``dry_run`` reports and changes nothing."""
@@ -397,6 +392,7 @@ async def accept_predictions(
         annotation_ids=body.annotation_ids,
         origin=body.origin,
         labels=body.classes,
+        run_id=body.run_id,
     )
     if body.dry_run:
         return Accepted(accepted=0, dry_run=True, would_accept=result["would_accept"])
@@ -407,11 +403,12 @@ async def accept_predictions(
 async def delete_predictions(
     name: str,
     user: CurrentUser,
-    repo: Projects,
+    repo: TaskProject,
     image: list[str] | None = Query(default=None, description="Only predictions on these files."),
     annotation_id: list[int] | None = Query(default=None, description="Only these predictions."),
     origin: str | None = Query(default=None, description="Only this origin; '*' is a wildcard."),
     class_: list[str] | None = Query(default=None, alias="class", description="Only these classes."),
+    run_id: str | None = Query(default=None, description="Only predictions from this run."),
     max_confidence: float | None = Query(default=None, ge=0, le=1),
     dry_run: bool = Query(default=False),
 ) -> Deleted:
@@ -420,6 +417,7 @@ async def delete_predictions(
         "annotation_ids": annotation_id,
         "origin": origin,
         "labels": class_,
+        "run_id": run_id,
     }
     if max_confidence is not None:
         keep = {
@@ -456,40 +454,71 @@ async def track_objects(
             end_frame=body.end_frame,
         )
 
-    if body.method == "cv2" and body.tracker_type not in OPENCV_TRACKERS:
+    if body.kind == "keypoints":
+        if body.method not in ("interpolate", "flow", "pose"):
+            raise ValidationFailed("Keypoints track with interpolate, flow or pose", method=body.method)
+    elif body.method in ("flow", "pose"):
+        raise ValidationFailed("flow and pose track keypoints, not shapes", method=body.method)
+    if body.kind != "keypoints" and body.method == "cv2" and body.tracker_type not in OPENCV_TRACKERS:
         raise ValidationFailed(
             "This OpenCV tracker is not in the installed cv2 build",
             tracker_type=body.tracker_type,
             options=list(OPENCV_TRACKERS),
         )
+    if body.method == "pose":
+        from visiofirm.inference.registry import ULTRALYTICS_HINT, ultralytics_installed
+
+        if not ultralytics_installed():
+            raise InferenceFailed("Pose tracking needs the Ultralytics extra", hint=ULTRALYTICS_HINT)
     video = repo.require_video(video_id)
-    setup_type = repo.setup_type
-    # Seeds are boxes, a polygon by its bounds; each keyed by the frame it was drawn on.
+    # Seeds are boxes, a polygon by its bounds, or skeleton joints; each keyed by its frame.
     keyframes: dict[int, list[Annotation]] = {}
-    for item in body.annotations:
+    for item, seed in zip(body.annotations, annotating.parse(repo, body.annotations), strict=True):
         frame_number = body.start_frame if item.keyframe_frame is None else item.keyframe_frame
-        box = item.to_domain(setup_type).bounds
-        if box is None or not body.start_frame <= frame_number <= body.end_frame:
+        if not body.start_frame <= frame_number <= body.end_frame:
+            continue
+        if body.kind == "keypoints":
+            if seed.kind is not AnnotationKind.KEYPOINTS:
+                raise ValidationFailed(
+                    "Keypoint tracking needs keypoint seeds", frame=frame_number, label=item.label
+                )
+            keyframes.setdefault(frame_number, []).append(seed)
+            continue
+        box = seed.bounds
+        if box is None:
             continue
         if body.bbox_padding_px:
             box = box.padded(body.bbox_padding_px, bounds=(video.width, video.height))
         keyframes.setdefault(frame_number, []).append(
-            Annotation(label=item.label, kind=AnnotationKind.RECT, box=box)
+            Annotation(
+                label=item.label,
+                kind=AnnotationKind.RECT,
+                box=box,
+                track_id=seed.track_id,
+                attributes=seed.attributes,
+            )
         )
     if not keyframes:
-        raise ValidationFailed("No annotation in the range carried a usable box")
+        raise ValidationFailed("No annotation in the range carried a usable seed")
     settings = TrackSettings(
         method=body.method,
+        kind=body.kind,
         tracker_type=body.tracker_type,
         use_keyframes=body.use_keyframes,
         output_type=body.output_type,
         sam_model=body.sam_model,
+        pose_model=body.pose_model,
         device=body.device,
     )
 
+    from visiofirm import actor
+
+    who = actor.for_user(user.id)
+
     def work(handle: JobHandle) -> dict[str, int]:
-        outcome = run_tracking(repo, video, keyframes, body.end_frame, settings, handle)
+        with actor.acting_as(who):
+            outcome = run_tracking(repo, video, keyframes, body.end_frame, settings, handle)
         return {"frames": outcome.frames, "stored": outcome.stored}
 
-    job = jobs.submit("track", f"track:{name}:{video_id}", work)
+    job = jobs.submit("track", f"track:{name}:{video_id}", work, project=repo.folder)
     return JobStatus(**job.snapshot())

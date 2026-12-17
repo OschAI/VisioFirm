@@ -20,8 +20,9 @@ import pytest
 from conftest import ensure_organisation
 from PIL import Image
 
+from visiofirm.annotypes import get_type
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Annotation, AnnotationKind, BBox, Box3D, SetupType
+from visiofirm.domain import Annotation, AnnotationKind, BBox, Box3D, ProjectTask, SetupType
 from visiofirm.errors import ValidationFailed
 from visiofirm.exporter import VFExporter
 from visiofirm.inference.depth import DepthMap, Intrinsics
@@ -29,6 +30,7 @@ from visiofirm.schemas import AnnotationIn
 from visiofirm.services.depth import Cloud, cloud_rotation, pack
 from visiofirm.utils.export_3d import kitti_line, kitti_to_box, nuscenes_record
 
+BOX3D_TASK = ProjectTask(task_id=1, key="box3d", name="3D box", type_key="box3d")
 BOX = Box3D(cx=1.25, cy=-0.4, cz=8.5, length=4.2, width=1.8, height=1.55, yaw=0.73)
 
 
@@ -38,9 +40,9 @@ def test_a_box_must_have_extent_and_sit_in_front_of_the_camera() -> None:
         Box3D(cx=0, cy=0, cz=5, length=0, width=1, height=1)
     behind = {"cx": 0, "cy": 0, "cz": -1, "length": 1, "width": 1, "height": 1}
     with pytest.raises(ValidationFailed):
-        AnnotationIn(label="car", box3d=behind).to_domain(SetupType.BOUNDING_BOX_3D)
+        AnnotationIn(label="car", box3d=behind).to_domain(BOX3D_TASK, "image")
     # A scene has no camera: its boxes go wherever its points are.
-    assert AnnotationIn(label="car", box3d=behind).to_domain(SetupType.SCENE_3D).box3d.cz == -1
+    assert AnnotationIn(label="car", box3d=behind).to_domain(BOX3D_TASK, "scene").box3d.cz == -1
 
 
 def test_corners_are_eight_and_respect_yaw() -> None:
@@ -85,10 +87,9 @@ def test_a_3d_box_round_trips_through_the_database(project: ProjectRepository) -
     assert stored.box is not None and stored.box.width == pytest.approx(100)
 
 
-def test_setup_type_decides_the_geometry() -> None:
-    assert SetupType.BOUNDING_BOX_3D.kind is AnnotationKind.BOX3D
-    assert SetupType.BOUNDING_BOX_3D.is_3d
-    assert not SetupType.BOUNDING_BOX.is_3d
+def test_the_preset_task_decides_the_geometry() -> None:
+    assert get_type(SetupType.BOUNDING_BOX_3D.preset_type).kind is AnnotationKind.BOX3D
+    assert get_type(SetupType.BOUNDING_BOX.preset_type).kind is AnnotationKind.RECT
 
 
 # --------------------------------------------------------------------- depth

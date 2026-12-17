@@ -98,7 +98,7 @@ days by default; see [Configuration](../configuration.md#server)).
 
 ## Access tokens
 
-A token is how a script, the [Python SDK](../python-sdk.md), the
+A token is how a script, the [Python SDK](python-sdk.md), the
 [command line](../cli.md#visiofirm-login) or an [MCP agent](mcp.md) acts as
 you. Give each one its own token, with only what it needs.
 
@@ -117,12 +117,13 @@ stored only as a hash and cannot be shown again. Use it as
 
 A token never has more rights than you: on a project where you are a viewer,
 even an *Everything* token only reads. A read-only token is refused every
-write. A *Read and annotate* token can draw, edit, save and add classes, but
+write, and may only revoke itself. A *Read and annotate* token can draw, edit, save and add classes, but
 cannot accept predictions, edit the labelling guide, reorder classes, change
 visibility, archive, transfer or delete a project, or administer an
 organisation or the server: those need *Everything you can do*. A token
-limited to some projects cannot see the others; it gets `404 Not found` for
-them.
+limited to some projects cannot see the others: it gets `404 Not found` for
+them, and lists leave them out, with their jobs, templates and organisations. It
+cannot read who is in an organisation, manage one or administer the server.
 
 **Keep track.** Each token is listed with its access, its projects, when it
 was created, when it expires and when it was last used. A token that was never

@@ -9,48 +9,46 @@
 import { api } from './api.js';
 import { errorText, h } from './dom.js';
 import { workspaceEmblem } from './emblem.js';
+import { vfConfirm } from './ui/dialog.js';
+import { initSelects, refreshSelect } from './ui/select.js';
+import { notifyError } from './ui/tray.js';
 const ROLES = ['owner', 'editor', 'viewer'];
-function roleSelect(current, disabled) {
-    const select = document.createElement('select');
-    select.className = 'ws-role vf-input';
-    select.disabled = disabled;
-    for (const role of ROLES) {
-        const option = document.createElement('option');
-        option.value = role;
-        option.textContent = role;
-        option.selected = role === current;
-        select.append(option);
-    }
-    return select;
+function roleSelect(current, disabled, label) {
+    return h('select', { class: 'ws-role vf-select', 'data-size': 'sm', 'aria-label': label, disabled }, ...ROLES.map((role) => new Option(role, role, false, role === current)));
 }
 function renderMember(org, member, reload) {
     const row = h('li', { class: 'ws-member' });
     row.append(h('span', { class: 'ws-member-name' }, member.username));
     row.append(h('span', { class: 'ws-member-email' }, member.email));
     const readOnly = org.personal || org.role !== 'owner';
-    const select = roleSelect(member.role, readOnly);
+    const select = roleSelect(member.role, readOnly, `Role of ${member.username}`);
     select.addEventListener('change', async () => {
         try {
             await api.orgs.setMember(org.slug, member.username, select.value);
             reload();
         }
         catch (error) {
-            alert(`Could not change the role: ${error.message}`);
+            notifyError(`Could not change the role of ${member.username}`, error);
             select.value = member.role;
+            refreshSelect(select);
         }
     });
     row.append(select);
     if (!readOnly) {
         const remove = h('button', { class: 'ws-remove vf-btn vf-btn--danger vf-btn--sm' }, 'Remove');
         remove.addEventListener('click', async () => {
-            if (!confirm(`Remove ${member.username} from ${org.name}?`))
+            const sure = await vfConfirm({
+                title: `Remove ${member.username} from ${org.name}?`,
+                body: 'They lose access to its projects at once.', confirm: 'Remove', danger: true,
+            });
+            if (!sure)
                 return;
             try {
                 await api.orgs.removeMember(org.slug, member.username);
                 reload();
             }
             catch (error) {
-                alert(`Could not remove the member: ${error.message}`);
+                notifyError(`Could not remove ${member.username}`, error);
             }
         });
         row.append(remove);
@@ -58,13 +56,8 @@ function renderMember(org, member, reload) {
     return row;
 }
 function expiry(days) {
-    const select = document.createElement('select');
-    select.className = 'ws-expiry vf-input';
-    select.setAttribute('aria-label', 'Expires after');
-    for (const [value, text] of [[1, '1 day'], [7, '7 days'], [30, '30 days'], [90, '90 days']]) {
-        select.append(new Option(text, String(value), false, value === days));
-    }
-    return select;
+    return h('select', { class: 'ws-expiry vf-select', 'data-size': 'sm', 'aria-label': 'Expires after' }, ...[[1, '1 day'], [7, '7 days'], [30, '30 days'], [90, '90 days']]
+        .map(([value, text]) => new Option(text, String(value), false, value === days)));
 }
 function renderInvitation(org, invitation, reload) {
     const until = new Date(invitation.expires_at).toLocaleDateString();
@@ -75,7 +68,7 @@ function renderInvitation(org, invitation, reload) {
             reload();
         }
         catch (error) {
-            alert(`Could not cancel the invitation: ${errorText(error)}`);
+            notifyError('Could not cancel the invitation', error);
         }
     });
     return h('li', { class: 'ws-pending' }, h('span', { class: 'ws-member-name' }, invitation.email ?? 'Invite link'), h('span', { class: 'ws-member-email' }, `${invitation.role} · until ${until}`), cancel);
@@ -84,7 +77,7 @@ function renderInvitation(org, invitation, reload) {
 function inviteForm(org, reload) {
     const form = h('form', { class: 'ws-invite-link', id: `${org.slug}-invite` });
     const email = h('input', { type: 'email', class: 'vf-input', placeholder: 'Email (empty for a link anyone can use)', 'aria-label': 'Email to invite' });
-    const role = roleSelect('editor', false);
+    const role = roleSelect('editor', false, 'Role');
     const days = expiry(7);
     const submit = h('button', { type: 'submit', class: 'vf-btn vf-btn--primary vf-btn--sm' }, 'Invite');
     const result = h('div', { class: 'ws-invite-result', 'aria-live': 'polite' });
@@ -127,14 +120,14 @@ function logoControls(org, reload) {
             reload();
         }
         catch (error) {
-            alert(`Could not set the logo: ${errorText(error)}`);
+            notifyError('Could not set the logo', error);
         }
     });
     const controls = h('span', { class: 'ws-logo' }, input, upload);
     if (org.logo_url) {
         const remove = h('button', { type: 'button', class: 'vf-btn vf-btn--sm' }, 'Use the emblem');
         remove.addEventListener('click', async () => {
-            await api.orgs.removeLogo(org.slug).then(reload, (error) => alert(errorText(error)));
+            await api.orgs.removeLogo(org.slug).then(reload, (error) => notifyError('Could not remove the logo', error));
         });
         controls.append(remove);
     }
@@ -166,9 +159,11 @@ async function renderOrg(org, username, reload) {
         const form = h('form', { class: 'ws-invite' });
         const input = document.createElement('input');
         input.placeholder = 'Username or email';
+        input.name = 'member';
+        input.setAttribute('aria-label', 'Username or email');
         input.className = 'vf-input';
         input.required = true;
-        const select = roleSelect('editor', false);
+        const select = roleSelect('editor', false, 'Role');
         const submit = h('button', { class: 'ws-add vf-btn vf-btn--primary vf-btn--sm' }, 'Add');
         submit.type = 'submit';
         form.append(input, select, submit);
@@ -179,7 +174,7 @@ async function renderOrg(org, username, reload) {
                 reload();
             }
             catch (error) {
-                alert(`Could not add the member: ${error.message}`);
+                notifyError('Could not add the member', error);
             }
         });
         card.append(form);
@@ -196,6 +191,7 @@ export async function mountWorkspaces(container, username) {
         container.textContent = '';
         for (const org of orgs)
             container.append(await renderOrg(org, username, reload));
+        initSelects(container);
         if (location.hash)
             document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
@@ -206,6 +202,7 @@ export async function mountWorkspaces(container, username) {
     const form = h('form', { class: 'ws-create', id: 'create' });
     const input = document.createElement('input');
     input.placeholder = 'New organisation name';
+    input.setAttribute('aria-label', 'New organisation name');
     input.className = 'vf-input';
     input.required = true;
     const submit = h('button', { class: 'ws-add vf-btn vf-btn--primary vf-btn--sm' }, 'Create an organisation');
@@ -218,7 +215,7 @@ export async function mountWorkspaces(container, username) {
             reload();
         }
         catch (error) {
-            alert(`Could not create the organisation: ${error.message}`);
+            notifyError('Could not create the organisation', error);
         }
     });
     container.append(form);

@@ -69,6 +69,14 @@ def current() -> Actor:
     return _current.get()
 
 
+def for_user(user_id: int) -> Actor:
+    """Who a job started now works for: the caller, or ``user_id`` where nothing set one (a test, a plugin)."""
+    who = current()
+    if who.user_id is not None:
+        return who
+    return replace(who, user_id=user_id, channel="web" if who.channel == "system" else who.channel)
+
+
 def set_actor(actor: Actor) -> None:
     _current.set(actor)
 
@@ -79,6 +87,12 @@ def require_scope(scope: str) -> None:
     if not who.allows(scope):
         detail = "This token is read-only" if scope == "write" else f"This token lacks the {scope} scope"
         raise AuthorizationFailed(detail, scopes=sorted(who.scopes or ()))
+
+
+def require_every_project(detail: str) -> None:
+    """Refuse a token limited to some projects what reaches beyond them: its organisation, new projects."""
+    if current().projects is not None:
+        raise AuthorizationFailed(detail)
 
 
 @contextmanager

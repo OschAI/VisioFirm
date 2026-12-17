@@ -21,8 +21,10 @@ from sqlalchemy import insert, select, text
 
 from visiofirm.db.connection import connect as sqlite_connect
 from visiofirm.db.engine import transaction
+from visiofirm.db.repository import insert_preset_task
 from visiofirm.db.schema_legacy_sqlite import migrate_project_db, migrate_user_db
 from visiofirm.db.tables import annotation, frame, image, project, project_class, users, video
+from visiofirm.domain import SetupType
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +102,7 @@ def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> 
         videos = legacy.execute("SELECT * FROM video ORDER BY id").fetchall()
         frames = legacy.execute("SELECT * FROM frame ORDER BY id").fetchall()
 
+    setup_type = SetupType(config["setup_type"] if config else "Bounding Box")
     project_id = conn.execute(
         insert(project).values(
             folder=folder.name,
@@ -107,16 +110,26 @@ def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> 
             org_id=org_id,
             created_by=created_by,
             description=(config["description"] if config else "") or "",
-            setup_type=(config["setup_type"] if config else "Bounding Box"),
+            setup_type=str(setup_type),
             annotation_style=config["annotation_style"] if config else None,
             created_at=(_timestamp(config["created_at"]) if config else None) or _utcnow(),
         )
     ).inserted_primary_key[0]
+    # A 1.x project is a preset: its classes and annotations are its one task's.
+    task_id = insert_preset_task(conn, project_id, setup_type)
 
     if classes:
         conn.execute(
             insert(project_class),
-            [{"project_id": project_id, "name": row["name"], "position": row["position"]} for row in classes],
+            [
+                {
+                    "project_id": project_id,
+                    "task_id": task_id,
+                    "name": row["name"],
+                    "position": row["position"],
+                }
+                for row in classes
+            ],
         )
 
     image_ids: dict[int, int] = {}
@@ -143,6 +156,7 @@ def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> 
     pending = [
         {
             "image_id": image_ids[row["image_id"]],
+            "task_id": task_id,
             "user_id": row["user_id"],
             "kind": row["kind"],
             "label": row["label"],

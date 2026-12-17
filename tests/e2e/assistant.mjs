@@ -40,7 +40,11 @@ page.on('pageerror', (err) => pageErrors.push({ url: page.url(), text: err.messa
 page.on('response', (res) => {
   if (res.status() >= 500) consoleErrors.push({ url: res.url(), text: `HTTP ${res.status()}` });
 });
-page.on('dialog', (dialog) => dialog.accept());
+// The panel asks with VisioFirm's dialogs; a browser dialog is a regression.
+page.on('dialog', (dialog) => {
+  pageErrors.push({ url: page.url(), text: `native ${dialog.type()}: ${dialog.message()}` });
+  void dialog.dismiss();
+});
 
 const panelText = () => page.locator('.vf-assistant-log').innerText();
 async function waitForText(locator, text, timeout = 15000) {
@@ -92,7 +96,7 @@ try {
   await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1200);
   // Open the image the scripted model will write to, so the reload can be checked.
-  await page.locator('#image-grid .vb-cell[title="shot0.png"]').click();
+  await page.locator('#image-grid .vb-cell[data-tip="shot0.png"]').click();
   await page.waitForTimeout(800);
   await page.locator('.vf-assistant-launcher').click();
   step('panel opens, scoped to the project',
@@ -115,7 +119,7 @@ try {
   step('the image the model looked at is shown', shown >= 1, `${shown} thumbnail(s)`);
   step('tokens counted', /tokens/.test(await page.locator('.vf-assistant-tokens').innerText()),
        await page.locator('.vf-assistant-tokens').innerText());
-  const notice = page.locator('.vf-assistant-notice');
+  const notice = page.locator('.vf-tray .vf-note', { hasText: 'The assistant changed annotations' });
   if (await notice.count()) {
     await notice.locator('button', { hasText: 'Reload' }).click();
     step('editor offers to reload the changed image', true);
@@ -162,7 +166,8 @@ try {
   await page.fill('.vf-assistant-input', 'Label shot1');
   await page.keyboard.press('Enter');
   await waitForText(page.locator('.vf-msg-assistant'), 'Added a square.');
-  await page.locator('.vf-assistant-head button[title^="Undo"]').click();
+  await page.locator('.vf-assistant-head button[aria-label^="Undo"]').click();
+  await page.locator('dialog.vf-dialog[open] button[type="submit"]').click();
   await waitForText(page.locator('.vf-msg-note'), 'Restored');
   step('undo restores what the conversation changed', true,
        (await page.locator('.vf-msg-note').last().innerText()));
@@ -177,7 +182,7 @@ try {
   // A project made from files given to the chat: the model only ever gets the upload id.
   await page.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
   await page.locator('#vf-assistant.open').waitFor({ timeout: 5000 });
-  await page.locator('.vf-assistant-head button[title="New conversation"]').click();
+  await page.locator('.vf-assistant-head button[aria-label="New conversation"]').click();
   const pngs = await page.evaluate(async () => Promise.all([0, 1].map(async (i) => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
     const g = canvas.getContext('2d');
@@ -224,7 +229,7 @@ try {
   });
   await waitForText(page.locator('.vf-assistant-attachment'), '1 file attached');
   step('dropping files on the panel attaches them', true);
-  await page.locator('.vf-assistant-attachment button[title="Remove the files"]').click();
+  await page.locator('.vf-assistant-attachment button[aria-label="Remove the files"]').click();
   step('attached files can be removed', await page.locator('.vf-assistant-attachment').isHidden());
 
   // Removing a class and deleting a project wait for approval, described in words.
@@ -259,7 +264,7 @@ try {
   await page.goto(`${BASE}/settings/assistant`, { waitUntil: 'networkidle' });
   step('MCP is off by default', !(await page.locator('#mcp-toggle').isChecked()));
   await page.locator('label.vf-switch:has(#mcp-toggle)').click();
-  await page.locator('#mcp-body .vf-step').first().waitFor({ timeout: 10000 });
+  await page.locator('#mcp-body .vf-mcp-step').first().waitFor({ timeout: 10000 });
   const mcpText = await page.locator('#mcp-body').innerText();
   step('turning MCP on offers the setup', /MCP server installed|Install the MCP server/.test(mcpText),
        mcpText.split('\n')[0]);

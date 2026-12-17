@@ -23,16 +23,36 @@ nginx and PostgreSQL, from the same codebase.
 ![VisioFirm in 25 seconds: drawing a box, AI proposals, one-click segmentation, and a 3D box from a single photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/overview.webp)
 
 > [!NOTE]
-> **New in 1.6**
-> * **3D scenes:** annotate point clouds and meshes (PLY, PCD, LAS/LAZ, STL,
->   OBJ, GLB) with 3D boxes in a levelled viewer, with Top, Side and Front
->   views. Exports to KITTI and nuScenes.
-> * **Semantic segmentation:** a class for every pixel, painted with a brush,
->   fill or one SAM click, or pre-annotated with UperNet, SegFormer or YOLO26.
-> * **A new project page** with a searchable catalogue of project types.
-> * **Workspaces** with a switcher in the top bar and invitation links.
-> * **An admin console** for install administrators, also reachable from the
->   API, SDK, MCP and CLI.
+> **New in 2.0 beta**
+> * **Image OCR:** a *Text recognition (OCR)* preset and `text_region` type:
+>   text boxes, rotated boxes or polygons with a transcription, language,
+>   legibility, granularity and reading order. Local engines (RapidOCR with
+>   PP-OCRv5 ONNX by default, docTR, Tesseract), inline review with confidence
+>   filters, full-text search, COCO-Text, ICDAR, PAGE-XML and PaddleOCR
+>   exports and imports.
+> * **Multi-task projects and the annotation-type registry**, plus teams,
+>   review, several annotators per image, incidents, the component kit and the
+>   typed Python SDK v2.
+> * **Interoperability and webhooks:** CVAT XML 1.1 (images and video tracks
+>   with attributes and skeletons), Label Studio JSON (predictions kept as
+>   predictions), LabelMe JSON and DOTA import and export; HMAC-SHA256-signed
+>   project- or organisation-scoped webhooks with retries, a delivery log and
+>   test sends.
+> * **Fields, metadata, timeline events and custom columns** on every project:
+>   typed item fields, read-only item metadata from CSV/JSON sidecars, video
+>   events and segments with derived counts, up to 10 sortable/filterable
+>   custom grid columns, versioned `project.json` schemas with impact previews,
+>   and five project templates including the pack-picks video example.
+> * **Data manager and analytics:** a structured filter builder with AND/OR
+>   groups saved in the URL and view, sorts by updated, confidence, agreement,
+>   uncertainty, objects and comments, bulk actions on all matching images as
+>   background jobs, active time tracking in the editor, and a project
+>   Analytics page (per person and per day, CSV export) with time and accuracy
+>   in the admin console.
+> * **The editor from the keyboard:** a key for any class, shortcuts you can
+>   change, a command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>), an attribute mode
+>   that goes from object to object, the labelling guide inside the editor, and
+>   a history of the image's edits and saves.
 >
 > See the [changelog](CHANGELOG.md) for everything.
 
@@ -75,6 +95,7 @@ or `uv tool install 'visiofirm[all]'`:
 | `postgres` | psycopg | PostgreSQL instead of the default SQLite file |
 | `queue` | redis | spreading jobs across `visiofirm worker` processes |
 | `plots` | matplotlib | the plotting helpers in the Python SDK |
+| `parquet` | pyarrow | the VisioFirm Parquet export, every task in one table |
 | `all` | everything except `ultralytics` | a workstation |
 
 From a clone, for development:
@@ -108,11 +129,25 @@ to keep the data in a folder of your own, or to run with PostgreSQL.
 ## What it does
 
 - **Every common annotation type**: bounding boxes, oriented boxes, polygons,
-  semantic label maps and classification, on images and on video, in one editor.
+  semantic label maps and classification, on images and on video, plus
+  keypoints with skeletons on images and video, and polylines and points on
+  images, in one editor.
+- **Per-object attributes**: typed fields on any class (select, multi,
+  checkbox, number, free text) with defaults, required fields and Alt+1–9
+  toggles; in video, per-track and per-frame values with timeline lanes; a
+  shared field engine behind them.
+- **Several tasks on the same images**: a multi-task project asks for boxes,
+  rotated boxes, polygons and an image's class at once, each with its own
+  classes; a switcher above the image moves between them. New annotation
+  types plug in through a registry.
 - **AI pre-annotation**: run a detector over the whole project and get
-  proposals, not finished work. Filter them by confidence, class and source
-  (model or assistant), and *Accept predictions* takes everything above a
-  threshold in one go.
+  proposals, not finished work. Filter them by confidence, class, source
+  (model or assistant) and prediction run, reveal them on first draw when
+  anchoring bias matters, and *Accept predictions* takes everything above a
+  threshold in one go. Every model, agent and import write is a **prediction
+  run**; evaluate one against the Final set (per-class precision, recall, F1,
+  mAP@.5 and @.5:.95, confusion matrix, per-image FP/FN, OKS for keypoints,
+  OCR CER/WER, two runs side by side) and label next by uncertainty.
 - **Large projects**: imports upload in batches with progress, retry and
   cancel; the image browser pages through a project on demand, so a million
   images open and scroll like ten.
@@ -122,12 +157,44 @@ to keep the data in a folder of your own, or to run with PostgreSQL.
   box fitted from one click, a point cloud to check it in.
 - **3D point clouds and meshes**: PLY, PCD, LAS/LAZ, OBJ, glTF or STL as they
   are, with boxes placed on the surface and fitted in top, side and front views.
-- **Video**: annotate one frame and let a tracker carry the boxes through the
-  clip (OpenCV trackers, interpolation between keyframes, or SAM 2 propagation).
+- **Video**: persistent object tracks across frames; annotate one frame and let
+  a tracker carry the boxes or polygons through the clip (OpenCV trackers,
+  interpolation, or SAM 2 propagation); skeleton keypoints tracked per joint
+  with interpolation, Lucas–Kanade optical flow or an optional pose model;
+  per-track and per-frame attributes with draggable timeline lanes.
 - **Exports** to COCO, YOLO, Pascal VOC, CSV, masks, MOT, KITTI and nuScenes,
-  with train / validation / test splits.
+  with train / validation / test splits, or every task in one VisioFirm JSONL
+  or Parquet file.
 - **Built for teams too**: workspaces with owner, editor and viewer roles,
   SQLite or PostgreSQL, and a job queue for separate model workers.
+- **Errors you can trace**: every request has an id, logs are JSON lines, and
+  unexpected errors from the server, jobs, agents and browsers are grouped
+  into redacted incidents in the admin console, with `visiofirm
+  support-bundle` for bug reports. Sentry and OpenTelemetry are optional.
+- **Several annotators per image**: in a shared project each member can
+  annotate an image on their own (blind by default), then a Compare tab
+  matches their passes object by object, scores the agreement with and
+  without the AI's predictions, and merges the result into the final
+  annotation. Comments with @mentions sit in a foldable panel beside the image.
+- **Queues and review for teams**: assign images or share them out, work
+  through your queue with Submit & next, see who else has an image open (a
+  soft claim that never blocks a save), skip with a reason, and have a
+  reviewer accept or send images back with an issue. Sampling, rework routing
+  and a per-person task limit are project settings.
+- **An image browser you lay out**: pick, order and save the columns of the
+  list -- status, annotators, pre-annotator, agreement, classes, comments and
+  more -- and the cards show the same fields.
+- **Nothing lost, nothing hidden**: a save chip beside *Approve* says whether
+  the image in view is saved, saving, waiting for the network or refused, and
+  failed saves are kept and retried. Pre-annotation, tracking, exports and
+  imports run in an activity tray with progress, counts and time left while
+  you keep working; a failure says why, with *Retry*, the incident id to quote
+  and, when the GPU runs out of memory, *Resume on CPU*.
+- **Fast from the keyboard**: every action has a shortcut you can change, or is
+  a few letters away in the command palette; classes have keys of their own;
+  attribute mode fills in a whole image with <kbd>Tab</kbd> and the digits. The
+  labelling guide opens in the editor whenever it changes, and the history goes
+  back to any step.
 - **Settings that stay out of the way**: a project's classes, colours, line
   widths and labelling guide in one place, private or shared visibility,
   transfer, archive (read-only) and delete; and per-person display
@@ -143,6 +210,11 @@ to keep the data in a folder of your own, or to run with PostgreSQL.
   destructive waits for your approval.
 - **Dataset versions**: commit, tag, diff and export from a tag, from the
   browser, the API or a git-like command line.
+- **Open formats and webhooks**: import and export CVAT XML 1.1 (images and
+  video tracks with attributes and skeletons), Label Studio JSON (predictions
+  kept as predictions), LabelMe JSON and DOTA; subscribe project- or
+  organisation-wide webhooks to the event catalogue with HMAC-SHA256 signing,
+  retries, a delivery log and a test send.
 
 ## See it work
 
@@ -191,7 +263,9 @@ models on, and offers to create your first account. Then it opens
    segmentation, classification, video, 3D boxes from photos or 3D scenes) and
    its classes.
 2. **Upload** images, a folder, a video, or an archive. COCO or YOLO labels in
-   an archive are imported with the images.
+   an archive are imported with the images; unsupported or malformed annotation
+   files (such as COCO captions or a YOLO config without names) are skipped
+   with a reason instead of failing the import.
 3. **Pre-annotate**: choose an open-vocabulary, pretrained or custom model and
    run it across the project.
 4. **Correct** in the editor. Press <kbd>?</kbd> for the keyboard map.
@@ -206,6 +280,7 @@ visiofirm users list|add|passwd|sign-out|reset-2fa|api-key
 visiofirm workspaces ...          # shared workspaces and their members
 visiofirm worker                  # run queued model jobs in a separate process
 visiofirm login <server>          # then clone, push, commit, tag, diff, pull: datasets like git
+visiofirm create|preannotate|accept|evaluate|compare|bulk ...   # and the work itself
 ```
 
 Passwords are stored as argon2id hashes and cannot be recovered;
@@ -214,14 +289,22 @@ Passwords are stored as argon2id hashes and cannot be recovered;
 ## Python SDK and REST API
 
 ```python
-from visiofirm import Client
+from visiofirm import Box, Client
 
-vf = Client("http://localhost:8000", api_key="vfp_...")  # a token from Settings > Security
+vf = Client.from_env()  # VISIOFIRM_URL and VISIOFIRM_API_KEY (a token from Settings > Security)
+cars = vf.project("Cars")
+for image in cars.images(where={"status": "pre_annotated"}):  # typed, paged lazily
+    print(image.filename, image.max_confidence)
+with cars.batch() as batch:  # many images per request
+    batch.predict("a.jpg", Box("car", 10, 20, 120, 80, confidence=0.9))
+cars.export("coco", to="cars.zip")  # streamed to disk
 ```
 
-The client covers projects, uploads, annotations and pre-annotation jobs, and
-`VFExporter` writes any export format from a script; see
-[docs/python-sdk.md](docs/python-sdk.md). Every endpoint is in the OpenAPI
+The client covers every endpoint and option of the API, with typed answers,
+retries, resumable uploads, typed errors and an `AsyncClient` with the same
+methods; `VFExporter` writes any
+export format on the machine that holds the data; see
+[docs/guides/python-sdk.md](docs/guides/python-sdk.md). Every endpoint is in the OpenAPI
 schema, browsable at `/api/v1/docs` on a running server, and in
 [docs/api/](docs/api/index.md).
 
@@ -229,8 +312,8 @@ schema, browsable at `/api/v1/docs` on a running server, and in
 
 [`visiofirm-mcp`](https://github.com/OschAI/visiofirm-mcp) ([PyPI](https://pypi.org/project/visiofirm-mcp/))
 connects Claude Code, Codex, Claude Desktop and other MCP clients to a
-VisioFirm server, so an agent can list images, propose labels, segment and
-export in plain words. It is a small separate package; the agent's machine
+VisioFirm server, so an agent can list images, propose labels, segment, review,
+manage projects and export in plain words. It is a small separate package; the agent's machine
 needs only [uv](https://docs.astral.sh/uv/):
 
 ```bash
@@ -263,18 +346,26 @@ scaling workers and upgrading are covered in [docs/deployment/](docs/deployment/
 |---|---|
 | Watch rather than read | [Video tutorials](docs/videos.md) |
 | Annotate something today | [Getting started](docs/getting-started.md) |
+| Ask for several kinds of annotation at once | [Tasks and multi-task projects](docs/guides/tasks.md) · [Annotation types](docs/guides/annotation-types.md) |
+| Add attributes to objects | [Attributes](docs/guides/attributes.md) |
+| Add fields, metadata and custom columns | [Fields, metadata and custom columns](docs/guides/fields-columns.md) |
+| Start from a template | [Templates](docs/guides/templates.md) · [project.json reference](docs/guides/project-json.md) |
+| Label poses, polylines or points | [Keypoints and skeletons](docs/guides/keypoints.md) |
 | Bring data in | [Importing](docs/guides/importing.md) · [Image browser](docs/guides/image-browser.md) |
-| Let a model do the first pass | [AI pre-annotation](docs/guides/pre-annotation.md) · [Models](docs/guides/models.md) |
+| Let a model do the first pass | [AI pre-annotation](docs/guides/pre-annotation.md) · [Models](docs/guides/models.md) · [Runs and evaluation](docs/guides/evaluation.md) |
 | Annotate video | [Video](docs/guides/video.md) |
 | Label every pixel | [Semantic segmentation](docs/guides/semantic-segmentation.md) |
+| Transcribe text in images | [OCR projects](docs/guides/ocr.md) |
 | Annotate in 3D | [3D boxes from a photo](docs/guides/three-d.md) · [3D point clouds and meshes](docs/guides/three-d-scenes.md) |
+| Annotate an image several times, compare, discuss | [Several annotators](docs/guides/multiple-annotators.md) |
+| Hand work out to a team and review it | [Teams, queues and review](docs/guides/teams-and-review.md) |
 | Get the data out | [Exporting](docs/guides/exporting.md) |
 | Tune the display, set a project up | [Settings](docs/guides/settings.md) |
 | Secure your account | [Account security](docs/guides/account-security.md) |
 | Ask a model or an agent to label | [Assistant](docs/guides/assistant.md) · [MCP](docs/guides/mcp.md) |
 | Version a dataset | [Dataset versions](docs/guides/versions.md) |
 | Look something up | [FAQ](docs/faq.md) · [Glossary](docs/glossary.md) · [Command line](docs/cli.md) |
-| Drive it from a script | [Python SDK](docs/python-sdk.md) · [REST API](docs/api/index.md) |
+| Drive it from a script | [Python SDK](docs/guides/python-sdk.md) · [REST API](docs/api/index.md) |
 | Run it for a team | [Deployment](docs/deployment/index.md) · [Security](docs/security.md) |
 | Change the code | [Architecture](docs/architecture.md) · [Contributing](docs/contributing.md) |
 

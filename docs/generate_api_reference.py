@@ -5,12 +5,20 @@ schema FastAPI generates, so the reference cannot describe an API that does
 not exist.
 
     python docs/generate_api_reference.py
+
+Building the app migrates the database it is configured with, so the script
+builds it on a throwaway cache and SQLite file of its own, whatever the
+environment says: never the default cache, which holds a real install.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 DOCS = Path(__file__).parent
@@ -130,17 +138,64 @@ def render(document: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+ISOLATED = ("VISIOFIRM_CACHE_DIR", "VISIOFIRM_DATABASE_URL")
+
+
+@contextmanager
+def throwaway_install() -> Iterator[Path]:
+    """A fresh cache directory and database for the app, removed afterwards.
+
+    Importing VisioFirm already creates the cache's folders, so the
+    environment is set before the first import. It is put back afterwards, and
+    the settings and engine rebuilt from it, so a caller in the same process
+    carries on with its own.
+    """
+    saved = {name: os.environ.get(name) for name in ISOLATED}
+    with tempfile.TemporaryDirectory(prefix="vf-api-reference-") as folder:
+        cache = Path(folder)
+        os.environ["VISIOFIRM_CACHE_DIR"] = str(cache)
+        # Set, not left out: a .env or visiofirm.env file could name another database.
+        os.environ["VISIOFIRM_DATABASE_URL"] = f"sqlite+pysqlite:///{cache / 'visiofirm.db'}"
+        from visiofirm.config import get_settings
+        from visiofirm.db import engine
+
+        get_settings.cache_clear()
+        engine.dispose()
+        try:
+            yield cache
+        finally:
+            engine.dispose()
+            for name, value in saved.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            get_settings.cache_clear()
+
+
+def openapi_document() -> dict:
+    """The core's OpenAPI document, from an app built on a throwaway install."""
+    with throwaway_install() as cache:
+        from fastapi.testclient import TestClient
+
+        import visiofirm.plugins
+        from visiofirm import create_app
+        from visiofirm.config import get_settings
+        from visiofirm.db.engine import get_engine
+
+        # The reference documents the core: an installed plugin must not add
+        # its routes to it.
+        visiofirm.plugins.entry_points = lambda **_: []
+        with TestClient(create_app()) as client:
+            document = client.get("/api/v1/openapi.json").json()
+        database = get_engine().url.database or ""
+        if get_settings().cache_dir != cache or not Path(database).is_relative_to(cache):
+            raise RuntimeError(f"The app was not built on the throwaway install in {cache}")
+    return document
+
+
 def main() -> int:
-    from fastapi.testclient import TestClient
-
-    import visiofirm.plugins
-    from visiofirm import create_app
-
-    # The reference documents the core: an installed plugin must not add its
-    # routes to it.
-    visiofirm.plugins.entry_points = lambda **_: []
-    with TestClient(create_app()) as client:
-        document = client.get("/api/v1/openapi.json").json()
+    document = openapi_document()
 
     (DOCS / "api" / "openapi.json").write_text(
         json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"

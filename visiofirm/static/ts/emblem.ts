@@ -85,10 +85,10 @@ export function emblemSvg(slug: string, personal: boolean): SVGSVGElement {
 }
 
 /** The emblem for one workspace: its logo when it has one, else its mark. */
-export function emblem(slug: string, options: { personal?: boolean; logo?: string | null; title?: string } = {}): HTMLElement {
+export function emblem(slug: string, options: { personal?: boolean; logo?: string | null; tip?: string } = {}): HTMLElement {
     const holder = document.createElement('span');
     holder.className = `vf-emblem${options.personal ? ' vf-emblem--personal' : ''}`;
-    if (options.title) holder.title = options.title;
+    if (options.tip) holder.dataset.tip = options.tip;
     if (options.logo) {
         const image = document.createElement('img');
         image.src = options.logo;
@@ -106,7 +106,7 @@ export function paintEmblems(root: ParentNode = document): void {
         placeholder.replaceWith(emblem(placeholder.dataset.emblem ?? '', {
             personal: placeholder.dataset.personal !== undefined,
             logo: placeholder.dataset.logo || null,
-            title: placeholder.title,
+            tip: placeholder.dataset.tip,
         }));
     }
 }

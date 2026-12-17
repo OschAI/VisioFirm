@@ -572,11 +572,16 @@ def read_header(path: Path) -> SceneHeader:
             raw = source.read(HEADER.size)
     except FileNotFoundError as exc:
         raise NotFound("The scene has not been converted yet", scene=path.name) from exc
+    return parse_header(raw, path.name)
+
+
+def parse_header(raw: bytes, name: str) -> SceneHeader:
+    """The header a converted scene starts with; ``name`` is for the refusals."""
     if len(raw) < HEADER.size:
-        raise ValidationFailed("Truncated scene file", scene=path.name)
-    magic, version, points, preview, faces, flags, *rest = HEADER.unpack(raw)
+        raise ValidationFailed("Truncated scene file", scene=name)
+    magic, version, points, preview, faces, flags, *rest = HEADER.unpack_from(raw)
     if magic != MAGIC or version != VERSION:
-        raise ValidationFailed("Not a converted scene of this version", scene=path.name)
+        raise ValidationFailed("Not a converted scene of this version", scene=name)
     return SceneHeader(
         points=points,
         preview_points=preview,
@@ -728,8 +733,7 @@ def convert(repo: ProjectRepository, image_id: int, up_axis: UpAxis = "auto") ->
     A conversion that fails, however it fails, leaves a note saying why,
     which the viewer shows instead of asking for a conversion again.
     """
-    from visiofirm.api.v1.media import thumbnail_path
-    from visiofirm.storage import local_path
+    from visiofirm.storage import local_path, thumbnail_path
 
     image = repo.require_image_by_id(image_id)
     source = Path(local_path(image.path))
@@ -759,7 +763,7 @@ def set_up(repo: ProjectRepository, image_id: int, up: SceneUp) -> SceneHeader:
 
     Its points and boxes stay where they are, in the file's frame.
     """
-    from visiofirm.api.v1.media import thumbnail_path
+    from visiofirm.storage import thumbnail_path
 
     path = current_path(repo, image_id)
     header = read_header(path)
@@ -792,4 +796,5 @@ def schedule(jobs: JobBackend, repo: ProjectRepository, image_id: int, up_axis: 
         job_key(repo, image_id),
         lambda handle: convert_scene(handle, payload),
         payload=payload,
+        project=repo.folder,
     )

@@ -56,7 +56,7 @@ from visiofirm.config import (
     get_cache_folder,
 )
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import SetupType
+from visiofirm.domain import AnnotationKind, SetupType
 from visiofirm.errors import ValidationFailed
 from visiofirm.utils.file_utils import is_valid_image
 
@@ -83,10 +83,6 @@ def _scripting_organisation() -> int:
         )
     owner = accounts[0]
     return store.personal_organisation(owner.id, owner.username).org_id
-
-
-# Configure logging for Project
-logging.basicConfig(level=logging.INFO)
 
 
 def generate_unique_project_name(projects_folder=PROJECTS_FOLDER):
@@ -182,7 +178,8 @@ def process_local_data_path(project, source_path, class_list=None):
 
         repo.images_dir.mkdir(parents=True, exist_ok=True)
         copied = []
-        semantic = repo.setup_type.is_semantic
+        # Label PNGs are a semantic task's annotations, not images.
+        semantic = any(task.type.kind is AnnotationKind.MASK for task in repo.tasks())
         images = (
             f
             for f in files

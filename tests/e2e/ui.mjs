@@ -105,6 +105,7 @@ try {
   }
   step('each type shows its own preview', seen.size === types.length, `${seen.size}/${types.length}`);
   step('the upload hint follows the type (images, videos, scenes)', hints.size === 3, [...hints].join(' | '));
+  await page.click('.np-row[data-type="Video Detection"]');
   step('the frame rate shows for video', await page.isVisible('#fps-option'));
   await page.click('.np-row[data-type="3D Scene"]');
   step('the up axis shows for scenes', await page.isVisible('#up-axis-option') && await page.isHidden('#fps-option'));
@@ -131,6 +132,16 @@ try {
   await page.locator('#create-zone [data-label]', { hasText: /ready to import/ }).waitFor();
   await page.locator('#annotation-summary p').waitFor();
   step('the upload is checked for annotation files', (await page.textContent('#annotation-summary')).includes('unlabelled'));
+  const captions = {
+    images: [{ id: 1, file_name: 'dot.png' }],
+    annotations: [{ id: 1, image_id: 1, caption: 'A dot on a page.' }],
+  };
+  await page.setInputFiles('#create-zone input[data-files]',
+                           [{ name: 'captions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(captions)) }]);
+  await page.locator('#annotation-summary .annotation-ignored', { hasText: 'captions.json' }).waitFor();
+  const annotationSummary = await page.textContent('#annotation-summary');
+  step('the preview reports a skipped caption file',
+       annotationSummary.includes('1 caption entry skipped, no categories'), annotationSummary.trim());
   if (process.env.VF_SHOTS) {
     await page.screenshot({ path: `${process.env.VF_SHOTS}/new-project-desktop.png`, fullPage: true });
     await page.setViewportSize({ width: 420, height: 900 });
@@ -139,7 +150,12 @@ try {
     await page.screenshot({ path: `${process.env.VF_SHOTS}/new-project-narrow-form.png` });
     await page.setViewportSize({ width: 1440, height: 900 });
   }
-  await Promise.all([page.waitForURL(/\/dashboard\/$/), page.click('#create-btn')]);
+  await page.click('#create-btn');
+  const createdDialog = page.locator('dialog.vf-dialog[open]');
+  await createdDialog.waitFor();
+  step('the project creation reports the skipped annotation file',
+       (await createdDialog.textContent()).includes('captions.json: 1 caption entry skipped, no categories'));
+  await Promise.all([page.waitForURL(/\/dashboard\/$/), createdDialog.locator('button[type="submit"]').click()]);
   step('the project is created and shown on the dashboard',
        (await page.locator('.project-card', { hasText: 'Fresh page' }).count()) === 1);
 
@@ -183,8 +199,13 @@ try {
   const thumbs = await page.$$eval('#image-grid .vb-thumb[src]', (imgs) => imgs.every((i) => i.src.includes('/thumbnail')));
   step('the grid shows thumbnails, never originals', thumbs);
   await page.fill('#image-search', 'bulk12');
-  await page.waitForFunction(() => document.querySelector('[data-count="total"]') && document.querySelectorAll('#image-grid .vb-cell:not([hidden])').length <= 11);
-  const found = await page.$$eval('#image-grid .vb-cell:not([hidden]) .vb-name', (n) => n.map((e) => e.textContent));
+  // The grid clears while the server answers: wait for the matches themselves, not an empty grid.
+  await page.waitForFunction(() => {
+    const names = [...document.querySelectorAll('#image-grid .vb-cell:not([hidden]) .vb-f[data-col="filename"]')];
+    return names.length > 0 && names.length <= 11
+      && names.every((cell) => (cell.textContent ?? '').includes('bulk12'));
+  });
+  const found = await page.$$eval('#image-grid .vb-cell:not([hidden]) .vb-f[data-col="filename"]', (n) => n.map((e) => e.textContent));
   step('filename search narrows the grid', found.length > 0 && found.every((n) => n.includes('bulk12')), found.slice(0, 3).join(' '));
   await page.fill('#image-search', '');
   await page.waitForTimeout(600);

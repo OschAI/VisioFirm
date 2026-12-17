@@ -4,6 +4,7 @@ import { h, plural, query, queryAll, requireId } from './dom.js';
 import { createImporter, type ImportMedia } from './importHandler.js';
 import { hideLoadingOverlay, showLoadingOverlay } from './spinnerLoader.js';
 import type { ClassBalance, ClassBalanceRow, ProjectStatistics } from './types.js';
+import { notifyError } from './ui/tray.js';
 
 /** The dashboard: project cards and their import, classes and overview dialogs. */
 
@@ -122,7 +123,7 @@ function initCardActions(): void {
             imported = true;
             importSubmit.textContent = 'Done';
         } catch (error) {
-            alert(`Import failed: ${error.message}`);
+            notifyError('Import failed', error);
             importSubmit.textContent = 'Import';
         } finally {
             importSubmit.disabled = false;
@@ -142,7 +143,7 @@ function initCardActions(): void {
             await api.projects.addClasses(project, fresh);
             closeModal(classesModal);
         } catch (error) {
-            alert(`Could not add the classes: ${error.message}`);
+            notifyError('Could not add the classes', error);
             classesSubmit.disabled = false;
         }
     });
@@ -207,7 +208,7 @@ function renderBalance(balance: ClassBalance): void {
                   ...(video ? ['Tracks'] : []), 'To review'];
     const rows = balance.classes.map((row) => h('tr', { class: row.under_represented ? 'is-short' : '' },
         h('th', { scope: 'row' }, row.label, row.under_represented
-            ? h('span', { class: 'balance-flag', title: 'Under-represented' }, 'short') : null),
+            ? h('span', { class: 'balance-flag', 'data-tip': 'Under-represented' }, 'short') : null),
         h('td', {}, h('span', { class: 'balance-bar' },
             h('span', { style: `width: ${(100 * row.instances) / largest}%` })), String(row.instances)),
         h('td', {}, String(row.images)),

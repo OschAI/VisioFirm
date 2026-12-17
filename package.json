@@ -16,9 +16,24 @@
     "e2e:ui": "node tests/e2e/ui.mjs",
     "e2e:settings": "node tests/e2e/settings.mjs",
     "e2e:workspaces": "node tests/e2e/workspaces.mjs",
-    "e2e:semantic": "node tests/e2e/semantic.mjs"
+    "e2e:semantic": "node tests/e2e/semantic.mjs",
+    "e2e:multiannot": "node tests/e2e/multiannot.mjs",
+    "e2e:incidents": "node tests/e2e/incidents.mjs",
+    "e2e:feedback": "node tests/e2e/feedback.mjs",
+    "e2e:assignment": "node tests/e2e/assignment.mjs",
+    "e2e:tasks": "node tests/e2e/tasks.mjs",
+    "e2e:tasks": "node tests/e2e/tasks.mjs",
+    "e2e:ocr": "node tests/e2e/ocr.mjs",
+    "e2e:w5": "node tests/e2e/w5.mjs",
+    "e2e:w5v": "node tests/e2e/w5v.mjs",
+    "e2e:fields": "node tests/e2e/fields.mjs",
+    "e2e:model": "node tests/e2e/model.mjs",
+    "e2e:analytics": "node tests/e2e/analytics.mjs",
+    "e2e:webhooks": "node tests/e2e/webhooks.mjs",
+    "e2e:keyboard": "node tests/e2e/keyboard.mjs && node tests/e2e/keyboard-edges.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@xterm/xterm": "^5.5.0",
     "playwright": "^1.65.2",
     "typescript": "^5.9.0"

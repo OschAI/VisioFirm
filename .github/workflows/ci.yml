@@ -195,7 +195,7 @@ jobs:
         # The 3D suite uses SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
         run: |
           failed=""
-          for suite in e2e e2e:video e2e:3d e2e:scenes e2e:sharing e2e:assistant e2e:security e2e:ui e2e:settings e2e:workspaces e2e:semantic; do
+          for suite in e2e e2e:video e2e:3d e2e:scenes e2e:sharing e2e:assistant e2e:security e2e:ui e2e:settings e2e:workspaces e2e:semantic e2e:multiannot e2e:incidents e2e:feedback e2e:assignment e2e:tasks; do
             echo "::group::$suite"
             npm run "$suite" 2>&1 | tee "$RUNNER_TEMP/$suite.log" || failed="$failed $suite"
             echo "::endgroup::"

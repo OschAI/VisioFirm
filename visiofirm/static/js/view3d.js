@@ -185,6 +185,8 @@ export class View3D {
     selected = -1;
     /** Each box's drawing, by box. */
     drawn = [];
+    /** What the boxes looked like when they were drawn. */
+    looks = '';
     /** The boxes' faces, by box: what a click is tested against. */
     targets = [];
     /** Where a button went down, to tell a click from a drag of the camera. */
@@ -509,14 +511,14 @@ export class View3D {
         disposeParts(this.drawn[index]);
         this.boxLayer.remove(this.drawn[index]);
         this.drawn[index] = this.drawBox(index);
+        this.looks = '';
         // The panel follows the drag.
         this.options.onSelect(index, current);
         this.changed();
     }
     removeSelected() {
-        if (this.selected < 0)
+        if (this.selected < 0 || !this.options.beforeEdit())
             return;
-        this.options.beforeEdit();
         this.boxes.splice(this.selected, 1);
         this.selected = -1;
         this.redrawBoxes();
@@ -624,9 +626,8 @@ export class View3D {
     /** Add a box in the current class, selected. */
     add(box) {
         const label = this.options.currentLabel();
-        if (!label)
+        if (!label || !this.options.beforeEdit())
             return;
-        this.options.beforeEdit();
         this.boxes = [...this.boxes, { label, type: 'box3d', rotation: 0, isPreannotation: false, box3d: box }];
         // Reported before it is selected: selecting a different box is what
         // saves, and placing one is a finished piece of drawing.
@@ -725,7 +726,12 @@ export class View3D {
         // `up` at the top of the screen rather than at a random turn.
         this.stand(centre.clone().addScaledVector(look, -distance).addScaledVector(up, -distance * 0.01), centre);
     }
+    /** Draw the boxes again if one looks different: the editor shows them with every frame of its canvas. */
     redrawBoxes() {
+        const looks = JSON.stringify([this.selected, this.boxes.map(({ box3d, label, isPreannotation }) => [box3d, isPreannotation, getResolvedClassStyle(label)])]);
+        if (looks === this.looks)
+            return;
+        this.looks = looks;
         for (const drawn of this.drawn)
             disposeParts(drawn);
         this.boxLayer.clear();

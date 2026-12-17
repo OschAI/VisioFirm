@@ -64,27 +64,27 @@ def test_a_scene_project_from_upload_to_export(server, tmp_path: Path) -> None:
     )
 
     info = project.scene("room.ply", poll=0.1)
-    assert info["points"] == 120_000 and info["up_axis"] == "+z"
+    assert info.points == 120_000 and info.up_axis == "+z"
     with pytest.raises(ValidationFailed, match="Could not read the 3D file"):
         project.scene("broken.ply", poll=0.1)
 
     # One click on the crate's top, in the file's coordinates, boxes the crate.
     crate = SOLIDS[0]
     box = project.click_box("room.ply", (crate.centre[0], crate.centre[1], crate.size[2]))
-    assert sorted((box["width"], box["length"])) == pytest.approx(sorted(crate.size[:2]), abs=0.03)
-    loose = {**box, "height": box["height"] + 0.3}
-    assert project.fit_box("room.ply", loose)["height"] == pytest.approx(crate.size[2], abs=0.03)
+    assert sorted((box.width, box.length)) == pytest.approx(sorted(crate.size[:2]), abs=0.03)
+    loose = box.model_copy(update={"height": box.height + 0.3})
+    assert project.fit_box("room.ply", loose).height == pytest.approx(crate.size[2], abs=0.03)
 
     project.save_annotations("room.ply", [{"label": "crate", "box3d": box}])
-    stored = project.annotations("room.ply")["annotations"]
-    assert [a["label"] for a in stored] == ["crate"]
-    assert np.allclose([stored[0]["box3d"][k] for k in ("cx", "cy", "cz")], [box["cx"], box["cy"], box["cz"]])
+    stored = project.annotations("room.ply").annotations
+    assert [a.label for a in stored] == ["crate"]
+    assert np.allclose([stored[0].box3d.cx, stored[0].box3d.cy, stored[0].box3d.cz], [box.cx, box.cy, box.cz])
 
     # Turning the view over changes the view, not the box.
-    assert project.set_scene_up("room.ply", "flip")["up_axis"] == "levelled"
-    assert project.annotations("room.ply")["annotations"][0]["box3d"] == stored[0]["box3d"]
+    assert project.set_scene_up("room.ply", "flip").up_axis == "levelled"
+    assert project.annotations("room.ply").annotations[0].box3d == stored[0].box3d
 
     with zipfile.ZipFile(io.BytesIO(project.export(format="KITTI_3D"))) as archive:
         frames = json.loads(archive.read("scenes.json"))
         assert any(name.endswith("label_2/room.txt") for name in archive.namelist())
-    assert frames["room.ply"]["boxes"][0]["cx"] == pytest.approx(box["cx"])
+    assert frames["room.ply"]["boxes"][0]["cx"] == pytest.approx(box.cx)

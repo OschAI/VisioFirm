@@ -16,7 +16,9 @@ import json
 from fastapi import APIRouter, Request, Response, status
 
 from visiofirm import passkeys, sessions, tokens, twofactor
-from visiofirm.api.deps import BrowserSession, CurrentUser, project_root
+from visiofirm.actor import current as current_actor
+from visiofirm.actor import require_scope
+from visiofirm.api.deps import BrowserSession, CurrentUser, WritingUser, project_root
 from visiofirm.errors import AuthenticationFailed
 from visiofirm.models.user import User, UserUpdate, update_user
 from visiofirm.passwords import verify_password
@@ -80,7 +82,7 @@ async def list_sessions(request: Request, user: CurrentUser) -> list[SessionOut]
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Sign a browser out")
-async def revoke_session(session_id: int, user: CurrentUser) -> None:
+async def revoke_session(session_id: int, user: WritingUser) -> None:
     sessions.revoke(user.id, session_id)
 
 
@@ -158,7 +160,7 @@ async def add_passkey(
 
 
 @router.patch("/passkeys/{passkey_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Rename a passkey")
-async def rename_passkey(passkey_id: int, body: PasskeyRename, user: CurrentUser) -> None:
+async def rename_passkey(passkey_id: int, body: PasskeyRename, user: WritingUser) -> None:
     passkeys.rename(user.id, passkey_id, body.name)
 
 
@@ -196,4 +198,7 @@ async def create_token(body: TokenIn, browser: BrowserSession) -> TokenCreated:
 
 @router.delete("/tokens/{token_id}", response_model=TokenOut, summary="Revoke an access token")
 async def revoke_token(token_id: int, user: CurrentUser) -> TokenOut:
+    """A read-only token may revoke itself, as signing out of the CLI does, and no other."""
+    if current_actor().extra.get("token_id") != token_id:
+        require_scope("write")
     return tokens.revoke(token_id, user.id).public()

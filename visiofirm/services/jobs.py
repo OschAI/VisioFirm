@@ -42,7 +42,8 @@ from time import time
 from typing import Any
 
 from visiofirm.actor import current as current_actor
-from visiofirm.errors import Conflict, NotFound
+from visiofirm.errors import Conflict, NotFound, VisioFirmError
+from visiofirm.observability.context import bind_request_id, current_request_id
 
 logger = logging.getLogger(__name__)
 
@@ -71,19 +72,56 @@ class Job:
     detail: str | None = None
     result: Any = None
     created_at: float = field(default_factory=time)
+    started_at: float | None = None
     finished_at: float | None = None
     # Who submitted it: only they may poll or cancel it. None outside a request.
     owner_id: int | None = field(default_factory=lambda: current_actor().user_id)
+    # The project it works on, by folder. A token limited to some projects sees
+    # only their jobs, and none of those that name no project.
+    project: str | None = None
+    # The request that started it: its logs and its incident carry the same id.
+    request_id: str | None = field(default_factory=current_request_id)
+    # What the work counts in, when it counts: 30 of 48 "images".
+    done: int | None = None
+    total: int | None = None
+    items: str | None = None
+    # Set when it failed: the error's code (``cuda_oom`` offers the CPU), and
+    # the incident an unexpected failure was filed under.
+    error_code: str | None = None
+    incident: str | None = None
     _cancel: threading.Event = field(default_factory=threading.Event)
 
+    def visible_to(self, user_id: int) -> bool:
+        """Whether this account submitted it, and the token it came with reaches its project."""
+        reach = current_actor().projects
+        return self.owner_id == user_id and (reach is None or self.project in reach)
+
+    @property
+    def eta_s(self) -> float | None:
+        """Seconds left at the pace so far; None until there is a pace to go by."""
+        if self.state is not JobState.RUNNING or self.started_at is None or not 0 < self.progress < 100:
+            return None
+        elapsed = time() - self.started_at
+        return round(elapsed * (100 - self.progress) / self.progress, 1)
+
     def snapshot(self) -> dict[str, Any]:
+        counts = (
+            None if self.total is None else {"done": self.done or 0, "total": self.total, "items": self.items}
+        )
         return {
             "id": self.id,
             "kind": self.kind,
+            "target": self.key,
             "state": str(self.state),
             "progress": round(self.progress, 2),
             "detail": self.detail,
             "result": self.result,
+            "request_id": self.request_id,
+            "started_at": self.started_at,
+            "eta_s": self.eta_s,
+            "counts": counts,
+            "error_code": self.error_code,
+            "incident": self.incident,
         }
 
 
@@ -105,10 +143,21 @@ class JobHandle:
     sync: Callable[[Job], None] | None = None
     is_cancelled: Callable[[], bool] | None = None
 
-    def progress(self, percent: float, detail: str | None = None) -> None:
+    def progress(
+        self,
+        percent: float,
+        detail: str | None = None,
+        *,
+        done: int | None = None,
+        total: int | None = None,
+        items: str | None = None,
+    ) -> None:
+        """Report how far along the work is; ``done`` of ``total`` ``items`` when it counts."""
         self.job.progress = max(0.0, min(100.0, float(percent)))
         if detail is not None:
             self.job.detail = detail
+        if total is not None:
+            self.job.done, self.job.total, self.job.items = done, total, items
         if self.sync is not None:
             self.sync(self.job)
 
@@ -174,8 +223,12 @@ class JobBackend(ABC):
         work: JobWork | None = None,
         *,
         payload: Mapping[str, Any] | None = None,
+        project: str | None = None,
     ) -> Job:
-        """Start a job. ``key`` identifies the target, one live job per key."""
+        """Start a job. ``key`` identifies the target, one live job per key.
+
+        ``project`` is the folder of the project it works on.
+        """
 
     @abstractmethod
     def get(self, job_id: str) -> Job:
@@ -189,6 +242,17 @@ class JobBackend(ABC):
     def active(self) -> list[Job]:
         """Jobs that have not reached a final state."""
 
+    def own(self, job_id: str, user_id: int) -> Job:
+        """The job, if the caller submitted it and may see its project; any other does not exist."""
+        job = self.get(job_id)
+        if not job.visible_to(user_id):
+            raise NotFound("Job not found", job_id=job_id)
+        return job
+
+    def active_for(self, user_id: int) -> list[Job]:
+        """The caller's jobs that have not reached a final state."""
+        return [job for job in self.active() if job.visible_to(user_id)]
+
     @abstractmethod
     def cancel(self, job_id: str) -> bool:
         """Ask a job to stop. False when it had already finished."""
@@ -198,9 +262,34 @@ class JobBackend(ABC):
         """Release resources. Safe to call twice."""
 
 
+JOB_FAILED = "The job stopped on an unexpected error. The administrator can see it under Incidents."
+
+
+def _file_incident(job: Job, exc: Exception) -> str:
+    from visiofirm.observability.incidents import Where, record_exception
+
+    where = Where(
+        request_id=job.request_id,
+        user_id=job.owner_id,
+        context={"job_id": job.id, "kind": job.kind},
+    )
+    return record_exception("job", exc, culprit=f"job {job.kind}", where=where)
+
+
+def out_of_gpu_memory(exc: BaseException) -> bool:
+    """torch's ``torch.cuda.OutOfMemoryError``, recognised without importing torch."""
+    return type(exc).__name__ == "OutOfMemoryError"
+
+
 def _execute(job: Job, work: JobWork, handle: JobHandle) -> None:
-    """Run work against a job, recording the outcome on it either way."""
+    """Run work against a job, recording the outcome on it either way.
+
+    A deliberate refusal keeps its client-safe message. Anything else is filed
+    as an incident and the job says only that, never the raw exception text.
+    """
+    bind_request_id(job.request_id)
     job.state = JobState.RUNNING
+    job.started_at = time()
     try:
         job.result = work(handle)
         job.state = JobState.CANCELLED if handle.cancelled else JobState.COMPLETED
@@ -209,12 +298,28 @@ def _execute(job: Job, work: JobWork, handle: JobHandle) -> None:
     except JobCancelled:
         job.state = JobState.CANCELLED
         job.detail = "Cancelled"
-    except Exception as exc:  # noqa: BLE001 - recorded on the job, logged with traceback
+    # The state goes last: whoever polls a failed job finds its incident on it.
+    except VisioFirmError as exc:
+        job.detail, job.error_code = exc.detail, exc.code
+        if exc.status_code >= 500:
+            logger.error("job %s (%s) failed: %s", job.id, job.kind, exc.detail)
+            job.incident = _file_incident(job, exc)
+        else:
+            logger.warning("job %s (%s) refused: %s", job.id, job.kind, exc.detail)
         job.state = JobState.FAILED
-        job.detail = str(exc)
-        logger.exception("job %s (%s) failed", job.id, job.kind)
+    except Exception as exc:  # noqa: BLE001 - filed as an incident, logged with traceback
+        if out_of_gpu_memory(exc):
+            # Not a bug: the run can go on on the CPU, which the error code offers.
+            logger.warning("job %s (%s) ran out of GPU memory", job.id, job.kind)
+            job.detail, job.error_code = "The GPU ran out of memory.", "cuda_oom"
+        else:
+            logger.exception("job %s (%s) failed", job.id, job.kind)
+            job.detail, job.error_code = JOB_FAILED, "internal_error"
+            job.incident = _file_incident(job, exc)
+        job.state = JobState.FAILED
     finally:
         job.finished_at = time()
+        bind_request_id(None)
 
 
 class InProcessJobs(JobBackend):
@@ -234,6 +339,7 @@ class InProcessJobs(JobBackend):
         work: JobWork | None = None,
         *,
         payload: Mapping[str, Any] | None = None,
+        project: str | None = None,
     ) -> Job:
         if work is None:
             if payload is None:
@@ -249,7 +355,7 @@ class InProcessJobs(JobBackend):
             if existing is not None and not existing.state.is_final:
                 raise Conflict("A job is already running for this target", key=key, job_id=existing.id)
 
-            job = Job(id=uuid.uuid4().hex[:12], kind=kind, key=key)
+            job = Job(id=uuid.uuid4().hex[:12], kind=kind, key=key, project=project)
             self._jobs[job.id] = job
             self._by_key[key] = job.id
             self._evict_locked()

@@ -6,6 +6,8 @@
 import { account, addPasskey, passkeysSupported } from './account.js';
 import { call } from './assistantApi.js';
 import { errorText, flash, h, requireId } from './dom.js';
+import { vfConfirm, vfPrompt } from './ui/dialog.js';
+import { initSelects, refreshSelect } from './ui/select.js';
 const ACCESS = {
     read: ['read'],
     write: ['read', 'write'],
@@ -61,13 +63,16 @@ async function renderPasskeys() {
     const feedback = requireId('passkeys-feedback');
     const found = await account.passkeys();
     list.replaceChildren(...(found.length ? found.map(p => h('div', { class: 'vf-row' }, h('div', { class: 'vf-row-main' }, h('strong', {}, p.name), h('div', { class: 'vf-muted' }, `added ${day(p.created_at)}`, p.last_used_at ? ` · last used ${moment(p.last_used_at)}` : ' · not used yet')), h('div', { class: 'vf-row-actions' }, h('button', { class: 'vf-btn vf-btn--ghost', type: 'button', onclick: async () => {
-            const name = window.prompt('New name for this passkey', p.name)?.trim();
+            const name = await vfPrompt({
+                title: 'Rename this passkey', label: 'Name', value: p.name, confirm: 'Rename',
+                validate: (text) => (text ? null : 'Give it a name.'),
+            });
             if (!name)
                 return;
             await account.renamePasskey(p.id, name);
             await renderPasskeys();
         } }, 'Rename'), h('button', { class: 'vf-btn vf-btn--ghost', type: 'button', onclick: async () => {
-            if (!window.confirm(`Remove "${p.name}"? It will no longer sign you in.`))
+            if (!(await vfConfirm({ title: `Remove “${p.name}”?`, body: 'It will no longer sign you in.', confirm: 'Remove', danger: true })))
                 return;
             try {
                 await account.removePasskey(p.id);
@@ -208,7 +213,7 @@ async function renderTokens() {
     const found = (await account.tokens()).filter(t => !t.revoked);
     list.replaceChildren(...(found.length ? found.map((t) => h('div', { class: 'vf-row' }, h('div', { class: 'vf-row-main' }, h('strong', {}, t.name), ' ', h('span', { class: 'vf-chip' }, access(t.scopes)), ' ', h('span', { class: 'vf-chip' }, t.projects ? t.projects.join(', ') : 'all projects'), h('div', { class: 'vf-muted' }, `created ${day(t.created_at)}`, t.expires_at ? ` · expires ${day(t.expires_at)}` : ' · never expires', t.last_used_at ? ` · last used ${moment(t.last_used_at)}` : ' · never used')), h('div', { class: 'vf-row-actions' }, h('button', {
         class: 'vf-btn vf-btn--ghost', type: 'button', onclick: async () => {
-            if (!window.confirm(`Revoke "${t.name}"? Anything using it stops working.`))
+            if (!(await vfConfirm({ title: `Revoke “${t.name}”?`, body: 'Anything using it stops working.', confirm: 'Revoke', danger: true })))
                 return;
             await account.revokeToken(t.id);
             await renderTokens();
@@ -220,13 +225,14 @@ async function wireTokens() {
     const form = requireId('token-form');
     const shown = requireId('token-created');
     const picker = requireId('token-projects');
+    const chosen = requireId('token-project-list');
     const scope = form.elements.namedItem('scope');
     scope.addEventListener('change', async () => {
         picker.hidden = scope.value !== 'some';
-        if (picker.hidden || picker.querySelector('input'))
+        if (picker.hidden || chosen.options.length)
             return;
         const projects = await call('GET', '/projects');
-        picker.append(...projects.map(p => h('label', {}, h('input', { type: 'checkbox', name: 'project', value: p.name }), p.name)));
+        chosen.append(...projects.map(p => new Option(p.name, p.name)));
     });
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -245,6 +251,7 @@ async function wireTokens() {
             });
             shownOnce(shown, `Token "${made.name}" created.`, made.token);
             form.reset();
+            form.querySelectorAll('select').forEach(refreshSelect);
             picker.hidden = true;
             await renderTokens();
         }
@@ -257,7 +264,7 @@ async function wireTokens() {
 function wireApiKey() {
     const feedback = requireId('api-key-feedback');
     requireId('api-key-rotate').addEventListener('click', async () => {
-        if (!window.confirm('Generate a new key? The current one stops working at once.'))
+        if (!(await vfConfirm({ title: 'Generate a new key?', body: 'The current one stops working at once.', confirm: 'Generate', danger: true })))
             return;
         try {
             shownOnce(feedback, 'New API key.', (await account.rotateApiKey()).api_key);
@@ -268,6 +275,7 @@ function wireApiKey() {
     });
 }
 async function main() {
+    initSelects();
     wirePassword();
     wirePasskeys();
     wireSessions();

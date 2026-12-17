@@ -49,9 +49,10 @@ These are not style preferences; each one is load-bearing somewhere.
   a frozen dataclass.
 - **Raise from `visiofirm.errors`.** Never `raise HTTPException(500,
   detail=str(e))` — that leaks SQL, paths and stack internals to clients.
-  Unexpected exceptions are logged with a full traceback under an incident id
-  and reported without internals; that happens automatically, so letting one
-  propagate is correct.
+  Unexpected exceptions are logged with a full traceback, filed as an
+  [incident](deployment/errors-and-incidents.md) and reported without
+  internals; that happens automatically, so letting one propagate is correct.
+  Never call `logging.basicConfig`: logging is configured once at startup.
 - **No SQL outside `db/`.** Go through `ProjectRepository`. Build `IN` clauses
   with `db.connection.in_clause` — formatting a tuple produces `IN (5,)`, which
   SQLite rejects.
@@ -64,6 +65,33 @@ These are not style preferences; each one is load-bearing somewhere.
   It must print `[]`.
 - **Edit `static/ts`, never `static/js`.** The latter is generated and
   committed; CI fails if it is stale.
+- **Edit `sdk/aio.py`, `sdk/aio_records.py` and `sdk/aio_me.py`, never
+  `sdk/client.py`, `sdk/records.py` and `sdk/me.py`.** The blocking client is written from the async one by
+  `python tools/sync_sdk.py`, so the two always have the same methods and
+  arguments. `tests/test_sdk_parity.py` fails when it is stale, when a route or
+  an option has no SDK method, and when an SDK method has no agent tool, unless
+  a reason is written there.
+- **VisioFirm's components, not the browser's.** The kit in `static/ts/ui`
+  replaces the browser's own UI, which looks foreign and behaves differently
+  in every browser:
+
+  | Instead of | Use |
+  |---|---|
+  | `alert()`, `confirm()`, `prompt()` | `vfAlert`, `vfConfirm`, `vfPrompt` (`ui/dialog.ts`) |
+  | `<select>` | `<select class="vf-select">` and `initSelects()`, or `enhanceSelect()` (`ui/select.ts`); call `refreshSelect()` after setting `.value` from code |
+  | a bare checkbox or radio | `class="vf-check"` on the real input, or the `vf-switch` toggle |
+  | `title="…"` | `data-tip="…"` (with `data-tip-kbd` for a shortcut), or `setTip()` (`ui/tooltip.ts`) |
+  | `type="number"` | `type="text" data-stepper` and `initSteppers()` (`ui/stepper.ts`) |
+  | `type="color"`, `type="date"` | `colourPicker()` / `colourButton()`, `dateRange()` |
+  | a banner, a toast, an overlay over the page | `notify()`, `notifyError()`, `followJob()` or `runTask()` (`ui/tray.ts`) |
+
+  Each keeps the native element underneath where there is one, so forms,
+  `change` listeners and Playwright's `selectOption` work as before. They are
+  all on `/dev/ui` of the end-to-end server (`tests/e2e/serve.py`), which
+  `npm run e2e:feedback` drives by keyboard and checks with axe.
+  `tools/check_native_ui.py` (run by `tests/test_native_ui.py`) fails on new
+  native UI anywhere; a line that must stay native says why on the line, with
+  `native-ok: <reason>`.
 - **Literal routes before catch-alls.** FastAPI matches in declaration order, so
   `/projects/{name}` registered first will swallow `/projects/suggest-name`.
   `tests/test_route_order.py` guards this.

@@ -8,7 +8,6 @@ even though estimating one writes a cache entry.
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from urllib.parse import quote
 
@@ -19,7 +18,7 @@ from visiofirm.api.deps import CurrentUser, Jobs, ReadableProject
 from visiofirm.api.v1.media import media_url
 from visiofirm.db.repository import DepthRecord, ProjectRepository
 from visiofirm.domain import BBox
-from visiofirm.errors import NotFound, VisioFirmError
+from visiofirm.errors import NotFound
 from visiofirm.inference.depth import DEFAULT_MODEL, Intrinsics, available_models
 from visiofirm.schemas import (
     Box3DIn,
@@ -33,6 +32,7 @@ from visiofirm.schemas import (
 from visiofirm.services.depth import (
     cloud_for_image,
     estimate_for_image,
+    estimate_project,
     intrinsics_for_image,
     lift_mask,
     lift_rect,
@@ -41,9 +41,6 @@ from visiofirm.services.depth import (
     preview_png,
     stored_intrinsics,
 )
-from visiofirm.services.jobs import JobHandle
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/projects/{name}", tags=["depth"])
 
@@ -83,9 +80,8 @@ def _depth_out(name: str, repo: ProjectRepository, record: DepthRecord) -> Depth
     )
 
 
-@router.get("/depth/models", response_model=list[DepthModelOut], summary="Depth models available")
-async def depth_models(name: str, user: CurrentUser, repo: ReadableProject) -> list[DepthModelOut]:
-    """The catalogue, best first.
+def depth_catalogue() -> list[DepthModelOut]:
+    """Every depth model this install can run, best first.
 
     The client needs more than the names: whether a model infers the camera
     decides whether the field-of-view control is worth showing at all.
@@ -102,6 +98,12 @@ async def depth_models(name: str, user: CurrentUser, repo: ReadableProject) -> l
         )
         for spec in available_models()
     ]
+
+
+@router.get("/depth/models", response_model=list[DepthModelOut], summary="Depth models available")
+async def depth_models(name: str, user: CurrentUser, repo: ReadableProject) -> list[DepthModelOut]:
+    """The catalogue, best first."""
+    return depth_catalogue()
 
 
 @router.post("/images/{filename}/depth", response_model=DepthOut, summary="Estimate depth for one image")
@@ -300,27 +302,5 @@ async def estimate_all(
     name: str, body: DepthRequest, user: CurrentUser, repo: ReadableProject, jobs: Jobs
 ) -> JobStatus:
     """Run the depth pass over every image that does not have one yet."""
-    pending = repo.images() if body.refresh else repo.images_without_depth()
-
-    def work(handle: JobHandle) -> dict[str, int]:
-        estimated = failed = 0
-        for index, image in enumerate(pending):
-            handle.raise_if_cancelled()
-            handle.progress(100.0 * index / max(1, len(pending)), Path(image.path).name)
-            try:
-                estimate_for_image(
-                    repo,
-                    image.path,
-                    model=body.model,
-                    device=body.device,
-                    refresh=body.refresh,
-                )
-                estimated += 1
-            except VisioFirmError as exc:
-                # One unreadable image should not abandon the other thousand.
-                logger.warning("Depth failed for %s: %s", image.path, exc.detail)
-                failed += 1
-        return {"estimated": estimated, "failed": failed}
-
-    job = jobs.submit("depth", f"depth:{name}", work)
+    job = estimate_project(jobs, repo, model=body.model, device=body.device, refresh=body.refresh)
     return JobStatus(**job.snapshot())

@@ -5,7 +5,7 @@ RGB-D reconstruction, a photogrammetry mesh — with 3D boxes. Unlike a
 [3D Bounding Box](three-d.md) project there is no photograph and no depth
 estimate: the scene is the data, and the only view is the 3D one.
 
-It needs the `scenes` extra, about 100 MB, almost all of it scipy:
+It needs the `scenes` extra, the readers for each file format:
 
 ```bash
 pip install 'visiofirm[scenes]'
@@ -116,27 +116,27 @@ frame's `origin` and 3×3 `rotation`, with
 
 ## From Python
 
-The [Python SDK](../python-sdk.md) covers a scene project end to end.
+The [Python SDK](python-sdk.md) covers a scene project end to end.
 Every coordinate is in the scene file's own frame.
 
 ```python
 from visiofirm import Client
 
-vf = Client("http://localhost:8000", api_key="...")
+vf = Client.from_env()
 project = vf.create_project(
     "Rooms", setup_type="3D Scene", classes=["crate", "drum"], files=["scans/"]
 )  # .ply, .pcd, .las, .obj, .glb, .stl...
 
 info = project.scene("room.ply")  # waits for the conversion
-print(info["points"], info["up_axis"], info["bounds_min"], info["bounds_max"])
+print(info.points, info.up_axis, info.bounds_min, info.bounds_max)
 
 box = project.click_box("room.ply", (1.0, 0.5, 0.5))  # one click on the crate
-box = project.fit_box("room.ply", {**box, "height": box["height"] + 0.2})
+box = project.fit_box("room.ply", box.model_copy(update={"height": box.height + 0.2}))
 project.save_annotations("room.ply", [{"label": "crate", "box3d": box}])
-print(project.annotations("room.ply")["annotations"])
+print(project.annotations("room.ply").annotations)
 
 project.set_scene_up("room.ply", "flip")  # the view only; boxes keep their numbers
-open("rooms.zip", "wb").write(project.export(format="KITTI_3D"))
+project.export("kitti_3d", to="rooms.zip")
 ```
 
 A box is `cx, cy, cz, length, width, height` in metres and `yaw, pitch,

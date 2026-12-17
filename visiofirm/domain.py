@@ -17,9 +17,12 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 from visiofirm.errors import ValidationFailed
+
+if TYPE_CHECKING:  # pragma: no cover
+    from visiofirm.annotypes import AnnotationType
 
 
 class AnnotationKind(StrEnum):
@@ -32,6 +35,18 @@ class AnnotationKind(StrEnum):
     BOX3D = "box3d"
     # The pixels of one class on one image, run-length encoded.
     MASK = "mask"
+    # A pose skeleton: [[x, y, v], ...] in template order, in the geometry column.
+    KEYPOINTS = "keypoints"
+    # An open line through [[x, y], ...] points, in the geometry column.
+    POLYLINE = "polyline"
+    # One point {x, y}, in the geometry column.
+    POINT = "point"
+    # Any other registry type's own geometry, as JSON; its task names the type.
+    GEOMETRY = "geometry"
+
+
+# What a project's items are: photographs, a video's frames, or 3D scenes.
+Media = Literal["image", "video", "scene"]
 
 
 class SetupType(StrEnum):
@@ -43,33 +58,32 @@ class SetupType(StrEnum):
     CLASSIFICATION = "Classification"
     VIDEO_DETECTION = "Video Detection"
     VIDEO_SEGMENTATION = "Video Segmentation"
+    VIDEO_KEYPOINTS = "Video Keypoints"
     BOUNDING_BOX_3D = "3D Bounding Box"
     # Point clouds and meshes imported as they are: no photograph, one 3D view.
     SCENE_3D = "3D Scene"
     # A class for every pixel: one mask per class per image, never overlapping.
     SEMANTIC_SEGMENTATION = "Semantic Segmentation"
+    # Images with several tasks, each of its own annotation type.
+    MULTI_TASK = "Multi-task"
+    # Text regions transcribed in reading order, with optional entity classes.
+    OCR = "Text Recognition (OCR)"
+
+    @property
+    def media(self) -> Media:
+        """What the items are. The geometry is no longer the preset's: it is each task's type."""
+        if self.is_video:
+            return "video"
+        return "scene" if self.is_scene else "image"
+
+    @property
+    def preset_type(self) -> str | None:
+        """The annotation type of the one task this preset starts with; none for Multi-task."""
+        return _PRESET_TYPE.get(self)
 
     @property
     def is_video(self) -> bool:
-        return self in (SetupType.VIDEO_DETECTION, SetupType.VIDEO_SEGMENTATION)
-
-    @property
-    def kind(self) -> AnnotationKind:
-        """The geometry this project stores.
-
-        Replaces the ``if setup_type in ("Bounding Box", "Oriented Bounding
-        Box")`` chains that were repeated throughout the persistence layer.
-        """
-        return _SETUP_KIND[self]
-
-    @property
-    def is_rotated(self) -> bool:
-        return self is SetupType.ORIENTED_BOUNDING_BOX
-
-    @property
-    def is_3d(self) -> bool:
-        """Stores 3D boxes, whether lifted from a photograph or drawn in a scene."""
-        return self in (SetupType.BOUNDING_BOX_3D, SetupType.SCENE_3D)
+        return self in (SetupType.VIDEO_DETECTION, SetupType.VIDEO_SEGMENTATION, SetupType.VIDEO_KEYPOINTS)
 
     @property
     def is_scene(self) -> bool:
@@ -77,9 +91,9 @@ class SetupType(StrEnum):
         return self is SetupType.SCENE_3D
 
     @property
-    def is_semantic(self) -> bool:
-        """One label map per image, a class for every pixel, rather than separate objects."""
-        return self is SetupType.SEMANTIC_SEGMENTATION
+    def is_ocr(self) -> bool:
+        """Text regions transcribed in reading order."""
+        return self is SetupType.OCR
 
 
 # Which axis of a 3D scene's file points up, for levelling its view. "auto"
@@ -95,17 +109,30 @@ SignupMode = Literal["open", "invite", "closed"]
 UserActionName = Literal[
     "disable", "enable", "reset_two_factor", "make_admin", "remove_admin", "sign_out_everywhere"
 ]
+# Where an unexpected error happened, and what an administrator decided about it.
+IncidentSource = Literal["server", "browser", "job", "agent"]
+IncidentStatus = Literal["open", "resolved", "ignored"]
 
-_SETUP_KIND: dict[SetupType, AnnotationKind] = {
-    SetupType.BOUNDING_BOX: AnnotationKind.RECT,
-    SetupType.ORIENTED_BOUNDING_BOX: AnnotationKind.OBBOX,
-    SetupType.SEGMENTATION: AnnotationKind.POLYGON,
-    SetupType.CLASSIFICATION: AnnotationKind.CLASSIFICATION,
-    SetupType.VIDEO_DETECTION: AnnotationKind.RECT,
-    SetupType.VIDEO_SEGMENTATION: AnnotationKind.POLYGON,
-    SetupType.BOUNDING_BOX_3D: AnnotationKind.BOX3D,
-    SetupType.SCENE_3D: AnnotationKind.BOX3D,
-    SetupType.SEMANTIC_SEGMENTATION: AnnotationKind.MASK,
+# The team workflow (``visiofirm.services.workflow``): where an image stands,
+# which queue a task is in, and where a skipped or rejected image goes next.
+Stage = Literal["new", "in_progress", "submitted", "in_review", "rework", "done"]
+QueueKind = Literal["annotate", "review"]
+SkipRouting = Literal["requeue", "others", "ignore"]
+RejectRouting = Literal["same", "others", "none"]
+
+# Each preset is a project with one task of this annotation type (``visiofirm.annotypes``).
+_PRESET_TYPE: dict[SetupType, str] = {
+    SetupType.BOUNDING_BOX: "box",
+    SetupType.ORIENTED_BOUNDING_BOX: "obb",
+    SetupType.SEGMENTATION: "polygon",
+    SetupType.CLASSIFICATION: "classification",
+    SetupType.VIDEO_DETECTION: "box",
+    SetupType.VIDEO_SEGMENTATION: "polygon",
+    SetupType.VIDEO_KEYPOINTS: "keypoints",
+    SetupType.BOUNDING_BOX_3D: "box3d",
+    SetupType.SCENE_3D: "box3d",
+    SetupType.SEMANTIC_SEGMENTATION: "mask",
+    SetupType.OCR: "text_region",
 }
 
 
@@ -364,6 +391,27 @@ class Box3D:
 
 
 @dataclass(frozen=True, slots=True)
+class AnnotationHead:
+    """An annotation but for its geometry: all that a change to many at once checks and records.
+
+    A label map's pixels are most of a project's data, and slow to read.
+    """
+
+    annotation_id: int
+    image_id: int
+    task_id: int
+    track_id: int | None
+    label: str
+    confidence: float | None
+    origin: str | None
+    attributes: str | None
+
+    @property
+    def is_prediction(self) -> bool:
+        return self.confidence is not None
+
+
+@dataclass(frozen=True, slots=True)
 class Annotation:
     """One label on one image.
 
@@ -385,6 +433,35 @@ class Annotation:
     user_id: int | None = None
     # Provenance: "human", "model:<name>", "agent:<session>", "import".
     origin: str | None = None
+    # The project task it answers; ``None`` until the repository files it
+    # under one (a single-task project's only task, or the task named).
+    task_id: int | None = None
+    # The geometry of a registry type beyond the built-in ones, as canonical JSON:
+    # keypoints, polyline and point read it, and so does any plugin type (GEOMETRY).
+    geometry: str | None = None
+    # Values for the class's attributes, as canonical JSON; None when none are set.
+    attributes: str | None = None
+    # OCR text regions: the transcription, its place in reading order (1..n),
+    # and its metadata (language, script, legibility, granularity) as JSON.
+    text: str | None = None
+    reading_order: int | None = None
+    text_meta: str | None = None
+    # The persistent track this object belongs to in a video; None for images and untracked rows.
+    track_id: int | None = None
+    # The prediction run (``prediction_run``) that wrote this proposal; kept on
+    # an accepted annotation too. None for human work and older predictions.
+    run_id: str | None = None
+
+    @property
+    def meta(self) -> dict[str, Any]:
+        """The text metadata, parsed; empty when the annotation carries none."""
+        if not self.text_meta:
+            return {}
+        try:
+            found = json.loads(self.text_meta)
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        return found if isinstance(found, dict) else {}
 
     def __post_init__(self) -> None:
         if self.kind is AnnotationKind.POLYGON and self.polygon is None:
@@ -395,6 +472,17 @@ class Annotation:
             raise ValidationFailed("3D annotation requires a 3D box", label=self.label)
         if self.kind is AnnotationKind.MASK and self.mask is None:
             raise ValidationFailed("Mask annotation requires its pixels", label=self.label)
+        if (
+            self.kind
+            in (
+                AnnotationKind.GEOMETRY,
+                AnnotationKind.KEYPOINTS,
+                AnnotationKind.POLYLINE,
+                AnnotationKind.POINT,
+            )
+            and self.geometry is None
+        ):
+            raise ValidationFailed("This annotation type requires its geometry", label=self.label)
 
     @property
     def is_prediction(self) -> bool:
@@ -455,6 +543,14 @@ class Annotation:
             image_id=row["image_id"],
             user_id=row["user_id"],
             origin=row.get("origin"),
+            task_id=row.get("task_id"),
+            geometry=row.get("geometry"),
+            attributes=row.get("attributes"),
+            text=row.get("text"),
+            reading_order=row.get("reading_order"),
+            text_meta=row.get("text_meta"),
+            track_id=row.get("track_id"),
+            run_id=row.get("run_id"),
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -489,7 +585,54 @@ class Annotation:
             }
         if self.box3d is not None:
             payload["box3d"] = self.box3d.as_values()
+        if self.attributes:
+            payload["attributes"] = json.loads(self.attributes)
+        if self.track_id is not None:
+            payload["track_id"] = self.track_id
+        if self.geometry:
+            stored = json.loads(self.geometry)
+            payload["geometry"] = stored
+            if self.kind is AnnotationKind.KEYPOINTS and isinstance(stored, dict):
+                payload["keypoints"] = stored.get("points", [])
+            elif self.kind is AnnotationKind.POLYLINE and isinstance(stored, dict):
+                payload["points"] = [{"x": x, "y": y} for x, y in stored.get("points", [])]
+                payload["closed"] = False
+            elif self.kind is AnnotationKind.POINT and isinstance(stored, dict):
+                payload["points"] = [{"x": stored.get("x"), "y": stored.get("y")}]
+        if self.text is not None:
+            payload["text"] = self.text
+        if self.reading_order is not None:
+            payload["reading_order"] = self.reading_order
+        if self.text_meta is not None:
+            payload["text_meta"] = json.loads(self.text_meta)
+        if self.run_id is not None:
+            payload["run_id"] = self.run_id
         return payload
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectTask:
+    """One annotation task of a project: its own type, classes and exports.
+
+    A preset ("Bounding Box", "Segmentation"...) is a project with one task;
+    a multi-task project has several, each answered on the same items.
+    ``config`` holds the type's per-task options, validated by the type.
+    """
+
+    task_id: int
+    key: str
+    name: str
+    type_key: str
+    type_version: int = 1
+    config: str = "{}"
+    position: int = 0
+    archived: bool = False
+
+    @property
+    def type(self) -> AnnotationType:
+        from visiofirm.annotypes import get_type
+
+        return get_type(self.type_key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -527,3 +670,19 @@ class FrameRecord:
     frame_number: int
     subsampled: bool
     timestamp: float
+
+
+@dataclass(frozen=True, slots=True)
+class VideoTrack:
+    """One object's identity across a video's frames.
+
+    Per-track attribute values live here; per-frame ones live on each frame's
+    annotation rows. ``attributes`` is canonical JSON, None when none are set.
+    """
+
+    track_id: int
+    video_id: int
+    label: str
+    attributes: str | None = None
+    created_by: int | None = None
+    created_at: str = ""

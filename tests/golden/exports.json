@@ -1,0 +1,208 @@
+{
+  "3D Bounding Box/CSV": {
+    "members": {
+      "annotation/train.csv": "4e1f3e9419620e5761018fc31cc89e227e104735d30a372793f9751168ab9d19",
+      "train/im0.png": "copy of im0.png",
+      "train/im1.png": "copy of im1.png"
+    }
+  },
+  "3D Bounding Box/KITTI_3D": {
+    "members": {
+      "train/label_2/im0.txt": "947f56376f0f56daef8108cdb914b0d1fa7c9cdf34491eb5bf1c716ee9b1d563",
+      "train/label_2/im1.txt": "03b2ec9b70524695e59a3a7c800e02040b80c7bc7be979953eab788aa9cc48b1",
+      "README.txt": "28be09a093b5de9283448a29f3c0ffe34f4de35dc4353f32100ade1d6cc3cb64"
+    }
+  },
+  "3D Bounding Box/NUSCENES": {
+    "members": {
+      "train/sample_annotation.json": "bfa1fd02ff894219b7305d874c8806d6a95b01fca78e0043051c7d2be326e849",
+      "README.txt": "11a764340ec33282cd5e211c4e1c67b84853fc72615d15ffd2bdc7ebed6951ca"
+    }
+  },
+  "3D Scene/KITTI_3D": {
+    "members": {
+      "train/label_2/room0.txt": "01f3ae70fca1fdf63441352d7f872e6a3d978ad48b28ddd564cb20b5c6416856",
+      "train/label_2/room1.txt": "d92e21a31b6450180eeb3df2e4ebf80f701723160833524b8a5ff3d932587daf",
+      "README.txt": "1583994379b2a5763f2830d5abbeebe1c3cfa024f2d96d80f060a72306f375d1",
+      "scenes.json": "9b6a774a3644f1e4ac331518832d67e34cc26d33f3830eb9ae23e24d8c3698ea"
+    }
+  },
+  "3D Scene/NUSCENES": {
+    "members": {
+      "train/sample_annotation.json": "e5719553436b182ca24ee189af488667c86e401e6bb0062b96c4c389b622711e",
+      "README.txt": "4e50912a046706e311ce3c49496f3ee742e4083a877fd4bc3d2a0a10a808fc0d",
+      "scenes.json": "9b6a774a3644f1e4ac331518832d67e34cc26d33f3830eb9ae23e24d8c3698ea"
+    }
+  },
+  "Bounding Box/COCO": {
+    "members": {
+      "images/train/im0.png": "copy of im0.png",
+      "images/train/im1.png": "copy of im1.png",
+      "annotations/instances_train.json": "5679d095fbab422c00da775e6816d2939b31f20c65741a3dd538e8059abe220d"
+    }
+  },
+  "Bounding Box/COCO+split_choices=('train', 'val')+split_ratios=(('train', 50), ('val', 50))": {
+    "members": {
+      "images/train/im0.png": "copy of im0.png",
+      "annotations/instances_train.json": "962a0998e6b993134b2ed65ae8d5a8211d486b712bf7a7d3749b53bb67c2f2dd",
+      "images/val/im1.png": "copy of im1.png",
+      "annotations/instances_val.json": "b47e2d2a09759141a9e9fa6bbc1174cd198c9729999048400e51666bc0e7d998"
+    }
+  },
+  "Bounding Box/CSV": {
+    "members": {
+      "annotation/train.csv": "0384ff9a1b3acd977b1e530905f8fd62c3d87301e71c2467eb0976b99c35fca4",
+      "train/im0.png": "copy of im0.png",
+      "train/im1.png": "copy of im1.png"
+    }
+  },
+  "Bounding Box/MASK": {
+    "members": {
+      "train/images/im0.png": "copy of im0.png",
+      "train/labels/im0.png": "51dab2803f88d3b26c206899443db791e295ec69f341df159ac7184e80c14457",
+      "train/images/im1.png": "copy of im1.png",
+      "train/labels/im1.png": "51dab2803f88d3b26c206899443db791e295ec69f341df159ac7184e80c14457"
+    }
+  },
+  "Bounding Box/PASCAL_VOC": {
+    "members": {
+      "VOC2007/JPEGImages/im0.png": "copy of im0.png",
+      "VOC2007/Annotations/im0.xml": "982cfd27365e9769a5341a3e8c5cd150bee24f88f76df23fc189530f730de41d",
+      "VOC2007/JPEGImages/im1.png": "copy of im1.png",
+      "VOC2007/Annotations/im1.xml": "10153a124d088be328f8e96a8e1af4d615979bec814e519ff5ee7c72f9b86af8",
+      "VOC2007/ImageSets/Main/train.txt": "87402dd82ea9b4ae9bfe5a207d946af34187f02b5c55aa7bca278bf4cb48c03d"
+    }
+  },
+  "Bounding Box/YOLO": {
+    "members": {
+      "train/images/im0.png": "copy of im0.png",
+      "train/labels/im0.txt": "009ce342cca01f0ac960ebed22c179648c1d4f10cdd3210728fb326481787d38",
+      "train/images/im1.png": "copy of im1.png",
+      "train/labels/im1.txt": "55cdfba08ba1d07ae298e8b808e48e845a03af9302d090783377017ca7bc1339",
+      "data.yaml": "6cc03b5f770b237987aa126741962fb1a8314a309e3afe7d84907f875d63a78a"
+    }
+  },
+  "Classification/CSV": {
+    "members": {
+      "annotation/train.csv": "d23fcba859949b4d670f8cd106ba0c7196eae4038bdf9b919553a979e37e93c3",
+      "train/images/im0.png": "copy of im0.png",
+      "train/images/im1.png": "copy of im1.png"
+    }
+  },
+  "Classification/CSV+split_choices=('train', 'val')+split_ratios=(('train', 50), ('val', 50))": {
+    "members": {
+      "annotation/train.csv": "4c1a3aba4fb4747b55180ef3e15459cb8787044f19bf811337dfd53640d96441",
+      "train/images/im0.png": "copy of im0.png",
+      "annotation/val.csv": "1a730273571221fd648cc097aa220e6aaec34d82a014acb8771b4a4271919f4b",
+      "val/images/im1.png": "copy of im1.png"
+    }
+  },
+  "Oriented Bounding Box/CSV": {
+    "members": {
+      "annotation/train.csv": "1af8fb79e7ec7e100f45b8721b166cf91d00602e59b1fd55ae42a5f0373c598d",
+      "train/im0.png": "copy of im0.png",
+      "train/im1.png": "copy of im1.png"
+    }
+  },
+  "Oriented Bounding Box/YOLO": {
+    "members": {
+      "train/images/im0.png": "copy of im0.png",
+      "train/labels/im0.txt": "5523073e83820e4c484fdf32f148fb9bd142ef256de62bfeac30a43331cc6b49",
+      "train/images/im1.png": "copy of im1.png",
+      "train/labels/im1.txt": "a92b1af9dd77ff5a67735ee92d76333b03d535b708156c1cee3842769173735f",
+      "data.yaml": "6cc03b5f770b237987aa126741962fb1a8314a309e3afe7d84907f875d63a78a"
+    }
+  },
+  "Segmentation/COCO": {
+    "members": {
+      "images/train/im0.png": "copy of im0.png",
+      "images/train/im1.png": "copy of im1.png",
+      "annotations/instances_train.json": "1e0c212977286292debebd10b106de189ef08a7eddaed8afa602b4942cd8677b"
+    }
+  },
+  "Segmentation/MASK": {
+    "members": {
+      "train/images/im0.png": "copy of im0.png",
+      "train/labels/im0.png": "f1e1aed72b3ac6950be6ff45bb48ebcdb2b096d6bfa76c34c7d81e8205ace28e",
+      "train/images/im1.png": "copy of im1.png",
+      "train/labels/im1.png": "04ded1150cdd5d3f39c73a18549910c2e8f68791c0161fa544ded570107540a8"
+    }
+  },
+  "Segmentation/YOLO": {
+    "members": {
+      "train/images/im0.png": "copy of im0.png",
+      "train/labels/im0.txt": "ef8de6c7d35274c0acfdb7e22bf86654b0d506733863901e4d9a7043d1f8fa52",
+      "train/images/im1.png": "copy of im1.png",
+      "train/labels/im1.txt": "5379e17cbf4c578afec72ef8b0c76d0e80fca2806d837769aef1631b8ccd8f0b",
+      "data.yaml": "6cc03b5f770b237987aa126741962fb1a8314a309e3afe7d84907f875d63a78a"
+    }
+  },
+  "Semantic Segmentation/COCO": {
+    "members": {
+      "images/train/im0.png": "copy of im0.png",
+      "images/train/im1.png": "copy of im1.png",
+      "annotations/instances_train.json": "1c79294450781e64965f95c35aa1e91f60bee385c7a88cd432f4ea31c3688b9a"
+    }
+  },
+  "Semantic Segmentation/MASK": {
+    "members": {
+      "classes.json": "52fe83a89f0f0883110efb8dddd029f4d5baa5a4629962e2b79670ad9314b69c",
+      "train/images/im0.png": "copy of im0.png",
+      "train/labels/im0.png": "e72bcf98eb9e268dd0338bcbd38ba6b56360803cb61a19eac54e17b517dd84d6",
+      "train/images/im1.png": "copy of im1.png",
+      "train/labels/im1.png": "303a66b8c2bcf5f448a7dd674448de9c3a227c6d692014076d109ee09e4b4aab"
+    }
+  },
+  "Video Detection/COCO_VIDEO": {
+    "members": {
+      "annotations/coco_video.json": "4cbf15b15e24e3c8df6410e44b3ffb7ad73f88c6b3ff35d2ffcaf9a8702618fb",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  },
+  "Video Detection/COCO_VIDEO+extract_frames=True": {
+    "members": {
+      "frames/clip.mp4_000002.jpg": "3d9149bf9fcd60881053f5bf1197d3bf30db185bc2c08643cb2b90004374f94f",
+      "frames/clip.mp4_000004.jpg": "ac65fc32bb67635f4ef4be2edca1c2cf52ce522afed3c358faa445da673897ba",
+      "annotations/coco_video.json": "5f7d8a93472531f141436eb496c3af3bc92d29e3cf650926c7e6efeba02945e9",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  },
+  "Video Detection/MOT": {
+    "members": {
+      "annotations/clip.mp4.txt": "af44c960e1f80336ede69565efeaee03d1a8762567c7427dc6b0dfc20717b6d1",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  },
+  "Video Segmentation/COCO_SEG_VIDEO": {
+    "members": {
+      "annotations/coco_video.json": "61251ac54b8bde676a6df9e62c0afb021dd18785c41bd42329d5ba89c899f6b9",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  },
+  "Video Segmentation/COCO_VIDEO": {
+    "members": {
+      "annotations/coco_video.json": "61251ac54b8bde676a6df9e62c0afb021dd18785c41bd42329d5ba89c899f6b9",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  },
+  "Video Segmentation/MASK_SEQUENCE": {
+    "members": {
+      "masks/clip.mp4_000002.png": "7baa53461342018ad112b75caa31e5b1e0bc0645e9b01764e1addfbc189a3caf",
+      "masks/clip.mp4_000004.png": "daa5cdac3d1d4536ba3c5193daf8ca5defc6e402a1c55327da5a53868735d783",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  },
+  "Video Segmentation/MASK_SEQUENCE+semantic=True": {
+    "members": {
+      "masks/clip.mp4_000002.png": "8d1caf91235ac8a1f4854e82b14bc98ff19c3e661d199753713bad219b404da1",
+      "masks/clip.mp4_000004.png": "500cbd5dc5e985fa350b769d9307110de096a000b8aac312d6e950411ff5f74a",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  },
+  "Video Segmentation/MASK_VIDEO": {
+    "members": {
+      "masks/clip.mp4_mask_video.mp4": "encoded video",
+      "videos/clip.mp4": "copy of clip.mp4"
+    }
+  }
+}

@@ -28,7 +28,172 @@ The audit trail, newest first
 | Status | Returns |
 |---|---|
 | 200 | `AuditOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/admin/incidents`
+
+Incidents, most recently seen first
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `status` | query | no | `open` | `resolved` | `ignored` |
+| `source` | query | no | `server` | `browser` | `job` | `agent` |
+| `since` | query | no | string |
+| `q` | query | no | string |
+| `release` | query | no | string |
+| `project` | query | no | string |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `Incident[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/admin/incidents/settings`
+
+How long incidents are kept
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `IncidentSettings` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PUT /api/v1/admin/incidents/settings`
+
+Change how long incidents are kept
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `IncidentSettingsUpdate`
+
+| Status | Returns |
+|---|---|
+| 200 | `IncidentSettings` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/admin/incidents/summary`
+
+Counts for the Incidents page: open, events, people, browser and job errors, error rate
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `IncidentSummary` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/admin/incidents/{incident_id}`
+
+One incident and its latest event
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `incident_id` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `IncidentDetail` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/admin/incidents/{incident_id}`
+
+Resolve, ignore or reopen an incident
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `incident_id` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `IncidentStatusIn`
+
+| Status | Returns |
+|---|---|
+| 200 | `IncidentDetail` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/admin/incidents/{incident_id}/events`
+
+An incident's kept events
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `incident_id` | path | yes | string |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `IncidentEvent[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/admin/incidents/{incident_id}/github-issue`
+
+A redacted bug report for GitHub: no tokens, e-mails, cache paths or file names
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `incident_id` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `GithubIssue` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/live`
 
@@ -41,7 +206,12 @@ Jobs running, models loaded, agents working
 | Status | Returns |
 |---|---|
 | 200 | `Live` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/orgs`
 
@@ -49,12 +219,18 @@ Every organisation, with members and size
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
+| `include_bytes` | query | no | boolean |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `AdminOrg[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/overview`
 
@@ -68,7 +244,12 @@ Everything on the console's first page
 | Status | Returns |
 |---|---|
 | 200 | `Overview` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/projects`
 
@@ -81,7 +262,12 @@ Every project's name, organisation and size (not its data)
 | Status | Returns |
 |---|---|
 | 200 | `AdminProject[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/settings`
 
@@ -94,7 +280,12 @@ Install settings
 | Status | Returns |
 |---|---|
 | 200 | `AdminSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/admin/settings/admins`
 
@@ -109,7 +300,12 @@ Choose the install administrators
 | Status | Returns |
 |---|---|
 | 200 | `AdminList` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/admin/settings/agents`
 
@@ -124,7 +320,12 @@ Turn agents (chat and MCP) on or off for the whole install
 | Status | Returns |
 |---|---|
 | 200 | `AgentsState` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/admin/settings/agents-administer`
 
@@ -139,7 +340,12 @@ Let agents use administrator tools (off by default)
 | Status | Returns |
 |---|---|
 | 200 | `AdminSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/admin/signup`
 
@@ -154,7 +360,12 @@ Who may sign up, and whether two-step sign-in is required
 | Status | Returns |
 |---|---|
 | 200 | `AdminSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/storage`
 
@@ -167,7 +378,30 @@ Disk use per organisation and project
 | Status | Returns |
 |---|---|
 | 200 | `Storage` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/admin/support-bundle`
+
+A redacted zip of versions, settings, open incidents and logs, to attach to a bug report
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/tokens`
 
@@ -180,18 +414,32 @@ Live tokens with the admin scope
 | Status | Returns |
 |---|---|
 | 200 | `AdminToken[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/admin/tokens`
 
 Create an admin token for yourself (shown once; from a browser session only)
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
 
 **Body** (`application/json`): `AdminTokenIn`
 
 | Status | Returns |
 |---|---|
 | 201 | `TokenCreated` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/admin/tokens/{token_id}`
 
@@ -205,7 +453,12 @@ Revoke an admin token
 | Status | Returns |
 |---|---|
 | 200 | `AdminToken` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/usage`
 
@@ -220,7 +473,12 @@ Work per day: by people and by accepted predictions
 | Status | Returns |
 |---|---|
 | 200 | `Usage` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/admin/users`
 
@@ -234,7 +492,12 @@ Every account on the install
 | Status | Returns |
 |---|---|
 | 200 | `AdminUser[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/admin/users/{user_id}`
 
@@ -250,7 +513,12 @@ Act on an account
 | Status | Returns |
 |---|---|
 | 200 | `AdminUser` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Agent
 
@@ -264,8 +532,13 @@ MCP server: installed?, which agents are here, and what can be done from this br
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `McpStatus` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/agent/mcp`
 
@@ -277,8 +550,13 @@ A browser session only: a token, MCP's own included, must not switch MCP access.
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `McpSwitched` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/mcp/clients`
 
@@ -288,8 +566,13 @@ Register visiofirm-mcp with agents installed on this machine
 
 | Status | Returns |
 |---|---|
-| 200 | `object[]` |
-| 422 | `HTTPValidationError` |
+| 200 | `McpConnected[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/agent/mcp/clients/{client_id}`
 
@@ -302,8 +585,13 @@ Remove visiofirm-mcp from an agent and revoke its token
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `McpDisconnected` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/mcp/server`
 
@@ -315,8 +603,13 @@ Install visiofirm-mcp on this machine (administrators, from this machine)
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `McpInstalled` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/mcp/snippets`
 
@@ -326,8 +619,13 @@ Configuration to paste into each agent, with a new token filled in
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `McpSnippetsOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/providers`
 
@@ -339,8 +637,13 @@ LLM endpoints you can chat through
 
 | Status | Returns |
 |---|---|
-| 200 | `object[]` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentProvider[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/providers`
 
@@ -357,8 +660,13 @@ OpenRouter, OpenAI, Anthropic's compatibility endpoint. The key is stored encryp
 
 | Status | Returns |
 |---|---|
-| 201 | `object` |
-| 422 | `HTTPValidationError` |
+| 201 | `AgentProvider` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PATCH /api/v1/agent/providers/{provider_id}`
 
@@ -373,8 +681,13 @@ Change your LLM endpoint
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentProvider` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/agent/providers/{provider_id}`
 
@@ -388,7 +701,12 @@ Remove an endpoint
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/providers/{provider_id}/models`
 
@@ -402,7 +720,12 @@ Models the endpoint serves
 | Status | Returns |
 |---|---|
 | 200 | `string[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/providers/{provider_id}/test`
 
@@ -415,8 +738,13 @@ Check the endpoint answers
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentProviderTest` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/sessions`
 
@@ -428,8 +756,13 @@ Your agent sessions
 
 | Status | Returns |
 |---|---|
-| 200 | `object[]` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentSession[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/sessions`
 
@@ -443,8 +776,13 @@ Start an agent session
 
 | Status | Returns |
 |---|---|
-| 201 | `object` |
-| 422 | `HTTPValidationError` |
+| 201 | `AgentSession` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/sessions/{session_id}`
 
@@ -457,8 +795,13 @@ One session
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentSession` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/agent/sessions/{session_id}`
 
@@ -472,7 +815,12 @@ Delete a session
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/sessions/{session_id}/approvals`
 
@@ -487,8 +835,13 @@ Answer an approval
 
 | Status | Returns |
 |---|---|
-| 202 | `object` |
-| 422 | `HTTPValidationError` |
+| 202 | `AgentDecided` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/sessions/{session_id}/messages`
 
@@ -503,8 +856,13 @@ Conversation, long-polled
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentConversation` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/sessions/{session_id}/messages`
 
@@ -519,8 +877,13 @@ Say something
 
 | Status | Returns |
 |---|---|
-| 202 | `object` |
-| 422 | `HTTPValidationError` |
+| 202 | `AgentMessageSent` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/sessions/{session_id}/stop`
 
@@ -533,8 +896,13 @@ Stop a running session
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentStopping` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/status`
 
@@ -548,8 +916,13 @@ The chat panel opens only when agents are on and an endpoint is configured.
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `AgentStatus` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/tools`
 
@@ -562,7 +935,12 @@ Tools available to agents
 | Status | Returns |
 |---|---|
 | 200 | `object[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/tools/{tool_name}`
 
@@ -582,7 +960,12 @@ tools return a dry run unless ``confirm`` is true.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/agent/usage`
 
@@ -595,8 +978,253 @@ Your LLM token usage
 
 | Status | Returns |
 |---|---|
-| 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 200 | `LlmUsage` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Analytics
+
+#### `GET /api/v1/projects/{name}/analytics`
+
+Project analytics: per person and per day
+
+Per person: images, objects, time per image, accept/reject rates, agreement and accuracy.
+Per day: throughput, active time and prediction decisions.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `from` | query | no | string |
+| `to` | query | no | string |
+| `days` | query | no | integer |
+| `format` | query | no | `json` | `csv` |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `ProjectAnalytics` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/bulk`
+
+Act on selected or matching images
+
+Start a background job over ``images`` (selected filenames) or every image the ``filter``
+tree matches: assign, set status, accept or discard predictions, set split, tag, flag, export
+or delete. The job reports progress and counts in ``GET /jobs`` and the activity tray.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `BulkRequest`
+
+| Status | Returns |
+|---|---|
+| 202 | `JobStatus` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/time`
+
+Report active time on an image
+
+The editor reports active seconds for one image visit; idle gaps above a minute are left out.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TimeReport`
+
+| Status | Returns |
+|---|---|
+| 200 | `TimeRecorded` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Annotation Sets
+
+#### `GET /api/v1/projects/{name}/images/{filename}/compare`
+
+Compare an image's annotations
+
+The submitted sets matched object by object (Hungarian assignment on IoU >= 0.5),
+with each pair's F1 and the image's agreement. To keep a merge, save the
+chosen objects as the image's annotations.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `ai` | query | no | boolean |
+| `run_id` | query | no | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `Comparison` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/images/{filename}/history`
+
+An image's saves
+
+Who saved, submitted, approved or sent back the image, newest first: its final
+annotation and every person's set. Saves made before 2.0.0 were not logged.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `ImageHistory` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/images/{filename}/sets`
+
+An image's annotation sets
+
+Every person's set, oldest first. In blind mode a set someone else owns
+is ``hidden`` from an annotator until they submit their own.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AnnotationSets` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/sets`
+
+Start your own annotation of an image
+
+One set per person per image: a second one is refused (409).
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `AnnotationSetCreate`
+
+| Status | Returns |
+|---|---|
+| 201 | `AnnotationSetOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `DELETE /api/v1/projects/{name}/sets/{set_id}`
+
+Delete an annotation set
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `set_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/sets/{set_id}/annotations`
+
+One annotation set
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `set_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AnnotationSetPage` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PUT /api/v1/projects/{name}/sets/{set_id}/annotations`
+
+Save your annotation set
+
+Replace the set's objects. ``submit`` marks it done; saving without it reopens it as a draft.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `set_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `AnnotationSetSave`
+
+| Status | Returns |
+|---|---|
+| 200 | `AnnotationSetOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Annotations
 
@@ -614,12 +1242,46 @@ Delete annotations
 | `predictions` | query | no | boolean |
 | `mine_only` | query | no | boolean |
 | `dry_run` | query | no | boolean |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `Deleted` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/annotations/batch`
+
+Write several images' annotations
+
+Each image named under ``annotations`` has its annotations replaced, as
+``PUT .../annotations`` would; each under ``predictions`` its predictions,
+as ``PUT .../predictions`` would, ``?task=`` included. All of it is stored
+in one transaction: a refusal or a failure anywhere leaves every image as it was.
+``draft``, ``if_match`` and ``ref`` are that endpoint's, for every image.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `AnnotationBatch`
+
+| Status | Returns |
+|---|---|
+| 200 | `BatchSaved` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/annotations/delete`
 
@@ -632,6 +1294,7 @@ one image, one class across some images, everything from one origin…
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `AnnotationScope`
@@ -639,7 +1302,12 @@ one image, one class across some images, everything from one origin…
 | Status | Returns |
 |---|---|
 | 200 | `BulkChange` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/annotations/relabel`
 
@@ -651,6 +1319,7 @@ which must already exist in the project.
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `RelabelRequest`
@@ -658,7 +1327,12 @@ which must already exist in the project.
 | Status | Returns |
 |---|---|
 | 200 | `BulkChange` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PATCH /api/v1/projects/{name}/annotations/{annotation_id}`
 
@@ -678,7 +1352,12 @@ Relabel or move one annotation or prediction; its id is kept.
 | Status | Returns |
 |---|---|
 | 200 | `AnnotationOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/projects/{name}/annotations/{annotation_id}`
 
@@ -694,7 +1373,12 @@ Delete one annotation
 | Status | Returns |
 |---|---|
 | 200 | `AnnotationOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/annotations`
 
@@ -708,12 +1392,18 @@ The ``ETag`` header fingerprints the image's rows; send it back as
 | `name` | path | yes | string |
 | `filename` | path | yes | string |
 | `ref` | query | no | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `AnnotationPage` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/images/{filename}/annotations`
 
@@ -724,6 +1414,7 @@ Replace an image's annotations
 | `name` | path | yes | string |
 | `filename` | path | yes | string |
 | `ref` | query | no | string |
+| `task` | query | no | string |
 | `if-match` | header | no | string |
 | `authorization` | header | no | string |
 
@@ -732,7 +1423,12 @@ Replace an image's annotations
 | Status | Returns |
 |---|---|
 | 200 | `SaveResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/mask`
 
@@ -751,7 +1447,12 @@ palette is Pascal VOC's, so the PNG opens in colour anywhere.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/images/{filename}/mask`
 
@@ -768,12 +1469,17 @@ and 255 (Pascal VOC's void) are unlabelled.
 | `if-match` | header | no | string |
 | `authorization` | header | no | string |
 
-**Body** (`multipart/form-data`): `Body_put_mask_api_v1_projects__name__images__filename__mask_put`
+**Body** (`multipart/form-data`): `Body_put_mask`
 
 | Status | Returns |
 |---|---|
 | 200 | `SaveResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/images/{filename}/predictions`
 
@@ -786,6 +1492,7 @@ stored at 1.0. By default the image's earlier predictions are replaced.
 |---|---|---|---|
 | `name` | path | yes | string |
 | `filename` | path | yes | string |
+| `task` | query | no | string |
 | `if-match` | header | no | string |
 | `authorization` | header | no | string |
 
@@ -794,7 +1501,12 @@ stored at 1.0. By default the image's earlier predictions are replaced.
 | Status | Returns |
 |---|---|
 | 200 | `SaveResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/predictions`
 
@@ -810,7 +1522,12 @@ Start AI pre-annotation
 | Status | Returns |
 |---|---|
 | 202 | `JobStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/projects/{name}/predictions`
 
@@ -823,14 +1540,21 @@ Discard predictions
 | `annotation_id` | query | no | integer[] |
 | `origin` | query | no | string |
 | `class` | query | no | string[] |
+| `run_id` | query | no | string |
 | `max_confidence` | query | no | number |
 | `dry_run` | query | no | boolean |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `Deleted` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/predictions/accept`
 
@@ -842,6 +1566,7 @@ some prediction ids or one origin. ``dry_run`` reports and changes nothing.
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `AcceptPredictionsRequest`
@@ -849,7 +1574,12 @@ some prediction ids or one origin. ``dry_run`` reports and changes nothing.
 | Status | Returns |
 |---|---|
 | 200 | `Accepted` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/videos/{video_id}/annotations`
 
@@ -859,12 +1589,18 @@ Every annotation of a video, by frame
 |---|---|---|---|
 | `name` | path | yes | string |
 | `video_id` | path | yes | integer |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/videos/{video_id}/frames/{frame_number}/annotations`
 
@@ -875,6 +1611,7 @@ Replace a video frame's annotations
 | `name` | path | yes | string |
 | `video_id` | path | yes | integer |
 | `frame_number` | path | yes | integer |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `AnnotationSave`
@@ -882,7 +1619,12 @@ Replace a video frame's annotations
 | Status | Returns |
 |---|---|
 | 200 | `SaveResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/videos/{video_id}/tracking`
 
@@ -901,7 +1643,12 @@ Propagate the given annotations from ``start_frame`` to ``end_frame``.
 | Status | Returns |
 |---|---|
 | 202 | `JobStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Assist
 
@@ -925,7 +1672,12 @@ Images a person edited after the agent are skipped (and listed) unless
 | Status | Returns |
 |---|---|
 | 200 | `UndoResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/classes/merge`
 
@@ -936,6 +1688,7 @@ Fold ``sources`` into ``target`` ("van" -> "car"); ``target`` is created if miss
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `ClassMerge`
@@ -943,7 +1696,12 @@ Fold ``sources`` into ``target`` ("van" -> "car"); ``target`` is created if miss
 | Status | Returns |
 |---|---|
 | 200 | `ClassChange` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/projects/{name}/classes/{class_name}`
 
@@ -957,12 +1715,18 @@ Refused while annotations use the class, unless ``delete_annotations``.
 | `class_name` | path | yes | string |
 | `delete_annotations` | query | no | boolean |
 | `dry_run` | query | no | boolean |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `ClassChange` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/classes/{class_name}/rename`
 
@@ -974,6 +1738,7 @@ Every annotation and prediction carrying the class is relabelled.
 |---|---|---|---|
 | `name` | path | yes | string |
 | `class_name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `ClassRename`
@@ -981,7 +1746,12 @@ Every annotation and prediction carrying the class is relabelled.
 | Status | Returns |
 |---|---|
 | 200 | `ClassChange` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/flags`
 
@@ -997,7 +1767,12 @@ Review flags
 | Status | Returns |
 |---|---|
 | 200 | `FlagOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/flags/{flag_id}/resolve`
 
@@ -1014,11 +1789,18 @@ Resolve a review flag
 | Status | Returns |
 |---|---|
 | 200 | `FlagOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/guide`
 
 The labelling guide
+
+Its text and version, and whether you have acknowledged that version.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1027,14 +1809,20 @@ The labelling guide
 
 | Status | Returns |
 |---|---|
-| 200 | `LabelingGuide` |
-| 422 | `HTTPValidationError` |
+| 200 | `GuideOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/guide`
 
 Replace the labelling guide
 
-Class definitions and edge cases, read by annotators and agents first.
+Class definitions and edge cases, read by annotators and agents first. A change is a
+new version, which the editor shows again to everyone who had read the last one.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1045,8 +1833,36 @@ Class definitions and edge cases, read by annotators and agents first.
 
 | Status | Returns |
 |---|---|
-| 200 | `LabelingGuide` |
-| 422 | `HTTPValidationError` |
+| 200 | `GuideOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/guide/ack`
+
+Acknowledge the labelling guide
+
+Record that you read the guide; the editor stops opening it until it changes. Viewers may too.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `GuideAck`
+
+| Status | Returns |
+|---|---|
+| 200 | `GuideOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/images/{filename}/detect`
 
@@ -1061,6 +1877,7 @@ images, look at the results, then run the batch with the prompt that worked.
 |---|---|---|---|
 | `name` | path | yes | string |
 | `filename` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `DetectRequest`
@@ -1068,7 +1885,12 @@ images, look at the results, then run the batch with the prompt that worked.
 | Status | Returns |
 |---|---|
 | 200 | `DetectOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/images/{filename}/flags`
 
@@ -1085,7 +1907,12 @@ Flag an image or annotation for human review
 | Status | Returns |
 |---|---|
 | 201 | `FlagOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/similarity/index`
 
@@ -1099,7 +1926,12 @@ Compute CLIP embeddings for the project's images
 | Status | Returns |
 |---|---|
 | 202 | `JobStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/similarity/search`
 
@@ -1117,7 +1949,267 @@ By example image or by text ("a forklift carrying pallets").
 | Status | Returns |
 |---|---|
 | 200 | `SimilarImage[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Classes
+
+#### `GET /api/v1/projects/{name}/classes/{class_name}/schema`
+
+A class's attribute schema and skeleton
+
+The class's attributes and its keypoint skeleton, in the task ``?task=`` names (else the first).
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `class_name` | path | yes | string |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `ClassSchemaOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PUT /api/v1/projects/{name}/classes/{class_name}/schema`
+
+Change a class's attribute schema and skeleton
+
+Replace the class's attributes and/or skeleton. Omit a field to keep it; send
+``attributes: []`` or ``skeleton: null`` to clear it. Attributes are checked against
+the field engine; ``skeleton`` takes a template object or the preset ``coco17``.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `class_name` | path | yes | string |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ClassSchemaIn`
+
+| Status | Returns |
+|---|---|
+| 200 | `ClassSchemaOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Columns
+
+#### `GET /api/v1/projects/{name}/columns`
+
+A project's custom columns
+
+Up to 10 custom grid columns, in order, each with its source, format and flags.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `ProjectColumnOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/columns`
+
+Add a custom column
+
+At most 10 columns per project (a further one answers 422). Values for existing items are
+computed by a background job (``X-Job-ID`` header), shown in the activity tray.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ColumnCreate`
+
+| Status | Returns |
+|---|---|
+| 201 | `ProjectColumnOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/projects/{name}/columns/{key}`
+
+Change a custom column
+
+Rename, reorder or change its source/format/flags. A source or format change recomputes its
+values in a background job (``X-Job-ID``).
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `key` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ColumnUpdate`
+
+| Status | Returns |
+|---|---|
+| 200 | `ProjectColumnOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `DELETE /api/v1/projects/{name}/columns/{key}`
+
+Delete a custom column
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `key` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Comments
+
+#### `GET /api/v1/projects/{name}/comments`
+
+Comments across the project
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `unresolved` | query | no | boolean |
+| `mentions` | query | no | string |
+| `kind` | query | no | `comment` | `issue` |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `CommentOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/projects/{name}/comments/{comment_id}`
+
+Edit, resolve or reopen a comment
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `comment_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `CommentPatch`
+
+| Status | Returns |
+|---|---|
+| 200 | `CommentOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `DELETE /api/v1/projects/{name}/comments/{comment_id}`
+
+Delete a comment
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `comment_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/images/{filename}/comments`
+
+An image's comments
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `CommentOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/comments`
+
+Comment on an image
+
+``@username`` names a member of the project's organisation, who then finds it under
+``GET /comments?mentions=me``. ``kind: issue`` files an issue, under a ``category``.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `CommentCreate`
+
+| Status | Returns |
+|---|---|
+| 201 | `CommentOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Depth
 
@@ -1137,16 +2229,18 @@ Run the depth pass over every image that does not have one yet.
 | Status | Returns |
 |---|---|
 | 202 | `JobStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/depth/models`
 
 Depth models available
 
 The catalogue, best first.
-
-The client needs more than the names: whether a model infers the camera
-decides whether the field-of-view control is worth showing at all.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1156,7 +2250,12 @@ decides whether the field-of-view control is worth showing at all.
 | Status | Returns |
 |---|---|
 | 200 | `DepthModelOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/images/{filename}/box3d`
 
@@ -1183,7 +2282,12 @@ separate, authenticated write through the annotations endpoint.
 | Status | Returns |
 |---|---|
 | 200 | `Box3DIn` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/camera`
 
@@ -1204,7 +2308,12 @@ control only when there is nothing better to use.
 | Status | Returns |
 |---|---|
 | 200 | `CameraOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/depth`
 
@@ -1219,7 +2328,12 @@ An image's cached depth map
 | Status | Returns |
 |---|---|
 | 200 | `DepthOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/images/{filename}/depth`
 
@@ -1247,7 +2361,12 @@ its depth. The POST is only because it carries a body.
 | Status | Returns |
 |---|---|
 | 200 | `DepthOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/depth/preview`
 
@@ -1271,7 +2390,12 @@ it had.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/pointcloud`
 
@@ -1299,7 +2423,34 @@ Binary rather than JSON because 250 000 points is 3 MB packed and roughly
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Incidents
+
+#### `POST /api/v1/client-errors`
+
+Report an error a browser met; ten a minute per account
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ClientErrorIn`
+
+| Status | Returns |
+|---|---|
+| 202 | `ClientErrorOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Me
 
@@ -1314,7 +2465,12 @@ Two-step sign-in status
 | Status | Returns |
 |---|---|
 | 200 | `TwoFactorStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/2fa/confirm`
 
@@ -1325,7 +2481,12 @@ Finish setup with the app's first code
 | Status | Returns |
 |---|---|
 | 200 | `RecoveryCodes` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/2fa/disable`
 
@@ -1336,7 +2497,12 @@ Turn two-step sign-in off
 | Status | Returns |
 |---|---|
 | 200 | `TwoFactorStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/2fa/enrol`
 
@@ -1345,6 +2511,12 @@ Start setting up an authenticator app
 | Status | Returns |
 |---|---|
 | 200 | `TwoFactorEnrolment` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/2fa/recovery-codes`
 
@@ -1355,7 +2527,12 @@ Replace your recovery codes
 | Status | Returns |
 |---|---|
 | 200 | `RecoveryCodes` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/me/passkeys`
 
@@ -1368,7 +2545,12 @@ Your passkeys
 | Status | Returns |
 |---|---|
 | 200 | `PasskeyOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/passkeys`
 
@@ -1379,7 +2561,12 @@ Add a passkey
 | Status | Returns |
 |---|---|
 | 201 | `PasskeyOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/passkeys/options`
 
@@ -1388,6 +2575,12 @@ Options for navigator.credentials.create
 | Status | Returns |
 |---|---|
 | 200 | `object` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PATCH /api/v1/me/passkeys/{passkey_id}`
 
@@ -1403,7 +2596,12 @@ Rename a passkey
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/me/passkeys/{passkey_id}`
 
@@ -1416,7 +2614,12 @@ Remove a passkey
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/password`
 
@@ -1429,7 +2632,12 @@ Every other browser is signed out; this one stays signed in.
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/me/sessions`
 
@@ -1442,7 +2650,12 @@ Where you are signed in
 | Status | Returns |
 |---|---|
 | 200 | `SessionOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/sessions/revoke-others`
 
@@ -1451,6 +2664,12 @@ Sign out everywhere else
 | Status | Returns |
 |---|---|
 | 200 | `object` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/me/sessions/{session_id}`
 
@@ -1464,7 +2683,12 @@ Sign a browser out
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/me/tokens`
 
@@ -1477,7 +2701,12 @@ Your access tokens
 | Status | Returns |
 |---|---|
 | 200 | `TokenOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/tokens`
 
@@ -1488,11 +2717,18 @@ Create a fine-grained access token (shown once)
 | Status | Returns |
 |---|---|
 | 201 | `TokenCreated` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/me/tokens/{token_id}`
 
 Revoke an access token
+
+A read-only token may revoke itself, as signing out of the CLI does, and no other.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1502,9 +2738,58 @@ Revoke an access token
 | Status | Returns |
 |---|---|
 | 200 | `TokenOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Media
+
+#### `GET /api/v1/projects/{name}/grid-view`
+
+My layout of the image browser
+
+Columns and cards per row, saved per person and per project.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `GridView` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PUT /api/v1/projects/{name}/grid-view`
+
+Save my layout of the image browser
+
+Anyone who can open the project may arrange it for themselves, viewers included.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `GridView`
+
+| Status | Returns |
+|---|---|
+| 200 | `GridView` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images`
 
@@ -1517,7 +2802,9 @@ The browser uses ``/images/page``, which is always bounded.
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
-| `order` | query | no | `id` | `-id` | `name` | `-name` |
+| `order` | query | no | string |
+| `sort` | query | no | string |
+| `columns` | query | no | string |
 | `random` | query | no | integer |
 | `seed` | query | no | integer |
 | `limit` | query | no | integer |
@@ -1534,13 +2821,23 @@ The browser uses ``/images/page``, which is always bounded.
 | `flagged` | query | no | boolean |
 | `origin` | query | no | string |
 | `search` | query | no | string |
+| `text` | query | no | string |
 | `status` | query | no | `done` | `pre_annotated` | `unannotated` |
+| `stage` | query | no | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` |
+| `queue` | query | no | `annotate` | `review` |
+| `split` | query | no | string |
+| `filter` | query | no | string[] |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `ImageOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/images`
 
@@ -1556,12 +2853,17 @@ dropped connection mid-file.
 | `name` | path | yes | string |
 | `authorization` | header | no | string |
 
-**Body** (`multipart/form-data`): `Body_upload_images_api_v1_projects__name__images_post`
+**Body** (`multipart/form-data`): `Body_upload_images`
 
 | Status | Returns |
 |---|---|
 | 201 | `UploadResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/projects/{name}/images`
 
@@ -1579,7 +2881,12 @@ Remove images from disk and the database; annotations cascade.
 | Status | Returns |
 |---|---|
 | 200 | `Deleted` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/images/archive`
 
@@ -1597,7 +2904,12 @@ Zip the selected images. Sync so the zip runs off the event loop.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/counts`
 
@@ -1617,24 +2929,37 @@ Image totals by status
 | `flagged` | query | no | boolean |
 | `origin` | query | no | string |
 | `search` | query | no | string |
+| `text` | query | no | string |
 | `status` | query | no | `done` | `pre_annotated` | `unannotated` |
+| `stage` | query | no | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` |
+| `queue` | query | no | `annotate` | `review` |
+| `split` | query | no | string |
+| `filter` | query | no | string[] |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `ImageCountsOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/page`
 
 One page of images
 
-Bounded and cursor-based, so the millionth image costs what the first does.
+Bounded and cursor-based, so the millionth image costs what the first does. Custom columns
+sort with ``sort=col:<key>``/``-col:<key>`` and filter with ``filter=col.<key>[__op]=value``.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
-| `order` | query | no | `id` | `-id` | `name` | `-name` |
+| `order` | query | no | string |
+| `sort` | query | no | string |
+| `columns` | query | no | string |
 | `limit` | query | no | integer |
 | `after` | query | no | string |
 | `offset` | query | no | integer |
@@ -1649,13 +2974,23 @@ Bounded and cursor-based, so the millionth image costs what the first does.
 | `flagged` | query | no | boolean |
 | `origin` | query | no | string |
 | `search` | query | no | string |
+| `text` | query | no | string |
 | `status` | query | no | `done` | `pre_annotated` | `unannotated` |
+| `stage` | query | no | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` |
+| `queue` | query | no | `annotate` | `review` |
+| `split` | query | no | string |
+| `filter` | query | no | string[] |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `ImagePage` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/position`
 
@@ -1665,7 +3000,8 @@ Where an image is in the list
 |---|---|---|---|
 | `name` | path | yes | string |
 | `filename` | query | yes | string |
-| `order` | query | no | `id` | `-id` | `name` | `-name` |
+| `order` | query | no | string |
+| `sort` | query | no | string |
 | `annotated` | query | no | boolean |
 | `predicted` | query | no | boolean |
 | `reviewed` | query | no | boolean |
@@ -1677,13 +3013,23 @@ Where an image is in the list
 | `flagged` | query | no | boolean |
 | `origin` | query | no | string |
 | `search` | query | no | string |
+| `text` | query | no | string |
 | `status` | query | no | `done` | `pre_annotated` | `unannotated` |
+| `stage` | query | no | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` |
+| `queue` | query | no | `annotate` | `review` |
+| `split` | query | no | string |
+| `filter` | query | no | string[] |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `ImagePosition` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/render`
 
@@ -1707,7 +3053,12 @@ image pixels: ``image = rendered / X-Render-Scale + X-Render-Offset``.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/thumbnail`
 
@@ -1728,7 +3079,12 @@ keep it for a year.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/videos`
 
@@ -1742,7 +3098,12 @@ List videos
 | Status | Returns |
 |---|---|
 | 200 | `VideoOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/videos/{video_id}/frames`
 
@@ -1757,7 +3118,12 @@ List registered frames
 | Status | Returns |
 |---|---|
 | 200 | `FrameOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Meta
 
@@ -1772,7 +3138,12 @@ What this host can run on
 | Status | Returns |
 |---|---|
 | 200 | `DeviceInfo` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/health`
 
@@ -1781,6 +3152,12 @@ Liveness probe
 | Status | Returns |
 |---|---|
 | 200 | `Health` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/jobs`
 
@@ -1793,7 +3170,12 @@ List active jobs
 | Status | Returns |
 |---|---|
 | 200 | `JobStatus[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/jobs/{job_id}`
 
@@ -1808,7 +3190,12 @@ Poll a job
 | Status | Returns |
 |---|---|
 | 200 | `JobStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/jobs/{job_id}`
 
@@ -1822,7 +3209,12 @@ Cancel a job
 | Status | Returns |
 |---|---|
 | 200 | `JobStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/me`
 
@@ -1835,7 +3227,12 @@ The signed-in account
 | Status | Returns |
 |---|---|
 | 200 | `Account` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/me/api-key`
 
@@ -1846,6 +3243,12 @@ Replaces any existing key; the old one stops working immediately. Shown once.
 | Status | Returns |
 |---|---|
 | 200 | `ApiKey` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/me/preferences`
 
@@ -1858,7 +3261,12 @@ Your display preferences
 | Status | Returns |
 |---|---|
 | 200 | `Preferences` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PATCH /api/v1/me/preferences`
 
@@ -1878,11 +3286,18 @@ opacity and thickness scale what the project sets, they never replace it.
 | Status | Returns |
 |---|---|
 | 200 | `Preferences` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/me/preferences`
 
 Back to the default preferences
+
+Your shortcuts stay: ``PUT /me/shortcuts`` with ``{}`` resets those.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1891,7 +3306,79 @@ Back to the default preferences
 | Status | Returns |
 |---|---|
 | 200 | `Preferences` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/me/shortcuts`
+
+The editors' actions and your keys
+
+Every action with the keys it answers to for you, and where a project's class takes one of yours.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `Shortcuts` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PUT /api/v1/me/shortcuts`
+
+Replace your keys
+
+Your own keys, by action id; the actions left out go back to their default, so ``{}`` resets them all.
+
+Refused (400): a key another action has, one the browser keeps, and digits,
+which pick classes, fields and tasks.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ShortcutsReplace`
+
+| Status | Returns |
+|---|---|
+| 200 | `Shortcuts` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/me/shortcuts`
+
+Change some of your keys
+
+Only the actions named: their new keys, ``[]`` for none, ``null`` for the default.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ShortcutsPatch`
+
+| Status | Returns |
+|---|---|
+| 200 | `Shortcuts` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/models`
 
@@ -1907,7 +3394,12 @@ imports, rather than failing only once a job is submitted.
 | Status | Returns |
 |---|---|
 | 200 | `ModelCatalog` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/tracking`
 
@@ -1920,7 +3412,88 @@ Video tracking methods this host can run
 | Status | Returns |
 |---|---|
 | 200 | `TrackingOptions` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Ocr
+
+#### `POST /api/v1/projects/{name}/images/{filename}/ocr`
+
+Read text on an image, or in one region of it
+
+Runs a local OCR engine (RapidOCR by default, docTR or Tesseract) and returns the
+transcription and its regions in image pixels. Nothing is stored: write annotations or
+predictions to keep it. With ``region`` only that part of the image is read.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `OcrRequest`
+
+| Status | Returns |
+|---|---|
+| 200 | `OcrResult` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/reading-order`
+
+Set the reading order of an image's text regions
+
+Numbers the named annotations 1..n, in the order given.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ReadingOrderRequest`
+
+| Status | Returns |
+|---|---|
+| 200 | `ReadingOrderResult` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/text`
+
+Search the project's transcriptions
+
+Every annotation and prediction whose transcription contains ``q``, across the project.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `q` | query | yes | string |
+| `limit` | query | no | integer |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `TextSearch` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Organisations
 
@@ -1935,7 +3508,12 @@ Workspaces you belong to
 | Status | Returns |
 |---|---|
 | 200 | `OrganisationOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/orgs`
 
@@ -1950,7 +3528,12 @@ Create a shared workspace
 | Status | Returns |
 |---|---|
 | 201 | `OrganisationOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/orgs/{slug}/invitations`
 
@@ -1964,13 +3547,20 @@ Pending invitations
 | Status | Returns |
 |---|---|
 | 200 | `InvitationOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/orgs/{slug}/invitations`
 
 Invite by email, or make an invite link
 
 An address that already has an account is added at once; any other gets a link to pass on.
+
+A member is refused with 409: ``PUT /orgs/{slug}/members`` changes their role.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1982,7 +3572,12 @@ An address that already has an account is added at once; any other gets a link t
 | Status | Returns |
 |---|---|
 | 201 | `InvitationCreated` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/orgs/{slug}/invitations/{invitation_id}`
 
@@ -1997,7 +3592,12 @@ Cancel a pending invitation
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/orgs/{slug}/logo`
 
@@ -2011,7 +3611,12 @@ The organisation's logo
 | Status | Returns |
 |---|---|
 | 200 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/orgs/{slug}/logo`
 
@@ -2024,12 +3629,17 @@ Any image Pillow reads, up to 2 MB; stored as a square PNG of 256 pixels at most
 | `slug` | path | yes | string |
 | `authorization` | header | no | string |
 
-**Body** (`multipart/form-data`): `Body_put_logo_api_v1_orgs__slug__logo_put`
+**Body** (`multipart/form-data`): `Body_put_logo`
 
 | Status | Returns |
 |---|---|
 | 200 | `OrganisationOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/orgs/{slug}/logo`
 
@@ -2043,11 +3653,18 @@ Go back to the generated emblem
 | Status | Returns |
 |---|---|
 | 200 | `OrganisationOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/orgs/{slug}/members`
 
 List members
+
+Their names and email addresses, which a token limited to some projects is not given.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -2057,7 +3674,12 @@ List members
 | Status | Returns |
 |---|---|
 | 200 | `MemberOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/orgs/{slug}/members`
 
@@ -2073,7 +3695,12 @@ Add an existing account, or change its role
 | Status | Returns |
 |---|---|
 | 200 | `MemberOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/orgs/{slug}/members/{username}`
 
@@ -2088,7 +3715,12 @@ Remove a member
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Other
 
@@ -2168,7 +3800,25 @@ Auth.Two Factor Post
 
 Invitation
 
-An invitation link: a signed-in account joins at once; anyone else signs up (or in) first.
+An invitation link: a signed-in account is asked to accept it; anyone else signs up (or in) first.
+
+Opening the link joins nobody: a page on another site can send a signed-in
+browser here, and its cookie comes along on that navigation.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `token` | path | yes | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `object` |
+| 422 | `HTTPValidationError` |
+
+#### `POST /auth/invite/{token}`
+
+Invitation Accept
+
+Accept an invitation. A POST, so the session cookie (SameSite=Lax) only comes from this site's own form.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -2349,6 +3999,36 @@ unauthenticated GET /projects/../../etc/passwd used to return the file.
 | 200 | `object` |
 | 422 | `HTTPValidationError` |
 
+#### `GET /projects/{name}/analytics`
+
+Project Analytics
+
+Per-person and per-day analytics for one project.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `string` |
+| 422 | `HTTPValidationError` |
+
+#### `GET /projects/{name}/runs`
+
+Project Runs
+
+Prediction runs, evaluation against the Final set and saved evaluations.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `string` |
+| 422 | `HTTPValidationError` |
+
 #### `GET /projects/{name}/settings`
 
 Project Settings
@@ -2432,6 +4112,157 @@ Password, passkeys, two-step sign-in, sessions and access tokens.
 |---|---|
 | 200 | `string` |
 
+#### `GET /settings/shortcuts`
+
+Shortcuts Settings
+
+The editors' keys, for this account.
+
+| Status | Returns |
+|---|---|
+| 200 | `string` |
+
+### Prediction Runs
+
+#### `GET /api/v1/projects/{name}/evaluations`
+
+List evaluations
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `run_id` | query | no | string |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `EvaluationOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/evaluations/{evaluation_id}`
+
+One evaluation
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `evaluation_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `EvaluationOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/runs`
+
+List prediction runs
+
+Every pre-annotation, detection, tracker, agent and import write, newest first.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `task` | query | no | string |
+| `kind` | query | no | string |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `PredictionRunOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/runs/{run_id}`
+
+One prediction run
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `run_id` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `PredictionRunOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/runs/{run_id}/evaluate`
+
+Evaluate a prediction run against the Final set
+
+Per task: per-class precision, recall, F1, AP, mAP@.5 and mAP@.5:.95, a confusion
+matrix and per-item FP/FN counts; OCR adds detection F1, CER and WER per language.
+``baseline_run_id`` evaluates a second run side by side.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `run_id` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `EvaluationRequest`
+
+| Status | Returns |
+|---|---|
+| 201 | `EvaluationOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/uncertainty`
+
+Images to label next by uncertainty
+
+Active-learning lite: least confident (lowest top confidence), margin (top minus
+next distinct confidence) or images with no prediction above ``threshold``.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `order` | query | no | string |
+| `threshold` | query | no | number |
+| `run_id` | query | no | string |
+| `task` | query | no | string |
+| `limit` | query | no | integer |
+| `offset` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `UncertaintyOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
 ### Projects
 
 #### `GET /api/v1/projects`
@@ -2447,7 +4278,12 @@ Every project in an organisation the signed-in account belongs to.
 | Status | Returns |
 |---|---|
 | 200 | `ProjectSummary[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects`
 
@@ -2467,7 +4303,12 @@ event loop for everyone else.
 | Status | Returns |
 |---|---|
 | 201 | `ProjectDetail` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/suggest-name`
 
@@ -2480,7 +4321,12 @@ A project name that is still free
 | Status | Returns |
 |---|---|
 | 200 | `SuggestedName` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}`
 
@@ -2494,7 +4340,12 @@ Project detail
 | Status | Returns |
 |---|---|
 | 200 | `ProjectDetail` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/projects/{name}`
 
@@ -2510,7 +4361,12 @@ Images, videos, annotations and versions, for good. Owners only; works on an arc
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/archive`
 
@@ -2526,24 +4382,36 @@ Hidden from the dashboard by default; it can still be read and exported, never c
 | Status | Returns |
 |---|---|
 | 200 | `ProjectSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/class-balance`
 
 Class balance and what to do about it
 
-Per class: annotations, images, sizes (COCO small/medium/large), share and whether it is short;
-for video, frames and tracks; then the imbalance ratio and suggested next steps.
+Per class of one task (``?task=``, else the first): annotations, images, sizes (COCO
+small/medium/large), share and whether it is short; for video, frames and tracks; then the
+imbalance ratio and suggested next steps.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `ClassBalance` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/classes`
 
@@ -2552,12 +4420,18 @@ List classes
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 | Status | Returns |
 |---|---|
 | 200 | `string[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/classes`
 
@@ -2566,6 +4440,7 @@ Add classes
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `ClassesAdd`
@@ -2573,7 +4448,12 @@ Add classes
 | Status | Returns |
 |---|---|
 | 200 | `ClassesResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/classes`
 
@@ -2584,6 +4464,7 @@ Every class, in the order that numbers them in a YOLO export. Rename, merge and 
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
+| `task` | query | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `ClassesOrder`
@@ -2591,7 +4472,12 @@ Every class, in the order that numbers them in a YOLO export. Rename, merge and 
 | Status | Returns |
 |---|---|
 | 200 | `string[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/exports`
 
@@ -2613,13 +4499,19 @@ stalling the event loop for everyone else.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/exports/{token}/{filename}`
 
-Download an export an agent prepared
+Download an export built earlier
 
-The archive the ``export_dataset`` tool built; readable by anyone who may read the project.
+The archive the ``export_dataset`` tool or a bulk export built, for a day after;
+readable by anyone who may read the project.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -2631,7 +4523,12 @@ The archive the ``export_dataset`` tool built; readable by anyone who may read t
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/imports`
 
@@ -2651,7 +4548,12 @@ Declared ``def`` for the same reason as project creation.
 | Status | Returns |
 |---|---|
 | 200 | `ImportResult` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/settings`
 
@@ -2665,7 +4567,12 @@ Project settings
 | Status | Returns |
 |---|---|
 | 200 | `ProjectSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PATCH /api/v1/projects/{name}/settings`
 
@@ -2685,7 +4592,12 @@ Only the fields sent change. The folder -- the name in every URL -- never does.
 | Status | Returns |
 |---|---|
 | 200 | `ProjectSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/statistics`
 
@@ -2699,7 +4611,12 @@ Annotation progress and class balance
 | Status | Returns |
 |---|---|
 | 200 | `ProjectStatisticsOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/style`
 
@@ -2715,7 +4632,12 @@ Save annotation display style
 | Status | Returns |
 |---|---|
 | 200 | `Saved` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/transfer`
 
@@ -2733,7 +4655,12 @@ To an organisation you own, or to a person's personal workspace. Their members' 
 | Status | Returns |
 |---|---|
 | 200 | `ProjectOwner` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/unarchive`
 
@@ -2747,7 +4674,12 @@ Make an archived project writable
 | Status | Returns |
 |---|---|
 | 200 | `ProjectSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/visibility`
 
@@ -2763,7 +4695,140 @@ Change who can see a project
 | Status | Returns |
 |---|---|
 | 200 | `ProjectSettings` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Responses
+
+#### `POST /api/v1/projects/{name}/items/meta`
+
+Set metadata on many items
+
+Set metadata by filename for many items at once, as a CSV/JSON sidecar does on upload.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ItemsMetaIn`
+
+| Status | Returns |
+|---|---|
+| 200 | `MetaApplied` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/projects/{name}/items/{item_id}/meta`
+
+Change an item's metadata
+
+Read-only item metadata (device, site, shift...). Merges keys; a null value removes one.
+``replace=true`` replaces the whole metadata object.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `item_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ItemMetaPatch`
+
+| Status | Returns |
+|---|---|
+| 200 | `ItemMetaOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/items/{item_id}/response`
+
+One item's response
+
+The item's field values and, on video, its timeline events and segments. The ``ETag`` header
+fingerprints them; send it back as ``If-Match`` on a write to refuse a stale write.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `item_id` | path | yes | integer |
+| `set` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `ItemResponseOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PUT /api/v1/projects/{name}/items/{item_id}/response`
+
+Write an item's response
+
+Replace the item's answers. Values are validated against the schema; blocking issues answer 400
+with ``context.issues``; warnings are returned in ``validation`` and column values are refreshed
+in the same transaction.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `item_id` | path | yes | integer |
+| `set` | query | no | integer |
+| `draft` | query | no | boolean |
+| `if-match` | header | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ItemResponseSave`
+
+| Status | Returns |
+|---|---|
+| 200 | `ItemResponseOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/items/{item_id}/response:validate`
+
+Validate an item response without saving it
+
+Inline field validation and the summary chip: blocking and warning issues against the schema.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `item_id` | path | yes | integer |
+| `set` | query | no | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ItemResponseSave`
+
+| Status | Returns |
+|---|---|
+| 200 | `ResponseValidation` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Scenes
 
@@ -2782,7 +4847,12 @@ Ready, still converting (with the job's progress), or failed (with why).
 | Status | Returns |
 |---|---|
 | 200 | `SceneOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/scenes/{filename}/click-box`
 
@@ -2802,7 +4872,12 @@ are the object, and the box is fitted to them. ``def``: it is numpy and scipy.
 | Status | Returns |
 |---|---|
 | 200 | `Box3DIn` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/scenes/{filename}/convert`
 
@@ -2821,7 +4896,12 @@ Retry a conversion that failed or never ran. Boxes stay: they are in the file's 
 | Status | Returns |
 |---|---|
 | 202 | `JobStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/scenes/{filename}/data`
 
@@ -2841,7 +4921,12 @@ the browser can show how much of it has arrived.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/scenes/{filename}/fit-box`
 
@@ -2860,7 +4945,12 @@ Shrink or grow a box to the points within it, keeping its orientation.
 | Status | Returns |
 |---|---|
 | 200 | `Box3DIn` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/scenes/{filename}/up`
 
@@ -2881,7 +4971,86 @@ Only the view changes: the points and every box keep their coordinates.
 | Status | Returns |
 |---|---|
 | 200 | `SceneOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Schema
+
+#### `GET /api/v1/projects/{name}/schema`
+
+The project's schema (project.json)
+
+Tasks (with their classes and object attributes), item fields, custom columns and field weights.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `version` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `ProjectSchemaDocument` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PUT /api/v1/projects/{name}/schema`
+
+Change the project's schema
+
+Apply a new ``project.json``. Additive changes apply at once; removing or retyping a field,
+option, task or class answers 409 with an impact preview until ``confirm=true`` and a strategy
+(``archive`` keeps old values/tasks; ``map`` reconciles or drops incompatible data). ``dry_run``
+returns the preview without changing anything.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `dry_run` | query | no | boolean |
+| `confirm` | query | no | boolean |
+| `strategy` | query | no | `archive` | `map` |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SchemaUpdate`
+
+| Status | Returns |
+|---|---|
+| 200 | `SchemaApplyResult` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/schema/versions`
+
+A project's schema versions
+
+Every snapshot of ``project.json``, oldest first, with the current version marked.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `SchemaVersionOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Segment
 
@@ -2911,7 +5080,12 @@ handler in its threadpool rather than stalling the event loop.
 | Status | Returns |
 |---|---|
 | 200 | `SegmentOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/images/{filename}/segment/prepare`
 
@@ -2931,7 +5105,12 @@ image with it, so the first click does not also pay for loading the model.
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/segment/heartbeat`
 
@@ -2946,7 +5125,12 @@ Keep the click model loaded while an editor is open
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/segment/release`
 
@@ -2961,7 +5145,305 @@ An editor closed; drop the click model if no other is open
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Tasks
+
+#### `GET /api/v1/annotation-types`
+
+The annotation types
+
+Every type a task can have: its media, scope, geometry and options (as JSON Schema),
+export formats and pre-annotators. Types from plugins are listed too (provisional API).
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `AnnotationTypeOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/tasks`
+
+A project's tasks
+
+In their order, each with its type, options and classes. A preset has one.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `archived` | query | no | boolean |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `TaskOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/tasks`
+
+Add a task
+
+Boxes, rotated boxes, polygons and image classification can share an image project;
+semantic masks and 3D boxes keep a project of their own for now.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TaskCreate`
+
+| Status | Returns |
+|---|---|
+| 201 | `TaskOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/projects/{name}/tasks/{key}`
+
+Change a task
+
+Rename it, change its options, move it, or archive it and bring it back.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `key` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TaskUpdate`
+
+| Status | Returns |
+|---|---|
+| 200 | `TaskOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `DELETE /api/v1/projects/{name}/tasks/{key}`
+
+Delete or archive a task
+
+A task with no annotations is deleted, with its classes. One holding annotations
+answers 409 with what it holds; send ``archive=true`` to archive it, keeping its work.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `key` | path | yes | string |
+| `archive` | query | no | boolean |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `TaskOut` |
+| 204 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Templates
+
+#### `GET /api/v1/templates`
+
+List templates
+
+The five built-in templates (Driving scenes, Retail shelf audit, Medical study,
+Street multimodal, Count events in a video) and every saved custom template.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `TemplateOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/templates`
+
+Save a template
+
+Save a ``project.json`` as a template: copy it from a project (``project``) or give a document.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TemplateCreate`
+
+| Status | Returns |
+|---|---|
+| 201 | `TemplateOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/templates/{key}`
+
+One template
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `key` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `TemplateOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `DELETE /api/v1/templates/{key}`
+
+Delete a saved template
+
+Built-in templates cannot be deleted.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `key` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Tracks
+
+#### `PATCH /api/v1/projects/{name}/tracks/{track_id}`
+
+Change a track's label or attributes
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `track_id` | path | yes | integer |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TrackUpdate`
+
+| Status | Returns |
+|---|---|
+| 200 | `TrackOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/projects/{name}/tracks/{track_id}/attributes`
+
+Set an attribute on a track, for one frame, until the next change or to the end
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `track_id` | path | yes | integer |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TrackAttributeSet`
+
+| Status | Returns |
+|---|---|
+| 200 | `TrackAttributeOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/videos/{video_id}/tracks`
+
+List a video's persistent tracks
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `video_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `TrackOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/videos/{video_id}/tracks`
+
+Start a track on a video
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `video_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TrackCreate`
+
+| Status | Returns |
+|---|---|
+| 201 | `TrackOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Uploads
 
@@ -2976,7 +5458,12 @@ Start an upload
 | Status | Returns |
 |---|---|
 | 201 | `UploadCreated` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/uploads/{upload_id}`
 
@@ -2990,7 +5477,12 @@ Inspect an upload
 | Status | Returns |
 |---|---|
 | 200 | `UploadStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/uploads/{upload_id}`
 
@@ -3004,7 +5496,12 @@ Discard an upload
 | Status | Returns |
 |---|---|
 | 204 | — |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/uploads/{upload_id}/annotations`
 
@@ -3024,7 +5521,12 @@ can still correct them.
 | Status | Returns |
 |---|---|
 | 200 | `AnnotationSummary` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/uploads/{upload_id}/batch`
 
@@ -3043,12 +5545,17 @@ and the rest of the batch is still stored.
 | `upload_id` | path | yes | string |
 | `authorization` | header | no | string |
 
-**Body** (`multipart/form-data`): `Body_put_batch_api_v1_uploads__upload_id__batch_post`
+**Body** (`multipart/form-data`): `Body_put_batch`
 
 | Status | Returns |
 |---|---|
 | 200 | `BatchStored` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/uploads/{upload_id}/chunks`
 
@@ -3059,12 +5566,17 @@ Send one chunk
 | `upload_id` | path | yes | string |
 | `authorization` | header | no | string |
 
-**Body** (`multipart/form-data`): `Body_put_chunk_api_v1_uploads__upload_id__chunks_put`
+**Body** (`multipart/form-data`): `Body_put_chunk`
 
 | Status | Returns |
 |---|---|
 | 200 | `ChunkAccepted` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/uploads/{upload_id}/files`
 
@@ -3077,12 +5589,17 @@ Concatenate a file's chunks in order and verify it arrived intact.
 | `upload_id` | path | yes | string |
 | `authorization` | header | no | string |
 
-**Body** (`application/x-www-form-urlencoded`): `Body_assemble_api_v1_uploads__upload_id__files_post`
+**Body** (`application/x-www-form-urlencoded`): `Body_assemble`
 
 | Status | Returns |
 |---|---|
 | 200 | `FileAssembled` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 ### Versions
 
@@ -3099,7 +5616,12 @@ Versioning status of a branch
 | Status | Returns |
 |---|---|
 | 200 | `VersionStatus` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/versions/commits`
 
@@ -3115,7 +5637,12 @@ History
 | Status | Returns |
 |---|---|
 | 200 | `CommitOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/versions/commits`
 
@@ -3133,7 +5660,12 @@ Snapshot the branch's annotations (``main``: the live annotations).
 | Status | Returns |
 |---|---|
 | 201 | `CommitOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/versions/commits/{sha}`
 
@@ -3148,7 +5680,12 @@ One commit
 | Status | Returns |
 |---|---|
 | 200 | `CommitOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/versions/diff`
 
@@ -3167,7 +5704,12 @@ Per image: annotations added, removed, relabelled ("van -> car") and moved.
 | Status | Returns |
 |---|---|
 | 200 | `object` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/versions/refs`
 
@@ -3182,7 +5724,12 @@ Branches and tags
 | Status | Returns |
 |---|---|
 | 200 | `RefOut[]` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/versions/tags`
 
@@ -3200,7 +5747,12 @@ A tag names a commit forever; export from it for a reproducible dataset.
 | Status | Returns |
 |---|---|
 | 201 | `RefOut` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/projects/{name}/versions/tags/{tag}`
 
@@ -3215,7 +5767,416 @@ Delete a tag
 | Status | Returns |
 |---|---|
 | 200 | `Deleted` |
-| 422 | `HTTPValidationError` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Webhooks
+
+#### `GET /api/v1/deliveries`
+
+Delivery log across subscriptions
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | query | no | integer |
+| `project` | query | no | string |
+| `org` | query | no | string |
+| `status` | query | no | `pending` | `success` | `failed` |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookDelivery[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/webhooks`
+
+List webhook subscriptions
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `project` | query | no | string |
+| `org` | query | no | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookOut[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/webhooks`
+
+Create a webhook subscription
+
+Project-scoped when ``project`` is given, else organisation-scoped (``org``, or the
+caller's personal workspace). The answer carries the signing ``secret`` once.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `WebhookCreate`
+
+| Status | Returns |
+|---|---|
+| 201 | `WebhookCreated` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/webhooks/events`
+
+The events a webhook can subscribe to
+
+The documented event names; a subscription may name them, or a glob such as
+``annotations.*`` or ``*`` for every one of them.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookEvents` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/webhooks/{webhook_id}`
+
+One webhook subscription
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `PATCH /api/v1/webhooks/{webhook_id}`
+
+Change a webhook subscription
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `WebhookUpdate`
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `DELETE /api/v1/webhooks/{webhook_id}`
+
+Delete a webhook subscription and its delivery log
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/webhooks/{webhook_id}/deliveries`
+
+A subscription's delivery log, newest first
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | path | yes | integer |
+| `status` | query | no | `pending` | `success` | `failed` |
+| `limit` | query | no | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookDelivery[]` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver`
+
+Deliver a past event again
+
+Creates a new delivery with the same payload and schedules it.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | path | yes | integer |
+| `delivery_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 202 | `WebhookDelivery` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/webhooks/{webhook_id}/secret`
+
+Replace a webhook's signing secret
+
+For a secret that was lost or leaked. The new one is in this answer and nowhere else;
+the old one stops signing at once.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookCreated` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/webhooks/{webhook_id}/test`
+
+Send a test delivery
+
+POSTs a synthetic ``webhook.test`` event once, synchronously, and returns its log row.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `webhook_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `WebhookDelivery` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+### Workflow
+
+#### `POST /api/v1/projects/{name}/assignments`
+
+Assign images
+
+Give images to people to annotate or review, replacing their open tasks of that kind;
+``to: []`` returns them to the pool. ``split`` shares them evenly. Needs the review permission.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `AssignmentCreate`
+
+| Status | Returns |
+|---|---|
+| 200 | `AssignmentResult` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/claim`
+
+Claim an image
+
+Say you have the image open, and renew that every few minutes: a claim lapses ten
+minutes after the last one. Others see it; it never blocks anyone's save.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `ImageTask` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/release`
+
+Release an image
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 204 | — |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/review`
+
+Accept or reject an image
+
+Accept a submitted image, or reject it with a comment, which becomes an issue on it; the
+image goes back for rework as the project's rule says, or to ``assignee``.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ReviewDecision`
+
+| Status | Returns |
+|---|---|
+| 200 | `ImageTask` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/images/{filename}/skip`
+
+Skip an image
+
+Leave the image for now; the project decides whether it comes back to you. A reason
+is posted as a comment, and the project may require one.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `filename` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SkipRequest`
+
+| Status | Returns |
+|---|---|
+| 200 | `ImageTask` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `GET /api/v1/projects/{name}/queue`
+
+Your queue
+
+How many images your queue holds, how many are assigned to you by name, and the
+project's task limit.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `kind` | query | no | `annotate` | `review` |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `QueueOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/queue/next`
+
+Take the next task
+
+The next image of your queue, claimed for you: what is assigned to you first, then
+rework, then the pool. ``image`` is null when the queue is empty or you reached the limit.
+``order`` picks the next image by uncertainty (active learning lite).
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `kind` | query | no | `annotate` | `review` |
+| `order` | query | no | string |
+| `threshold` | query | no | number |
+| `task` | query | no | string |
+| `run_id` | query | no | string |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `NextTask` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
 
 
 ## Models
@@ -3230,6 +6191,7 @@ Delete a tag
 | `annotation_ids` | integer[] | no | Only these predictions. |
 | `origin` | string | no | Only predictions from this origin; '*' is a wildcard. |
 | `classes` | string[] | no | Only predictions of these classes. |
+| `run_id` | string | no | Only predictions from this run. |
 | `dry_run` | boolean | no | Report what would be accepted and change nothing. |
 
 ### `Accepted`
@@ -3293,7 +6255,7 @@ Delete a tag
 | `agents_enabled` | boolean | yes |  |
 | `agents_may_administer` | boolean | yes | Whether MCP agents and the assistant may use administrator tools. |
 | `install_admins` | integer[] | yes |  |
-| `signup` | SignupIn | yes |  |
+| `signup` | SignupSettings | yes |  |
 
 ### `AdminToken`
 
@@ -3340,6 +6302,97 @@ Delete a tag
 |---|---|---|---|
 | `user_ids` | integer[] | yes |  |
 
+### `AgentConversation`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `session` | AgentSession | yes |  |
+| `messages` | AgentMessage[] | yes |  |
+
+### `AgentDecided`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+
+### `AgentMessage`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `seq` | integer | yes |  |
+| `role` | `user` | `assistant` | `tool` | `event` | yes |  |
+| `content` | object | yes |  |
+| `created_at` | string | yes |  |
+
+### `AgentMessageSent`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `seq` | integer | yes | The message's number: read the reply with after=seq. |
+| `provider` | AgentProvider | yes |  |
+
+### `AgentProvider`
+
+An LLM endpoint to chat through. Its key is never read back, only whether it has one.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `base_url` | string | yes |  |
+| `model` | string | yes |  |
+| `vision` | boolean | yes |  |
+| `source` | string | yes | user: your own; org: offered by your organisation. |
+| `is_local` | boolean | yes | Served from this machine or a private network. |
+| `has_key` | boolean | yes |  |
+
+### `AgentProviderTest`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `reply` | string | yes |  |
+| `tokens` | integer | yes |  |
+
+### `AgentSession`
+
+One conversation, or one run of an MCP client, and what it has used.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `project_id` | integer | yes |  |
+| `project` | string | yes |  |
+| `user_id` | integer | yes |  |
+| `title` | string | yes |  |
+| `channel` | string | yes |  |
+| `status` | string | yes | idle, running, or waiting for an approval. |
+| `running` | boolean | yes | Whether its worker is at work now. |
+| `provider` | string | yes |  |
+| `model` | string | yes |  |
+| `ref` | string | yes |  |
+| `prompt_tokens` | integer | yes |  |
+| `completion_tokens` | integer | yes |  |
+| `created_at` | string | yes |  |
+| `updated_at` | string | yes |  |
+
+### `AgentStatus`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `agents_enabled` | boolean | yes |  |
+| `configured` | boolean | yes | Whether an LLM endpoint is set up for you. |
+| `chat_available` | boolean | yes |  |
+| `providers` | AgentProvider[] | yes |  |
+| `is_admin` | boolean | yes |  |
+| `mcp_enabled` | boolean | yes |  |
+
+### `AgentStopping`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `stopping` | boolean | yes |  |
+
 ### `AgentsState`
 
 | Field | Type | Required | Description |
@@ -3351,6 +6404,60 @@ Delete a tag
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | yes |  |
+
+### `AggregateColumnSource`
+
+An aggregate over a task's objects or timeline events.
+
+``mean``, ``sum``, ``min`` and ``max`` aggregate the numeric/bool values of
+an attribute (``field``); ``ratio`` is the share of objects whose attribute
+is truthy or non-empty; ``text_ratio`` is the share with non-empty OCR text
+and ``text_count`` how many have it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | no |  |
+| `task` | string | yes |  |
+| `cls` | string | no | Only this class; every class when omitted. |
+| `field` | string | no | Attribute key for mean/sum/min/max/ratio. |
+| `op` | `count` | `mean` | `sum` | `min` | `max` | `ratio` | `text_ratio` | `text_count` | no |  |
+
+### `AgreementColumnSource`
+
+How far annotators agree on a task (or on one item field); give exactly one of them.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | no |  |
+| `task` | string | no |  |
+| `field` | string | no |  |
+
+### `AnalyticsTotals`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `images` | integer | yes |  |
+| `annotated_images` | integer | yes |  |
+| `reviewed_images` | integer | yes |  |
+| `objects` | integer | yes |  |
+| `time_seconds` | number | yes |  |
+| `time_per_image` | number | yes |  |
+| `predictions_accepted` | integer | yes |  |
+| `predictions_rejected` | integer | yes |  |
+| `accept_rate` | number | yes |  |
+| `agreement` | number | yes |  |
+
+### `AnnotationBatch`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `annotations` | object | no | Image filename to the annotations that replace its own. |
+| `predictions` | object | no | Image filename to the predictions that replace its earlier ones; annotations stay. |
+| `mark_reviewed` | boolean | no | Mark the images given annotations as reviewed. |
+| `origin` | string | no | Provenance of the predictions; defaults to the caller. |
+| `draft` | boolean | no | Keep work in progress without accepting anything: annotations sent with a confidence stay model proposals, and the images are not marked reviewed. Predictions left out are dropped. |
+| `if_match` | object | no | Image filename to the ETag it was read with: nothing is written if one changed since. |
+| `ref` | string | no | Write the annotations to this branch instead of main. |
 
 ### `AnnotationIn`
 
@@ -3367,12 +6474,21 @@ One annotation as a client sends it.
 | `height` | number | no |  |
 | `rotation` | number | no |  |
 | `segmentation` | number[] | number[][] | no | Flat [x,y,...] or nested [[x,y,...]]. |
-| `points` | object[] | no |  |
+| `points` | object[] | number[][] | no |  |
 | `box3d` | Box3DIn | no |  |
 | `mask` | MaskIn | no | Semantic Segmentation: the class's pixels. |
 | `confidence` | number | no |  |
 | `origin` | string | no | Provenance of a proposal sent with a confidence, e.g. 'tracker:csrt'. |
 | `keyframe_frame` | integer | no | Frame this was drawn on. Interpolation and keyframe tracking need it. |
+| `task` | string | no | Key of the task it answers; omit for the request's task, else the project's first. |
+| `geometry` | object | no | Geometry of an annotation type beyond the built-in ones, as its geometry_schema describes. |
+| `keypoints` | number[][] | object[] | no | Keypoints: [[x, y, v], ...] (or {x, y, v} objects) in the class skeleton's template order; v is 0 (not labelled), 1 (occluded) or 2 (visible). |
+| `attributes` | object | no | Values for the class's attributes (see PUT .../classes/{name}/schema). |
+| `text` | string | no | OCR: the transcription. |
+| `reading_order` | integer | no | OCR: its place in the image's reading order, from 1. |
+| `text_meta` | TextMeta | no | OCR: language, script, legibility, granularity. |
+| `track_id` | integer | no | Video: the persistent track this object belongs to. |
+| `run_id` | string | no | Prediction run this proposal belongs to, when keeping its provenance. |
 
 ### `AnnotationOut`
 
@@ -3392,6 +6508,15 @@ One annotation as the API returns it.
 | `confidence` | number | no |  |
 | `user_id` | integer | no |  |
 | `origin` | string | no |  |
+| `task_id` | integer | no | The task it answers; see the project's tasks. |
+| `geometry` | object | no | Geometry of an annotation type beyond the built-in ones. |
+| `keypoints` | number[][] | no | Keypoints: [[x, y, v], ...] in template order. |
+| `attributes` | object | no | Values for the class's attributes. |
+| `text` | string | no | OCR: the transcription. |
+| `reading_order` | integer | no | OCR: its place in reading order, from 1. |
+| `text_meta` | TextMeta | no | OCR: language, script, legibility, granularity. |
+| `track_id` | integer | no | Video: the persistent track this object belongs to. |
+| `run_id` | string | no | Prediction run that wrote this proposal (and kept on accepted annotations). |
 
 ### `AnnotationPage`
 
@@ -3415,6 +6540,13 @@ Fields to change on one annotation; anything omitted is kept.
 | `segmentation` | number[] | no |  |
 | `box3d` | Box3DIn | no |  |
 | `confidence` | number | no |  |
+| `points` | object[] | number[][] | no |  |
+| `keypoints` | number[][] | object[] | no |  |
+| `attributes` | object | no |  |
+| `text` | string | no |  |
+| `reading_order` | integer | no |  |
+| `text_meta` | TextMeta | no |  |
+| `track_id` | integer | no |  |
 
 ### `AnnotationSave`
 
@@ -3435,8 +6567,56 @@ with none, every annotation of ``kind`` in the project matches.
 | `annotation_ids` | integer[] | no | Only these ids. |
 | `classes` | string[] | no | Only these classes. |
 | `origin` | string | no | Only this origin; '*' is a wildcard. |
+| `run_id` | string | no | Only predictions of this run. |
 | `kind` | `predictions` | `annotations` | `all` | no | predictions (model proposals), annotations (accepted) or all. |
 | `dry_run` | boolean | no | Report what would change and change nothing. |
+
+### `AnnotationSetCreate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `start` | `blank` | `predictions` | `final` | no | blank: an empty set. predictions: the image's predictions, to correct. final: a copy of the final annotation. |
+
+### `AnnotationSetOut`
+
+One person's own annotation of one image.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `owner_id` | integer | yes |  |
+| `owner` | string | yes | The annotator's full name. |
+| `initials` | string | yes |  |
+| `status` | `draft` | `submitted` | yes | draft: still being worked on. submitted: done, and counted in the agreement. |
+| `objects` | integer | yes |  |
+| `updated_at` | string | yes |  |
+| `submitted_at` | string | yes |  |
+| `mine` | boolean | yes | The set belongs to the caller. |
+| `hidden` | boolean | yes | Blind mode keeps its objects from the caller until they submit their own set. |
+
+### `AnnotationSetPage`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `set` | AnnotationSetOut | yes |  |
+| `annotations` | AnnotationOut[] | yes |  |
+
+### `AnnotationSetSave`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `annotations` | AnnotationIn[] | no |  |
+| `submit` | boolean | no | Mark the set done, so it counts in the agreement; false keeps it a draft. |
+
+### `AnnotationSets`
+
+An image's annotation sets, and what the caller may do with them.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `sets` | AnnotationSetOut[] | yes |  |
+| `blind` | boolean | yes | Annotators see no one else's set before submitting their own. |
+| `can_review` | boolean | yes | The caller may merge the sets into the final annotation. |
 
 ### `AnnotationStyle`
 
@@ -3466,12 +6646,85 @@ What an upload's annotation files contain, before committing to import.
 | `yolo_files` | string[] | no |  |
 | `annotated_images` | integer | no |  |
 | `class_mapping` | object | no |  |
+| `ignored_files` | IgnoredAnnotationFile[] | no | Annotation files ignored or partly skipped, with the reason and entry count per file. |
+
+### `AnnotationTypeOut`
+
+One annotation type of the registry: what a task of it holds and how it travels.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes |  |
+| `version` | integer | yes |  |
+| `label` | string | yes |  |
+| `icon` | string | yes |  |
+| `media` | `image` | `video` | `scene`[] | yes |  |
+| `scope` | `object` | `item` | `timeline` | yes |  |
+| `geometry_schema` | object | yes | JSON Schema of one annotation's geometry. |
+| `config_schema` | object | yes | JSON Schema of a task's options. |
+| `agreement` | string | yes | How two passes are compared; none keeps one annotation per item. |
+| `export_formats` | object | yes | Each export format, and the media it serves. |
+| `import_formats` | string[] | yes |  |
+| `preannotators` | string[] | yes |  |
+| `interpolates` | boolean | yes |  |
+| `shares` | `image` | `video` | `scene`[] | yes | Media on which its tasks may share a project with other tasks; empty: a project of its own. |
+| `builtin` | boolean | yes | Shipped with VisioFirm; others come from a plugin (provisional API). |
+
+### `AnnotatorSettings`
+
+How several people annotating the same image work together, per project.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blind` | boolean | no | Annotators see no one else's set of an image before submitting their own. |
 
 ### `ApiKey`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `api_key` | string | yes |  |
+
+### `AssignmentCreate`
+
+Hand images to people, or back to the pool.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `images` | string[] | yes | Filenames. |
+| `to` | string[] | no | Usernames. Empty: back to the pool, where anyone may take them. |
+| `kind` | `annotate` | `review` | no | To annotate, or to review. |
+| `split` | boolean | no | Share the images evenly among the people, instead of giving each all of them. |
+
+### `AssignmentResult`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `images` | integer | yes | Images assigned, or returned to the pool. |
+| `tasks` | integer | yes | Tasks opened: one per image and person. |
+
+### `AttributeDef`
+
+One field a class (or an item) asks for. Object attributes and item fields
+share this definition, its value checks and its filters.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes | Stable name, used as the value's key and in filters. |
+| `type` | `select` | `choice` | `multi` | `bool` | `boolean` | `number` | `text` | `count` | `rating` | `date` | `datetime` | yes |  |
+| `options` | string[] | no | The choices of a select or multi field. |
+| `default` | JsonValue | no | Value a new object or item starts with. |
+| `required` | boolean | no | Approving an object or item with no value for it is refused. |
+| `scope` | `track` | `frame` | no | track: one value for a video track; frame: one per frame. |
+| `hotkey` | string | no | Alt+<hotkey> toggles an object attribute; Shift+<hotkey> for an item field. |
+| `description` | string | no |  |
+| `min` | number | no | Smallest value of a number, count or rating. |
+| `max` | number | no | Largest value of a number, count or rating. |
+| `pattern` | string | no | Regular expression a text value must match whole. |
+| `tolerance` | number | no | Agreement tolerance: numbers/dates in days for dates, ratings +-k. |
+| `show_if` | ShowIf | no | Show only when another field on the same item/object has a value. |
+| `group` | string | no | Side-panel group of this field. |
+| `default_from` | string | no | Item fields: take the default from an item metadata key (meta.<key>). |
+| `derive` | DeriveEvents | no | Count fields on video items: derive from an event task's events. |
 
 ### `AuditOut`
 
@@ -3495,6 +6748,14 @@ What an upload's annotation files contain, before committing to import.
 | `description` | string | yes |  |
 | `missing` | string[] | no |  |
 
+### `BatchSaved`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `images` | integer | yes | Images written. |
+| `annotations` | integer | yes | Annotations written. |
+| `predictions` | integer | yes | Predictions written. |
+
 ### `BatchStored`
 
 Outcome of sending several small files in one request.
@@ -3504,7 +6765,7 @@ Outcome of sending several small files in one request.
 | `stored` | FileAssembled[] | no |  |
 | `rejected` | RejectedFile[] | no |  |
 
-### `Body_assemble_api_v1_uploads__upload_id__files_post`
+### `Body_assemble`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -3557,33 +6818,34 @@ Outcome of sending several small files in one request.
 |---|---|---|---|
 | `code` | string | yes |  |
 
-### `Body_put_batch_api_v1_uploads__upload_id__batch_post`
+### `Body_put_batch`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `files` | string[] | yes | Whole files, each under the upload limit. |
 
-### `Body_put_chunk_api_v1_uploads__upload_id__chunks_put`
+### `Body_put_chunk`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `file_id` | string | yes | Client-chosen id, stable across a file's chunks. |
 | `chunk_index` | integer | yes |  |
 | `chunk` | string | yes |  |
+| `filename` | string | no | The file's name, for GET /uploads/{id} to list it by until it is whole. |
 
-### `Body_put_logo_api_v1_orgs__slug__logo_put`
+### `Body_put_logo`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `file` | string | yes |  |
 
-### `Body_put_mask_api_v1_projects__name__images__filename__mask_put`
+### `Body_put_mask`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `file` | string | yes | An indexed or greyscale PNG: index i + 1 is classes[i]. |
 
-### `Body_upload_images_api_v1_projects__name__images_post`
+### `Body_upload_images`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -3614,6 +6876,36 @@ An oriented 3D box in metres, in the camera frame.
 | `would_change` | integer | no |  |
 | `by_class` | object | no | Matching annotations per class. |
 | `images` | string[] | no | Files they are on. |
+
+### `BulkRequest`
+
+Act on some selected images, or every image matching ``filter`` (all when absent).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `action` | `assign` | `status` | `accept_predictions` | `discard_predictions` | `split` | `tag` | `flag` | `export` | `delete` | yes |  |
+| `images` | string[] | no | Selected filenames. When given, only these are acted on; otherwise ``filter`` selects. |
+| `filter` | FilterRule | FilterGroup | no | Structured rules selecting the matching images (same tree as /images/page). |
+| `queue` | `annotate` | `review` | no | Only what the caller's queue holds: annotate or review. |
+| `to` | string[] | no | Usernames to assign to. |
+| `kind` | `annotate` | `review` | no | assign: annotate or review. |
+| `split_evenly` | boolean | no | assign: share the images out between the people. |
+| `stage` | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` | no | status: the workflow stage to set. |
+| `min_confidence` | number | no |  |
+| `origin` | string | no | accepted/discarded predictions of this origin. |
+| `classes` | string[] | no | Only these classes. |
+| `split` | string | no | split: the split name to assign (train, val, test...); empty clears it. |
+| `field` | string | no | tag: item field key (default: tags). |
+| `value` | JsonValue | no | tag: the value (string or list of strings for a multi field). |
+| `mode` | `set` | `add` | `remove` | no | tag: how to change the value. |
+| `reason` | string | no |  |
+| `format` | string | no | export: a format or VISIOFIRM_JSONL/PARQUET. |
+| `tasks` | object | no | export: format per task key. |
+| `split_choices` | string[] | no |  |
+| `split_ratios` | object | no |  |
+| `ref` | string | no |  |
+| `extract_frames` | boolean | no |  |
+| `semantic` | boolean | no |  |
 
 ### `CameraOut`
 
@@ -3678,6 +6970,15 @@ How the labels are spread over classes, sizes and images, and what to do about i
 | `dry_run` | boolean | no |  |
 | `classes` | string[] | yes |  |
 
+### `ClassDoc`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `attributes` | AttributeDef[] | no |  |
+| `skeleton` | Skeleton | no |  |
+| `hotkey` | string | no |  |
+
 ### `ClassMerge`
 
 | Field | Type | Required | Description |
@@ -3686,12 +6987,51 @@ How the labels are spread over classes, sizes and images, and what to do about i
 | `target` | string | yes |  |
 | `dry_run` | boolean | no |  |
 
+### `ClassMetrics`
+
+One class's detection (or classification) scores.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | yes |  |
+| `ground_truth` | integer | no |  |
+| `predictions` | integer | no |  |
+| `tp` | integer | no |  |
+| `fp` | integer | no |  |
+| `fn` | integer | no |  |
+| `precision` | number | no |  |
+| `recall` | number | no |  |
+| `f1` | number | no |  |
+| `ap` | number | no | Average precision at the evaluation IoU threshold (or confidence AP for classes). |
+| `ap50` | number | no |  |
+
 ### `ClassRename`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `new_name` | string | yes |  |
 | `dry_run` | boolean | no |  |
+
+### `ClassSchemaIn`
+
+What to change on a class's schema; an omitted field keeps its value.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `attributes` | AttributeDef[] | no | The class's attributes, replacing its list; [] clears it. |
+| `skeleton` | Skeleton | string | no | A skeleton template, a preset name ('coco17'), or null to clear it. |
+| `hotkey` | string | no | A letter or a digit from 1 to 9, alone or with Shift ('c', 'shift+3'), or null for none. |
+
+### `ClassSchemaOut`
+
+A class's attribute schema, its skeleton template and its own key.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `attributes` | AttributeDef[] | no |  |
+| `skeleton` | Skeleton | no |  |
+| `hotkey` | string | no | The key that picks it, besides 1-9 by position. |
 
 ### `ClassStyle`
 
@@ -3729,6 +7069,120 @@ have its settings silently dropped by today's server.
 | `added` | integer | yes |  |
 | `classes` | string[] | yes |  |
 
+### `ClientErrorIn`
+
+What a browser reports: an uncaught error, a rejected promise, a failed request or a broken image.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | `error` | `rejection` | `http` | `image` | yes |  |
+| `name` | string | yes | The error's name, e.g. TypeError. |
+| `message` | string | yes |  |
+| `stack` | string | no |  |
+| `page` | string | yes | location.pathname of the page. |
+| `request_id` | string | no | A failed request's id: its breadcrumbs join that request's server incident. |
+| `method` | string | no |  |
+| `url` | string | no | A failed request's path. |
+| `status` | integer | no |  |
+| `breadcrumbs` | Crumb[] | no |  |
+
+### `ClientErrorOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `incident` | string | yes | The incident it was filed under. |
+
+### `ColumnCreate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | no |  |
+| `name` | string | yes |  |
+| `source` | object | yes |  |
+| `format` | `text` | `number` | `percent` | `ratio` | `date` | `datetime` | `choice` | `boolean` | `badge` | no |  |
+| `position` | integer | no |  |
+| `sortable` | boolean | no |  |
+| `filterable` | boolean | no |  |
+| `show_in_grid` | boolean | no |  |
+| `show_in_editor` | boolean | no |  |
+
+### `ColumnDoc`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes |  |
+| `name` | string | yes |  |
+| `source` | object | yes |  |
+| `format` | `text` | `number` | `percent` | `ratio` | `date` | `datetime` | `choice` | `boolean` | `badge` | no | How the value is shown; derived from the source/field when omitted. |
+| `position` | integer | no |  |
+| `sortable` | boolean | no |  |
+| `filterable` | boolean | no |  |
+| `show_in_grid` | boolean | no |  |
+| `show_in_editor` | boolean | no |  |
+
+### `ColumnUpdate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | no |  |
+| `source` | object | no |  |
+| `format` | `text` | `number` | `percent` | `ratio` | `date` | `datetime` | `choice` | `boolean` | `badge` | no |  |
+| `position` | integer | no |  |
+| `sortable` | boolean | no |  |
+| `filterable` | boolean | no |  |
+| `show_in_grid` | boolean | no |  |
+| `show_in_editor` | boolean | no |  |
+
+### `ColumnValueOut`
+
+One custom column's materialised value on an item.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `num` | number | no | Sortable/filterable number; null for text-only values. |
+| `text` | string | no | Display text. |
+
+### `CommentCreate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `body` | string | yes | Plain text; @username names a member. |
+| `parent_id` | integer | no | Reply in this comment's thread. |
+| `x` | number | no |  |
+| `y` | number | no |  |
+| `kind` | `comment` | `issue` | no |  |
+| `category` | `wrong_class` | `missing_object` | `extra_object` | `inaccurate_shape` | `other` | no | An issue's category; 'other' if left out. |
+
+### `CommentOut`
+
+One remark on an image; replies carry the id of the comment that opened their thread.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `kind` | `comment` | `issue` | no | issue: something is wrong, under a category. |
+| `category` | `wrong_class` | `missing_object` | `extra_object` | `inaccurate_shape` | `other` | no |  |
+| `image` | string | yes | The image's filename. |
+| `parent_id` | integer | yes |  |
+| `author_id` | integer | yes |  |
+| `author` | string | yes | The author's full name. |
+| `initials` | string | yes |  |
+| `body` | string | yes |  |
+| `x` | number | yes | Where on the image it is pinned, in pixels; null for the whole image. |
+| `y` | number | yes |  |
+| `mentions` | string[] | yes | Usernames the comment names with @username. |
+| `created_at` | string | yes |  |
+| `updated_at` | string | yes |  |
+| `resolved` | boolean | yes |  |
+| `mine` | boolean | yes |  |
+
+### `CommentPatch`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `body` | string | no |  |
+| `resolved` | boolean | no | Resolve or reopen the thread. |
+
 ### `CommitIn`
 
 | Field | Type | Required | Description |
@@ -3751,6 +7205,50 @@ have its settings silently dropped by today's server.
 | `created_at` | string | yes |  |
 | `stats` | object | no |  |
 
+### `CompareObject`
+
+One object as the participants drew it, matched by overlap.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `state` | `agreed` | `conflict` | `missing` | yes | agreed: everyone drew it with one label. conflict: the labels differ. missing: someone did not draw it. |
+| `label` | string | yes | The label most participants gave it. |
+| `iou` | number | yes | The smallest overlap between a member and the first one drawn. |
+| `cer` | number | no | OCR: the largest pairwise character error rate between the members' transcriptions. |
+| `members` | object | yes | Each participant's shape, by participant key. |
+| `merged` | AnnotationOut | yes | What to keep: boxes averaged over the winning label's voters. |
+
+### `CompareParticipant`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes | 'set:<id>' for a person's set, 'final' or 'ai'. |
+| `name` | string | yes |  |
+| `initials` | string | no |  |
+
+### `Comparison`
+
+An image's annotations side by side, object by object.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `participants` | CompareParticipant[] | yes |  |
+| `objects` | CompareObject[] | yes |  |
+| `pairwise` | PairAgreement[] | yes |  |
+| `agreement` | number | yes | Mean pairwise F1 between the people; null under two. |
+| `agreement_ai` | number | yes | The same with the predictions as one more participant. |
+| `fields` | FieldComparison[] | no | Field-by-field values and agreement for the item's fields. |
+| `tasks` | TaskAgreement[] | no | Per-task agreement, with each task's agreement weight. |
+
+### `ConfusionMatrix`
+
+Ground-truth class by predicted class, with ``background`` for missed and spurious objects.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `labels` | string[] | yes | The task's classes in order, any extra labels seen, then 'background'. |
+| `matrix` | integer[][] | yes | Rows are ground truth, columns predictions. |
+
 ### `ConnectedAgent`
 
 | Field | Type | Required | Description |
@@ -3765,6 +7263,40 @@ have its settings silently dropped by today's server.
 |---|---|---|---|
 | `key` | string | yes |  |
 | `count` | integer | yes |  |
+
+### `CountColumnSource`
+
+How many objects a task has (optionally of one class), or its timeline items.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | no |  |
+| `task` | string | yes |  |
+| `cls` | string | no | A class name of the task; every class when omitted. |
+
+### `Crumb`
+
+One thing that happened before an error: an API call, an editor action, a page load.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ts` | string | yes |  |
+| `kind` | `api` | `action` | `nav` | yes |  |
+| `message` | string | yes |  |
+| `status` | integer | no |  |
+| `ms` | integer | no |  |
+
+### `DayAnalytics`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `day` | string | yes | YYYY-MM-DD, UTC. |
+| `images` | integer | yes | Images that received human annotations that day. |
+| `objects` | integer | yes | Human annotations created or updated that day. |
+| `time_seconds` | number | yes | Active time reported that day. |
+| `reviewed` | integer | yes | Images approved that day. |
+| `predictions_accepted` | integer | no |  |
+| `predictions_rejected` | integer | no |  |
 
 ### `DecisionIn`
 
@@ -3829,6 +7361,15 @@ Ask for one image's depth map.
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `refresh` | boolean | no | Re-estimate even if one is cached. |
 
+### `DeriveEvents`
+
+A count field derived from one of the video's event tasks.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | yes | Key of the event task. |
+| `mode` | `must_match` | `suggest` | no | must_match: a mismatching count blocks; suggest: it only warns. |
+
 ### `DetectOut`
 
 | Field | Type | Required | Description |
@@ -3858,11 +7399,59 @@ Ask for one image's depth map.
 | `cuda_available` | boolean | yes |  |
 | `inference_installed` | boolean | yes |  |
 
+### `ErrorResponse`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `error` | string | yes | Stable machine-readable code. |
+| `detail` | string | yes |  |
+| `context` | object | no |  |
+| `request_id` | string | yes | The request's id, also in the X-Request-ID header; the server's log has it on every line. |
+| `incident` | string | no | Set for unexpected failures; quote it in bug reports. |
+
+### `EvaluationOut`
+
+A stored evaluation of one run (and optionally a baseline run).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `project` | string | yes |  |
+| `run_id` | string | yes |  |
+| `baseline_run_id` | string | no |  |
+| `task` | string | no |  |
+| `parameters` | object | no |  |
+| `created_by` | integer | no |  |
+| `created_by_name` | string | no |  |
+| `created_at` | string | yes |  |
+| `result` | EvaluationResult | yes |  |
+| `baseline` | EvaluationResult | no |  |
+
+### `EvaluationRequest`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | Evaluate only this task; all when omitted. |
+| `baseline_run_id` | string | no | Also evaluate this run and return it side by side. |
+| `iou_threshold` | number | no |  |
+| `confidence_threshold` | number | no |  |
+
+### `EvaluationResult`
+
+A run evaluated per task against the Final (human) annotations.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `run_id` | string | yes |  |
+| `task` | string | no | The task key this evaluation was limited to, if any. |
+| `tasks` | TaskEvaluation[] | no |  |
+
 ### `ExportRequest`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `format` | string | yes |  |
+| `format` | string | no | Every task's format; or 'VISIOFIRM_JSONL' / 'VISIOFIRM_PARQUET' for every task in one file. |
+| `tasks` | object | no | Task key to format, for the tasks to export; omit for every task, in ``format``. |
 | `images` | string[] | no |  |
 | `videos` | string[] | no | Video filenames (or server paths) to export; all when omitted. |
 | `split_choices` | string[] | no |  |
@@ -3871,12 +7460,75 @@ Ask for one image's depth map.
 | `semantic` | boolean | no |  |
 | `ref` | string | no | Export a tag, branch or commit instead of the live annotations. |
 
+### `Exporters`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `sentry` | boolean | yes |  |
+| `opentelemetry` | boolean | yes |  |
+
+### `FieldColumnSource`
+
+An item field's value, editable in the editor.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | no |  |
+| `field` | string | yes |  |
+
+### `FieldComparison`
+
+How the participants' values for one field agree.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `field` | string | yes |  |
+| `type` | string | yes |  |
+| `weight` | number | no |  |
+| `values` | object | no | Each participant's value, by key. |
+| `agreement` | number | no | Mean pairwise score, 0..1. |
+
 ### `FileAssembled`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `filename` | string | yes |  |
 | `size` | integer | yes |  |
+
+### `FilterGroup`
+
+Rules combined with AND, OR or NOT. Groups nest.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `op` | `and` | `or` | `not` | no |  |
+| `rules` | FilterRule | FilterGroup[] | no |  |
+
+### `FilterRule`
+
+One filter rule of the image browser.
+
+``key`` names the thing filtered (class, attribute, tag, annotator, reviewer,
+status, stage, confidence, agreement, comments, size, origin, updated,
+similarity, col, field, meta, text, split, flagged, objects, predictions,
+filename, track, id). ``op`` is the comparison; ``value`` its operand.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes |  |
+| `op` | `eq` | `ne` | `in` | `not_in` | `gte` | `gt` | `lte` | `lt` | `between` | `contains` | `has` | `exists` | no |  |
+| `value` | JsonValue | no |  |
+| `name` | string | no |  |
+| `column` | string | no |  |
+| `task` | string | no |  |
+| `class` | string | no |  |
+| `dimension` | `width` | `height` | `area` | `min_side` | `max_side` | no |  |
+| `target` | `agreement` | `agreement_ai` | no |  |
+| `image` | string | no |  |
+| `text` | string | no |  |
+| `min_score` | number | no |  |
+| `limit` | integer | no | Similarity: keep at most this many matches (default 1000). |
+| `kind` | `any` | `comment` | `issue` | no |  |
 
 ### `FlagIn`
 
@@ -3924,6 +7576,45 @@ One frame's annotations, split by who made them.
 | `timestamp` | number | yes |  |
 | `subsampled` | boolean | yes |  |
 
+### `GithubIssue`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `title` | string | yes |  |
+| `body` | string | yes | Markdown without tokens, e-mails, cache paths or file names. |
+| `url` | string | yes | A new-issue link with the title and body filled in. |
+
+### `GridView`
+
+How one person lays out one project's image browser. Saving one keeps the fields left out.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `columns` | string[] | no | Shown columns, in order; empty means the default. |
+| `per_row` | integer | no | Cards per row; null follows the thumbnail-size preference. |
+| `filter` | JsonValue | no | The saved structured filter tree (same shape as the filter= parameter). |
+| `sort` | string | no | The saved sort order (updated, -confidence, col:<key>...) |
+
+### `GuideAck`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `version` | integer | no | The version you read; refused (409) when the guide changed since. Omit for the latest. |
+
+### `GuideOut`
+
+The labelling guide, and whether you have read this version of it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `guide` | string | yes |  |
+| `version` | integer | no | Counts the guide's changes; null before the first. |
+| `updated_at` | string | no |  |
+| `updated_by` | string | no |  |
+| `acknowledged` | boolean | no |  |
+| `acknowledged_at` | string | no |  |
+| `acknowledged_version` | integer | no | The latest version you read; older than `version` when it changed since. |
+
 ### `HTTPValidationError`
 
 | Field | Type | Required | Description |
@@ -3937,6 +7628,17 @@ One frame's annotations, split by who made them.
 | `status` | string | yes |  |
 | `version` | string | yes |  |
 
+### `IgnoredAnnotationFile`
+
+An annotation file that was skipped, wholly or in part, and why.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `filename` | string | yes |  |
+| `reason` | string | yes | Why the file or its entries were skipped, in words a person can read. |
+| `skipped` | integer | no | Annotation entries skipped; 0 when the whole file was ignored. |
+| `total` | integer | no | Annotation entries the file held; 0 when it could not be read. |
+
 ### `ImageCountsOut`
 
 | Field | Type | Required | Description |
@@ -3946,6 +7648,12 @@ One frame's annotations, split by who made them.
 | `pre_annotated` | integer | yes | Predictions waiting for review, nothing else. |
 | `unannotated` | integer | yes |  |
 | `matching` | integer | yes | Images matching the filters of this request. |
+
+### `ImageHistory`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `saves` | SavedAnnotation[] | yes | Newest first. |
 
 ### `ImageOut`
 
@@ -3960,7 +7668,27 @@ One frame's annotations, split by who made them.
 | `annotated` | boolean | no |  |
 | `predicted` | boolean | no |  |
 | `reviewed` | boolean | no |  |
-| `annotator` | string | no |  |
+| `annotator` | string | no | Initials of whoever approved the image. |
+| `objects` | integer | no | Human annotations. |
+| `predictions` | integer | no | Predictions waiting for review. |
+| `max_confidence` | number | no |  |
+| `min_confidence` | number | no | Lowest confidence among the image's predictions. |
+| `uncertainty` | number | no | How unsure the predictions are on average, 0..1 (highest at confidence 0.5); null when none. |
+| `pre_annotator` | string | no | Origin of the model or agent output on the image, e.g. 'model:yolo11n'. |
+| `classes` | string[] | no | Labels present, sorted. |
+| `updated_at` | string | no |  |
+| `open_flags` | integer | no |  |
+| `annotators` | SetAnnotator[] | no | People who annotated the image on their own, oldest first. |
+| `open_comments` | integer | no | Comment threads not resolved yet. |
+| `agreement` | number | no | How far the annotators agree, 0..1; null until two of them submitted. |
+| `agreement_ai` | number | no | The same with the predictions counted as one more annotator. |
+| `stage` | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` | no | Where the image stands: new, in_progress, submitted, in_review, rework, done. |
+| `assignees` | TaskHolder[] | no | Open tasks on the image. |
+| `claims` | TaskHolder[] | no | Who has the image open now (a soft claim, never a lock). |
+| `open_issues` | integer | no | Open issues, the agents' review flags included. |
+| `transcription` | string | no | OCR: the image's transcription in reading order, joined by newlines. |
+| `columns` | object | no | Values of the project's custom columns, keyed by column key. |
+| `split` | string | no | Dataset split assigned in bulk (train, val, test...); null when unassigned. |
 
 ### `ImagePage`
 
@@ -3976,6 +7704,19 @@ One page of the image browser.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `index` | integer | yes | Zero-based position in the filtered, sorted list; null if absent. |
+
+### `ImageTask`
+
+One image in the team's workflow, as the caller sees it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image` | string | yes |  |
+| `stage` | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` | yes |  |
+| `submitted_by` | string | yes | Who submitted it last. |
+| `assignees` | TaskHolder[] | yes |  |
+| `claims` | TaskHolder[] | yes | Who has it open now, the caller included. |
+| `can_review` | boolean | yes | The caller may accept or reject it now. |
 
 ### `ImportRequest`
 
@@ -3995,7 +7736,113 @@ Add an existing upload's contents to a project already created.
 | `new_videos` | integer | yes |  |
 | `annotated_images` | integer | yes |  |
 | `converting_scenes` | integer | no | 3D scenes queued for conversion; each opens once its job is done. |
-| `rejected` | RejectedFile[] | no | Uploaded files that were not imported, with the reason. |
+| `rejected` | RejectedFile[] | no | Uploaded files that were not imported, or not whole, with the reason. |
+
+### `Incident`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | Stable for the same error in the same place: the start of its fingerprint. |
+| `source` | `server` | `browser` | `job` | `agent` | yes |  |
+| `status` | `open` | `resolved` | `ignored` | yes |  |
+| `title` | string | yes | The error's type, e.g. sqlalchemy.exc.OperationalError. |
+| `message` | string | yes | The latest message, redacted. |
+| `culprit` | string | yes | Where it happens: a route, 'job preannotate', 'tool detect', a page. |
+| `release` | string | yes | The VisioFirm version it was last seen on. |
+| `first_seen` | string | yes |  |
+| `last_seen` | string | yes |  |
+| `count` | integer | yes | Every occurrence, including those past the kept events. |
+| `people` | integer | yes | Distinct accounts among the kept events. |
+| `daily` | integer[] | yes | Events per day over the last 14 days, oldest first. |
+
+### `IncidentDetail`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | Stable for the same error in the same place: the start of its fingerprint. |
+| `source` | `server` | `browser` | `job` | `agent` | yes |  |
+| `status` | `open` | `resolved` | `ignored` | yes |  |
+| `title` | string | yes | The error's type, e.g. sqlalchemy.exc.OperationalError. |
+| `message` | string | yes | The latest message, redacted. |
+| `culprit` | string | yes | Where it happens: a route, 'job preannotate', 'tool detect', a page. |
+| `release` | string | yes | The VisioFirm version it was last seen on. |
+| `first_seen` | string | yes |  |
+| `last_seen` | string | yes |  |
+| `count` | integer | yes | Every occurrence, including those past the kept events. |
+| `people` | integer | yes | Distinct accounts among the kept events. |
+| `daily` | integer[] | yes | Events per day over the last 14 days, oldest first. |
+| `latest` | IncidentEvent | yes |  |
+
+### `IncidentEvent`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `ts` | string | yes |  |
+| `request_id` | string | yes |  |
+| `username` | string | yes |  |
+| `project` | string | yes |  |
+| `route` | string | yes |  |
+| `method` | string | yes |  |
+| `status` | integer | yes |  |
+| `duration_ms` | integer | yes |  |
+| `message` | string | yes |  |
+| `traceback` | string | yes | Redacted before it was stored. |
+| `breadcrumbs` | Crumb[] | yes |  |
+| `context` | object | yes | Channel, server, job, tool or page: whatever placed the event. |
+| `user_agent` | string | yes |  |
+| `release` | string | yes |  |
+| `trace_id` | string | yes | The OpenTelemetry trace, when tracing is on. |
+| `trace_url` | string | yes | A link to the trace, when VISIOFIRM_TRACE_URL is set. |
+
+### `IncidentKpis`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `open` | integer | yes |  |
+| `new_today` | integer | yes | Open incidents first seen in the last 24 hours. |
+| `events_24h` | integer | yes |  |
+| `events_prev_24h` | integer | yes | Events in the 24 hours before that. |
+| `people_24h` | integer | yes |  |
+| `active_users` | integer | yes | Accounts signed in during the last seven days. |
+| `browser_events_24h` | integer | yes |  |
+| `browser_groups` | integer | yes | Open browser incidents. |
+| `job_events_24h` | integer | yes |  |
+| `job_groups` | integer | yes | Open job incidents. |
+| `requests_24h` | integer | yes | Requests this server process answered in the last 24 hours. |
+| `server_errors_24h` | integer | yes | Of those, answered with a 5xx. |
+
+### `IncidentSettings`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `retention_days` | integer | no | Incidents not seen for this long go. |
+| `max_events` | integer | no | Events kept per incident, newest first. |
+
+### `IncidentSettingsUpdate`
+
+What to change; a setting left out stays as it is.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `retention_days` | integer | no |  |
+| `max_events` | integer | no |  |
+
+### `IncidentStatusIn`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `status` | `open` | `resolved` | `ignored` | yes |  |
+
+### `IncidentSummary`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kpis` | IncidentKpis | yes |  |
+| `by_status` | object | yes |  |
+| `releases` | string[] | yes | Releases incidents were seen on, newest first. |
+| `projects` | string[] | yes | Projects that have incident events. |
+| `exporters` | Exporters | yes |  |
 
 ### `InvitationCreated`
 
@@ -4032,16 +7879,110 @@ address; without ``email`` the invitation is a link anyone holding it may use.
 | `created_at` | string | yes |  |
 | `expires_at` | string | yes |  |
 
+### `ItemErrorCounts`
+
+One image's (or video's) errors at the evaluation thresholds.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `item_id` | integer | no |  |
+| `filename` | string | yes |  |
+| `tp` | integer | no |  |
+| `fp` | integer | no |  |
+| `fn` | integer | no |  |
+| `ground_truth` | integer | no |  |
+| `predictions` | integer | no |  |
+
+### `ItemMetaIn`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `filename` | string | yes |  |
+| `meta` | object | yes |  |
+
+### `ItemMetaOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `item_id` | integer | yes |  |
+| `kind` | `image` | `video` | yes |  |
+| `filename` | string | yes |  |
+| `meta` | object | no |  |
+
+### `ItemMetaPatch`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `meta` | object | yes | Keys to set; a null value removes the key. |
+| `replace` | boolean | no | Replace the whole metadata object instead of merging. |
+
+### `ItemResponseOut`
+
+One item's answers: field values, timeline events and segments.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `item_id` | integer | yes |  |
+| `kind` | `image` | `video` | yes |  |
+| `set_id` | integer | yes | 0 for the final answer; an annotation set id for a personal pass. |
+| `values` | object | no |  |
+| `fields` | object | no | Synonym of values: the item's field values. |
+| `events` | TimelineItemOut[] | no |  |
+| `segments` | TimelineItemOut[] | no |  |
+| `schema_version` | integer | yes |  |
+| `current_schema_version` | integer | yes |  |
+| `etag` | string | no |  |
+| `origin` | string | no |  |
+| `confidence` | number | no |  |
+| `run_id` | string | no |  |
+| `updated_at` | string | no |  |
+| `meta` | object | no | Read-only item metadata. |
+| `validation` | ValidationIssue[] | no |  |
+
+### `ItemResponseSave`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `values` | object | no |  |
+| `events` | TimelineItemIn[] | no |  |
+| `segments` | TimelineItemIn[] | no |  |
+| `schema_version` | integer | no | The schema version the client wrote against; recorded when given. |
+| `origin` | string | no |  |
+| `confidence` | number | no |  |
+| `run_id` | string | no |  |
+
+### `ItemsMetaIn`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | ItemMetaIn[] | yes |  |
+| `merge` | boolean | no |  |
+
+### `JobCounts`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `done` | integer | yes |  |
+| `total` | integer | yes |  |
+| `items` | string | no | What is counted: 'images', 'frames'. |
+
 ### `JobStatus`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes |  |
 | `kind` | string | yes |  |
+| `target` | string | no | What the job works on, e.g. 'preannotate:<project>'; one live job per target. |
 | `state` | `pending` | `running` | `completed` | `failed` | `cancelled` | yes |  |
 | `progress` | number | yes |  |
-| `detail` | string | no |  |
-| `result` | object | no | Counters the finished job reported, e.g. {'processed': 12, 'by_class': {'car': 30}}. |
+| `detail` | string | no | What it is doing, or why it failed, in words to show. |
+| `result` | object | no | What the finished job reported: counters and identifiers, e.g. {'processed': 12, 'by_class': {'car': 30}} or a bulk action's counts and export link. |
+| `request_id` | string | no | The request that started the job. |
+| `started_at` | number | no | When a worker started it, in Unix seconds. |
+| `eta_s` | number | no | Seconds left at the pace so far, while it runs. |
+| `counts` | JobCounts | no |  |
+| `error_code` | string | no | Why it failed: an error code such as 'cuda_oom' or 'internal_error'. |
+| `incident` | string | no | The incident an unexpected failure was filed under, for the administrator. |
 
 ### `JsonValue`
 
@@ -4062,12 +8003,13 @@ _No fields._
 | `pending_predictions` | integer | yes |  |
 | `storage_bytes` | integer | yes |  |
 | `free_bytes` | integer | yes |  |
+| `open_incidents` | integer | yes | Unexpected errors waiting for an administrator (Incidents). |
 
 ### `LabelingGuide`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `guide` | string | no |  |
+| `guide` | string | yes |  |
 
 ### `LiftRequest`
 
@@ -4104,6 +8046,31 @@ A 2D rectangle to stand a 3D box in, or an object's outline to fit one to.
 | `progress` | number | yes |  |
 | `owner` | string | yes |  |
 
+### `LlmModelUsage`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `model` | string | yes |  |
+| `prompt_tokens` | integer | yes |  |
+| `completion_tokens` | integer | yes |  |
+| `calls` | integer | yes |  |
+
+### `LlmTotals`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `prompt_tokens` | integer | yes |  |
+| `completion_tokens` | integer | yes |  |
+| `calls` | integer | yes |  |
+
+### `LlmUsage`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `days` | integer | yes |  |
+| `by_model` | LlmModelUsage[] | yes |  |
+| `total` | LlmTotals | yes |  |
+
 ### `MaskIn`
 
 One class's pixels on one image, as COCO's uncompressed RLE.
@@ -4113,12 +8080,52 @@ One class's pixels on one image, as COCO's uncompressed RLE.
 | `size` | object[] | yes | [height, width] of the image. |
 | `counts` | integer[] | yes | Alternating unlabelled and labelled run lengths, starting unlabelled, over the pixels in column-major order. |
 
+### `McpClientOut`
+
+An agent visiofirm-mcp knows how to set up, and what to paste into it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `name` | string | yes |  |
+| `kind` | string | yes |  |
+| `detected` | boolean | yes | Whether it is installed on the server's machine. |
+| `note` | string | no |  |
+| `remote_ok` | boolean | no | Whether it can use a server over HTTP. |
+| `snippet` | string | no |  |
+
 ### `McpConnect`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `clients` | string[] | yes |  |
 | `project` | string | no |  |
+
+### `McpConnected`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `client` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `message` | string | yes |  |
+| `note` | string | no |  |
+| `token_id` | integer | no |  |
+
+### `McpDisconnected`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `client` | string | yes |  |
+| `message` | string | yes |  |
+| `revoked_tokens` | integer | yes |  |
+
+### `McpInstalled`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `installed` | boolean | yes |  |
+| `version` | string | yes |  |
+| `output` | string | yes |  |
 
 ### `McpSnippets`
 
@@ -4128,7 +8135,37 @@ One class's pixels on one image, as COCO's uncompressed RLE.
 | `remote_url` | string | no |  |
 | `token_name` | string | no |  |
 
+### `McpSnippetsOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `token` | string | yes | A new access token, already filled in to the snippets. Shown once. |
+| `token_id` | integer | yes |  |
+| `clients` | McpClientOut[] | yes |  |
+| `install` | string | yes |  |
+
+### `McpStatus`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `enabled` | boolean | yes |  |
+| `installed` | boolean | yes |  |
+| `version` | string | yes |  |
+| `source` | string | yes |  |
+| `local` | boolean | yes | Whether you are calling from the server's own machine. |
+| `can_install_server` | boolean | yes |  |
+| `can_configure_clients` | boolean | yes |  |
+| `server_url` | string | yes |  |
+| `clients` | McpClientOut[] | yes |  |
+| `connected` | TokenOut[] | yes |  |
+
 ### `McpSwitch`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `enabled` | boolean | yes |  |
+
+### `McpSwitched`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -4147,7 +8184,7 @@ One class's pixels on one image, as COCO's uncompressed RLE.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `username` | string | yes | Username or email. |
-| `role` | `owner` | `editor` | `viewer` | no |  |
+| `role` | `owner` | `editor` | `viewer` | no | Left out, a member keeps their role and someone new joins as an editor. |
 
 ### `MessageIn`
 
@@ -4157,6 +8194,22 @@ One class's pixels on one image, as COCO's uncompressed RLE.
 | `provider_id` | integer | no |  |
 | `upload_id` | string | no | Files attached to the message, sent first through /uploads. |
 
+### `MetaApplied`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `updated` | integer | yes |  |
+| `missing` | string[] | no | Names not found in the project. |
+
+### `MetaColumnSource`
+
+A read-only item metadata key (device, site, shift...).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | no |  |
+| `meta` | string | yes |  |
+
 ### `ModelCatalog`
 
 | Field | Type | Required | Description |
@@ -4164,7 +8217,103 @@ One class's pixels on one image, as COCO's uncompressed RLE.
 | `segmenters` | BackendInfo[] | yes |  |
 | `detectors` | object | yes | Published weights per task: detect, segment, obb, classify, semantic. |
 | `open_vocabulary` | string[] | no | Zero-shot detectors addressed by name rather than a weight file. |
+| `ocr` | OcrEngineInfo[] | no | Local OCR engines, default first: RapidOCR, docTR, Tesseract. |
 | `device` | string | yes | Resolved device and precision for this host. |
+
+### `NextTask`
+
+The next image of your queue, claimed for you; null when the queue is empty or you reached the limit.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image` | ImageTask | yes |  |
+| `queue` | QueueOut | yes |  |
+
+### `OcrEngineInfo`
+
+One local OCR engine: its licence, runtime and whether it can run here.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `label` | string | yes |  |
+| `licence` | string | yes |  |
+| `runtime` | string | yes |  |
+| `description` | string | yes |  |
+| `available` | boolean | yes |  |
+| `missing` | string[] | no |  |
+| `default` | boolean | no |  |
+
+### `OcrLanguageMetrics`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `language` | string | yes |  |
+| `ground_truth` | integer | no |  |
+| `matched` | integer | no |  |
+| `cer` | number | no |  |
+| `wer` | number | no |  |
+| `accuracy` | number | no | Share of ground-truth regions with an exactly matching transcription. |
+| `char_accuracy` | number | no | 1 - CER. |
+| `word_accuracy` | number | no | 1 - WER. |
+
+### `OcrMetrics`
+
+OCR evaluation: region detection plus transcription error rates.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `detection_precision` | number | no |  |
+| `detection_recall` | number | no |  |
+| `detection_f1` | number | no |  |
+| `matched` | integer | no |  |
+| `cer` | number | no | Mean character error rate over ground-truth regions; a miss counts as 1. |
+| `wer` | number | no | Mean word error rate over ground-truth regions; a miss counts as 1. |
+| `languages` | OcrLanguageMetrics[] | no |  |
+
+### `OcrRegionIn`
+
+The part of an image to read: a box, a rotated box or a polygon in pixels.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `bbox` | number[] | no | [x, y, width, height] in pixels. |
+| `rotation` | number | no |  |
+| `polygon` | number[] | no | Flat [x0, y0, x1, y1, ...] in pixels. |
+
+### `OcrRegionOut`
+
+One region the OCR engine read.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `bbox` | number[] | yes | [x, y, width, height] in pixels. |
+| `polygon` | number[] | yes | Flat [x0, y0, x1, y1, ...] corners in pixels. |
+| `rotation` | number | no |  |
+| `text` | string | yes |  |
+| `confidence` | number | no |  |
+| `text_meta` | TextMeta | yes |  |
+
+### `OcrRequest`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `region` | OcrRegionIn | no | Read only this region; omit to find and read every region on the image. |
+| `engine` | string | no | 'auto', 'rapidocr', 'doctr' or 'tesseract'. |
+| `languages` | string[] | no | BCP-47 codes; the task's default when omitted. |
+| `granularity` | `word` | `line` | `block` | no |  |
+| `task` | string | no |  |
+
+### `OcrResult`
+
+What one synchronous OCR read found.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image` | string | yes |  |
+| `engine` | string | yes |  |
+| `text` | string | yes | All regions joined in reading order. |
+| `regions` | OcrRegionOut[] | yes |  |
 
 ### `OrgUsage`
 
@@ -4174,6 +8323,9 @@ One class's pixels on one image, as COCO's uncompressed RLE.
 | `name` | string | yes |  |
 | `people` | integer | yes |  |
 | `accepted` | integer | yes |  |
+| `rejected` | integer | no |  |
+| `seconds` | number | no |  |
+| `accuracy` | number | no |  |
 
 ### `OrganisationCreate`
 
@@ -4205,6 +8357,14 @@ A workspace the signed-in account belongs to.
 | `live` | Live | yes |  |
 | `attention` | string[] | yes | Things an administrator may want to act on. |
 | `recent` | AuditOut[] | yes |  |
+
+### `PairAgreement`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `a` | string | yes |  |
+| `b` | string | yes |  |
+| `f1` | number | yes |  |
 
 ### `PasskeyCreate`
 
@@ -4250,11 +8410,35 @@ Re-entering the password guards changes to how the account signs in.
 |---|---|---|---|
 | `password` | string | yes |  |
 
+### `PersonAnalytics`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `user_id` | integer | yes |  |
+| `username` | string | yes |  |
+| `name` | string | yes |  |
+| `initials` | string | no |  |
+| `images` | integer | yes | Images the person annotated or worked on in the period. |
+| `objects` | integer | yes | Human annotations (including submitted passes) they made. |
+| `time_seconds` | number | yes | Active seconds reported in the period. |
+| `time_per_image` | number | yes | Active seconds per annotated image; null without work. |
+| `reviews_accepted` | integer | yes | Images they approved as reviewer in the period. |
+| `reviews_rejected` | integer | yes | Rejections/issues they filed in the period. |
+| `review_accept_rate` | number | yes | Accepted / (accepted + rejected); null with none. |
+| `predictions_accepted` | integer | yes | Model/agent predictions they accepted. |
+| `predictions_rejected` | integer | yes | Model/agent predictions they discarded. |
+| `accept_rate` | number | yes | Accepted / (accepted + rejected); null with none. |
+| `agreement` | number | yes | Mean image agreement where they annotated; null without. |
+| `accuracy` | number | yes | How closely their submitted passes match other people's on the same images, 0 to 1 (F1 for shapes, OKS for keypoints, character accuracy for text); null until someone else submitted a pass on one. |
+
 ### `PreannotateRequest`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `mode` | `zero-shot` | `custom-model` | `clip` | no |  |
+| `mode` | `zero-shot` | `custom-model` | `clip` | `ocr` | no |  |
+| `engine` | string | no | OCR mode only: 'auto' (RapidOCR when installed), 'rapidocr', 'doctr' or 'tesseract'. |
+| `languages` | string[] | no | OCR mode only: BCP-47 language codes; the task's default when omitted. |
+| `granularity` | `word` | `line` | `block` | no | OCR mode only: word, line or block. |
 | `model` | string | no | 'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' …), on a Semantic Segmentation project a scene model ('upernet-convnext-tiny', 'segformer-b0-ade'), or with the ultralytics extra a YOLO weight name or path. |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `box_threshold` | number | no |  |
@@ -4262,6 +8446,7 @@ Re-entering the password guards changes to how the account signs in.
 | `images` | string[] | no | Only these files (annotated or not; their earlier predictions are replaced). Omit for every image with neither annotations nor predictions. |
 | `classes` | string[] | no | Only these project classes. |
 | `prompt_map` | object | no | Detector phrase per class, e.g. {'worker': 'person wearing a hard hat'}. |
+| `task` | string | no | The task to fill (its key); the project's first when omitted. |
 
 ### `PreannotationDefaults`
 
@@ -4271,6 +8456,38 @@ Where the pre-annotation dialog and the editor's prediction filter start, per pr
 |---|---|---|---|
 | `box_threshold` | number | no | Confidence floor the pre-annotation dialog starts at. |
 | `review_threshold` | number | no | Predictions below this start hidden in the editor. |
+| `reveal` | `always` | `on_demand` | no | always: predictions show on open. on_demand: they stay hidden until the annotator draws a first region or asks to reveal them. |
+
+### `PredictionColumnSource`
+
+A statistic of a task's model predictions, of every run or of one ``run_id``.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | no |  |
+| `task` | string | yes |  |
+| `stat` | `max_confidence` | `mean_confidence` | `min_confidence` | `count` | no |  |
+| `run_id` | string | no |  |
+
+### `PredictionRunOut`
+
+One write of predictions: the model, its parameters, who ran it and what it produced.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `task` | string | no | Key of the task the run filled, when it filled one. |
+| `kind` | `preannotate` | `detect` | `track` | `agent` | `import` | `manual` | yes |  |
+| `model` | string | yes |  |
+| `version` | string | no | Version of the model runtime that ran it, when the package is installed. |
+| `parameters` | object | no |  |
+| `origin` | string | no |  |
+| `created_by` | integer | no |  |
+| `created_by_name` | string | no |  |
+| `created_at` | string | yes |  |
+| `image_count` | integer | no | Items the run wrote predictions on. |
+| `prediction_count` | integer | no | Predictions the run wrote. |
+| `by_class` | object | no | Predictions per class label. |
 
 ### `PredictionsPut`
 
@@ -4279,6 +8496,7 @@ Where the pre-annotation dialog and the editor's prediction filter start, per pr
 | `predictions` | AnnotationIn[] | no |  |
 | `replace` | boolean | no | Drop this image's earlier predictions first. |
 | `origin` | string | no | Provenance to record; defaults to the caller. |
+| `run_id` | string | no | Attach these predictions to an existing run; omitted, a new run is recorded for this write. |
 
 ### `Preferences`
 
@@ -4309,6 +8527,35 @@ project's layout unchanged.
 | `browser_layout` | `grid` | `list` | no | How the image browser opens. |
 | `thumbnail_size` | `small` | `medium` | `large` | no | Thumbnail size in the image browser's grid. |
 | `workspace` | string | no | The workspace (organisation slug) the dashboard shows and new projects go to; none for all of them. |
+| `shortcuts` | object | no | Your own keys for the editors' actions, by action id: the ones you changed, replacing that set. GET /me/shortcuts lists every action, its keys and its default. |
+
+### `ProjectAnalytics`
+
+A project's work in a period: per person and per day.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `project` | string | yes |  |
+| `from_date` | string | yes | YYYY-MM-DD, UTC, inclusive. |
+| `to_date` | string | yes | YYYY-MM-DD, UTC, inclusive. |
+| `totals` | AnalyticsTotals | yes |  |
+| `people` | PersonAnalytics[] | yes |  |
+| `by_day` | DayAnalytics[] | yes |  |
+
+### `ProjectColumnOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `key` | string | yes |  |
+| `name` | string | yes |  |
+| `source` | object | yes |  |
+| `format` | `text` | `number` | `percent` | `ratio` | `date` | `datetime` | `choice` | `boolean` | `badge` | yes |  |
+| `position` | integer | yes |  |
+| `sortable` | boolean | yes |  |
+| `filterable` | boolean | yes |  |
+| `show_in_grid` | boolean | yes |  |
+| `show_in_editor` | boolean | yes |  |
 
 ### `ProjectCreate`
 
@@ -4316,12 +8563,15 @@ project's layout unchanged.
 |---|---|---|---|
 | `name` | string | no | Auto-generated when omitted. |
 | `description` | string | no |  |
-| `setup_type` | SetupType | yes |  |
-| `classes` | string[] | yes |  |
+| `setup_type` | SetupType | no | A preset -- a project with one task of its type -- or 'Multi-task' with ``tasks``. Derived from ``template`` when omitted. |
+| `classes` | string[] | no | A preset's classes; at least one, except on an OCR project where they are optional entity types. |
+| `tasks` | TaskCreate[] | no | A Multi-task project's tasks, at least one; each with its own classes. |
+| `template` | string | no | Create the project from a template key (GET /templates): its tasks, fields and columns. |
 | `upload_id` | string | no | Chunked-upload batch to import. |
 | `target_fps` | number | no |  |
 | `up_axis` | `auto` | `+z` | `+y` | `-y` | no | 3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame. |
 | `org` | string | no | Slug of the owning organisation. Defaults to your personal workspace. |
+| `ocr_language` | string | no | An OCR project's default language, as a BCP-47 code (e.g. 'en', 'fr'); 'en' when omitted. |
 
 ### `ProjectDetail`
 
@@ -4337,7 +8587,8 @@ project's layout unchanged.
 | `visibility` | `organisation` | `private` | no |  |
 | `archived` | boolean | no |  |
 | `description` | string | yes |  |
-| `classes` | string[] | yes |  |
+| `classes` | string[] | yes | The first task's classes: all of a preset's. |
+| `tasks` | TaskOut[] | no |  |
 | `annotation_style` | AnnotationStyleConfig | no |  |
 | `rejected` | RejectedFile[] | no | On creation: uploaded files that were not imported, and why. |
 
@@ -4347,6 +8598,20 @@ project's layout unchanged.
 |---|---|---|---|
 | `org` | string | yes |  |
 | `org_name` | string | yes |  |
+
+### `ProjectSchemaDocument`
+
+A project's schema document: ``tasks``, ``fields`` (item fields) and ``columns``.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `version` | integer | no |  |
+| `media` | `image` | `video` | `scene` | no | Read-only: the project's media. |
+| `setup_type` | string | no | Read-only: the preset the project started as. |
+| `tasks` | TaskDoc[] | no |  |
+| `fields` | AttributeDef[] | no |  |
+| `columns` | ColumnDoc[] | no |  |
+| `field_weights` | object | no | Agreement weight per item field key; 1.0 when omitted. |
 
 ### `ProjectSettings`
 
@@ -4359,9 +8624,12 @@ Everything the project settings page shows.
 | `description` | string | yes |  |
 | `labeling_guide` | string | yes |  |
 | `setup_type` | SetupType | yes |  |
-| `classes` | string[] | yes |  |
+| `media` | `image` | `video` | `scene` | yes | What it annotates: images, videos or 3D scenes. |
+| `classes` | string[] | yes | The first task's classes; GET /projects/{name}/tasks has each task's. |
 | `annotation_style` | AnnotationStyleConfig | no |  |
 | `preannotation` | PreannotationDefaults | yes |  |
+| `annotators` | AnnotatorSettings | yes |  |
+| `workflow` | WorkflowSettings | yes |  |
 | `org` | string | yes |  |
 | `org_name` | string | yes |  |
 | `personal` | boolean | yes | Owned by a personal workspace, so visible to one person whatever its visibility. |
@@ -4371,7 +8639,7 @@ Everything the project settings page shows.
 
 ### `ProjectSettingsUpdate`
 
-Any subset of the editable settings; what is left out stays as it is.
+Any subset of the editable settings, and of the fields in each; what is left out stays as it is.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -4380,6 +8648,8 @@ Any subset of the editable settings; what is left out stays as it is.
 | `labeling_guide` | string | no |  |
 | `annotation_style` | AnnotationStyleConfig | no |  |
 | `preannotation` | PreannotationDefaults | no |  |
+| `annotators` | AnnotatorSettings | no |  |
+| `workflow` | WorkflowSettings | no |  |
 
 ### `ProjectStatisticsOut`
 
@@ -4435,6 +8705,34 @@ Exactly one of the two: an organisation you own, or a person (their personal wor
 | `api_key` | string | no |  |
 | `vision` | boolean | no |  |
 
+### `QueueOut`
+
+Your queue in a project.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | `annotate` | `review` | yes |  |
+| `remaining` | integer | yes | Images the queue would hand you, the one you have open included. |
+| `assigned` | integer | yes | Of those, assigned to you by name. |
+| `submitted` | integer | yes | Images you submitted in this project. |
+| `task_limit` | integer | yes |  |
+| `limit_reached` | boolean | yes |  |
+
+### `ReadingOrderRequest`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `annotation_ids` | integer[] | yes | Annotation ids in reading order: the first is read first. |
+| `task` | string | no |  |
+
+### `ReadingOrderResult`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image` | string | yes |  |
+| `order` | integer[] | yes | Annotation ids in their new reading order. |
+| `updated` | integer | yes |  |
+
 ### `RecoveryCodes`
 
 Shown once; each code signs in once in place of an app code.
@@ -4471,9 +8769,27 @@ A file the server refused, and why, in words an annotator can act on.
 | `annotation_ids` | integer[] | no | Only these ids. |
 | `classes` | string[] | no | Only these classes. |
 | `origin` | string | no | Only this origin; '*' is a wildcard. |
+| `run_id` | string | no | Only predictions of this run. |
 | `kind` | `predictions` | `annotations` | `all` | no | predictions (model proposals), annotations (accepted) or all. |
 | `dry_run` | boolean | no | Report what would change and change nothing. |
 | `to` | string | yes | The class to give them; must exist in the project. |
+
+### `ResponseValidation`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `valid` | boolean | yes |  |
+| `schema_version` | integer | yes |  |
+| `issues` | ValidationIssue[] | no |  |
+
+### `ReviewDecision`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `decision` | `accept` | `reject` | yes |  |
+| `comment` | string | no | Required to reject: filed as an issue on the image. |
+| `category` | `wrong_class` | `missing_object` | `extra_object` | `inaccurate_shape` | `other` | no | The rejection's issue category. |
+| `assignee` | string | no | Rejecting: give the rework to this username instead of the project's rule. |
 
 ### `SaveResult`
 
@@ -4489,6 +8805,24 @@ Acknowledgement for a write with nothing else to report.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `saved` | boolean | no |  |
+
+### `SavedAnnotation`
+
+One change of an image: of its final annotation, or of a person's own set.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `action` | `started` | `draft` | `submitted` | `approved` | `returned` | `accepted` | `edited` | `imported` | `merged` | `restored` | yes | started: a set was begun. draft: saved to go on later. submitted: done, waiting or counted. approved: the image is annotated. returned: a reviewer sent it back. accepted: predictions became annotations. edited: objects were changed or deleted one by one, or many at once. imported: they came with a file. merged: a branch was merged. restored: an assistant's changes were undone. |
+| `set_id` | integer | yes | The annotation set saved; null for the final annotation. |
+| `owner` | string | yes | Whose set it is; null for the final annotation. |
+| `user` | string | yes | Who saved it; null when the account is gone. |
+| `initials` | string | yes |  |
+| `agent` | boolean | yes | An assistant or a service saved it for them. |
+| `mine` | boolean | yes |  |
+| `hidden` | boolean | yes | Blind mode keeps that set from the caller. |
+| `objects` | integer | yes |  |
+| `saved_at` | string | yes |  |
 
 ### `SceneConvert`
 
@@ -4537,6 +8871,55 @@ Level a converted scene's view on another up.
 |---|---|---|---|
 | `up` | `auto` | `+z` | `+y` | `-y` | `flip` | yes | A file axis, 'auto' to read it off the scan again, or 'flip' to turn the view over. |
 
+### `SchemaApplyResult`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `applied` | boolean | yes |  |
+| `dry_run` | boolean | yes |  |
+| `requires_confirmation` | boolean | yes |  |
+| `schema_version` | integer | yes |  |
+| `document` | ProjectSchemaDocument | yes |  |
+| `impact` | SchemaImpact[] | no |  |
+| `recompute_job_id` | string | no |  |
+
+### `SchemaImpact`
+
+One destructive part of a schema change, and how much data it touches.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | `field_removed` | `field_retyped` | `option_removed` | `task_removed` | `task_retyped` | `class_removed` | `attribute_removed` | `attribute_retyped` | `attribute_option_removed` | yes |  |
+| `name` | string | yes |  |
+| `task` | string | no |  |
+| `field` | string | no |  |
+| `option` | string | no |  |
+| `affected` | integer | yes | Responses/labels/annotations that carry the removed or retyped schema. |
+| `message` | string | yes |  |
+
+### `SchemaUpdate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `document` | ProjectSchemaDocument | yes |  |
+| `dry_run` | boolean | no | Return the impact preview without changing anything. |
+| `confirm` | boolean | no | Apply a destructive change; without it the API answers 409. |
+| `strategy` | `archive` | `map` | no | archive: keep old values/tasks; map: drop or reconcile data that no longer fits. |
+| `note` | string | no | Version note. |
+
+### `SchemaVersionOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `version` | integer | yes |  |
+| `created_at` | string | no |  |
+| `created_by` | integer | no |  |
+| `note` | string | no |  |
+| `current` | boolean | no |  |
+| `tasks` | integer | no |  |
+| `fields` | integer | no |  |
+| `columns` | integer | no |  |
+
 ### `SegmentClient`
 
 Which open editor is asking; the click model stays loaded while any is.
@@ -4580,7 +8963,7 @@ One click (or several, or a box) on an image, to segment the object there.
 |---|---|---|---|
 | `project` | string | no |  |
 | `title` | string | no |  |
-| `channel` | string | no |  |
+| `channel` | `chat` | `mcp` | `schedule` | no |  |
 | `provider_id` | integer | no |  |
 | `ref` | string | no |  |
 
@@ -4599,18 +8982,97 @@ A browser signed in to this account.
 | `expires_at` | string | yes |  |
 | `current` | boolean | yes | This browser. |
 
+### `SetAnnotator`
+
+Who annotated an image on their own, as the browser's Annotators column shows them.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `user_id` | integer | yes |  |
+| `initials` | string | yes |  |
+| `status` | `draft` | `submitted` | yes |  |
+
 ### `SetupType`
 
 What a project asks its annotators to produce.
 
 _No fields._
 
+### `ShortcutAction`
+
+One action of the editors, and the keys that run it for you.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `label` | string | yes |  |
+| `group` | string | yes |  |
+| `editors` | `image` | `video`[] | yes |  |
+| `types` | string[] | yes | The annotation types whose tasks have it; empty for all. |
+| `not_types` | string[] | yes | The annotation types that do not. |
+| `keys` | string[] | yes | What runs it for you, e.g. ['ctrl+shift+z']; empty for no key. |
+| `default_keys` | string[] | yes |  |
+| `edits` | boolean | yes | It changes annotations, so it is off on a read-only image. |
+| `needs` | string | yes | What has to be there first, when it cannot run. |
+| `help` | string | yes | Actions with the same text share a row of the shortcuts card. |
+| `gesture` | string | yes | A mouse gesture or a family of keys, which cannot be changed. |
+
+### `ShortcutWarning`
+
+One of your keys that a class of a project also has: there, the class wins.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `action` | string | yes |  |
+| `key` | string | yes |  |
+| `project` | string | yes |  |
+| `class_name` | string | yes |  |
+| `message` | string | yes |  |
+
+### `Shortcuts`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `groups` | string[] | yes | The order the groups are shown in. |
+| `actions` | ShortcutAction[] | yes |  |
+| `custom` | object | yes | Only the actions you gave other keys. |
+| `warnings` | ShortcutWarning[] | no |  |
+
+### `ShortcutsPatch`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `shortcuts` | object | yes | The actions to change, by id: their keys, [] for none, or null for the default. |
+
+### `ShortcutsReplace`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `shortcuts` | object | yes | Every key of your own, by action id; an action left out has its default. {} resets them all. |
+
+### `ShowIf`
+
+Show a field only when another field has one of the values given (one level).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `field` | string | yes |  |
+| `equals` | JsonValue | no | Show when the field equals this value. |
+| `in` | JsonValue[] | no | Show when the field is one of these values. |
+
 ### `SignupIn`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `mode` | `open` | `invite` | `closed` | yes |  |
+| `require_two_factor` | boolean | no | Whether two-step sign-in is required; left out, that stays as it is. |
+
+### `SignupSettings`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
 | `mode` | `open` | `invite` | `closed` | yes | open: anyone may sign up; invite: only with an invitation; closed: nobody. |
-| `require_two_factor` | boolean | no | Everyone must set up two-step sign-in before using the app. |
+| `require_two_factor` | boolean | yes | Everyone must set up two-step sign-in before using the app, from a browser, an API key or a token; service accounts are exempt. |
 
 ### `SimilarImage`
 
@@ -4638,6 +9100,34 @@ Annotations by area, with COCO's thresholds: small < 32², medium < 96² pixels,
 | `small` | integer | no |  |
 | `medium` | integer | no |  |
 | `large` | integer | no |  |
+
+### `Skeleton`
+
+A named set of joints, the edges between them and optional flip pairs.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | no |  |
+| `points` | SkeletonPoint[] | yes |  |
+| `edges` | object[][] | no |  |
+| `colors` | string[] | no | Optional colour per point (#rrggbb), in template order. |
+| `flip` | object[][] | no | Left/right point pairs; mirroring swaps these two. |
+
+### `SkeletonPoint`
+
+One joint of a skeleton, in template order.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `color` | string | no | Optional point colour as #rrggbb. |
+
+### `SkipRequest`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `reason` | string | no | Why: posted as a comment on the image. |
+| `kind` | `annotate` | `review` | no | The queue to skip it in. |
 
 ### `Storage`
 
@@ -4672,6 +9162,212 @@ Annotations by area, with COCO's thresholds: small < 32², medium < 96² pixels,
 | `name` | string | yes |  |
 | `ref` | string | no | Branch, tag or commit to tag (default: main's head). |
 | `protected` | boolean | no |  |
+
+### `TaskAgreement`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | yes |  |
+| `metric` | string | no |  |
+| `weight` | number | no |  |
+| `agreement` | number | no |  |
+
+### `TaskCreate`
+
+A task to add to a project: what it is called, which annotation type, and its classes.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes | Lower-case letters, digits, - and _. |
+| `type` | string | yes | An annotation type's key, from GET /annotation-types. |
+| `name` | string | no | Shown in the editor; the type's label when omitted. |
+| `classes` | string[] | no |  |
+| `config` | object | no | The type's per-task options; see its config_schema. |
+
+### `TaskDoc`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes |  |
+| `name` | string | no |  |
+| `type` | string | yes |  |
+| `config` | object | no |  |
+| `classes` | ClassDoc[] | no |  |
+| `archived` | boolean | no |  |
+| `position` | integer | no |  |
+| `agreement_weight` | number | no |  |
+
+### `TaskEvaluation`
+
+One task's evaluation against the Final set.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | yes |  |
+| `type` | string | yes |  |
+| `metric` | string | yes | iou, oks, ocr, classification, temporal_iou or time. |
+| `ground_truth` | integer | no |  |
+| `predictions` | integer | no |  |
+| `matched` | integer | no |  |
+| `precision` | number | no |  |
+| `recall` | number | no |  |
+| `f1` | number | no |  |
+| `map50` | number | no |  |
+| `map50_95` | number | no |  |
+| `accuracy` | number | no | Classification: share of items whose labels match the Final set exactly. |
+| `iou_threshold` | number | no |  |
+| `confidence_threshold` | number | no |  |
+| `classes` | ClassMetrics[] | no |  |
+| `confusion` | ConfusionMatrix | yes |  |
+| `items` | ItemErrorCounts[] | no |  |
+| `ocr` | OcrMetrics | no |  |
+
+### `TaskHolder`
+
+Someone on an image: assigned to it, or with it open.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `user_id` | integer | yes |  |
+| `name` | string | yes |  |
+| `initials` | string | yes |  |
+| `kind` | `annotate` | `review` | no | An assignment's task: annotate or review. |
+| `since` | string | no | A claim's last heartbeat. |
+
+### `TaskOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `key` | string | yes |  |
+| `name` | string | yes |  |
+| `type` | string | yes |  |
+| `type_version` | integer | yes |  |
+| `config` | object | yes |  |
+| `position` | integer | yes |  |
+| `archived` | boolean | yes |  |
+| `classes` | string[] | yes |  |
+| `class_schemas` | object | no | Each class's attributes and skeleton, keyed by class name. |
+
+### `TaskUpdate`
+
+What to change on a task; anything omitted is kept.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | no |  |
+| `config` | object | no |  |
+| `position` | integer | no | Its place among the tasks, from 0. |
+| `archived` | boolean | no | Hide it and its work from the editor and exports. |
+
+### `TemplateCreate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `description` | string | no |  |
+| `key` | string | no |  |
+| `project` | string | no | Copy this project's schema into the template. |
+| `document` | ProjectSchemaDocument | no |  |
+
+### `TemplateOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes |  |
+| `name` | string | yes |  |
+| `description` | string | no |  |
+| `media` | `image` | `video` | `scene` | yes |  |
+| `builtin` | boolean | no |  |
+| `document` | ProjectSchemaDocument | yes |  |
+| `created_at` | string | no |  |
+
+### `TextMatch`
+
+One text region matched by a search.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image` | string | yes |  |
+| `image_id` | integer | yes |  |
+| `annotation_id` | integer | yes |  |
+| `text` | string | yes |  |
+| `label` | string | yes |  |
+| `reading_order` | integer | no |  |
+| `confidence` | number | no |  |
+| `origin` | string | no |  |
+| `task_id` | integer | no |  |
+| `is_prediction` | boolean | no |  |
+
+### `TextMeta`
+
+What a text region says about its text, beyond the transcription itself.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `language` | string | no | The text's language, as a BCP-47 code. |
+| `script` | `printed` | `handwritten` | no | Printed or handwritten text. |
+| `legibility` | `legible` | `partly` | `illegible` | no | legible, partly legible, or illegible (which exports as ###). |
+| `granularity` | `word` | `line` | `block` | no | A word, a line or a block of text. |
+| `confidence` | number | no | The OCR model's confidence in the transcription; kept once a person accepts the region. |
+
+### `TextSearch`
+
+Full-text search across a project's transcriptions.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `q` | string | yes |  |
+| `total` | integer | yes |  |
+| `matches` | TextMatch[] | yes |  |
+
+### `TimeRecorded`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image` | string | yes |  |
+| `recorded` | number | yes | Seconds stored for this visit. |
+| `total` | number | yes | Seconds you have reported on this image so far. |
+
+### `TimeReport`
+
+Active seconds spent on one image visit; idle gaps are removed by the editor.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `seconds` | number | yes |  |
+
+### `TimelineItemIn`
+
+One timeline event or segment sent in a video item's response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | Key of the event/segment task; the project's first matching one when omitted. |
+| `label` | string | yes | A class of the task. |
+| `frame` | integer | yes |  |
+| `end_frame` | integer | no |  |
+| `values` | object | no |  |
+| `confidence` | number | no |  |
+| `origin` | string | no |  |
+
+### `TimelineItemOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `task` | string | yes |  |
+| `kind` | `event` | `segment` | yes |  |
+| `label` | string | yes |  |
+| `frame` | integer | yes |  |
+| `end_frame` | integer | no |  |
+| `seconds` | number | yes | Start time in seconds (frame / fps). |
+| `end_seconds` | number | no |  |
+| `values` | object | no |  |
+| `schema_version` | integer | yes |  |
+| `origin` | string | no |  |
+| `confidence` | number | no |  |
+| `run_id` | string | no |  |
 
 ### `TokenCreated`
 
@@ -4721,11 +9417,56 @@ A fine-grained personal access token, as GitHub and Hugging Face issue them.
 |---|---|---|---|
 | `arguments` | object | no |  |
 
+### `TrackAttributeOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `track_id` | integer | yes |  |
+| `key` | string | yes |  |
+| `value` | JsonValue | no |  |
+| `scope` | `track` | `frame` | yes |  |
+| `from_frame` | integer | no |  |
+| `until` | `next` | `end` | `frame` | no |  |
+| `frames` | integer[] | no |  |
+| `updated` | integer | no |  |
+
+### `TrackAttributeSet`
+
+Set one attribute on a track: the whole track, this frame, until the next change, or to the end.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes |  |
+| `value` | JsonValue | no |  |
+| `from_frame` | integer | no |  |
+| `until` | `next` | `end` | `frame` | no |  |
+
+### `TrackCreate`
+
+A new persistent track on a video.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | yes |  |
+| `attributes` | object | no | Per-track attribute values (scope: track). |
+
+### `TrackOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `video_id` | integer | yes |  |
+| `label` | string | yes |  |
+| `attributes` | object | no |  |
+| `created_by` | integer | no |  |
+| `created_at` | string | no |  |
+
 ### `TrackRequest`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `method` | `cv2` | `interpolate` | `sam2` | no |  |
+| `method` | `cv2` | `interpolate` | `sam2` | `flow` | `pose` | no |  |
+| `kind` | `shape` | `keypoints` | no | keypoints: track skeleton joints instead of boxes. |
 | `tracker_type` | `csrt` | `kcf` | `mil` | `boosting` | `medianflow` | `tld` | `mosse` | no |  |
 | `start_frame` | integer | yes |  |
 | `end_frame` | integer | yes |  |
@@ -4733,8 +9474,18 @@ A fine-grained personal access token, as GitHub and Hugging Face issue them.
 | `use_keyframes` | boolean | no |  |
 | `output_type` | `bbox` | `mask` | no |  |
 | `sam_model` | string | no | A SAM 2 / 2.1 checkpoint VisioFirm knows. |
+| `pose_model` | string | no | A YOLO-pose weight for method 'pose' (needs [ultralytics]). |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `bbox_padding_px` | integer | no |  |
+
+### `TrackUpdate`
+
+What to change on a track; anything omitted is kept.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | no |  |
+| `attributes` | object | no |  |
 
 ### `TrackingOptions`
 
@@ -4742,7 +9493,7 @@ What this host can track with, so a client offers only what will run.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `methods` | `cv2` | `interpolate` | `sam2`[] | yes |  |
+| `methods` | `cv2` | `interpolate` | `sam2` | `flow` | `pose`[] | yes |  |
 | `opencv_trackers` | string[] | yes | OpenCV trackers in the installed cv2 build. |
 | `sam_models` | string[] | yes | SAM 2.1 checkpoints for method 'sam2'. |
 | `cuda_available` | boolean | yes |  |
@@ -4769,6 +9520,28 @@ Scan ``qr_svg`` (or type ``secret``) into an authenticator app, then confirm wit
 |---|---|---|---|
 | `enabled` | boolean | yes |  |
 | `recovery_codes_left` | integer | yes |  |
+
+### `UncertainImageOut`
+
+One image in the uncertainty ordering.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image_id` | integer | yes |  |
+| `filename` | string | yes |  |
+| `predictions` | integer | no |  |
+| `max_confidence` | number | no |  |
+| `margin` | number | no |  |
+| `above_threshold` | boolean | no |  |
+
+### `UncertaintyOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `order` | `least_confident` | `margin` | `no_predictions_above` | yes |  |
+| `threshold` | number | yes |  |
+| `run_id` | string | no |  |
+| `items` | UncertainImageOut[] | no |  |
 
 ### `UndoRequest`
 
@@ -4806,6 +9579,7 @@ Scan ``qr_svg`` (or type ``secret``) into an authenticator app, then confirm wit
 | `upload_id` | string | yes |  |
 | `files` | object | yes | Assembled filename to byte size. |
 | `pending_chunks` | object | no | file_id to chunks received. |
+| `pending_names` | object | no | file_id to filename, for the files whose sender gave it. |
 
 ### `Usage`
 
@@ -4823,6 +9597,9 @@ Scan ``qr_svg`` (or type ``secret``) into an authenticator app, then confirm wit
 | `day` | string | yes | YYYY-MM-DD, UTC. |
 | `people` | integer | yes | Images or frames a person finished (marked reviewed) that day. |
 | `accepted` | integer | yes | Model and agent predictions accepted that day. |
+| `rejected` | integer | no | Model and agent predictions discarded that day. |
+| `seconds` | number | no | Active annotation seconds reported that day. |
+| `accuracy` | number | no | Accepted / (accepted + rejected) that day; null without decisions. |
 
 ### `UserAction`
 
@@ -4839,6 +9616,19 @@ Scan ``qr_svg`` (or type ``secret``) into an authenticator app, then confirm wit
 | `type` | string | yes |  |
 | `input` | object | no |  |
 | `ctx` | object | no |  |
+
+### `ValidationIssue`
+
+One blocking or warning result of validating an item response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `severity` | `blocking` | `warning` | yes |  |
+| `code` | string | yes |  |
+| `message` | string | yes |  |
+| `field` | string | no |  |
+| `task` | string | no |  |
+| `label` | string | no |  |
 
 ### `VersionStatus`
 
@@ -4869,4 +9659,96 @@ Scan ``qr_svg`` (or type ``secret``) into an authenticator app, then confirm wit
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `visibility` | `organisation` | `private` | yes | organisation: every member of the owning organisation. private: only the project's creator and the organisation's owners. |
+
+### `WebhookCreate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `url` | string | yes | The http(s) URL VisioFirm POSTs signed event payloads to. |
+| `events` | string[] | no | Event names or globs (e.g. 'annotations.*'); '*' subscribes to every documented event. GET /webhooks/events lists them. |
+| `name` | string | no | A label for the subscription. |
+| `enabled` | boolean | no |  |
+| `project` | string | no | Project folder name for a project-scoped subscription; omit for an organisation one. |
+| `org` | string | no | Organisation slug; defaults to the project's organisation or the caller's personal one. |
+
+### `WebhookCreated`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `url` | string | yes |  |
+| `events` | string[] | yes |  |
+| `enabled` | boolean | yes |  |
+| `scope` | `project` | `org` | yes | project or org. |
+| `project` | string | yes | The project folder name, for a project-scoped subscription. |
+| `org` | string | yes | The organisation's slug. |
+| `created_at` | string | yes |  |
+| `last_status` | string | yes | The last delivery result, e.g. '200 OK'. |
+| `last_delivery_at` | string | yes |  |
+| `secret` | string | yes | The HMAC-SHA256 signing secret. Shown once; store it safely for verifying X-VisioFirm-Signature. |
+
+### `WebhookDelivery`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `webhook_id` | integer | yes |  |
+| `event` | string | yes |  |
+| `event_id` | string | yes |  |
+| `status` | `pending` | `success` | `failed` | yes |  |
+| `attempts` | integer | yes |  |
+| `response_status` | integer | yes |  |
+| `response_excerpt` | string | no | The first 1000 characters of the receiver's answer, for who may change the webhook. |
+| `error` | string | no | The transport error, when the request did not complete. |
+| `duration_ms` | integer | yes |  |
+| `created_at` | string | yes |  |
+| `completed_at` | string | yes |  |
+| `next_attempt_at` | string | yes |  |
+
+### `WebhookEvents`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `events` | string[] | yes | Every documented event a subscription can name. |
+
+### `WebhookOut`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `url` | string | yes |  |
+| `events` | string[] | yes |  |
+| `enabled` | boolean | yes |  |
+| `scope` | `project` | `org` | yes | project or org. |
+| `project` | string | yes | The project folder name, for a project-scoped subscription. |
+| `org` | string | yes | The organisation's slug. |
+| `created_at` | string | yes |  |
+| `last_status` | string | yes | The last delivery result, e.g. '200 OK'. |
+| `last_delivery_at` | string | yes |  |
+
+### `WebhookUpdate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `url` | string | no |  |
+| `events` | string[] | no |  |
+| `name` | string | no |  |
+| `enabled` | boolean | no |  |
+
+### `WorkflowSettings`
+
+How a shared project's work is handed out, reviewed and sent back, per project.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `overlap` | integer | no | People who annotate each image, each on their own pass; more than one needs a project type that compares passes. |
+| `review` | `off` | `all` | `sample` | no | off: a submitted image is done. all: every one waits for a reviewer. sample: review_sample percent of them do. Several passes always wait for a reviewer to merge them. |
+| `review_sample` | integer | no | Percent of images reviewed, with 'sample'. |
+| `self_review` | boolean | no | A reviewer may review their own work. |
+| `skip` | `requeue` | `others` | `ignore` | no | requeue: a skipped image comes back at the end of the person's queue. others: it goes to someone else. ignore: it leaves every queue. |
+| `skip_comment` | boolean | no | Skipping needs a reason. |
+| `reject` | `same` | `others` | `none` | no | Where a rejected image goes: back to whoever submitted it (same), to someone else (others), or to no queue, for the reviewer to fix (none). |
+| `task_limit` | integer | no | Images one person may submit in the project. |
 

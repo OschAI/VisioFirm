@@ -15,15 +15,34 @@ arrives with its labels.
 | Kind | Extensions | Where |
 |---|---|---|
 | Images | `.jpg`, `.jpeg`, `.png`, `.webp`, `.avif` | image projects |
-| Videos | `.mp4`, `.mov`, `.avi`, `.mkv` | Video Detection and Video Segmentation projects |
+| Videos | `.mp4`, `.mov`, `.avi`, `.mkv` | Video Detection, Video Segmentation and Video Keypoints projects |
 | 3D scenes | `.ply`, `.pcd`, `.las`, `.laz`, `.obj`, `.glb`, `.gltf`, `.stl` | 3D Scene projects ([how they are read](three-d-scenes.md#importing)) |
 | Archives | `.zip`, `.tar` (uncompressed) | both: unpacked on the server, their contents judged like loose files |
-| Annotation files | `.json` (COCO), `.yaml` / `.yml` and `.txt` (YOLO) | image projects other than Classification |
+| Annotation files | `.json` (COCO, Label Studio, LabelMe; COCO-Text on OCR projects), `.yaml` / `.yml` and `.txt` (YOLO, including YOLO pose, DOTA on oriented-box projects; ICDAR and PaddleOCR on OCR projects), `.xml` (CVAT XML; PAGE-XML on OCR projects) | image projects; CVAT XML video tracks on video projects |
 | Label maps | `.png` under a `labels/`, `masks/` or `SegmentationClass/` folder, with an optional `classes.json` | Semantic Segmentation projects ([how they are read](semantic-segmentation.md#importing-and-exporting)) |
+
+COCO keypoints, polylines and points and COCO `attributes` are read into the
+matching task ([keypoints](keypoints.md), [attributes](attributes.md)); YOLO pose
+label files (`class cx cy w h x y v …`, `kpt_shape` in `data.yaml`) import into a
+keypoints task. Attributes whose key the class does not define are ignored.
+CVAT XML images carry boxes, polygons, polylines, points, skeletons and
+attributes; CVAT XML video files carry tracks with per-track and per-frame
+attributes and skeleton tracks. Label Studio JSON, LabelMe JSON and DOTA are
+read into the task types that export them.
 
 Extensions are matched without regard to case. Anything else is skipped and
 reported (see [Skipped files](#skipped-files)). A `.tar.gz` or `.tgz` is not
 accepted: unpack it, or repack it as `.zip` or plain `.tar`.
+
+## Item metadata sidecars
+
+An upload may include `metadata.csv`, `metadata.json`, `meta.csv`, `meta.json`
+or any `*.meta.json` / `*.meta.csv` file. Each sets read-only item metadata by
+filename, usable as custom grid columns and as `default_from: meta.<key>`
+defaults for item fields. The CSV has a filename column (`filename`, `file`,
+`item`, `name`, `image` or `video`) and one column per key; JSON is an object
+of filename to metadata, a list of rows, or `{"items": [...]}`. See
+[Fields, metadata and custom columns](fields-columns.md#item-metadata).
 
 An image project takes images only and a video project videos only: a video
 dropped on an image project is skipped with *not a supported image format*.
@@ -42,12 +61,15 @@ Under it, the form: name, workspace (if you belong to more than one),
 description, classes (typed, or picked from the 80 COCO classes), and the
 drop zone. A video type also asks for the rate frames are sampled at
 (`target_fps`, default 5; see [Video](video.md#frames-and-target_fps)), a
-3D scene for which way is up in its files. Once images are uploaded the page
-says what the annotation files among them contain.
+3D scene for which way is up in its files, and **Text recognition (OCR)** a
+default language and optional entity classes (see [OCR projects](ocr.md)).
+Once images are uploaded the page says what the annotation files among them
+contain.
 
-*Create project* stays disabled until the project has a name, a class and at
-least one uploaded file. Changing the type between images, video and 3D
-scenes empties the upload, since its files are of the wrong kind.
+*Create project* stays disabled until the project has a name, its classes
+(except on an OCR project, where they are optional) and at least one uploaded
+file. Changing the type between images, video and 3D scenes empties the
+upload, since its files are of the wrong kind.
 
 ### An existing project
 
@@ -89,6 +111,8 @@ upload's annotation files contain and shows it:
 1 annotated image(s) found in coco.json.
   car → car
   lorry: no matching class, skipped
+Skipped annotations
+  captions.json: 25,014 caption entries skipped, no categories
 ```
 
 Each class name found in a file is matched to one of the project's classes,
@@ -96,6 +120,14 @@ ignoring case and allowing small spelling differences (a similarity of 85% or
 more). A name that matches nothing is listed as skipped, and its annotations
 are not imported. Go back to the Details step to add or rename a class, and
 the summary is worked out again.
+
+Under *Skipped annotations*, the preview lists annotation files it could not
+use, wholly or in part: COCO caption files, annotations without a class or
+geometry, malformed entries, and files that are not usable COCO or YOLO
+documents at all (malformed JSON, a JSON list, an object with none of `images`,
+`annotations` or `categories`, a YAML file that is not a mapping or has no
+`names`). Each file is reported once with its reason and how many entries were
+skipped; a bad file does not stop the others from importing.
 
 The summary reads the files at the top level of the upload. Annotation files
 inside an archive, and YOLO `.txt` files without a `data.yaml`, are imported
@@ -121,16 +153,27 @@ in a message before the dashboard reloads.
 | not a readable image | The file has an image extension but does not decode |
 | not a readable video | OpenCV could not read the video's frame count, rate or size |
 
+Annotation files that cannot be used are skipped the same way. The preview
+lists them with their reason, and after creating or importing they appear in
+the skipped list, for example `captions.json: 25,014 caption entries skipped,
+no categories`, `labels.json: malformed JSON: …`, or `data.yaml: the YOLO
+config has no class names (names)`. A file whose entries are all skipped is
+listed; when only some entries were skipped, the server logs one summary
+warning per file with the counts by reason.
+
 ## Annotation files
 
 Annotations travel in the same upload as the images, loose or inside the
 archive. They are matched to images by filename, and they are imported as
 **annotations**, not predictions: they count as done in the
-[image browser](image-browser.md) but are not marked reviewed.
+[image browser](image-browser.md) but are not marked reviewed. The one
+exception is Label Studio `predictions`, which stay predictions for review.
 
 ### COCO
 
-Any `.json` file is read as COCO. Each entry of `images` is matched to an
+A `.json` file is read as COCO unless its content identifies it as Label
+Studio (a task list with `data` and `annotations`/`predictions`) or LabelMe
+(`shapes` with `imagePath`). Each entry of `images` is matched to an
 image in the project by its `file_name`, which must equal the image's
 filename exactly: a `file_name` that includes a folder (`train/a.jpg`)
 matches nothing. Each annotation's `category_id` is mapped through
@@ -145,6 +188,15 @@ Run-length-encoded masks (`"segmentation": {"counts": ..., "size": ...}`,
 usually the `iscrowd: 1` entries) are not converted to polygons. In a box
 project their `bbox` is imported; in a Segmentation project they are left
 out.
+
+An annotation without `category_id`, without the geometry the project holds,
+or with a malformed `bbox` or polygon is skipped, not fatal: the rest of the
+file is still imported and the server logs one summary warning per file with
+the counts. COCO's `captions_*.json` beside `instances_*.json` is passed over
+this way: captions have no categories, `category_id` or boxes. A `.json` file
+that is not a COCO object (malformed JSON, a list, or an object with no
+`images`, `annotations` or `categories`) is ignored with its reason instead of
+failing the preview or the import.
 
 ### YOLO
 
@@ -161,13 +213,71 @@ When the upload has a `data.yaml` with `names` (a list, or the
 `{0: name, ...}` form Ultralytics writes), the class number is an index into
 those names, and each name is matched to your classes as above, so the
 project's class order does not matter. Without a `data.yaml`, the class
-number is an index into **the project's class list, in its order**.
+number is an index into **the project's class list, in its order**. A
+`data.yaml` that is malformed, is not a mapping or lists no `names` is
+ignored with its reason and counts as no `data.yaml`. Bad label rows (wrong
+number of values, non-numeric coordinates, a zero-size box) are skipped too;
+the server logs one summary warning per label file.
+
+### CVAT XML 1.1
+
+An `.xml` file whose root is `<annotations>` with images or tracks is a CVAT
+file. For an image project, each `<image name="…">` matches an image by
+basename and its `<box>`, `<polygon>`, `<polyline>`, `<points>` and
+`<skeleton>` children are imported into the task whose type holds them;
+`<attribute name="…">` children are reconciled against the class's attribute
+schema. On a video project, each `<track label="…">` becomes a persistent
+track: track-scoped attributes go to the track, frame-scoped ones to each
+frame's annotation, and `<skeleton>` shapes import as keypoint tracks. The
+video is matched by the task's `<name>` or the XML file's stem.
+
+### Label Studio JSON
+
+A JSON list of tasks (or one task) with `data` and `annotations` /
+`predictions`: each region is converted from percentages of the image back to
+pixels — `rectanglelabels` (with rotation), `polygonlabels`, `polyline`,
+`keypointlabels` and `choices` — and its `meta.attributes` are attached as
+object attributes. `annotations` import as annotations; `predictions` import
+as predictions with their `score` as confidence. The image is matched by the
+basename of `data.image` (local-files URLs, paths and plain filenames alike).
+
+### LabelMe JSON
+
+A JSON object with `shapes` and `imagePath`: `rectangle` becomes a box,
+`polygon` a polygon, `linestrip` a polyline, `point` a point; `attributes`
+(or `flags`) carry the object's attributes. Images match by `imagePath`
+basename.
+
+### DOTA
+
+On an Oriented Bounding Box task, a `.txt` file with ten fields per row
+(`x1 y1 x2 y2 x3 y3 x4 y4 label difficult`) whose stem matches an image is
+read as DOTA: the four corners become the box's centre form and rotation. The
+`difficult` mark is kept when the class has a true/false attribute named
+`difficult`; add it before importing, as a mark with nowhere to go is dropped,
+and the import's result says how many were.
 
 ### Not read
 
-Pascal VOC `.xml`, CVAT XML, LabelMe and CSV files are not imported (an
-`.xml` file is skipped as *unsupported file type*). Classification projects
-import images only; their labels are set in the editor or by
+### OCR label files
+
+On a `text_region` task, annotation files are read as OCR datasets:
+
+- **COCO-Text v2** JSON (`utf8_string`, `legibility`, `language`, `bbox`,
+  `polygon`); its categories match the project's entity classes;
+- **ICDAR 2013/2015** and **PaddleOCR** label files: `.txt` files named after
+  the image with one `x1 y1 x2 y2 x3 y3 x4 y4 text` line per region (a
+  4-coordinate box is accepted), or `det_gt.txt` entries
+  `path<TAB>[{"transcription", "points"}]`; `###` marks an illegible region;
+- **PAGE-XML** `.xml`: `TextRegion` with `Coords`, `TextEquiv/Unicode` and
+  `ReadingOrder`.
+
+PaddleOCR's `rec/` crops and `det/images/` copies belong to its labels and are
+not imported as new images. See [OCR projects](ocr.md#import).
+
+Pascal VOC `.xml` (as opposed to CVAT XML or PAGE-XML) and CSV files are not
+imported. Classification projects import images and Label Studio `choices`;
+their labels can also be set in the editor or by
 [pre-annotation](pre-annotation.md).
 
 ## Filenames
@@ -232,14 +342,18 @@ curl -s -X POST $VF/projects/Harbour/imports -H "Authorization: Bearer $KEY" \
 |---|---|
 | `POST /uploads` | Start an upload; returns `upload_id` |
 | `POST /uploads/{id}/batch` | Whole files, at most 200 per request; returns `stored` and `rejected` |
-| `PUT /uploads/{id}/chunks` | One chunk: `file_id` (your id for the file, letters, digits, `-` and `_`), `chunk_index` from 0, `chunk` |
+| `PUT /uploads/{id}/chunks` | One chunk: `file_id` (your id for the file, letters, digits, `-` and `_`), `chunk_index` from 0, `chunk`, optional `filename`, for the list of unfinished files |
 | `POST /uploads/{id}/files` | Join a file's chunks: `file_id`, `filename`, `total_chunks`, optional `checksum` (MD5 of the whole file) |
-| `GET /uploads/{id}` | Files stored, and chunks received for files not yet assembled |
+| `GET /uploads/{id}` | Files stored, and the chunks received (`pending_chunks`) and names (`pending_names`) of files not yet assembled |
 | `GET /uploads/{id}/annotations?classes=` | The review-step summary |
 | `DELETE /uploads/{id}` | Discard an upload |
 | `POST /projects` | Create a project; `upload_id` imports it, `target_fps` for video |
 | `POST /projects/{name}/imports` | Import an upload into a project: `upload_id`, `target_fps` |
 | `POST /projects/{name}/images` | Images sent directly, multipart, no upload id (see below) |
+
+An upload belongs to whoever started it; to anyone else, install administrators
+included, its id answers `404`. A read-only token can look at an upload but not
+start, fill or discard one.
 
 A chunk that fails can be sent again with the same `file_id` and
 `chunk_index`; `GET /uploads/{id}` lists, under `pending_chunks`, how many
@@ -258,16 +372,18 @@ already in the project is rejected rather than written over.
 ```python
 from visiofirm import Client
 
-vf = Client("http://localhost:8000", api_key="vfp_...")
+vf = Client.from_env()
 project = vf.create_project("Cars", setup_type="Bounding Box", classes=["car", "truck"])
-print(project.upload("./dataset"))  # {'added': 3, 'rejected': 1, 'total': 4}
+project.import_files(["./dataset", "labels.json", "clips/"], progress=True)
 ```
 
-`upload()` takes one image or a folder, walks it for `.jpg`, `.jpeg`, `.png`,
-`.webp` and `.avif`, and sends them 25 at a time to
-`POST /projects/{name}/images`. It does not send videos, archives or
-annotation files; use the upload endpoints above for those. See
-[Python SDK](../python-sdk.md).
+`import_files()` takes what the import dialog takes (images, videos,
+archives, folders, annotation files) through the resumable upload endpoints
+above: small files in batches, large ones in 8 MB chunks. If it is cut off,
+the error's `context` has the `upload_id`; pass it back
+(`import_files(..., upload_id=...)`) and only what is missing is sent.
+`project.upload("./images")` is the simpler 1.6 helper, for images only. See
+[Python SDK](python-sdk.md#files).
 
 ### Command line
 

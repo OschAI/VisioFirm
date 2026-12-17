@@ -20,7 +20,7 @@ server behind nginx and PostgreSQL.
 | Tune the display, set a project up | [Settings](guides/settings.md) |
 | Secure your account | [Account security](guides/account-security.md) · [Security model](security.md) |
 | Ask a model or an agent to label | [The assistant](guides/assistant.md) · [MCP](guides/mcp.md) |
-| Drive it from a script | [Python SDK](python-sdk.md) · [CLI](cli.md) · [REST API](api/index.md) |
+| Drive it from a script | [Python SDK](guides/python-sdk.md) · [CLI](cli.md) · [REST API](api/index.md) |
 | Fix a problem | [FAQ and troubleshooting](faq.md) |
 | Run it for a team | [Deployment](deployment/index.md) |
 | Change the code | [Architecture](architecture.md) · [Contributing](contributing.md) |

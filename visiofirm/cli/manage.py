@@ -23,8 +23,8 @@ def list_projects(args: argparse.Namespace) -> int:
         record = store.project_record(folder)
         owner = store.organisation(record.org_id).slug if record else "—"
         try:
-            stats = ProjectRepository.open(get_settings().projects_dir / folder).statistics()
-            progress = f"{stats.annotated_images}/{stats.total_images}"
+            totals = ProjectRepository.open(get_settings().projects_dir / folder).totals()
+            progress = f"{totals.annotated}/{totals.images}"
         except NotFound:
             progress = "—"
         rows.append([folder, info.name, str(info.setup_type), owner, progress, info.created_at[:19]])

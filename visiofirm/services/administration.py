@@ -27,6 +27,7 @@ from visiofirm.db.tables import (
     access_token,
     agent_session,
     annotation,
+    annotation_time,
     as_utc,
     image,
     membership,
@@ -38,6 +39,7 @@ from visiofirm.db.tables import (
     users,
 )
 from visiofirm.errors import Conflict, NotFound
+from visiofirm.observability.incidents import open_count
 from visiofirm.schemas import (
     AdminOrg,
     AdminProject,
@@ -62,8 +64,9 @@ from visiofirm.services.jobs import JobBackend
 ACTIVE_DAYS = 7
 USAGE_NOTE = (
     "People: images and video frames a person marked finished, on the day of their last review. "
-    "Accepted: model and agent predictions accepted in bulk or by an agent. A prediction a person "
-    "kept by saving the frame counts under people."
+    "Accepted / rejected: model and agent predictions accepted or discarded that day; accuracy is "
+    "accepted over both. Active time: seconds the editor reported working on images (idle gaps "
+    "above a minute are not counted)."
 )
 
 
@@ -108,41 +111,97 @@ def _people_query(
     )
 
 
-def _accepted_query(
-    since: datetime, group: ColumnElement[int] | ColumnElement[str], *where: ColumnElement[bool]
+def _decisions_query(
+    since: datetime,
+    group: ColumnElement[int] | ColumnElement[str],
+    accepted: bool,
+    *where: ColumnElement[bool],
 ) -> Select:
-    """Predictions accepted since ``since``, counted by ``group``."""
+    """Predictions accepted or rejected since ``since``, counted by ``group``."""
     return (
         select(group, func.count())
         .select_from(prediction_decision.join(project, project.c.id == prediction_decision.c.project_id))
-        .where(prediction_decision.c.ts >= since, prediction_decision.c.accepted.is_(True), *where)
+        .where(prediction_decision.c.ts >= since, prediction_decision.c.accepted.is_(accepted), *where)
         .group_by(group)
     )
 
 
+def _accepted_query(
+    since: datetime, group: ColumnElement[int] | ColumnElement[str], *where: ColumnElement[bool]
+) -> Select:
+    """Predictions accepted since ``since``, counted by ``group``."""
+    return _decisions_query(since, group, True, *where)
+
+
+def _time_query(
+    since: datetime, group: ColumnElement[int] | ColumnElement[str], *where: ColumnElement[bool]
+) -> Select:
+    """Active annotation seconds since ``since``, summed by ``group``."""
+    return (
+        select(group, func.sum(annotation_time.c.seconds))
+        .select_from(annotation_time.join(project, project.c.id == annotation_time.c.project_id))
+        .where(annotation_time.c.started_at >= since, *where)
+        .group_by(group)
+    )
+
+
+def _accuracy(accepted: int, rejected: int) -> float | None:
+    total = accepted + rejected
+    return round(accepted / total, 4) if total else None
+
+
+def _seconds_grouped(query: Select) -> dict[str, float]:
+    with connection() as conn:
+        return {str(key): float(value or 0.0) for key, value in conn.execute(query).all()}
+
+
 def usage(days: int = 30, org: str | None = None) -> Usage:
-    """Work done per day, by people and by accepted predictions, and per organisation."""
+    """Work done per day, by people and predictions, with active time and accuracy, per organisation."""
     since = _since(days)
     narrowed = [project.c.org_id == get_account_store().organisation_by_slug(org).org_id] if org else []
     people = _by_day(_people_query(since, func.date(image.c.reviewed_at), *narrowed))
     accepted = _by_day(_accepted_query(since, func.date(prediction_decision.c.ts), *narrowed))
+    rejected = _by_day(_decisions_query(since, func.date(prediction_decision.c.ts), False, *narrowed))
+    seconds = _seconds_grouped(_time_query(since, func.date(annotation_time.c.started_at), *narrowed))
     first = since.date()
-    series = [
-        UsageDay(day=str(d), people=people.get(str(d), 0), accepted=accepted.get(str(d), 0))
-        for d in (first + timedelta(days=i) for i in range(1, days + 1))
-    ]
+    series = []
+    for d in (first + timedelta(days=i) for i in range(1, days + 1)):
+        key = str(d)
+        day_accepted = int(accepted.get(key, 0))
+        day_rejected = int(rejected.get(key, 0))
+        series.append(
+            UsageDay(
+                day=key,
+                people=int(people.get(key, 0)),
+                accepted=day_accepted,
+                rejected=day_rejected,
+                seconds=round(float(seconds.get(key, 0.0)), 2),
+                accuracy=_accuracy(day_accepted, day_rejected),
+            )
+        )
     people_by_org = _grouped(_people_query(since, project.c.org_id, *narrowed))
     accepted_by_org = _grouped(_accepted_query(since, project.c.org_id, *narrowed))
+    rejected_by_org = _grouped(_decisions_query(since, project.c.org_id, False, *narrowed))
+    seconds_by_org = _seconds_grouped(_time_query(since, project.c.org_id, *narrowed))
     with connection() as conn:
         orgs = conn.execute(select(organisation.c.id, organisation.c.slug, organisation.c.name)).all()
     by_org = [
         OrgUsage(
-            org=slug, name=name, people=people_by_org.get(org_id, 0), accepted=accepted_by_org.get(org_id, 0)
+            org=slug,
+            name=name,
+            people=int(people_by_org.get(org_id, 0)),
+            accepted=int(accepted_by_org.get(org_id, 0)),
+            rejected=int(rejected_by_org.get(org_id, 0)),
+            seconds=round(float(seconds_by_org.get(str(org_id), 0.0)), 2),
+            accuracy=_accuracy(int(accepted_by_org.get(org_id, 0)), int(rejected_by_org.get(org_id, 0))),
         )
         for org_id, slug, name in orgs
-        if people_by_org.get(org_id) or accepted_by_org.get(org_id)
+        if people_by_org.get(org_id)
+        or accepted_by_org.get(org_id)
+        or rejected_by_org.get(org_id)
+        or seconds_by_org.get(str(org_id))
     ]
-    by_org.sort(key=lambda o: o.people + o.accepted, reverse=True)
+    by_org.sort(key=lambda o: (o.people + o.accepted + o.rejected, o.seconds), reverse=True)
     return Usage(days=days, series=series, by_org=by_org, note=USAGE_NOTE)
 
 
@@ -280,6 +339,7 @@ def kpis(sizes: dict[str, int]) -> Kpis:
         ),
         storage_bytes=sum(sizes.values()),
         free_bytes=shutil.disk_usage(settings.cache_dir).free,
+        open_incidents=open_count(),
     )
 
 

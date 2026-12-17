@@ -133,8 +133,11 @@ def test_mcp_agents_get_no_admin_tools_until_the_switch_is_on(install):
     try:
         names = {t["name"] for t in agent.get("/agent/tools").json()}
         assert {"admin_overview", "admin_users", "admin_audit", "admin_set_signup"} <= names
-        users = agent.post("/agent/tools/admin_users", json={"arguments": {"search": "member"}}).json()
-        assert not users["isError"] and users["structuredContent"]["users"][0]["username"] == "member"
+        users = agent.post(
+            "/agent/tools/admin_users", json={"arguments": {"search": "member@admin.test"}}
+        ).json()
+        assert not users["isError"]
+        assert [u["username"] for u in users["structuredContent"]["users"]] == ["member"]
         # A plain member's agent still sees none of them, switch or not.
         member_raw, _ = tokens.create(install["ids"]["member"], "MCP: Codex", client_id="mcp:codex")
         assert not any(t["admin"] for t in _api(install, token=member_raw).get("/agent/tools").json())
@@ -189,18 +192,28 @@ def test_the_console_reads_real_numbers(install):
 
     admin = Client(install["url"], api_key=install["keys"]["boss"]).admin
     overview = admin.overview(days=7)
-    assert overview["kpis"]["users"] >= 3 and overview["kpis"]["projects"] >= 1
-    assert overview["usage"]["series"][-1]["people"] >= 1
-    assert any(item["org"] == org and item["bytes"] > 0 for item in overview["storage_by_org"])
+    assert overview.kpis.users >= 3 and overview.kpis.projects >= 1
+    assert overview.usage.series[-1].people >= 1
+    assert any(item.org == org and item.bytes > 0 for item in overview.storage_by_org)
     usage = admin.usage(days=7, org=org)
-    assert usage["by_org"] == [{"org": org, "name": "Counting Lab", "people": 1, "accepted": 0}]
-    project = next(p for p in admin.projects() if p["name"] == "Counted")
-    assert project["images"] == 1 and project["org"] == org and project["bytes"] > 0
-    assert next(o for o in admin.orgs() if o["slug"] == org)["owners"] == ["owner"]
-    assert admin.storage()["projects_bytes"] >= project["bytes"]
+    assert [row.model_dump() for row in usage.by_org] == [
+        {
+            "org": org,
+            "name": "Counting Lab",
+            "people": 1,
+            "accepted": 0,
+            "rejected": 0,
+            "seconds": 0.0,
+            "accuracy": None,
+        }
+    ]
+    project = next(p for p in admin.projects() if p.name == "Counted")
+    assert project.images == 1 and project.org == org and project.bytes > 0
+    assert next(o for o in admin.orgs() if o.slug == org).owners == ["owner"]
+    assert admin.storage().projects_bytes >= project.bytes
     # Sizes and names, not data: the administrator is not a member, so the project stays a 404.
     assert _api(install, "boss").get("/projects/Counted").status_code == 404
-    assert any(e["action"] == "org.created" and e["target"] == org for e in admin.audit(search="Counting"))
+    assert any(e.action == "org.created" and e.target == org for e in admin.audit(search="Counting"))
 
 
 def test_user_actions_disable_sign_out_and_keep_an_administrator(install):
@@ -208,11 +221,11 @@ def test_user_actions_disable_sign_out_and_keep_an_administrator(install):
     from visiofirm.errors import AuthenticationFailed, Conflict
 
     admin = Client(install["url"], api_key=install["keys"]["boss"]).admin
-    member = next(u for u in admin.users(search="member") if u["username"] == "member")
+    member = next(u for u in admin.users(search="member") if u.username == "member")
     browser = _browser(install, "member")
     assert browser.get("/api/v1/me").status_code == 200
 
-    assert admin.act(member["id"], "disable")["disabled"] is True
+    assert admin.act(member.id, "disable").disabled is True
     assert browser.get("/api/v1/me").status_code == 401
     assert _api(install, "member").get("/me").status_code == 401
     refused = httpx.post(
@@ -235,18 +248,18 @@ def test_user_actions_disable_sign_out_and_keep_an_administrator(install):
     registry.authenticators.append(plugin)
     try:
         assert _api(install, token="plugin-token").get("/me").status_code == 401
-        assert admin.act(member["id"], "enable")["disabled"] is False
+        assert admin.act(member.id, "enable").disabled is False
         assert _api(install, token="plugin-token").get("/me").status_code == 200
     finally:
         registry.authenticators.remove(plugin)
     assert _api(install, "member").get("/me").status_code == 200
 
-    me = next(u for u in admin.users() if u["username"] == "boss")
+    me = next(u for u in admin.users() if u.username == "boss")
     with pytest.raises(Conflict):
-        admin.act(me["id"], "remove_admin")
+        admin.act(me.id, "remove_admin")
     with pytest.raises(Conflict):
-        admin.act(me["id"], "disable")
-    actions = [e["action"] for e in admin.audit(search="member")]
+        admin.act(me.id, "disable")
+    actions = [e.action for e in admin.audit(search="member")]
     assert "user.disable" in actions and "user.enable" in actions
 
 
@@ -257,9 +270,9 @@ def test_an_invite_link_signs_a_new_person_up_into_the_organisation(install):
     owner = Client(install["url"], api_key=install["keys"]["owner"])
     org = owner.request("POST", "/orgs", json={"name": "Invite Lab"})["slug"]
     made = owner.invite(org, role="viewer", expires_in_days=1)
-    link = made["link"]
-    assert made["member"] is None and "/auth/invite/" in link
-    assert [i["id"] for i in owner.invitations(org)] == [made["invitation"]["id"]]
+    link = made.link
+    assert made.member is None and "/auth/invite/" in link
+    assert [i.id for i in owner.invitations(org)] == [made.invitation.id]
 
     visitor = httpx.Client(base_url=install["url"], follow_redirects=False)
     landing = visitor.get(link)
@@ -283,12 +296,12 @@ def test_an_invite_link_signs_a_new_person_up_into_the_organisation(install):
     assert member["role"] == "viewer"
 
     # A link stays usable for the next person until an owner cancels it.
-    owner.cancel_invitation(org, made["invitation"]["id"])
+    owner.cancel_invitation(org, made.invitation.id)
     assert owner.invitations(org) == []
     assert "no%20longer%20valid" in visitor.get(link).headers["location"]
 
     boss = Client(install["url"], api_key=install["keys"]["boss"]).admin
-    actions = {e["action"] for e in boss.audit(search="newcomer")}
+    actions = {e.action for e in boss.audit(search="newcomer")}
     assert {"user.signed_up", "invitation.accepted"} <= actions
 
 
@@ -298,10 +311,10 @@ def test_an_emailed_invitation_is_for_that_address_and_existing_accounts_join_at
     owner = Client(install["url"], api_key=install["keys"]["owner"])
     org = owner.request("POST", "/orgs", json={"name": "Mail Lab"})["slug"]
     joined = owner.invite(org, email="member@admin.test")
-    assert joined["member"]["username"] == "member" and joined["link"] is None
+    assert joined.member.username == "member" and joined.link is None
 
     made = owner.invite(org, email="Someone@Elsewhere.test", role="editor")
-    token = made["link"].split("/auth/invite/")[1]
+    token = made.link.split("/auth/invite/")[1]
     visitor = httpx.Client(base_url=install["url"], follow_redirects=False)
     wrong = visitor.post(
         "/auth/register",
@@ -375,12 +388,12 @@ def test_the_sign_up_policy_is_enforced_on_register(install):
     owner = Client(install["url"], api_key=install["keys"]["owner"])
     org = owner.request("POST", "/orgs", json={"name": "Policy Lab"})["slug"]
     try:
-        assert admin.set_signup("invite")["signup"]["mode"] == "invite"
+        assert admin.set_signup("invite").signup.mode == "invite"
         assert "needs+an+invitation" in _register(install["url"], "uninvited").headers["location"].replace(
             "%20", "+"
         )
         assert "needs an invitation" in httpx.get(f"{install['url']}/auth/register").text
-        token = owner.invite(org)["link"].split("/auth/invite/")[1]
+        token = owner.invite(org).link.split("/auth/invite/")[1]
         assert "Policy%20Lab" in _register(install["url"], "invited", token).headers["location"]
 
         admin.set_signup("closed")
@@ -393,7 +406,7 @@ def test_the_sign_up_policy_is_enforced_on_register(install):
     assert "Registration+successful" in _register(install["url"], "opened").headers["location"].replace(
         "%20", "+"
     )
-    assert any(e["action"] == "settings.signup" for e in admin.audit(search="settings"))
+    assert any(e.action == "settings.signup" for e in admin.audit(search="settings"))
 
 
 def test_required_two_factor_sends_a_browser_to_set_it_up(install):
@@ -424,7 +437,7 @@ def test_required_two_factor_sends_a_browser_to_set_it_up(install):
         assert _api(install, token=raw).get("/orgs").json()["error"] == "two_factor_required"
         with pytest.raises(TwoFactorRequired, match="Settings > Security"):
             Client(install["url"], api_key=install["keys"]["owner"]).projects()
-        assert any("two-step sign-in this install requires" in a for a in admin.overview()["attention"])
+        assert any("two-step sign-in this install requires" in a for a in admin.overview().attention)
     finally:
         admin.set_signup("open", require_two_factor=False)
         twofactor.disable(boss_id)

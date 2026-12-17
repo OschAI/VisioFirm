@@ -7,6 +7,7 @@ the REST routes and the agent tools enforce the same rules.
 
 from __future__ import annotations
 
+from visiofirm.api.deps import authorise_project
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.errors import AuthorizationFailed, NotFound
 from visiofirm.plugins import require_feature
@@ -20,6 +21,24 @@ def require_branch_write(repo: ProjectRepository, branch: str) -> None:
         raise NotFound("Branch not found", branch=branch)
     if ref.protected:
         raise AuthorizationFailed("Protected branches change only through merge requests", branch=branch)
+
+
+def require_commit(repo: ProjectRepository, branch: str, user_id: int) -> None:
+    """Refuse a commit to a branch the caller may not write, or to a protected main but by an administrator."""
+    if branch != versioning.MAIN:
+        require_branch_write(repo, branch)
+        return
+    main = versioning.get_ref(repo, versioning.MAIN, "branch")
+    if main is not None and main.protected:
+        authorise_project(repo.folder, user_id, write=True, action="admin")
+
+
+def create_tag(
+    repo: ProjectRepository, name: str, ref: str | None = None, *, protected: bool = False
+) -> versioning.Ref:
+    if protected:
+        require_feature("protected_refs", "Protected tags")
+    return versioning.create_tag(repo, name, ref, protected=protected)
 
 
 def require_tag_change(repo: ProjectRepository, name: str) -> None:

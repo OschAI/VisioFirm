@@ -17,7 +17,8 @@ Install `visiofirm` on a server that only serves annotation work, and
 
 | Extra | Adds | For |
 |---|---|---|
-| `inference` | torch, transformers | pre-annotation, tracking, segmentation, depth |
+| `inference` | torch, transformers, docTR | pre-annotation, tracking, segmentation, depth, the docTR OCR engine |
+| `ocr` | rapidocr, onnxruntime | local OCR: RapidOCR with PP-OCRv5 ONNX (the default engine) |
 | `ultralytics` | the above plus ultralytics (AGPL-3.0) | the YOLO models; not part of `all` |
 | `postgres` | psycopg | PostgreSQL instead of the default SQLite file |
 | `queue` | redis | spreading jobs across worker processes |
@@ -63,14 +64,16 @@ Ctrl-C and run `visiofirm setup` whenever you like.
    | Oriented Bounding Box | rectangles with a rotation handle |
    | Segmentation | polygons |
    | Semantic Segmentation | a class for every pixel, with a brush, a fill and one-click SAM |
+   | Text Recognition (OCR) | text boxes, rotated boxes or polygons transcribed in reading order; see [OCR projects](guides/ocr.md) |
    | Classification | one label per image, no geometry |
-   | Video Detection / Video Segmentation | the same, on video frames |
+   | Video Detection / Video Segmentation / Video Keypoints | boxes, polygons or skeleton poses, on video frames |
    | 3D Bounding Box | boxes in metres, on a depth map from the photo |
    | 3D Scene | boxes in point clouds and meshes you import (needs `visiofirm[scenes]`) |
 
 2. **Add classes.** Comma-separated, or search the COCO list (*Select all* and
    *Clear* act on the classes the search shows). The order matters: a YOLO
-   export numbers classes by it.
+   export numbers classes by it. In an OCR project the classes are optional
+   entity types (phone number, address), and you pick its default language.
 
 3. **Upload.** Drag in images, videos, a folder, or a zip or tar archive. An archive
    that also contains COCO or YOLO annotation files has them imported and
@@ -116,5 +119,5 @@ resolved paths.
 - [Concepts](concepts.md): projects, predictions, organisations and roles.
 - [Account security](guides/account-security.md): passkeys, two-step sign-in
   and access tokens.
-- [Command line](cli.md) and [Python SDK](python-sdk.md), to script it.
+- [Command line](cli.md) and [Python SDK](guides/python-sdk.md), to script it.
 - [FAQ and troubleshooting](faq.md), when something does not work.

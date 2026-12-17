@@ -23,18 +23,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import zlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
 
 from visiofirm import events
 from visiofirm.actor import current as current_actor
-from visiofirm.db.engine import connection, transaction
+from visiofirm.db.engine import among, atomic, connection, lock_rows, transaction
 from visiofirm.db.repository import ProjectRepository, _geometry, insert_ignore
 from visiofirm.db.tables import (
     annotation,
@@ -42,9 +42,11 @@ from visiofirm.db.tables import (
     branch_entry,
     dataset_commit,
     dataset_ref,
+    image,
 )
-from visiofirm.domain import Annotation, AnnotationKind, BBox, Box3D, Polygon
+from visiofirm.domain import Annotation, AnnotationKind, BBox, Box3D, Mask, Polygon
 from visiofirm.errors import Conflict, NotFound, ValidationFailed
+from visiofirm.services import history
 
 MAIN = "main"
 # A ref naming the empty dataset, so "diff since nothing" works before a first commit.
@@ -58,21 +60,51 @@ def _r(value: float) -> float:
 
 
 # --------------------------------------------------------------------------- blobs
-def canonical(annotations: Iterable[Annotation]) -> list[dict[str, Any]]:
-    """The content of an image's annotations, independent of row ids and authors."""
+def home_task(repo: ProjectRepository) -> int | None:
+    """The task a blob's annotations belong to unless they say otherwise.
+
+    The project's oldest task -- a preset's only one, the one migration 0014
+    gave it -- archived or not, so moving or archiving tasks never re-files
+    what history holds.
+    """
+    return min((t.task_id for t in repo.tasks(archived=True)), default=None)
+
+
+def canonical(annotations: Iterable[Annotation], home: int | None) -> list[dict[str, Any]]:
+    """The content of an image's annotations, independent of row ids and authors.
+
+    An annotation of any task but ``home`` names its task, so a preset's
+    content -- and its hash -- is what it was before projects had tasks.
+    """
     items = []
     for a in annotations:
         if a.is_prediction:
             continue
         item: dict[str, Any] = {"label": a.label, "kind": str(a.kind)}
+        if a.task_id is not None and a.task_id != home:
+            item["task"] = a.task_id
         if a.box is not None:
             item["bbox"] = [_r(v) for v in a.box.xywh]
         if a.rotation:
             item["rotation"] = _r(a.rotation)
         if a.polygon is not None:
             item["polygon"] = [_r(v) for v in a.polygon.points]
+        if a.mask is not None:
+            item["mask"] = a.mask.as_values()
         if a.box3d is not None:
             item["box3d"] = {k: _r(v) for k, v in a.box3d.as_values().items()}
+        if a.geometry is not None:
+            item["geometry"] = a.geometry
+        if a.attributes:
+            item["attributes"] = json.loads(a.attributes)
+        if a.text is not None:
+            item["text"] = a.text
+        if a.reading_order is not None:
+            item["reading_order"] = a.reading_order
+        if a.text_meta is not None:
+            item["text_meta"] = json.loads(a.text_meta)
+        if a.track_id is not None:
+            item["track_id"] = a.track_id
         items.append(item)
     return sorted(items, key=lambda i: json.dumps(i, sort_keys=True))
 
@@ -81,17 +113,31 @@ def blob_hash(content: list[dict[str, Any]]) -> str:
     return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def to_annotations(content: list[dict[str, Any]]) -> list[Annotation]:
+def to_annotations(content: list[dict[str, Any]], home: int | None = None) -> list[Annotation]:
     out = []
     for item in content:
+        if item["kind"] == AnnotationKind.MASK and "mask" not in item:
+            raise ValidationFailed(
+                "This version was committed before VisioFirm 2.0, which did not keep a label map's pixels: "
+                "commit the project again",
+                label=item["label"],
+            )
         out.append(
             Annotation(
                 label=item["label"],
                 kind=AnnotationKind(item["kind"]),
                 box=BBox.from_sequence(item["bbox"]) if item.get("bbox") else None,
                 polygon=Polygon.from_flat(item["polygon"]) if item.get("polygon") else None,
+                mask=Mask.from_values(item["mask"]) if item.get("mask") else None,
                 box3d=Box3D.from_values(item["box3d"]) if item.get("box3d") else None,
                 rotation=float(item.get("rotation", 0.0)),
+                task_id=item.get("task", home),
+                geometry=item.get("geometry"),
+                attributes=json.dumps(item["attributes"], sort_keys=True) if item.get("attributes") else None,
+                text=item.get("text"),
+                reading_order=item.get("reading_order"),
+                text_meta=json.dumps(item["text_meta"], sort_keys=True) if item.get("text_meta") else None,
+                track_id=item.get("track_id"),
             )
         )
     return out
@@ -104,11 +150,12 @@ def store_blobs(project_id: int, contents: Iterable[list[dict[str, Any]]]) -> li
         hashes.append(digest)
         if content:
             rows[digest] = json.dumps(content, sort_keys=True, separators=(",", ":"))
-    if rows:
+    # Label maps make for large blobs: between two chunks another writer gets its turn.
+    for chunk in _chunks(list(rows.items()), 100):
         with transaction() as conn:
             conn.execute(
                 insert_ignore(conn, annotation_blob),
-                [{"project_id": project_id, "hash": h, "content": c} for h, c in rows.items()],
+                [{"project_id": project_id, "hash": h, "content": c} for h, c in chunk],
             )
     return hashes
 
@@ -133,21 +180,28 @@ def _chunks(items: Sequence[Any], size: int) -> Iterable[Sequence[Any]]:
 
 
 def image_key(path: str) -> str:
-    return Path(path).name
+    return os.path.basename(path)
 
 
 # ----------------------------------------------------------------------- manifests
-def working_manifest(repo: ProjectRepository) -> dict[str, str]:
-    """``main``'s working tree: the live human annotations, as a manifest."""
-    images = {r.image_id: image_key(r.path) for r in repo.images()}
+def working_contents(repo: ProjectRepository) -> dict[str, list[dict[str, Any]]]:
+    """``main``'s working tree: the live human annotations of each image that has some."""
     grouped = repo.annotations_by_image(predictions=False)
-    keys, contents = [], []
-    for image_id, items in grouped.items():
-        content = canonical(items)
-        if content and image_id in images:
-            keys.append(images[image_id])
-            contents.append(content)
-    return dict(zip(keys, store_blobs(repo.project_id, contents), strict=True))
+    names = repo.filenames(grouped)
+    home = home_task(repo)
+    return {names[image_id]: canonical(items, home) for image_id, items in grouped.items() if items}
+
+
+def working_manifest(repo: ProjectRepository, *, store: bool = True) -> dict[str, str]:
+    """:func:`working_contents` as a manifest.
+
+    Its blobs are stored for whoever reads or commits them; comparing hashes
+    does without, and then nothing is written.
+    """
+    found = working_contents(repo)
+    contents = found.values()
+    hashes = store_blobs(repo.project_id, contents) if store else map(blob_hash, contents)
+    return dict(zip(found, hashes, strict=True))
 
 
 def _pack(manifest: dict[str, str]) -> bytes:
@@ -184,6 +238,10 @@ class Commit:
         }
 
 
+# Everything but the manifest, which grows with the project and only a checkout reads.
+_COMMIT = [column for column in dataset_commit.c if column.name != "manifest"]
+
+
 def _commit(row: Any) -> Commit:
     created = row.created_at
     return Commit(
@@ -202,7 +260,7 @@ def _commit(row: Any) -> Commit:
 def get_commit(repo: ProjectRepository, sha: str) -> Commit:
     with connection() as conn:
         row = conn.execute(
-            select(dataset_commit).where(
+            select(*_COMMIT).where(
                 dataset_commit.c.project_id == repo.project_id, dataset_commit.c.sha.like(f"{sha}%")
             )
         ).all()
@@ -344,11 +402,11 @@ def _overlay(repo: ProjectRepository, branch: str) -> dict[int, str]:
     return {r.image_id: r.blob_hash for r in rows}
 
 
-def manifest_of(repo: ProjectRepository, ref: str | None) -> dict[str, str]:
-    """The full manifest a ref denotes right now (including uncommitted work)."""
+def manifest_of(repo: ProjectRepository, ref: str | None, *, store: bool = True) -> dict[str, str]:
+    """The full manifest a ref denotes right now (including uncommitted work); see :func:`working_manifest`."""
     kind, sha = resolve(repo, ref)
     if kind == "working":
-        return working_manifest(repo)
+        return working_manifest(repo, store=store)
     base = commit_manifest(repo, sha) if sha else {}
     if kind == "branch":
         names = {r.image_id: image_key(r.path) for r in repo.images()}
@@ -368,13 +426,21 @@ def annotations_at(repo: ProjectRepository, image_id: int, ref: str | None) -> l
     kind, sha = resolve(repo, ref)
     if kind == "working":
         return repo.annotations(image_id, predictions=False)
+    found = _held(repo, image_id, kind, ref, sha)
+    return [a for a in found if repo.scope is None or a.task_id == repo.scope.task_id]
+
+
+def _held(
+    repo: ProjectRepository, image_id: int, kind: str, ref: str | None, sha: str | None
+) -> list[Annotation]:
+    """Every task's annotations a branch or commit holds for one image."""
     record = repo.require_image_by_id(image_id)
     digest = None
     if kind == "branch":
         digest = _overlay(repo, ref).get(image_id)
     if digest is None:
         digest = (commit_manifest(repo, sha) if sha else {}).get(image_key(record.path), EMPTY)
-    return to_annotations(load_blobs(repo.project_id, [digest])[digest])
+    return to_annotations(load_blobs(repo.project_id, [digest])[digest], home_task(repo))
 
 
 def write_branch(
@@ -387,7 +453,11 @@ def write_branch(
     if ref is None:
         raise NotFound("Branch not found", branch=branch)
     record = repo.require_image_by_id(image_id)
-    content = canonical(annotations)
+    if repo.scope is not None:
+        # Bound to one task: the image's other tasks keep what the branch holds for them.
+        held = _held(repo, image_id, "branch", branch, ref.commit_sha)
+        annotations = [*(a for a in held if a.task_id != repo.scope.task_id), *annotations]
+    content = canonical(annotations, home_task(repo))
     (digest,) = store_blobs(repo.project_id, [content])
     base = (commit_manifest(repo, ref.commit_sha) if ref.commit_sha else {}).get(
         image_key(record.path), EMPTY
@@ -440,8 +510,12 @@ def commit(
     allow_empty: bool = False,
     merge_parent: str | None = None,
     manifest: dict[str, str] | None = None,
+    write: Callable[[], None] | None = None,
 ) -> Commit:
-    """Snapshot a branch's current state as a new commit and advance the branch."""
+    """Snapshot a branch's current state, or ``manifest``, as a new commit and advance the branch.
+
+    ``write`` brings the project to that state: it is stored together with the commit, or not at all.
+    """
     who = current_actor()
     if branch != MAIN and get_ref(repo, branch, "branch") is None:
         raise NotFound("Branch not found", branch=branch)
@@ -465,7 +539,11 @@ def commit(
         )
     ).hexdigest()
     stats = _stats(repo, manifest, parent_manifest)
-    with transaction() as conn:
+    with atomic(), transaction() as conn:
+        if head(repo, branch) != parent:
+            raise Conflict("Someone else committed at the same time: try again", branch=branch)
+        if write is not None:
+            write()
         conn.execute(
             insert(dataset_commit).values(
                 project_id=repo.project_id,
@@ -488,7 +566,7 @@ def commit(
                     branch_entry.c.project_id == repo.project_id, branch_entry.c.branch == branch
                 )
             )
-    _set_ref(repo, branch, "branch", sha)
+        _set_ref(repo, branch, "branch", sha)
     events.emit(
         "commit.created", project_id=repo.project_id, target=sha, branch=branch, message=message, stats=stats
     )
@@ -499,9 +577,7 @@ def log(repo: ProjectRepository, ref: str | None = None, *, limit: int = 100) ->
     """Commits reachable from a ref, newest first (first-parent and merge parents)."""
     kind, sha = resolve(repo, ref)
     with connection() as conn:
-        rows = conn.execute(
-            select(dataset_commit).where(dataset_commit.c.project_id == repo.project_id)
-        ).all()
+        rows = conn.execute(select(*_COMMIT).where(dataset_commit.c.project_id == repo.project_id)).all()
     by_sha = {r.sha: _commit(r) for r in rows}
     seen: list[Commit] = []
     stack = [sha] if sha else []
@@ -642,11 +718,20 @@ def diff_items(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> dict[str
 
 
 def diff(repo: ProjectRepository, a: str | None, b: str | None, *, detail_limit: int = 200) -> dict[str, Any]:
-    left, right = manifest_of(repo, a), manifest_of(repo, b)
+    live: dict[str, list[dict[str, Any]]] = {}  # blobs of the working tree, which nothing has stored
+
+    def manifest(ref: str | None) -> dict[str, str]:
+        if resolve(repo, ref)[0] != "working":
+            return manifest_of(repo, ref)
+        contents = working_contents(repo)
+        hashes = {key: blob_hash(content) for key, content in contents.items()}
+        live.update((hashes[key], content) for key, content in contents.items())
+        return hashes
+
+    left, right = manifest(a), manifest(b)
     changed = sorted(k for k in set(left) | set(right) if left.get(k) != right.get(k))
-    blobs = load_blobs(
-        repo.project_id, [left.get(k, EMPTY) for k in changed] + [right.get(k, EMPTY) for k in changed]
-    )
+    wanted = {side.get(k, EMPTY) for side in (left, right) for k in changed}
+    blobs = live | load_blobs(repo.project_id, wanted - live.keys())
     summary = {"images_changed": len(changed), "added": 0, "removed": 0, "relabeled": 0, "moved": 0}
     relabels: dict[str, int] = {}
     images = []
@@ -674,8 +759,8 @@ def plan_merge(repo: ProjectRepository, source: str, target: str = MAIN) -> Merg
     target_head = head(repo, target)
     base_sha = merge_base(repo, source_head, target_head) if target_head else None
     base = commit_manifest(repo, base_sha) if base_sha else {}
-    theirs = manifest_of(repo, source)
-    ours = manifest_of(repo, target)
+    theirs = manifest_of(repo, source, store=False)
+    ours = manifest_of(repo, target, store=False)
     apply, conflicts = {}, []
     for key in sorted(set(base) | set(theirs) | set(ours)):
         b, t, o = base.get(key, EMPTY), theirs.get(key, EMPTY), ours.get(key, EMPTY)
@@ -686,6 +771,18 @@ def plan_merge(repo: ProjectRepository, source: str, target: str = MAIN) -> Merg
         else:
             conflicts.append(key)
     return MergePlan(apply, conflicts, base_sha)
+
+
+def _merged_row(item: Annotation, image_id: int, source: str) -> dict[str, Any]:
+    return {
+        "image_id": image_id,
+        "user_id": current_actor().user_id,
+        "kind": str(item.kind),
+        "label": item.label,
+        "confidence": None,
+        "origin": f"merge:{source}",
+        **_geometry(item),
+    }
 
 
 def merge(
@@ -710,45 +807,46 @@ def merge(
     writes = dict(plan.apply)
     if strategy == "theirs":
         writes.update({k: theirs.get(k, EMPTY) for k in plan.conflicts})
-    blobs = load_blobs(repo.project_id, writes.values())
     by_name = {image_key(r.path): r.image_id for r in repo.images()}
-    who = current_actor()
-    for key, digest in writes.items():
-        image_id = by_name.get(key)
-        if image_id is None:
-            continue
-        items = to_annotations(blobs[digest])
-        if target == MAIN:
+    writes = {key: digest for key, digest in writes.items() if key in by_name}
+    manifest = manifest_of(repo, target)
+    rows: list[dict[str, Any]] = []
+    if target == MAIN:
+        # Archived tasks are frozen: a merge writes only the active tasks' work.
+        active, home = {t.task_id for t in repo.tasks()}, home_task(repo)
+        blobs = load_blobs(repo.project_id, writes.values())
+        contents = []
+        for key, digest in writes.items():
+            items = [a for a in to_annotations(blobs[digest], home) if a.task_id in active]
+            rows += (_merged_row(item, by_name[key], source) for item in items)
+            contents.append(canonical(items, home))
+        writes = dict(zip(writes, store_blobs(repo.project_id, contents), strict=True))
+    manifest = {key: digest for key, digest in (manifest | writes).items() if digest != EMPTY}
+    changed = [by_name[key] for key in writes]
+
+    def write() -> None:
+        with transaction() as conn:
+            lock_rows(conn, image.c.id, changed)
             # Predictions on the image survive a merge; only human work is replaced.
-            with transaction() as conn:
-                conn.execute(
-                    delete(annotation).where(
-                        annotation.c.image_id == image_id, annotation.c.confidence.is_(None)
-                    )
+            conn.execute(
+                delete(annotation).where(
+                    among(annotation.c.image_id, changed),
+                    annotation.c.confidence.is_(None),
+                    repo.in_scope(annotation),
                 )
-                if items:
-                    conn.execute(
-                        insert(annotation),
-                        [
-                            {
-                                "image_id": image_id,
-                                "user_id": who.user_id,
-                                "kind": str(a.kind),
-                                "label": a.label,
-                                "confidence": None,
-                                "origin": f"merge:{source}",
-                                **_geometry(a),
-                            }
-                            for a in items
-                        ],
-                    )
-        else:
-            write_branch(repo, target, image_id, items)
+            )
+            if rows:
+                conn.execute(insert(annotation), rows)
+        repo.mark_changed(changed)
+        history.record_many(repo, changed, "merged")
+
     result = commit(
         repo,
         message or f"Merge branch '{source}' into {target}",
         branch=target,
         merge_parent=head(repo, source),
+        manifest=manifest,
+        write=write if target == MAIN else None,
     )
     events.emit(
         "branch.merged",
@@ -773,9 +871,13 @@ class SnapshotRepository(ProjectRepository):
         super().__init__(base.project_id, base.root)
         self._manifest = manifest
         self._blobs = load_blobs(base.project_id, manifest.values())
+        self._home = home_task(base)
 
     def annotated_images(self):  # noqa: ANN201 - same as the parent
-        return [r for r in self.images() if self._manifest.get(image_key(r.path), EMPTY) != EMPTY]
+        if self.scope is None:
+            return [r for r in self.images() if self._manifest.get(image_key(r.path), EMPTY) != EMPTY]
+        held = self.annotations_by_image()
+        return [r for r in self.images() if held.get(r.image_id)]
 
     def annotations_by_image(self, image_ids=None, *, predictions=False):  # noqa: ANN001,ANN201
         if predictions is True:
@@ -788,7 +890,9 @@ class SnapshotRepository(ProjectRepository):
             digest = self._manifest.get(image_key(record.path), EMPTY)
             if digest != EMPTY:
                 out[record.image_id] = [
-                    replace(a, image_id=record.image_id) for a in to_annotations(self._blobs[digest])
+                    replace(a, image_id=record.image_id)
+                    for a in to_annotations(self._blobs[digest], self._home)
+                    if self.scope is None or a.task_id == self.scope.task_id
                 ]
         return out
 
@@ -797,6 +901,10 @@ class SnapshotRepository(ProjectRepository):
 
     def videos_with_annotations(self):  # noqa: ANN201
         return []
+
+    def image_splits(self) -> dict[str, str]:
+        """Split assignments are live project bookkeeping, not part of a version snapshot."""
+        return {}
 
 
 def snapshot(repo: ProjectRepository, ref: str) -> SnapshotRepository:
@@ -817,7 +925,7 @@ def uncommitted(repo: ProjectRepository, branch: str = MAIN) -> int:
     """How many images differ from the branch head."""
     sha = head(repo, branch)
     base = commit_manifest(repo, sha) if sha else {}
-    now = manifest_of(repo, branch)
+    now = manifest_of(repo, branch, store=False)
     return sum(1 for k in set(base) | set(now) if base.get(k) != now.get(k))
 
 

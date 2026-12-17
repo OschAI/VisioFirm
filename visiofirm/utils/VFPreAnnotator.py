@@ -209,6 +209,7 @@ class ImageProcessor:
         labels = []
         kept_idx = []
         oriented = []
+        poses: list[np.ndarray] = []
 
         # Oriented-box heads (``-obb``, and the YOLO26 ``-text`` region
         # detectors) return their detections in ``obb`` and leave ``boxes``
@@ -252,6 +253,14 @@ class ImageProcessor:
                     return names[idx]
                 return None
 
+            keypoint_xy = getattr(first, "keypoints", None)
+            kp_xy = keypoint_xy.xy.cpu().numpy() if keypoint_xy is not None else None
+            kp_conf = (
+                keypoint_xy.conf.cpu().numpy()
+                if keypoint_xy is not None and getattr(keypoint_xy, "conf", None) is not None
+                else None
+            )
+
             for idx, box in enumerate(first.boxes):
                 x1, y1, x2, y2 = box.xyxy[0]
                 conf = box.conf[0]
@@ -266,6 +275,20 @@ class ImageProcessor:
                     scores.append(conf.item())
                     labels.append(user_class_name)
                     kept_idx.append(idx)
+                    if kp_xy is not None and idx < len(kp_xy):
+                        joints = kp_xy[idx]
+                        confs = kp_conf[idx] if kp_conf is not None and idx < len(kp_conf) else None
+                        rows = []
+                        for joint_index, (jx, jy) in enumerate(joints):
+                            score = float(confs[joint_index]) if confs is not None else 1.0
+                            if score >= 0.5:
+                                visibility = 2
+                            elif score > 0.05:
+                                visibility = 1
+                            else:
+                                visibility = 0
+                            rows.append([float(jx), float(jy), visibility])
+                        poses.append(np.array(rows, dtype=np.float32))
 
             masks = first.masks.data.cpu().numpy().astype(np.float32) if first.masks is not None else None
             if masks is not None:
@@ -304,12 +327,15 @@ class ImageProcessor:
                 model=str(self.yolo_model_path),
                 returned=type(results).__name__,
             )
-        return {
+        result: dict = {
             "boxes": np.array(boxes, dtype=np.float32),
             "scores": np.array(scores, dtype=np.float32),
             "labels": labels,
             "masks": masks,
         }
+        if poses:
+            result["keypoints"] = poses
+        return result
 
     def _run_sam2(self, image: Image.Image, boxes: np.ndarray) -> np.ndarray:
         if boxes.size == 0:
@@ -364,7 +390,7 @@ class ImageProcessor:
             if mode == "Segmentation":
                 if not is_seg_model:
                     masks = self._run_sam2(image, boxes)
-            elif mode in ["BoundingBox", "OrientedBoundingBox"]:
+            elif mode in ["BoundingBox", "OrientedBoundingBox", "Pose"]:
                 if is_seg_model:
                     valid_idx = []
                     new_boxes = []
@@ -405,7 +431,14 @@ class ImageProcessor:
                 "scores": scores,
                 "labels": labels,
             }
-        if mode in ["BoundingBox", "OrientedBoundingBox"]:
+        if mode in ["BoundingBox", "OrientedBoundingBox", "Pose"]:
+            if mode == "Pose":
+                return {
+                    "boxes": boxes,
+                    "scores": scores,
+                    "labels": labels,
+                    "keypoints": result.get("keypoints", []),
+                }
             return {"boxes": boxes, "scores": scores, "labels": labels}
         elif mode == "Segmentation":
             if masks is None:
@@ -415,7 +448,7 @@ class ImageProcessor:
             raise ValidationFailed(
                 "Unsupported annotation mode",
                 mode=mode,
-                supported=["BoundingBox", "OrientedBoundingBox", "Segmentation", "Classification"],
+                supported=["BoundingBox", "OrientedBoundingBox", "Segmentation", "Classification", "Pose"],
             )
 
 

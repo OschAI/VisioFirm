@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
@@ -99,6 +100,8 @@ class Registry:
 
 
 registry = Registry()
+_lock = threading.RLock()
+_loading = False
 _loaded = False
 
 
@@ -131,10 +134,20 @@ def nav_items_for(user: User | None = None) -> list[NavItem]:
 
 def load_plugins(*, force: bool = False) -> Registry:
     """Discover and register plugins once per process."""
-    global _loaded
-    if _loaded and not force:
-        return registry
-    _loaded = True
+    global _loaded, _loading
+    with _lock:
+        # While loading, only this thread gets here: a plugin whose own code asks for the registry.
+        if not _loading and (force or not _loaded):
+            _loading = True
+            try:
+                _register_all()
+                _loaded = True
+            finally:
+                _loading = False
+    return registry
+
+
+def _register_all() -> None:
     candidates: list[tuple[str, Callable[[Registry], None]]] = []
     for ep in entry_points(group="visiofirm.plugins"):
         try:
@@ -158,4 +171,3 @@ def load_plugins(*, force: bool = False) -> Registry:
             logger.info("Loaded plugin %s", name)
         except Exception:  # noqa: BLE001
             logger.exception("Plugin %s failed to register", name)
-    return registry

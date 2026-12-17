@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import get_args
 
 from visiofirm.actor import Via
-from visiofirm.admin import SignupPolicy, set_signup_policy
-from visiofirm.agent.tools import JSON, Tool, ToolContext, ToolResult, _obj
+from visiofirm.admin import set_signup_policy
+from visiofirm.agent.tools import JSON, Tool, ToolContext, ToolResult, _confirm, _obj
 from visiofirm.db.accounts import get_account_store
 from visiofirm.domain import SignupMode, UserActionName
 from visiofirm.errors import NotFound, ValidationFailed
@@ -23,9 +23,11 @@ DAYS = {"type": "integer", "minimum": 1, "maximum": 365, "description": "How man
 
 
 def overview(ctx: ToolContext, args: JSON) -> ToolResult:
-    return ToolResult(
-        data=administration.overview(ctx.require_jobs(), int(args.get("days") or 30)).model_dump(mode="json")
-    )
+    days = int(args.get("days") or 30)
+    found = administration.overview(ctx.require_jobs(), days).model_dump(mode="json")
+    if args.get("org"):
+        found["org_usage"] = administration.usage(days, str(args["org"])).model_dump(mode="json")
+    return ToolResult(data=found)
 
 
 def users(ctx: ToolContext, args: JSON) -> ToolResult:
@@ -56,11 +58,9 @@ def audit(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def set_signup(ctx: ToolContext, args: JSON) -> ToolResult:
-    policy = SignupIn.model_validate(
-        {"mode": args["mode"], "require_two_factor": bool(args.get("require_two_factor"))}
-    )
-    set_signup_policy(SignupPolicy(policy.mode, policy.require_two_factor))
-    return ToolResult(data=policy.model_dump())
+    body = SignupIn.model_validate(args)
+    policy = set_signup_policy(body.mode, body.require_two_factor)
+    return ToolResult(data={"mode": policy.mode, "require_two_factor": policy.require_two_factor})
 
 
 def user_action(ctx: ToolContext, args: JSON) -> ToolResult:
@@ -68,12 +68,13 @@ def user_action(ctx: ToolContext, args: JSON) -> ToolResult:
     if account is None:
         raise NotFound("No such account", username=args["username"])
     action = UserAction.model_validate({"action": args["action"]})
-    if not args.get("confirm"):
-        return ToolResult(data={"dry_run": True, "would": action.action, "username": account.username})
     if action.action in ("make_admin", "remove_admin") and ctx.user.id == account.id:
         raise ValidationFailed("An agent may not change its own user's administrator role")
-    return ToolResult(
-        data=administration.act_on_user(account.id, action, by=ctx.user.id).model_dump(mode="json")
+    return _confirm(
+        args,
+        lambda: {"would": action.action, "username": account.username},
+        lambda: administration.act_on_user(account.id, action, by=ctx.user.id).model_dump(mode="json"),
+        f"{action.action} for an account",
     )
 
 
@@ -82,7 +83,10 @@ ADMIN_TOOLS: list[Tool] = [
         "admin_overview",
         "Install administrators: accounts, projects, storage, work per day (people vs accepted "
         "predictions), live jobs and what needs attention.",
-        _obj(days=DAYS),
+        _obj(
+            days=DAYS,
+            org={"type": "string", "description": "Also the work per day of this organisation, by its slug."},
+        ),
         overview,
         admin=True,
     ),
@@ -129,7 +133,8 @@ ADMIN_TOOLS: list[Tool] = [
     ),
     Tool(
         "admin_set_signup",
-        "Install administrators: who may sign up (open, invite, closed) and whether two-step sign-in is required.",
+        "Install administrators: who may sign up (open, invite, closed) and whether two-step sign-in is "
+        "required; left out, that rule stays as it is.",
         _obj(
             ["mode"],
             mode={"type": "string", "enum": list(get_args(SignupMode))},

@@ -1,10 +1,11 @@
 {#- The drop zone and upload progress every import dialog shares; driven by importHandler.ts. -#}
 {% macro import_zone(id) %}
 <div class="vf-import" id="{{ id }}">
-    <div class="drop-zone" role="button" tabindex="0" aria-label="Choose files to import">
+    {# A click anywhere opens the file picker; the two buttons are the keyboard's way in. #}
+    <div class="drop-zone">
         <i class="fa-solid fa-cloud-arrow-up drop-icon" aria-hidden="true"></i>
         <p class="drop-zone__title">Drop <span data-media>images</span> or a folder here</p>
-        <p class="drop-zone__hint">or click to choose files &middot;
+        <p class="drop-zone__hint">or <button type="button" class="drop-zone__link">choose files</button> &middot;
             <button type="button" class="drop-zone__link" data-pick-folder>choose a folder</button></p>
         <p class="drop-zone__formats" data-formats></p>
     </div>

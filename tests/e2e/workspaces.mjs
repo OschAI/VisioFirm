@@ -204,11 +204,11 @@ try {
     await admin.locator('.adm-kpi').first().waitFor();
     const kpis = await admin.locator('.adm-kpi').count();
     const users = Number(await admin.locator('.adm-kpi').first().locator('.adm-kpi__value').innerText());
-    step('the overview shows its tiles', kpis === 6 && users >= 5, `${kpis} tiles, ${users} users`);
+    step('the overview shows its tiles', kpis === 7 && users >= 5, `${kpis} tiles, ${users} users`);
     step('and its panels', await admin.locator('.adm-panel h3').count() >= 6);
     step('work per day counts the image finished today', await admin.locator('.adm-chart .adm-col').count() === 30
         // Other suites on the same server finish images too: at least ours.
-        && /: [1-9]\d* by people/.test(await admin.locator('.adm-chart .adm-col').last().getAttribute('title')));
+        && /: [1-9]\d* by people/.test(await admin.locator('.adm-chart .adm-col').last().getAttribute('data-tip')));
     if (SHOTS) await admin.screenshot({ path: `${SHOTS}/admin-overview.png`, fullPage: true });
 
     await admin.locator('.adm-panel h3 a', { hasText: 'By organisation' }).click();

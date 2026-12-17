@@ -48,23 +48,36 @@ nav:
   - Guides:
       - Importing data: guides/importing.md
       - The image browser: guides/image-browser.md
+      - Analytics and time tracking: guides/analytics.md
       - Annotating: guides/annotating.md
+      - Attributes: guides/attributes.md
+      - Keypoints and skeletons: guides/keypoints.md
+      - Tasks and multi-task projects: guides/tasks.md
+      - Fields, metadata and custom columns: guides/fields-columns.md
+      - Templates: guides/templates.md
+      - project.json reference: guides/project-json.md
+      - Several annotators per image: guides/multiple-annotators.md
+      - Teams, queues and review: guides/teams-and-review.md
       - AI pre-annotation: guides/pre-annotation.md
       - Models: guides/models.md
+      - Prediction runs and evaluation: guides/evaluation.md
       - Video: guides/video.md
       - 3D bounding boxes: guides/three-d.md
       - 3D scenes: guides/three-d-scenes.md
       - Semantic segmentation: guides/semantic-segmentation.md
+      - OCR projects: guides/ocr.md
       - Exporting: guides/exporting.md
+      - Webhooks: guides/webhooks.md
       - Dataset versions: guides/versions.md
       - Settings: guides/settings.md
       - Account security: guides/account-security.md
       - The assistant: guides/assistant.md
       - MCP and your own agents: guides/mcp.md
+      - Annotation types (plugin API): guides/annotation-types.md
   - Reference:
       - Command line: cli.md
       - Configuration: configuration.md
-      - Python SDK: python-sdk.md
+      - Python SDK: guides/python-sdk.md
       - REST API: api/index.md
       - REST endpoints: api/reference.md
       - FAQ and troubleshooting: faq.md
@@ -76,6 +89,7 @@ nav:
       - nginx: deployment/nginx.md
       - Scaling: deployment/scaling.md
       - Upgrading: deployment/upgrading.md
+      - Errors and incidents: deployment/errors-and-incidents.md
   - Project:
       - Architecture: architecture.md
       - Security: security.md

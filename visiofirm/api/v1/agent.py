@@ -18,17 +18,36 @@ from sqlalchemy import func, select
 
 from visiofirm import tokens
 from visiofirm.actor import current as current_actor
+from visiofirm.actor import require_every_project
 from visiofirm.admin import is_admin, require_admin
 from visiofirm.agent import chat, mcp_setup, providers, tools
 from visiofirm.agent.llm import complete, list_models
 from visiofirm.agent.switch import install_enabled, require_enabled
-from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs, open_project
+from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs, WritingUser, open_project
 from visiofirm.db.engine import connection
 from visiofirm.db.tables import llm_usage
 from visiofirm.errors import ValidationFailed
 from visiofirm.models.user import User
 from visiofirm.plugins import registry
-from visiofirm.schemas import Schema
+from visiofirm.schemas import (
+    AgentChannel,
+    AgentConversation,
+    AgentDecided,
+    AgentMessageSent,
+    AgentProvider,
+    AgentProviderTest,
+    AgentSession,
+    AgentStatus,
+    AgentStopping,
+    LlmUsage,
+    McpConnected,
+    McpDisconnected,
+    McpInstalled,
+    McpSnippetsOut,
+    McpStatus,
+    McpSwitched,
+    Schema,
+)
 from visiofirm.services.jobs import JobBackend
 
 
@@ -49,7 +68,7 @@ class ToolCall(Schema):
 class SessionIn(Schema):
     project: str | None = None
     title: str = ""
-    channel: str = Field(default="chat", pattern="^(chat|mcp|schedule)$")
+    channel: AgentChannel = "chat"
     provider_id: int | None = None
     ref: str | None = None
 
@@ -114,10 +133,18 @@ def call_tool(tool_name: str, body: ToolCall, user: CurrentUser, jobs: Jobs) -> 
 
 
 # --------------------------------------------------------------------- sessions
-@router.post("/sessions", status_code=status.HTTP_201_CREATED, summary="Start an agent session")
+@router.post(
+    "/sessions",
+    response_model=AgentSession,
+    status_code=status.HTTP_201_CREATED,
+    summary="Start an agent session",
+)
 async def create_session(body: SessionIn, user: CurrentUser) -> dict[str, Any]:
     if body.project:
         open_project(body.project, user, write=False)
+    elif body.channel != "mcp":
+        # An MCP client's session only marks its writes; a conversation is read back.
+        require_every_project("This token is limited to some projects; name the one to talk about")
     provider = None
     if body.provider_id is not None:
         provider = _provider(user, body.provider_id)
@@ -126,22 +153,24 @@ async def create_session(body: SessionIn, user: CurrentUser) -> dict[str, Any]:
     )
 
 
-@router.get("/sessions", summary="Your agent sessions")
-async def list_sessions(user: CurrentUser) -> list[dict[str, Any]]:
+@router.get("/sessions", response_model=list[AgentSession], summary="Your agent sessions")
+async def list_agent_sessions(user: CurrentUser) -> list[dict[str, Any]]:
     return chat.list_sessions(user.id)
 
 
-@router.get("/sessions/{session_id}", summary="One session")
+@router.get("/sessions/{session_id}", response_model=AgentSession, summary="One session")
 async def get_session(session_id: str, user: CurrentUser) -> dict[str, Any]:
     return chat.get_session(session_id, user.id)
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a session")
-async def delete_session(session_id: str, user: CurrentUser) -> None:
+async def delete_session(session_id: str, user: WritingUser) -> None:
     chat.delete_session(session_id, user.id)
 
 
-@router.get("/sessions/{session_id}/messages", summary="Conversation, long-polled")
+@router.get(
+    "/sessions/{session_id}/messages", response_model=AgentConversation, summary="Conversation, long-polled"
+)
 def get_messages(
     session_id: str,
     user: CurrentUser,
@@ -160,7 +189,12 @@ def get_messages(
     return {"session": chat.get_session(session_id, user.id), "messages": found}
 
 
-@router.post("/sessions/{session_id}/messages", status_code=status.HTTP_202_ACCEPTED, summary="Say something")
+@router.post(
+    "/sessions/{session_id}/messages",
+    response_model=AgentMessageSent,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Say something",
+)
 def post_message(session_id: str, body: MessageIn, user: CurrentUser, jobs: Jobs) -> dict[str, Any]:
     provider = _provider(user, body.provider_id)
     seq = chat.send(session_id, user, provider, jobs, body.text, body.upload_id)
@@ -168,7 +202,10 @@ def post_message(session_id: str, body: MessageIn, user: CurrentUser, jobs: Jobs
 
 
 @router.post(
-    "/sessions/{session_id}/approvals", status_code=status.HTTP_202_ACCEPTED, summary="Answer an approval"
+    "/sessions/{session_id}/approvals",
+    response_model=AgentDecided,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Answer an approval",
 )
 def post_decision(session_id: str, body: DecisionIn, user: CurrentUser, jobs: Jobs) -> dict[str, Any]:
     provider = _provider(user, body.provider_id)
@@ -176,19 +213,24 @@ def post_decision(session_id: str, body: DecisionIn, user: CurrentUser, jobs: Jo
     return {"ok": True}
 
 
-@router.post("/sessions/{session_id}/stop", summary="Stop a running session")
+@router.post("/sessions/{session_id}/stop", response_model=AgentStopping, summary="Stop a running session")
 async def stop_session(session_id: str, user: CurrentUser) -> dict[str, Any]:
     return {"stopping": chat.stop(session_id, user.id)}
 
 
 # -------------------------------------------------------------------- providers
-@router.get("/providers", summary="LLM endpoints you can chat through")
+@router.get("/providers", response_model=list[AgentProvider], summary="LLM endpoints you can chat through")
 async def list_providers(user: CurrentUser) -> list[dict[str, Any]]:
     return [p.public() for p in providers.available(_ctx(user))]
 
 
-@router.post("/providers", status_code=status.HTTP_201_CREATED, summary="Add your own LLM endpoint")
-async def add_provider(body: ProviderIn, user: CurrentUser) -> dict[str, Any]:
+@router.post(
+    "/providers",
+    response_model=AgentProvider,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add your own LLM endpoint",
+)
+async def add_provider(body: ProviderIn, user: WritingUser) -> dict[str, Any]:
     """Any OpenAI-compatible base URL: Ollama (http://localhost:11434/v1), vLLM, LM Studio,
     OpenRouter, OpenAI, Anthropic's compatibility endpoint. The key is stored encrypted."""
     for source in registry.provider_sources:
@@ -198,8 +240,8 @@ async def add_provider(body: ProviderIn, user: CurrentUser) -> dict[str, Any]:
     return providers.get(_ctx(user), provider_id).public()
 
 
-@router.patch("/providers/{provider_id}", summary="Change your LLM endpoint")
-async def patch_provider(provider_id: int, body: ProviderPatch, user: CurrentUser) -> dict[str, Any]:
+@router.patch("/providers/{provider_id}", response_model=AgentProvider, summary="Change your LLM endpoint")
+async def patch_provider(provider_id: int, body: ProviderPatch, user: WritingUser) -> dict[str, Any]:
     providers.change(provider_id, {"user_id": user.id}, **body.model_dump(exclude_unset=True))
     return providers.get(_ctx(user), provider_id).public()
 
@@ -207,7 +249,7 @@ async def patch_provider(provider_id: int, body: ProviderPatch, user: CurrentUse
 @router.delete(
     "/providers/{provider_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Remove an endpoint"
 )
-async def delete_provider(provider_id: int, user: CurrentUser) -> None:
+async def delete_provider(provider_id: int, user: WritingUser) -> None:
     providers.remove(provider_id, {"user_id": user.id})
 
 
@@ -216,7 +258,9 @@ def provider_models(provider_id: int, user: CurrentUser) -> list[str]:
     return list_models(providers.get(_ctx(user), provider_id))
 
 
-@router.post("/providers/{provider_id}/test", summary="Check the endpoint answers")
+@router.post(
+    "/providers/{provider_id}/test", response_model=AgentProviderTest, summary="Check the endpoint answers"
+)
 def test_provider(provider_id: int, user: CurrentUser) -> dict[str, Any]:
     provider = providers.get(_ctx(user), provider_id)
     reply = complete(provider, [{"role": "user", "content": "Reply with the single word: ready"}])
@@ -224,7 +268,7 @@ def test_provider(provider_id: int, user: CurrentUser) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------ usage
-@router.get("/usage", summary="Your LLM token usage")
+@router.get("/usage", response_model=LlmUsage, summary="Your LLM token usage")
 async def my_usage(user: CurrentUser, days: int = Query(default=30, ge=1, le=366)) -> dict[str, Any]:
     since = datetime.now(UTC) - timedelta(days=days)
     with connection() as conn:
@@ -246,7 +290,9 @@ async def my_usage(user: CurrentUser, days: int = Query(default=30, ge=1, le=366
     return {"days": days, "by_model": by_model, "total": total}
 
 
-@status_router.get("/status", summary="Whether the assistant is available, and why not")
+@status_router.get(
+    "/status", response_model=AgentStatus, summary="Whether the assistant is available, and why not"
+)
 async def agent_status(user: CurrentUser) -> dict[str, Any]:
     """The chat panel opens only when agents are on and an endpoint is configured."""
     enabled = install_enabled()
@@ -282,7 +328,9 @@ def _base_url(request: Request) -> str:
 
 
 @router.get(
-    "/mcp", summary="MCP server: installed?, which agents are here, and what can be done from this browser"
+    "/mcp",
+    response_model=McpStatus,
+    summary="MCP server: installed?, which agents are here, and what can be done from this browser",
 )
 def mcp_status(request: Request, user: CurrentUser) -> dict[str, Any]:
     installed = mcp_setup.command() is not None
@@ -305,7 +353,7 @@ def mcp_status(request: Request, user: CurrentUser) -> dict[str, Any]:
     }
 
 
-@router.put("/mcp", summary="Turn MCP access on or off for yourself")
+@router.put("/mcp", response_model=McpSwitched, summary="Turn MCP access on or off for yourself")
 async def mcp_switch(body: McpSwitch, browser: BrowserSession) -> dict[str, Any]:
     """A browser session only: a token, MCP's own included, must not switch MCP access."""
     user, _ = browser
@@ -314,7 +362,9 @@ async def mcp_switch(body: McpSwitch, browser: BrowserSession) -> dict[str, Any]
 
 
 @router.post(
-    "/mcp/server", summary="Install visiofirm-mcp on this machine (administrators, from this machine)"
+    "/mcp/server",
+    response_model=McpInstalled,
+    summary="Install visiofirm-mcp on this machine (administrators, from this machine)",
 )
 def mcp_install_server(request: Request, user: CurrentUser) -> dict[str, Any]:
     require_admin(user.id)
@@ -322,7 +372,11 @@ def mcp_install_server(request: Request, user: CurrentUser) -> dict[str, Any]:
     return mcp_setup.install_server()
 
 
-@router.post("/mcp/clients", summary="Register visiofirm-mcp with agents installed on this machine")
+@router.post(
+    "/mcp/clients",
+    response_model=list[McpConnected],
+    summary="Register visiofirm-mcp with agents installed on this machine",
+)
 def mcp_connect(body: McpConnect, request: Request, browser: BrowserSession) -> list[dict[str, Any]]:
     user, _ = browser
     mcp_setup.require_local(request)
@@ -331,13 +385,21 @@ def mcp_connect(body: McpConnect, request: Request, browser: BrowserSession) -> 
     return mcp_setup.connect(user.id, _base_url(request), body.clients, body.project)
 
 
-@router.delete("/mcp/clients/{client_id}", summary="Remove visiofirm-mcp from an agent and revoke its token")
-def mcp_disconnect(client_id: str, request: Request, user: CurrentUser) -> dict[str, Any]:
+@router.delete(
+    "/mcp/clients/{client_id}",
+    response_model=McpDisconnected,
+    summary="Remove visiofirm-mcp from an agent and revoke its token",
+)
+def mcp_disconnect(client_id: str, request: Request, user: WritingUser) -> dict[str, Any]:
     mcp_setup.require_local(request)
     return mcp_setup.disconnect(user.id, client_id)
 
 
-@router.post("/mcp/snippets", summary="Configuration to paste into each agent, with a new token filled in")
+@router.post(
+    "/mcp/snippets",
+    response_model=McpSnippetsOut,
+    summary="Configuration to paste into each agent, with a new token filled in",
+)
 def mcp_snippets(body: McpSnippets, request: Request, browser: BrowserSession) -> dict[str, Any]:
     user, _ = browser
     if not mcp_setup.enabled(user.id):

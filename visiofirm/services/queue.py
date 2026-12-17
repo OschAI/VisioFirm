@@ -122,8 +122,16 @@ class QueueJobs(JobBackend):
             "detail": job.detail or "",
             "result": json.dumps(job.result),
             "created_at": str(job.created_at),
+            "started_at": "" if job.started_at is None else str(job.started_at),
             "finished_at": "" if job.finished_at is None else str(job.finished_at),
             "owner_id": "" if job.owner_id is None else str(job.owner_id),
+            "project": job.project or "",
+            "request_id": job.request_id or "",
+            "done": "" if job.done is None else str(job.done),
+            "total": "" if job.total is None else str(job.total),
+            "items": job.items or "",
+            "error_code": job.error_code or "",
+            "incident": job.incident or "",
         }
         if payload is not None:
             record["payload"] = json.dumps(dict(payload))
@@ -140,11 +148,20 @@ class QueueJobs(JobBackend):
             detail=record.get("detail") or None,
             created_at=float(record.get("created_at") or 0.0),
             owner_id=int(record["owner_id"]) if record.get("owner_id") else None,
+            project=record.get("project") or None,
+            request_id=record.get("request_id") or None,
+            done=int(record["done"]) if record.get("done") else None,
+            total=int(record["total"]) if record.get("total") else None,
+            items=record.get("items") or None,
+            error_code=record.get("error_code") or None,
+            incident=record.get("incident") or None,
         )
         try:
             job.result = json.loads(record.get("result") or "null")
         except json.JSONDecodeError:
             job.result = None
+        started = record.get("started_at") or ""
+        job.started_at = float(started) if started else None
         finished = record.get("finished_at") or ""
         job.finished_at = float(finished) if finished else None
         return job
@@ -172,6 +189,7 @@ class QueueJobs(JobBackend):
         work: JobWork | None = None,
         *,
         payload: Mapping[str, Any] | None = None,
+        project: str | None = None,
     ) -> Job:
         """Enqueue a job for a worker to claim.
 
@@ -183,7 +201,7 @@ class QueueJobs(JobBackend):
         if existing is not None and not existing.state.is_final:
             raise Conflict("A job is already running for this target", key=key, job_id=existing.id)
 
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, key=key)
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, key=key, project=project)
 
         if payload is None:
             # No payload means nothing a worker could rebuild the job from, so
@@ -329,7 +347,10 @@ def run_worker(url: str | None = None, *, poll_timeout: int = 5, pool: str = "de
     Returns the process exit code, so ``visiofirm worker`` can just return it.
     """
     from visiofirm.config import get_settings
-    from visiofirm.services import tasks  # noqa: F401 - registers the handlers
+    from visiofirm.services import (
+        tasks,  # noqa: F401 - registers the handlers
+        webhooks,
+    )
 
     settings = get_settings()
     backend = QueueJobs(url or settings.redis_url, history_seconds=settings.job_history_seconds)
@@ -347,6 +368,7 @@ def run_worker(url: str | None = None, *, poll_timeout: int = 5, pool: str = "de
     print(f"VisioFirm worker connected to {backend.url} (pool {pool})", flush=True)
     print(f"Handling: {', '.join(registered_tasks())}", flush=True)
 
+    webhooks.start()  # what a job changes is an event too
     backend.requeue_stale()
     while not stopping.is_set():
         job = backend.claim(timeout=poll_timeout, pool=pool)
@@ -356,5 +378,6 @@ def run_worker(url: str | None = None, *, poll_timeout: int = 5, pool: str = "de
         backend.execute(job)
         print(f"  {job.kind} ({job.id}) -> {job.state}", flush=True)
 
+    webhooks.stop()
     backend.shutdown()
     return 0

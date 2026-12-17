@@ -7,14 +7,13 @@ encrypted. A plugin may add organisation endpoints through
 
 from __future__ import annotations
 
-import ipaddress
-import socket
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from sqlalchemy import ColumnElement, Row, delete, insert, select, update
 
-from visiofirm.agent.llm import Provider
+from visiofirm import netguard
+from visiofirm.agent.llm import Provider, may_be_local
 from visiofirm.db.engine import connection, transaction
 from visiofirm.db.tables import llm_provider
 from visiofirm.errors import AuthorizationFailed, NotFound, ValidationFailed
@@ -33,6 +32,7 @@ def _provider(row: Row[Any], source: str) -> Provider:
         api_key=open_(row.api_key),
         vision=bool(row.vision),
         source=source,
+        user_id=row.user_id,
     )
 
 
@@ -84,28 +84,23 @@ def get(ctx: ToolContext, provider_id: int) -> Provider:
 def check_url(base_url: str, user_id: int | None) -> None:
     """Refuse endpoints that would let the server be used to probe its own network.
 
-    Link-local addresses (cloud metadata services) are refused outright. Loopback
+    Cloud metadata services and other link-local addresses are refused outright. Loopback
     and private addresses, where a local Ollama or vLLM lives, are for install
-    administrators only; on a laptop install that is the first account.
+    administrators only; on a laptop install that is the first account. Each request
+    to the endpoint checks both again.
     """
     parts = urlsplit(base_url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValidationFailed("base_url must be an http:// or https:// address", base_url=base_url)
-    try:
-        found = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        return  # unresolvable: nothing to reach yet, and the request will fail on its own
-    addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in found]
-    if any(a.is_link_local or a.is_multicast or a.is_unspecified for a in addresses):
+    if netguard.refused(base_url):
         raise ValidationFailed("That address cannot be used as an LLM endpoint", base_url=base_url)
-    if any(a.is_private or a.is_loopback for a in addresses) and user_id is not None:
-        from visiofirm.admin import is_admin
-
-        if not is_admin(user_id):
-            raise AuthorizationFailed(
-                "Only an install administrator can add an endpoint on a local or private address",
-                base_url=base_url,
-            )
+    # One that does not resolve is nothing to reach yet: the request will fail on its own.
+    addresses = netguard.addresses_of(netguard.host_of(base_url))
+    if any(map(netguard.is_local, addresses)) and not may_be_local(user_id):
+        raise AuthorizationFailed(
+            "Only an install administrator can add an endpoint on a local or private address",
+            base_url=base_url,
+        )
 
 
 def create(

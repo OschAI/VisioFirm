@@ -15,8 +15,9 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Row, insert, select, update
+from sqlalchemy import Connection, Row, insert, select, update
 
+from visiofirm.actor import current
 from visiofirm.db.engine import connection, transaction
 from visiofirm.db.tables import access_token, as_utc
 from visiofirm.errors import NotFound, ValidationFailed
@@ -139,17 +140,40 @@ def verify(raw: str) -> Token | None:
     return found
 
 
+def _told_of(token: Token) -> bool:
+    """Whether the caller may know of it: a token limited to some projects knows of none that reach further."""
+    reach = current().projects
+    return reach is None or (token.projects is not None and reach.issuperset(token.projects))
+
+
 def of_user(user_id: int, kind: str | None = None) -> list[Token]:
     query = select(access_token).where(access_token.c.user_id == user_id).order_by(access_token.c.id.desc())
     if kind:
         query = query.where(access_token.c.kind == kind)
     with connection() as conn:
-        return [_row(r) for r in conn.execute(query)]
+        return [token for token in map(_row, conn.execute(query)) if _told_of(token)]
+
+
+def forget_project_conn(conn: Connection, folder: str) -> None:
+    """Take a deleted project out of the tokens limited to it, so that none opens a later one of its name.
+
+    A token limited to that project alone keeps an empty limit, which opens nothing.
+    """
+    limited = conn.execute(
+        select(access_token.c.id, access_token.c.projects).where(access_token.c.projects.is_not(None))
+    ).all()
+    for token_id, projects in limited:
+        folders = json.loads(projects)
+        if folder in folders:
+            left = [name for name in folders if name != folder]
+            conn.execute(
+                update(access_token).where(access_token.c.id == token_id).values(projects=json.dumps(left))
+            )
 
 
 def revoke(token_id: int, user_id: int | None = None) -> Token:
     found = get(token_id)
-    if user_id is not None and found.user_id != user_id:
+    if user_id is not None and (found.user_id != user_id or not _told_of(found)):
         raise NotFound("No such token", token=token_id)
     with transaction() as conn:
         conn.execute(

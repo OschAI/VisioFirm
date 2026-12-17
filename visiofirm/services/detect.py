@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 
-from visiofirm.domain import Annotation, SetupType
+from visiofirm.annotypes import AnnotationType, get_type
+from visiofirm.domain import Annotation, AnnotationKind
 from visiofirm.errors import ValidationFailed
 from visiofirm.schemas import PreannotateRequest
 
@@ -153,7 +154,7 @@ PROCESSORS = _ProcessorCache()
 
 def detect(
     path: str,
-    setup_type: SetupType,
+    kind: AnnotationType,
     plan: Prompting,
     *,
     mode: str = "zero-shot",
@@ -163,13 +164,14 @@ def detect(
     segmenter: str = "auto",
 ) -> list[Annotation]:
     """Run the detector on one image and return proposals, labelled by class."""
-    from visiofirm.services.preannotate import PROCESSOR_MODE, processor_kwargs, to_annotations
+    from visiofirm.services.preannotate import processor_kwargs, processor_mode, to_annotations
     from visiofirm.utils.VFPreAnnotator import ImageProcessor
 
     request = PreannotateRequest(
         mode=mode, model=model, device=device, box_threshold=box_threshold, segmenter=segmenter
     )
-    kwargs = processor_kwargs(request, setup_type)
+    mode_name = processor_mode(kind)
+    kwargs = processor_kwargs(request, kind)
     processor = PROCESSORS.get(
         (tuple(sorted(kwargs.items())), device, segmenter, box_threshold),
         lambda: ImageProcessor(device=device, box_threshold=box_threshold, segmenter=segmenter, **kwargs),
@@ -177,7 +179,7 @@ def detect(
     with Image.open(path) as handle:
         picture = handle.convert("RGB")
     results = processor.process_image(
-        image=picture, classes_str=plan.caption, mode=PROCESSOR_MODE[setup_type], box_threshold=box_threshold
+        image=picture, classes_str=plan.caption, mode=mode_name, box_threshold=box_threshold
     )
     results["labels"] = [plan.label_of(str(label)) for label in results.get("labels", [])]
     origin = (
@@ -185,5 +187,6 @@ def detect(
         if kwargs.get("model_type") == "yolo"
         else f"model:{kwargs['model_type']}"
     )
-    found = to_annotations(results, setup_type if not setup_type.is_3d else SetupType.BOUNDING_BOX)
+    # A 3D task is asked for boxes here: lifting them needs the depth map, which a preview skips.
+    found = to_annotations(results, kind if kind.kind is not AnnotationKind.BOX3D else get_type("box"))
     return [replace(a, origin=origin) for a in found]

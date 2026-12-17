@@ -6,14 +6,20 @@
 {% set writer = settings.role in ('owner', 'editor') and not settings.archived %}
 <div class="vf-settings-layout">
     <nav class="vf-settings-nav" aria-label="Project settings">
-        <p class="vf-settings-nav__title" title="{{ settings.name }}">{{ settings.name }}</p>
+        <p class="vf-settings-nav__title" data-tip="{{ settings.name }}">{{ settings.name }}</p>
         <a href="#general"><i class="fa-solid fa-circle-info"></i> General</a>
+        <a href="#tasks"><i class="fa-solid fa-table-cells-large"></i> Tasks &amp; fields</a>
         <a href="#classes"><i class="fa-solid fa-tags"></i> Classes</a>
         <a href="#layout"><i class="fa-solid fa-palette"></i> Annotation layout</a>
         <a href="#preannotation"><i class="fa-solid fa-wand-magic-sparkles"></i> Pre-annotation</a>
+        <a href="#webhooks"><i class="fa-solid fa-bolt"></i> Webhooks</a>
+        {% if not settings.personal %}<a href="#annotators"><i class="fa-solid fa-users"></i> Several annotators</a>
+        <a href="#workflow"><i class="fa-solid fa-list-check"></i> Team workflow</a>{% endif %}
         <a href="#danger" class="vf-settings-nav__danger"><i class="fa-solid fa-triangle-exclamation"></i> Danger zone</a>
         <hr>
+        <a href="/projects/{{ settings.project }}/runs"><i class="fa-solid fa-robot"></i> Runs &amp; evaluation</a>
         <a href="/annotation/{{ settings.project }}"><i class="fa-solid fa-pen-ruler"></i> Open the editor</a>
+        <a href="/projects/{{ settings.project }}/analytics"><i class="fa-solid fa-chart-column"></i> Analytics</a>
         <a href="/settings/preferences"><i class="fa-solid fa-sliders"></i> Your display settings</a>
     </nav>
 
@@ -45,10 +51,99 @@
             </form>
         </section>
 
+        <section class="vf-card vf-ts" id="tasks" aria-labelledby="tasks-title">
+            <div class="vf-ts__head">
+                <div>
+                    <h2 id="tasks-title"><i class="fa-solid fa-table-cells-large"></i> Tasks &amp; fields</h2>
+                    <p class="vf-muted">Each task has its own annotation type, classes, attributes and exports.
+                        Item fields and custom columns shape what the editor and the grid ask for.
+                        <span id="schema-status" class="vf-ts__status" aria-live="polite"></span></p>
+                </div>
+                <div class="vf-ts__actions">
+                    <div class="vb-segmented vf-ts__tabs" role="tablist" aria-label="Schema editor">
+                        <button type="button" class="is-active" id="schema-tab-builder" role="tab" aria-selected="true" aria-controls="schema-builder">Builder</button>
+                        <button type="button" id="schema-tab-json" role="tab" aria-selected="false" aria-controls="schema-json-view">JSON</button>
+                    </div>
+                    <button type="button" class="vf-btn vf-btn--sm" id="schema-import">Import project.json</button>
+                    <input type="file" id="schema-import-file" accept=".json,application/json" hidden>
+                    <button type="button" class="vf-btn vf-btn--sm" id="schema-export">Export project.json</button>
+                    <button type="button" class="vf-btn vf-btn--sm" id="schema-copy">Copy from project&hellip;</button>
+                    <button type="button" class="vf-btn vf-btn--sm" id="schema-template">Save as template</button>
+                    <button type="button" class="vf-btn vf-btn--primary" id="schema-save" disabled>Save changes</button>
+                </div>
+            </div>
+            <div id="schema-feedback" aria-live="polite"></div>
+            <div id="schema-version-banner" class="vf-flash vf-flash-note" hidden></div>
+
+            <div id="schema-builder">
+                <div class="vf-ts__grid">
+                    <div class="vf-ts__panel" id="tasks-card">
+                        <div class="vf-ts__panel-head">
+                            <h3>Tasks <span id="task-count" class="vf-ts__count"></span></h3>
+                        </div>
+                        <p class="vf-hint">The editor works on one task at a time: Alt+1&ndash;9 switch between them.</p>
+                        <ol id="task-list" class="vf-task-list"></ol>
+                        <button type="button" class="vf-btn vf-btn--sm" id="task-add" aria-expanded="false" aria-controls="task-picker">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i> Add task</button>
+                        <div class="vf-task-picker" id="task-picker" hidden></div>
+                        <div id="tasks-feedback" aria-live="polite"></div>
+                    </div>
+                    <div class="vf-ts__panel" id="fields-outline-panel">
+                        <div class="vf-ts__panel-head">
+                            <h3>Fields</h3>
+                            <button type="button" class="vf-btn vf-btn--sm" id="field-add">
+                                <i class="fa-solid fa-plus" aria-hidden="true"></i> Add field</button>
+                        </div>
+                        <p class="vf-hint">Item fields are typed values beside the annotations. Choice and multi-choice fields
+                            in the group <code>Tags</code> show in the editor&rsquo;s bottom bar.</p>
+                        <div id="fields-outline"></div>
+                    </div>
+                </div>
+
+                <div class="vf-ts__panel vf-ts__columns" id="columns-card">
+                    <div class="vf-ts__panel-head">
+                        <h3>Grid columns <span id="columns-count" class="vf-ts__count"></span>
+                            <span id="columns-left" class="vf-ts__count"></span></h3>
+                        <button type="button" class="vf-btn vf-btn--sm" id="column-add">
+                            <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Add column</button>
+                    </div>
+                    <p class="vf-hint">Up to 10 custom columns, built from item fields, metadata, counts, agreement,
+                        aggregates or prediction stats. Values stay current on every save; a definition change recomputes in
+                        the background. Each person picks which columns they see in their own grid view.</p>
+                    <div class="vf-table-wrap">
+                        <table class="vf-table vf-columns-table">
+                            <thead><tr>
+                                <th scope="col">Column</th><th scope="col">Source</th><th scope="col">Format</th>
+                                <th scope="col">Sort</th><th scope="col">Filter</th><th scope="col">In grid</th>
+                                <th scope="col">In editor</th><th scope="col"><span class="vf-sr-only">Actions</span></th>
+                            </tr></thead>
+                            <tbody id="columns-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <details class="vf-ts__panel vf-schema-history" id="schema-history">
+                    <summary>Schema versions <span id="schema-version-count" class="vf-ts__count"></span></summary>
+                    <p class="vf-hint">Every saved change is a snapshot. Answers record the version they were written against.</p>
+                    <ol id="schema-history-list" class="vf-version-list"></ol>
+                </details>
+            </div>
+
+            <div id="schema-json-view" hidden>
+                <label class="vf-sr-only" for="schema-json">project.json</label>
+                <textarea id="schema-json" class="vf-input vf-mono vf-schema-json" rows="22" spellcheck="false"
+                          aria-label="project.json"></textarea>
+                <p id="schema-json-error" class="vf-flash vf-flash-error" role="alert" hidden></p>
+                <p class="vf-hint">The typed project.json document: tasks, item fields, columns and field weights.
+                    Edit it and switch back to Builder, or save directly.</p>
+            </div>
+        </section>
+
         <section class="vf-card" id="classes" aria-labelledby="classes-title">
             <h2 id="classes-title"><i class="fa-solid fa-tags"></i> Classes</h2>
             <p class="vf-muted">The order numbers a YOLO export and the 1&ndash;9 shortcuts. Renaming, merging and deleting
                 change every annotation that uses the class.</p>
+            <div class="view-switch vf-class-task" id="class-task" role="group" aria-label="Task" hidden></div>
             <ol id="class-list" class="vf-class-list"></ol>
             <form id="class-add" class="vf-inline">
                 <input name="classes" class="vf-input" placeholder="New classes, comma separated" aria-label="New classes" required>
@@ -88,13 +183,93 @@
                         <span class="vf-pref__hint">The editor hides predictions below this confidence until you lower it.</span></div>
                     <span class="vf-slider-field"><input type="range" class="vf-slider" name="review_threshold" min="0" max="1" step="0.05" value="{{ settings.preannotation.review_threshold }}" aria-label="Review from"><output class="vf-slider-value"></output></span>
                 </div>
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Reveal predictions</span>
+                        <span class="vf-pref__hint">On demand keeps pre-annotations hidden until the annotator draws a first region or asks to reveal them.</span></div>
+                    <select class="vf-select" name="reveal" id="preannotation-reveal" aria-label="Reveal predictions">
+                        <option value="always"{% if settings.preannotation.reveal == 'always' %} selected{% endif %}>Always show</option>
+                        <option value="on_demand"{% if settings.preannotation.reveal == 'on_demand' %} selected{% endif %}>On first draw or request</option>
+                    </select>
+                </div>
                 <div class="vf-form-actions">
                     <button type="submit" class="vf-btn vf-btn--primary">Save</button>
                     <span id="preannotation-feedback" class="vf-muted" aria-live="polite"></span>
                 </div>
             </form>
         </section>
+        {% if not settings.personal %}
+        <section class="vf-card" id="annotators" aria-labelledby="annotators-title">
+            <h2 id="annotators-title"><i class="fa-solid fa-users"></i> Several annotators</h2>
+            <p class="vf-muted">Members may each annotate an image on their own, then compare and merge their passes.</p>
+            <form id="annotators-form" class="vf-form vf-form--plain">
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Blind mode</span>
+                        <span class="vf-pref__hint">Nobody sees another member's pass of an image before submitting their own. Owners always see every pass.</span></div>
+                    <label class="vf-switch"><input type="checkbox" name="blind" aria-label="Blind mode"{% if settings.annotators.blind %} checked{% endif %}><span></span></label>
+                </div>
+                <div class="vf-form-actions"><span id="annotators-feedback" class="vf-muted" aria-live="polite"></span></div>
+            </form>
+        </section>
+        <section class="vf-card" id="workflow" aria-labelledby="workflow-title">
+            <h2 id="workflow-title"><i class="fa-solid fa-list-check"></i> Team workflow</h2>
+            <p class="vf-muted">How images are handed out, reviewed and sent back. Owners and editors work through
+                their queue in the editor; opening an image claims it for ten minutes, renewed while it stays open.</p>
+            <form id="workflow-form" class="vf-form vf-form--plain">
+                {% if several_passes %}
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Annotators per image</span>
+                        <span class="vf-pref__hint">Each annotates on their own pass; with more than one, a reviewer merges them.</span></div>
+                    <span class="vf-slider-field"><input type="range" class="vf-slider" name="overlap" min="1" max="5" step="1" value="{{ settings.workflow.overlap }}" aria-label="Annotators per image"><output class="vf-slider-value"></output></span>
+                </div>
+                {% endif %}
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Review</span>
+                        <span class="vf-pref__hint">Whether a submitted image waits for a reviewer before it is done.</span></div>
+                    <div class="vb-segmented" role="group" aria-label="Review" data-field="review"><button type="button" data-value="off">Off</button><button type="button" data-value="sample">A sample</button><button type="button" data-value="all">Every image</button></div>
+                </div>
+                <div class="vf-pref" data-shown-when="review=sample">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Sample</span>
+                        <span class="vf-pref__hint">The share of submitted images a reviewer sees.</span></div>
+                    <span class="vf-slider-field"><input type="range" class="vf-slider" name="review_sample" min="5" max="95" step="5" value="{{ settings.workflow.review_sample }}" aria-label="Sample"><output class="vf-slider-value"></output></span>
+                </div>
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Review your own work</span>
+                        <span class="vf-pref__hint">Otherwise a reviewer's own submissions wait for someone else.</span></div>
+                    <label class="vf-switch"><input type="checkbox" name="self_review" aria-label="Review your own work"{% if settings.workflow.self_review %} checked{% endif %}><span></span></label>
+                </div>
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">A skipped image</span>
+                        <span class="vf-pref__hint">Comes back at the end of the queue, goes to someone else, or leaves every queue.</span></div>
+                    <div class="vb-segmented" role="group" aria-label="A skipped image" data-field="skip"><button type="button" data-value="requeue">Comes back</button><button type="button" data-value="others">Goes to others</button><button type="button" data-value="ignore">Leaves the queues</button></div>
+                </div>
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Skipping needs a reason</span>
+                        <span class="vf-pref__hint">Posted as a comment on the image.</span></div>
+                    <label class="vf-switch"><input type="checkbox" name="skip_comment" aria-label="Skipping needs a reason"{% if settings.workflow.skip_comment %} checked{% endif %}><span></span></label>
+                </div>
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">A rejected image</span>
+                        <span class="vf-pref__hint">Goes back to whoever submitted it, to someone else, or stays with the reviewer to fix.</span></div>
+                    <div class="vb-segmented" role="group" aria-label="A rejected image" data-field="reject"><button type="button" data-value="same">Same person</button><button type="button" data-value="others">Someone else</button><button type="button" data-value="none">The reviewer</button></div>
+                </div>
+                <div class="vf-pref">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Task limit</span>
+                        <span class="vf-pref__hint">Images one person may submit in this project. Empty: no limit.</span></div>
+                    <input class="vf-input wf-limit" name="task_limit" inputmode="numeric" pattern="[0-9]*" maxlength="7" placeholder="No limit" aria-label="Task limit" value="{{ settings.workflow.task_limit or '' }}">
+                </div>
+                <div class="vf-form-actions">
+                    <button type="submit" class="vf-btn vf-btn--primary">Save</button>
+                    <span id="workflow-feedback" class="vf-muted" aria-live="polite"></span>
+                </div>
+            </form>
+        </section>
+        {% endif %}
         </fieldset>
+
+        <section class="vf-card" id="webhooks" aria-labelledby="webhooks-title">
+            <h2 id="webhooks-title"><i class="fa-solid fa-bolt"></i> Webhooks</h2>
+            <div id="webhooks-panel"></div>
+        </section>
 
         <section class="vf-danger" id="danger" aria-labelledby="danger-title">
             <h2 id="danger-title">Danger zone</h2>

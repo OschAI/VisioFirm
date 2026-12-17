@@ -7,12 +7,16 @@ behavioural tests run against whichever backends are available.
 
 from __future__ import annotations
 
+import ast
+import threading
 import time
+from pathlib import Path
 
 import pytest
 
-from visiofirm.errors import Conflict, NotFound
+from visiofirm.errors import Conflict, NotFound, ValidationFailed
 from visiofirm.services.jobs import (
+    JOB_FAILED,
     InProcessJobs,
     JobBackend,
     JobHandle,
@@ -71,14 +75,63 @@ def test_one_live_job_per_key(backend):
         backend.submit("demo", "demo:busy", slow)
 
 
-def test_failure_is_recorded_not_raised(backend):
+def test_failure_is_recorded_not_raised(backend, caplog):
+    """A bug's own text stays in the log, under the incident id the job shows."""
+
     def boom(handle: JobHandle) -> None:
-        raise ValueError("model exploded")
+        raise ValueError("model exploded at /secret/path")
 
     job = backend.submit("demo", "demo:boom", boom)
     finished = _settle(backend, job.id)
     assert finished.state is JobState.FAILED
-    assert "model exploded" in (finished.detail or "")
+    # The raw exception stays in the incident; the job says only that it failed, and where to look.
+    assert finished.detail == JOB_FAILED and "model exploded" not in finished.detail
+    assert finished.error_code == "internal_error" and finished.incident
+
+
+def test_a_deliberate_failure_keeps_its_message_and_code(backend):
+    def refuse(handle: JobHandle) -> None:
+        raise ValidationFailed("Project has no classes to detect")
+
+    finished = _settle(backend, backend.submit("demo", "demo:refuse", refuse).id)
+    assert finished.detail == "Project has no classes to detect"
+    assert finished.error_code == "invalid_request"
+    assert finished.incident is None
+
+
+def test_running_out_of_gpu_memory_says_so(backend):
+    class OutOfMemoryError(RuntimeError):
+        """Named as torch.cuda's, which is all the job looks at."""
+
+    def oom(handle: JobHandle) -> None:
+        handle.progress(50, done=30, total=48, items="images")
+        raise OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB")
+
+    finished = _settle(backend, backend.submit("demo", "demo:oom", oom).id)
+    assert finished.error_code == "cuda_oom"
+    assert finished.detail == "The GPU ran out of memory."
+    assert finished.snapshot()["counts"] == {"done": 30, "total": 48, "items": "images"}
+
+
+def test_counts_and_eta_while_running(backend):
+    gate = threading.Event()
+
+    def counted(handle: JobHandle) -> None:
+        handle.progress(25, "1/4 images", done=1, total=4, items="images")
+        gate.wait(5)
+
+    job = backend.submit("demo", "demo:counts", counted)
+    deadline = time.monotonic() + 5
+    while backend.get(job.id).progress < 25 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    snapshot = backend.get(job.id).snapshot()
+    gate.set()
+    assert snapshot["counts"] == {"done": 1, "total": 4, "items": "images"}
+    assert snapshot["started_at"] is not None
+    assert snapshot["eta_s"] is not None and snapshot["eta_s"] >= 0
+    assert snapshot["target"] == "demo:counts"
+    finished = _settle(backend, job.id)
+    assert finished.snapshot()["eta_s"] is None
 
 
 def test_cancellation_stops_at_the_next_checkpoint(backend):
@@ -247,7 +300,18 @@ def test_a_failing_task_is_recorded_on_the_job(queue):
     queue.execute(queue.claim(timeout=2))
     finished = queue.get(job.id)
     assert finished.state is JobState.FAILED
-    assert "worker exploded" in (finished.detail or "")
+    assert finished.detail == JOB_FAILED and finished.incident
+    assert finished.started_at is not None
+
+
+def test_counts_cross_the_process_boundary(queue):
+    @task("unit-queue-counts")
+    def _counts(handle: JobHandle, payload) -> None:
+        handle.progress(50, done=2, total=4, items="frames")
+
+    job = queue.submit("unit-queue-counts", "queue:counts", payload={})
+    queue.execute(queue.claim(timeout=2))
+    assert queue.get(job.id).snapshot()["counts"] == {"done": 2, "total": 4, "items": "frames"}
 
 
 def test_unknown_kind_fails_on_the_worker_not_the_submitter(queue):
@@ -292,3 +356,56 @@ def test_job_router_sends_work_to_pools_and_urgent_work_first(queue, monkeypatch
     monkeypatch.setattr(registry, "job_router", lambda kind, payload: 1 / 0)  # broken router
     queue.submit("echo", "route-fallback", payload={"name": "x"})
     assert queue._redis.llen(queue_key()) == 1
+
+
+def test_every_job_names_its_project():
+    """A token limited to some projects is told of a job by its project, so a job may not leave it out."""
+    import visiofirm
+
+    missing = []
+    for path in Path(visiofirm.__file__).parent.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            submits = (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "submit"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+            )
+            if submits and "project" not in {keyword.arg for keyword in node.keywords}:
+                missing.append(node.args[0].value)
+    assert missing == []
+
+
+def test_a_worker_sends_the_webhooks_of_its_jobs(monkeypatch):
+    """What a job changes on a worker is an event like any other; nothing listened to them there."""
+    import signal
+
+    from visiofirm.db.schema import migrate
+    from visiofirm.services import queue, webhooks
+
+    migrate()
+    sending: list[bool] = []
+
+    class Backend:
+        url = "redis://none"
+
+        def __init__(self, *_: object, **__: object) -> None: ...
+
+        def requeue_stale(self) -> None: ...
+
+        def claim(self, **_: object) -> None:
+            sending.append(webhooks._dispatcher is not None)
+            signal.raise_signal(signal.SIGTERM)
+
+        def shutdown(self) -> None: ...
+
+    monkeypatch.setattr(queue, "QueueJobs", Backend)
+    before = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        assert queue.run_worker() == 0
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+    assert sending == [True] and webhooks._dispatcher is None
+    assert "webhook_deliver" not in registered_tasks()  # a delivery is no job, on either backend

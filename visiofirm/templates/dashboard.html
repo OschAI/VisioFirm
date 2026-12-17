@@ -24,7 +24,7 @@
         <span data-emblem="{{ workspace.slug }}" data-logo="{{ logos[workspace.slug] or '' }}"></span>
         <span>Projects here are shared with <b>{{ members|length }} member{{ '' if members|length == 1 else 's' }}</b> of {{ workspace.name }}. New projects go here by default.</span>
         <span class="ws-banner__members" aria-label="Members">
-            {% for member in members[:5] %}<span title="{{ member.username }}">{{ member.username[:2]|upper }}</span>{% endfor %}
+            {% for member in members[:5] %}<span data-tip="{{ member.username }}">{{ member.username[:2]|upper }}</span>{% endfor %}
         </span>
         {% if role == 'owner' %}
         <a class="vf-btn vf-btn--sm" id="ws-invite" href="/settings/organisations#{{ workspace.slug }}-invite"><i class="fa-regular fa-envelope" aria-hidden="true"></i> Invite</a>
@@ -49,10 +49,10 @@
                     {% endif %}
                 </div>
                 <div class="project-info">
-                    <span class="project-name" title="{{ project.title or project.name }}">{{ project.title or project.name }}</span>
-                    {% if not workspace %}<span class="project-org" title="Workspace"><span data-emblem="{{ user.username if project.org.personal else project.org.slug }}" {% if project.org.personal %}data-personal{% endif %} data-logo="{{ logos[project.org.slug] or '' }}"></span><span>{{ 'Personal' if project.org.personal else project.org.name }}</span></span>{% endif %}
-                    {% if project.archived %}<span class="project-archived" title="Read-only until unarchived">Archived</span>{% endif %}
-                    <a class="project-settings" href="/projects/{{ project.name }}/settings" title="Project settings" aria-label="Settings of {{ project.title or project.name }}"><i class="fa-solid fa-gear" aria-hidden="true"></i></a>
+                    <span class="project-name" data-tip="{{ project.title or project.name }}">{{ project.title or project.name }}</span>
+                    {% if not workspace %}<span class="project-org" data-tip="Workspace"><span data-emblem="{{ user.username if project.org.personal else project.org.slug }}" {% if project.org.personal %}data-personal{% endif %} data-logo="{{ logos[project.org.slug] or '' }}"></span><span>{{ 'Personal' if project.org.personal else project.org.name }}</span></span>{% endif %}
+                    {% if project.archived %}<span class="project-archived" data-tip="Read-only until unarchived">Archived</span>{% endif %}
+                    <a class="project-settings" href="/projects/{{ project.name }}/settings" data-tip="Project settings" aria-label="Settings of {{ project.title or project.name }}"><i class="fa-solid fa-gear" aria-hidden="true"></i></a>
                     <button type="button" class="menu-btn" aria-label="Project actions" aria-haspopup="menu">&#8942;</button>
                     <div class="menu-dropdown" role="menu" hidden>
                         <button type="button" role="menuitem" data-action="overview">Overview</button>
@@ -61,13 +61,14 @@
                                 data-media="{{ 'videos' if 'Video' in project.setup_type else 'scenes' if project.setup_type == '3D Scene' else 'images' }}">Import data</button>
                         <button type="button" role="menuitem" data-action="classes">Add classes</button>
                         {% endif %}
+                        <a role="menuitem" href="/projects/{{ project.name }}/analytics">Analytics</a>
                         <a role="menuitem" href="/projects/{{ project.name }}/settings">Settings</a>
                     </div>
                     <div class="project-meta">
                         <span class="project-type">{{ project.setup_type }}</span>
                         <span class="project-count">{{ project.annotated }}/{{ project.total }} annotated</span>
                     </div>
-                    <div class="project-progress" role="progressbar"
+                    <div class="project-progress" role="progressbar" aria-label="Annotated"
                          aria-valuenow="{{ project.percent }}" aria-valuemin="0" aria-valuemax="100">
                         <span style="width: {{ project.percent }}%"></span>
                     </div>

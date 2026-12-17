@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import shutil
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -146,6 +147,89 @@ SEMANTIC_MODELS = {
 }
 
 ULTRALYTICS_HINT = "pip install 'visiofirm[ultralytics]'"
+OCR_HINT = "pip install 'visiofirm[ocr]'"
+
+
+@dataclass(frozen=True, slots=True)
+class OcrSpec:
+    """One local OCR engine, described without importing it."""
+
+    name: str
+    label: str
+    licence: str
+    runtime: str
+    description: str
+    requires: tuple[str, ...] = ()
+    binary: str | None = None
+    default: bool = False
+
+    @property
+    def missing(self) -> list[str]:
+        missing = [module for module in self.requires if importlib.util.find_spec(module) is None]
+        if self.binary and shutil.which(self.binary) is None:
+            missing.append(self.binary)
+        return missing
+
+    @property
+    def is_available(self) -> bool:
+        return not self.missing
+
+    def hint(self) -> str | None:
+        if self.binary in self.missing:
+            return f"install {self.binary} (e.g. apt install tesseract-ocr)"
+        return OCR_HINT if any(m in self.requires for m in self.missing) else None
+
+
+# Local, permissively licensed engines only. RapidOCR (PP-OCRv5 ONNX, Apache-2.0
+# code and models) is the default; docTR runs on torch; Tesseract is used when
+# its binary is on PATH. EasyOCR is not shipped (CRAFT weights have no stated
+# licence) and Surya is excluded (OpenRAIL-M weights with commercial limits).
+OCR_ENGINES: tuple[OcrSpec, ...] = (
+    OcrSpec(
+        name="rapidocr",
+        label="RapidOCR (PP-OCRv5)",
+        licence="Apache-2.0 (code and models)",
+        runtime="onnxruntime, CPU",
+        description="PP-OCRv5 detection, direction and recognition. Fast on CPU; models download on first use.",
+        requires=("rapidocr", "onnxruntime"),
+        default=True,
+    ),
+    OcrSpec(
+        name="doctr",
+        label="docTR",
+        licence="Apache-2.0 (code)",
+        runtime="PyTorch",
+        description="DBNet and a recognition head; strong on documents. Installed with [inference].",
+        requires=("doctr", "torch"),
+    ),
+    OcrSpec(
+        name="tesseract",
+        label="Tesseract",
+        licence="Apache-2.0",
+        runtime="system binary",
+        description="100+ languages; used when a tesseract binary is on PATH.",
+        binary="tesseract",
+    ),
+)
+
+OCR_PREFERENCE = ("rapidocr", "doctr", "tesseract")
+_OCR_BY_NAME = {spec.name: spec for spec in OCR_ENGINES}
+
+
+def ocr_engines() -> tuple[OcrSpec, ...]:
+    return OCR_ENGINES
+
+
+def resolve_ocr(name: str = "auto") -> str:
+    """The OCR engine ``name`` stands for: ``auto`` is the first available in preference order."""
+    if name != "auto":
+        if name not in _OCR_BY_NAME:
+            raise InferenceFailed(f"Unknown OCR engine {name!r}", known=sorted(_OCR_BY_NAME))
+        return name
+    for candidate in OCR_PREFERENCE:
+        if _OCR_BY_NAME[candidate].is_available:
+            return candidate
+    return OCR_PREFERENCE[0]
 
 
 def ultralytics_installed() -> bool:

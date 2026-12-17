@@ -54,8 +54,8 @@ def test_without_the_extra_the_type_is_refused_with_the_install_line(monkeypatch
 
 
 def test_scene_types_store_3d_boxes_and_only_scenes_are_scenes() -> None:
-    assert SetupType.SCENE_3D.is_3d and SetupType.SCENE_3D.is_scene
-    assert SetupType.BOUNDING_BOX_3D.is_3d and not SetupType.BOUNDING_BOX_3D.is_scene
+    assert SetupType.SCENE_3D.preset_type == "box3d" and SetupType.SCENE_3D.is_scene
+    assert SetupType.BOUNDING_BOX_3D.preset_type == "box3d" and not SetupType.BOUNDING_BOX_3D.is_scene
 
 
 # ------------------------------------------------------------------ reading

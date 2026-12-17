@@ -10,7 +10,7 @@ from visiofirm import admin, preferences
 from visiofirm.db.accounts import Organisation, RecentProject, get_account_store
 from visiofirm.models.user import User
 from visiofirm.plugins import NavItem, nav_items_for
-from visiofirm.schemas import Preferences
+from visiofirm.schemas import Preferences, Shortcuts
 
 SIDEBAR_PROJECTS = 5
 
@@ -39,9 +39,15 @@ def user_preferences(user: User) -> Preferences:
     return preferences.load(user.id)
 
 
+def user_shortcuts(user: User) -> Shortcuts:
+    """The editors' actions with this person's keys, for the pages that run or list them."""
+    return preferences.get_shortcuts(user.id)
+
+
 def install(templates: Jinja2Templates) -> None:
     templates.env.globals["plugin_nav_items"] = plugin_nav_items
     templates.env.globals["vf_recent_projects"] = recent_projects
     templates.env.globals["vf_shared_organisations"] = shared_organisations
     templates.env.globals["vf_is_admin"] = is_admin
     templates.env.globals["vf_preferences"] = user_preferences
+    templates.env.globals["vf_shortcuts"] = user_shortcuts

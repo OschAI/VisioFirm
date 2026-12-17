@@ -8,6 +8,7 @@ from __future__ import annotations
 import errno
 import io
 import json
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -120,6 +121,153 @@ def test_the_preview_reads_yolo_names_given_as_a_mapping(client: TestClient) -> 
     preview = client.get(f"/uploads/{upload_id}/annotations", params={"classes": "car,person"})
     assert preview.status_code == 200, preview.text
     assert preview.json()["class_mapping"] == {"person": "person", "car": "car"}
+
+
+def _upload(client: TestClient, files: list[tuple[str, bytes]]) -> str:
+    upload_id = client.post("/uploads").json()["upload_id"]
+    stored = client.post(f"/uploads/{upload_id}/batch", files=[("files", f) for f in files])
+    assert stored.status_code == 200, stored.text
+    return upload_id
+
+
+def _coco_json(file_name: str, annotations: list[dict], *, categories: bool = True) -> bytes:
+    data: dict[str, object] = {
+        "images": [{"id": 1, "file_name": file_name, "width": 100, "height": 200}],
+        "annotations": [{"image_id": 1, **annotation} for annotation in annotations],
+    }
+    if categories:
+        data["categories"] = [{"id": 1, "name": "car"}, {"id": 2, "name": "person"}]
+    return json.dumps(data).encode()
+
+
+def test_the_preview_and_import_skip_a_coco_caption_file(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    captions = _coco_json(
+        "street.png",
+        [{"id": i, "caption": f"A car in a street ({i})."} for i in range(1, 4)],
+        categories=False,
+    )
+    instances = _coco_json("street.png", [{"category_id": 1, "bbox": [60, 30, 40, 60]}])
+    upload_id = _upload(
+        client,
+        [("street.png", _png(20)), ("instances.json", instances), ("captions.json", captions)],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        preview = client.get(f"/uploads/{upload_id}/annotations", params={"classes": "car,person"})
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["annotated_images"] == 1
+    assert body["coco_files"] == ["instances.json"]
+    assert body["class_mapping"] == {"car": "car"}
+    assert body["ignored_files"] == [
+        {
+            "filename": "captions.json",
+            "reason": "3 caption entries skipped, no categories",
+            "skipped": 3,
+            "total": 3,
+        }
+    ]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.api.v1.uploads"]
+    assert warnings == ["captions.json: skipped 3 of 3 annotations (no category_id: 3)"]
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        response = client.post(
+            "/projects",
+            json={
+                "name": "CaptionsSkipped",
+                "setup_type": "Bounding Box",
+                "classes": ["car", "person"],
+                "upload_id": upload_id,
+            },
+        )
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["image_count"] == 1
+    assert created["rejected"] == [
+        {"filename": "captions.json", "reason": "3 caption entries skipped, no categories"}
+    ]
+    assert _labels(client, created["name"], "street.png") == [("car", [60.0, 30.0, 40.0, 60.0])]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.importing"]
+    assert warnings == ["captions.json: skipped 3 of 3 annotations (no category_id: 3)"]
+
+
+def test_the_preview_reports_unrecognised_annotation_files(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    upload_id = _upload(
+        client,
+        [
+            ("broken.json", b"{not json"),
+            ("list.json", b"[]"),
+            ("other.json", b'{"foo": 1}'),
+            ("data.yaml", b"path: .\n"),
+            ("list.yaml", b"- a\n- b\n"),
+        ],
+    )
+    with caplog.at_level(logging.WARNING):
+        preview = client.get(f"/uploads/{upload_id}/annotations", params={"classes": "car"})
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["coco_files"] == [] and body["yolo_files"] == []
+    assert body["class_mapping"] == {}
+    ignored = {item["filename"]: item for item in body["ignored_files"]}
+    assert set(ignored) == {"broken.json", "list.json", "other.json", "data.yaml", "list.yaml"}
+    assert "malformed JSON" in ignored["broken.json"]["reason"]
+    assert ignored["list.json"]["reason"] == "not a COCO file: expected a JSON object"
+    assert ignored["other.json"]["reason"] == "not a COCO file: no images, annotations or categories"
+    assert ignored["data.yaml"]["reason"] == "the YOLO config has no class names (names)"
+    assert ignored["list.yaml"]["reason"] == "not a YOLO config: expected a mapping"
+    assert all(item["skipped"] == 0 and item["total"] == 0 for item in ignored.values())
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.api.v1.uploads"]
+    assert len(warnings) == 5
+    assert all(": ignored (" in message for message in warnings)
+
+
+def test_the_preview_skips_annotations_without_geometry(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    labels = _coco_json("street.png", [{"category_id": 1}])
+    upload_id = _upload(client, [("labels.json", labels)])
+    with caplog.at_level(logging.WARNING):
+        preview = client.get(f"/uploads/{upload_id}/annotations", params={"classes": "car"})
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["annotated_images"] == 0
+    assert body["class_mapping"] == {}
+    assert body["ignored_files"] == [
+        {
+            "filename": "labels.json",
+            "reason": "1 entry skipped (no geometry: 1)",
+            "skipped": 1,
+            "total": 1,
+        }
+    ]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.api.v1.uploads"]
+    assert warnings == ["labels.json: skipped 1 of 1 annotations (no geometry: 1)"]
+
+
+def test_creating_a_project_reports_unrecognised_annotation_files(client: TestClient) -> None:
+    upload_id = _upload(
+        client,
+        [("street.png", _png(21)), ("broken.json", b"{"), ("data.yaml", b"path: .\n")],
+    )
+    response = client.post(
+        "/projects",
+        json={
+            "name": "BrokenAnnotations",
+            "setup_type": "Bounding Box",
+            "classes": ["car"],
+            "upload_id": upload_id,
+        },
+    )
+    assert response.status_code == 201, response.text
+    rejected = {item["filename"]: item["reason"] for item in response.json()["rejected"]}
+    assert set(rejected) == {"broken.json", "data.yaml"}
+    assert "malformed JSON" in rejected["broken.json"]
+    assert "no class names" in rejected["data.yaml"]
 
 
 def test_the_name_cursor_hides_server_paths_and_still_pages(client: TestClient, cache_dir: Path) -> None:

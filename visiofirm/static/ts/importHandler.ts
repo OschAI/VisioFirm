@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { uploadFiles, type UploadProgress } from './chunkedUpload.js';
 import { formatBytes, plural, query } from './dom.js';
 import type { RejectedFile } from './types.js';
+import { bindFileDrop } from './ui/filedrop.js';
 
 /**
  * The import drop zone (templates/_import_zone.html).
@@ -39,34 +40,6 @@ export interface Importer {
     showResult(added: number, noun: string, rejected: RejectedFile[]): void;
     /** Stop any transfer, discard the upload on the server and empty the zone. */
     reset(): void;
-}
-
-function readEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
-    return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-}
-
-/** Every file under a dropped entry; `readEntries` answers in pages until it answers empty. */
-async function filesUnder(entry: FileSystemEntry): Promise<File[]> {
-    if (entry.isFile) {
-        const fileEntry = entry as FileSystemFileEntry;
-        return [await new Promise<File>((resolve, reject) => fileEntry.file(resolve, reject))];
-    }
-    if (!entry.isDirectory) return [];
-    const reader = (entry as FileSystemDirectoryEntry).createReader();
-    const files: File[] = [];
-    for (let page = await readEntries(reader); page.length; page = await readEntries(reader)) {
-        for (const child of page) files.push(...await filesUnder(child));
-    }
-    return files;
-}
-
-/** The files of a drop, folders walked. */
-export async function droppedFiles(transfer: DataTransfer): Promise<File[]> {
-    const entries = Array.from(transfer.items)
-        .map((item) => item.webkitGetAsEntry())
-        .filter((entry): entry is FileSystemEntry => entry !== null);
-    if (!entries.length) return Array.from(transfer.files);
-    return (await Promise.all(entries.map(filesUnder))).flat();
 }
 
 export function createImporter(root: HTMLElement, onReady: (ready: boolean) => void): Importer {
@@ -202,31 +175,10 @@ export function createImporter(root: HTMLElement, onReady: (ready: boolean) => v
         onReady(false);
     }
 
-    zone.addEventListener('click', () => filesInput.click());
-    zone.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        filesInput.click();
-    });
-    query('[data-pick-folder]', root).addEventListener('click', (event) => {
-        event.stopPropagation();
-        folderInput.click();
-    });
-    for (const input of [filesInput, folderInput]) {
-        input.addEventListener('change', () => {
-            accept(Array.from(input.files));
-            input.value = '';
-        });
-    }
-    zone.addEventListener('dragover', (event) => {
-        event.preventDefault();
-        zone.classList.add('dragover');
-    });
-    zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
-    zone.addEventListener('drop', async (event) => {
-        event.preventDefault();
-        zone.classList.remove('dragover');
-        accept(await droppedFiles(event.dataTransfer));
+    bindFileDrop(zone, {
+        files: filesInput,
+        folder: { input: folderInput, opener: query('[data-pick-folder]', root) },
+        onFiles: accept,
     });
     retryBtn.addEventListener('click', () => {
         const again = failed;

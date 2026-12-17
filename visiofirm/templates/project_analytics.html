@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ project_title }} analytics{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/settings.css">
+<div class="an-page">
+    <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ project_name }}">{{ project_title }}</a> / Analytics</p>
+    <div class="an-head">
+        <h1>Analytics</h1>
+        <p class="vf-muted">Work on {{ project_title }}: per person and per day. Time is the active seconds the editor
+            reports (idle gaps above a minute are not counted); accuracy compares each person's submitted passes
+            with the other passes on the same images.</p>
+    </div>
+    <div class="an-toolbar">
+        <div id="an-range"></div>
+        <div class="vb-segmented an-tabs" role="tablist" aria-label="Analytics view">
+            <button type="button" role="tab" id="an-tab-people" class="is-active" aria-selected="true" aria-controls="an-panel-people">People</button>
+            <button type="button" role="tab" id="an-tab-days" aria-selected="false" aria-controls="an-panel-days" tabindex="-1">By day</button>
+        </div>
+        <span class="an-spacer"></span>
+        <a class="vf-btn vf-btn--sm" href="/projects/{{ project_name }}/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a>
+        <button type="button" class="vf-btn vf-btn--sm" id="an-export"><i class="fas fa-file-csv" aria-hidden="true"></i> Export CSV</button>
+    </div>
+    <div id="an-summary" class="an-kpis"></div>
+    <p id="an-feedback" class="an-feedback" aria-live="polite"></p>
+    <section id="an-panel-people" class="an-panel" role="tabpanel" aria-labelledby="an-tab-people">
+        <div class="vf-card an-card">
+            <div class="vf-table-wrap">
+                <table class="vf-table an-table" id="an-people-table">
+                    <caption class="vf-sr-only">Per person: images, objects, time per image, accept and reject rates, agreement and accuracy</caption>
+                    <thead><tr>
+                        <th scope="col">Person</th><th scope="col">Images</th><th scope="col">Objects</th>
+                        <th scope="col">Active time</th><th scope="col">Per image</th>
+                        <th scope="col">Accepted predictions</th><th scope="col">Accept rate</th>
+                        <th scope="col">Reviews (accept / reject)</th><th scope="col">Agreement</th><th scope="col">Accuracy</th>
+                    </tr></thead>
+                    <tbody id="an-people-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    <section id="an-panel-days" class="an-panel" role="tabpanel" aria-labelledby="an-tab-days" hidden>
+        <div class="vf-card an-card">
+            <div class="vf-table-wrap">
+                <table class="vf-table an-table" id="an-days-table">
+                    <caption class="vf-sr-only">Per day: images annotated, objects, active time, reviewed images and prediction decisions</caption>
+                    <thead><tr>
+                        <th scope="col">Day</th><th scope="col">Images annotated</th><th scope="col">Objects</th>
+                        <th scope="col">Active time</th><th scope="col">Reviewed</th>
+                        <th scope="col">Predictions accepted</th><th scope="col">Predictions rejected</th>
+                    </tr></thead>
+                    <tbody id="an-days-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    <script id="app-config" type="application/json">
+        {{ {"projectName": project_name, "projectTitle": project_title, "userId": user.id}|tojson }}
+    </script>
+    <script type="module" src="/static/js/projectAnalytics.js"></script>
+</div>
+{% endblock %}

@@ -10,10 +10,10 @@
 .vf-icon-btn:hover { background: var(--vf-surface-3); color: var(--vf-ink); }
 .vf-chip {
     display: inline-block; font-size: 11px; padding: 1px 7px; margin-left: 4px; border-radius: var(--vf-r-pill);
-    background: var(--vf-surface-3); color: var(--vf-ink-3); border: 1px solid var(--vf-line);
+    background: var(--vf-surface-3); color: var(--vf-ink-2); border: 1px solid var(--vf-line);
 }
-.vf-chip-ok { background: var(--vf-success-soft); color: var(--vf-success); border-color: #bbf7d0; }
-.vf-chip-warn { background: var(--vf-warning-soft); color: var(--vf-warning); border-color: #fde68a; }
+.vf-chip-ok { background: var(--vf-success-soft); color: #166534; border-color: #bbf7d0; }
+.vf-chip-warn { background: var(--vf-warning-soft); color: #92400e; border-color: #fde68a; }
 .vf-muted { color: var(--vf-ink-3); font-size: 13px; }
 .vf-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .vf-input {
@@ -28,10 +28,11 @@
 
 /* ------------------------------------------------------------------- the panel */
 #vf-assistant { position: fixed; right: 20px; bottom: 20px; z-index: 900; font-family: var(--vf-font); }
-/* While the round button shows, toasts stack above it and the editor's bottom
-   bar keeps its Approve button clear of it. */
-body:has(#vf-assistant:not([hidden])) .flash-modal { bottom: 84px !important; }
+/* While the round button shows, toasts stack above it, and the editor's bottom
+   bar and the side panel's Comment button keep clear of it. */
+body:has(#vf-assistant:not([hidden])) .vf-tray { bottom: max(84px, var(--vf-tray-bottom, 20px)); }
 body:has(#vf-assistant:not([hidden])) .control-panel { padding-right: 84px !important; }
+body:has(#vf-assistant:not([hidden])) .ma-comment-form button { margin-right: 70px; }
 /* The assistant's mark (a crow with a speech bubble), painted in currentColor
    through a mask so it sits wherever an icon font glyph would. */
 .vf-crow {
@@ -58,19 +59,19 @@ body:has(#vf-assistant:not([hidden])) .control-panel { padding-right: 84px !impo
 .vf-assistant-scope { font-size: 12px; color: var(--vf-accent); background: var(--vf-accent-soft); padding: 1px 8px; border-radius: var(--vf-r-pill); }
 .vf-assistant-spacer { flex: 1; }
 .vf-assistant-sub { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--vf-line); background: var(--vf-surface-2); }
-.vf-assistant-provider { flex: 1; font: inherit; font-size: 12px; border: 1px solid var(--vf-line); border-radius: var(--vf-r-sm); padding: 3px 6px; background: var(--vf-surface); }
-.vf-assistant-tokens { font-size: 11px; color: var(--vf-ink-4); white-space: nowrap; }
+.vf-assistant-sub .vf-sel { flex: 1; }
+.vf-assistant-tokens { font-size: 11px; color: var(--vf-ink-3); white-space: nowrap; }
 .vf-assistant-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .vf-msg { padding: 8px 11px; border-radius: var(--vf-r); line-height: 1.45; white-space: pre-wrap; word-wrap: break-word; max-width: 92%; }
 .vf-msg-user { align-self: flex-end; background: var(--vf-accent); color: #fff; }
 .vf-msg-assistant { align-self: flex-start; background: var(--vf-surface-3); color: var(--vf-ink); }
-.vf-msg-note { align-self: center; color: var(--vf-ink-4); font-size: 12px; text-align: center; }
+.vf-msg-note { align-self: center; color: var(--vf-ink-3); font-size: 12px; text-align: center; }
 .vf-msg-error { align-self: stretch; background: var(--vf-danger-soft); color: #991b1b; }
 .vf-tool { border: 1px solid var(--vf-line); border-radius: var(--vf-r-sm); font-size: 12px; background: var(--vf-surface-2); }
 .vf-tool.error { border-color: #fecaca; }
 .vf-tool summary { cursor: pointer; padding: 5px 9px; color: var(--vf-ink-2); list-style: none; }
 .vf-tool summary::-webkit-details-marker { display: none; }
-.vf-tool-args { color: var(--vf-ink-4); }
+.vf-tool-args { color: var(--vf-ink-3); }
 .vf-tool pre, .vf-approval pre { margin: 0; padding: 6px 9px; font-size: 11px; max-height: 160px; overflow: auto; background: var(--vf-surface); border-top: 1px solid var(--vf-line); }
 .vf-tool-result { padding: 6px 9px; white-space: pre-wrap; color: var(--vf-ink-3); border-top: 1px solid var(--vf-line); max-height: 140px; overflow: auto; }
 .vf-tool-result.error { color: var(--vf-danger); }
@@ -121,13 +122,13 @@ body:has(#vf-assistant:not([hidden])) .control-panel { padding-right: 84px !impo
 .vf-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--vf-ink-3); font-weight: 500; }
 .vf-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 12px; }
 .vf-span { grid-column: 1 / -1; }
-.vf-form label.vf-check { flex-direction: row; align-items: center; gap: 6px; }
+.vf-form label.vf-cb { flex-direction: row; align-items: center; gap: 9px; }
 .vf-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .vf-inline .vf-input { flex: 1; min-width: 180px; }
 .vf-grow { flex: 1; min-width: 0; }
-.vf-step { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--vf-line); }
-.vf-step-n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--vf-accent-soft); color: var(--vf-accent); font-size: 12px; font-weight: 600; }
-.vf-step.done .vf-step-n { background: var(--vf-success-soft); color: var(--vf-success); }
+.vf-mcp-step { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--vf-line); }
+.vf-mcp-step-n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--vf-accent-soft); color: var(--vf-accent); font-size: 12px; font-weight: 600; }
+.vf-mcp-step.done .vf-mcp-step-n { background: var(--vf-success-soft); color: var(--vf-success); }
 .vf-clients { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin-top: 8px; }
 .vf-client { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--vf-line); border-radius: var(--vf-r); font-size: 13px; }
 .vf-client.found { border-color: var(--vf-accent-border); background: var(--vf-accent-soft); }
@@ -140,8 +141,6 @@ body:has(#vf-assistant:not([hidden])) .control-panel { padding-right: 84px !impo
 
 /* Settings > Security */
 .vf-security .vf-card > p.vf-muted { margin: 2px 0 12px; }
-.vf-checklist { border: 1px solid var(--vf-line); border-radius: var(--vf-r-sm); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.vf-checklist label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
 .vf-enrol { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; margin: 8px 0; }
 .vf-enrol svg { width: 180px; height: 180px; border: 1px solid var(--vf-line); border-radius: var(--vf-r-sm); background: #fff; }
 .vf-codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 24px; padding: 10px 14px; margin: 8px 0;

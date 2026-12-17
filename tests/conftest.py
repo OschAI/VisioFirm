@@ -59,3 +59,22 @@ def ensure_organisation() -> int:
         accounts = store.users()
     owner = accounts[0]
     return store.personal_organisation(owner.id, owner.username).org_id
+
+
+@pytest.fixture(autouse=True)
+def _no_deliveries_left():
+    """Webhook deliveries a test leaves pending would be sent, to receivers gone by then, during the next."""
+    yield
+    from visiofirm.services import webhooks
+
+    if webhooks._dispatcher is None:
+        return
+    from visiofirm.db.engine import transaction
+    from visiofirm.db.tables import webhook_delivery
+
+    with transaction() as conn:
+        conn.execute(
+            webhook_delivery.update()
+            .where(webhook_delivery.c.status == "pending")
+            .values(status="failed", next_attempt_at=None, error="The test is over")
+        )

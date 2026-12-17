@@ -399,11 +399,6 @@
     min-width: 80px;
 }
 
-.ratio-control input[type="number"] {
-    width: 50px;
-    text-align: center;
-}
-
 .ratio-summary {
     margin-top: 20px;
     padding-top: 15px;

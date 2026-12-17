@@ -7,14 +7,53 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import numpy as np
 import uvicorn
+from fastapi import Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from PIL import Image, ImageDraw
 
 import visiofirm
+
+# The OCR session runs on a deterministic in-process engine, so the browser
+# suites never wait for a model download and always read the same text.
+from visiofirm.inference.ocr import OcrEngine, TextBox
 from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+
+
+class _E2EOcr(OcrEngine):
+    name = "rapidocr"
+
+    def _read(self, image: Image.Image, *, languages, granularity):
+        width, height = image.size
+
+        def box(x, y, w, h):
+            return (x, y, x + w, y, x + w, y + h, x, y + h)
+
+        if width < 600 or height < 400:
+            return [
+                TextBox(
+                    "Read 60606",
+                    0.94,
+                    (2.0, 2.0, width - 4.0, max(6.0, min(height - 4.0, height * 0.6))),
+                    box(2.0, 2.0, width - 4.0, max(6.0, min(height - 4.0, height * 0.6))),
+                )
+            ]
+        return [
+            TextBox("60606", 0.96, (8.0, 6.0, width - 16.0, 16.0), box(8.0, 6.0, width - 16.0, 16.0)),
+            TextBox("Main St", 0.62, (8.0, 28.0, width - 16.0, 14.0), box(8.0, 28.0, width - 16.0, 14.0)),
+        ]
+
+
+_e2e_ocr = _E2EOcr()
+import visiofirm.inference.ocr as _ocr_module  # noqa: E402
+import visiofirm.services.ocr as _ocr_service  # noqa: E402
+
+_ocr_module.load_engine = lambda name="auto": _e2e_ocr
+_ocr_service.load_engine = lambda name="auto": _e2e_ocr
 
 # E2E_PORT lets two runs share a machine; the suites read VF_BASE / VF_LLM to match.
 PORT = int(os.environ.get("E2E_PORT", "8940"))
@@ -46,6 +85,46 @@ for first, last, name in (
 key = generate_api_key(get_user_by_username("pwuser").id)
 
 app = visiofirm.create_app()
+
+
+@app.get("/dev/ui", include_in_schema=False)
+def component_kit() -> HTMLResponse:
+    """Every VisioFirm component on one page, for tests/e2e/feedback.mjs; served by this test server only."""
+    return HTMLResponse(Path(__file__).with_name("ui_kit.html").read_text(encoding="utf-8"))
+
+
+# The Webhooks session's local receiver: records signed POSTs and can answer 200 or 500.
+_webhook_sink: dict[str, object] = {"requests": [], "status": 200}
+
+
+@app.post("/dev/webhook-sink", include_in_schema=False)
+async def webhook_sink(request: Request) -> JSONResponse:
+    body = await request.body()
+    requests: list[dict[str, object]] = _webhook_sink["requests"]  # type: ignore[assignment]
+    requests.append(
+        {
+            "headers": {key.lower(): value for key, value in request.headers.items()},
+            "body": body.decode("utf-8", "replace"),
+        }
+    )
+    status = int(_webhook_sink["status"])  # type: ignore[arg-type]
+    return JSONResponse({"ok": status == 200}, status_code=status)
+
+
+@app.post("/dev/webhook-sink/config", include_in_schema=False)
+async def webhook_sink_config(request: Request) -> dict[str, object]:
+    data = await request.json()
+    _webhook_sink["status"] = int(data.get("status", 200))
+    if data.get("reset"):
+        _webhook_sink["requests"] = []
+    return {"status": _webhook_sink["status"], "requests": _webhook_sink["requests"]}
+
+
+@app.get("/dev/webhook-sink/requests", include_in_schema=False)
+def webhook_sink_requests() -> dict[str, object]:
+    return _webhook_sink
+
+
 srv = uvicorn.Server(uvicorn.Config(app=app, host="127.0.0.1", port=PORT, log_level="warning"))
 threading.Thread(target=srv.run, daemon=True).start()
 
@@ -178,6 +257,137 @@ except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the image sessi
     print(f"video project skipped: {exc}", flush=True)
 
 
+# The W14b fields session: the pack-picks template on a clip with metadata.
+fields_video = "none"
+try:
+    import json
+    import tempfile
+
+    up = c.post("/uploads").json()["upload_id"]
+    video_path = f"{tempfile.mkdtemp()}/fields.mp4"
+    clip(video_path, shade=210)
+    data = open(video_path, "rb").read()
+    c.put(
+        f"/uploads/{up}/chunks",
+        files={"chunk": ("fields.mp4", data)},
+        data={"file_id": "fv", "chunk_index": 0},
+    )
+    c.post(
+        f"/uploads/{up}/files",
+        data={
+            "file_id": "fv",
+            "filename": "fields.mp4",
+            "total_chunks": 1,
+            "checksum": hashlib.md5(data).hexdigest(),
+        },
+    )
+    meta = json.dumps({"fields.mp4": {"device": "TC52", "site": "Daytona"}}).encode()
+    c.put(
+        f"/uploads/{up}/chunks",
+        files={"chunk": ("metadata.json", meta)},
+        data={"file_id": "fm", "chunk_index": 0},
+    )
+    c.post(
+        f"/uploads/{up}/files",
+        data={
+            "file_id": "fm",
+            "filename": "metadata.json",
+            "total_chunks": 1,
+            "checksum": hashlib.md5(meta).hexdigest(),
+        },
+    )
+    made = c.post(
+        "/projects",
+        json={
+            "name": "FieldsVideo",
+            "description": "fields session",
+            "template": "count_video_events",
+            "upload_id": up,
+            "target_fps": 5,
+        },
+    )
+    fields_video = made.json().get("name", "failed")
+except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the fields session reports it
+    print(f"fields video project skipped: {exc}", flush=True)
+
+
+# The W5v session: video tracks, per-track and per-frame attributes, and video keypoints.
+try:
+    import tempfile
+
+    for project_name, setup, class_name, skeleton in (
+        ("VideoTracks", "Video Detection", "box", None),
+        (
+            "VideoPose",
+            "Video Keypoints",
+            "person",
+            {
+                "name": "Marker",
+                "points": [
+                    {"name": "top_left"},
+                    {"name": "top_right"},
+                    {"name": "bottom_right"},
+                    {"name": "bottom_left"},
+                ],
+                "edges": [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2]],
+                "flip": [[0, 1], [2, 3]],
+            },
+        ),
+    ):
+        up = c.post("/uploads").json()["upload_id"]
+        name = f"{project_name.lower()}.mp4"
+        video_path = f"{tempfile.mkdtemp()}/{name}"
+        clip(video_path, shade=215)
+        data = open(video_path, "rb").read()
+        c.put(
+            f"/uploads/{up}/chunks",
+            files={"chunk": (name, data)},
+            data={"file_id": "v", "chunk_index": 0},
+        )
+        c.post(
+            f"/uploads/{up}/files",
+            data={
+                "file_id": "v",
+                "filename": name,
+                "total_chunks": 1,
+                "checksum": hashlib.md5(data).hexdigest(),
+            },
+        )
+        c.post(
+            "/projects",
+            json={
+                "name": project_name,
+                "description": "video tracks session",
+                "setup_type": setup,
+                "classes": [class_name],
+                "upload_id": up,
+                "target_fps": 5,
+            },
+        )
+        attrs = [
+            {
+                "key": "role",
+                "type": "select",
+                "options": ["Passenger", "Driver"],
+                "scope": "track",
+                "default": "Passenger",
+            },
+            {
+                "key": "activity",
+                "type": "select",
+                "options": ["Sitting", "Standing", "Walking"],
+                "scope": "frame",
+            },
+            {"key": "occluded", "type": "bool", "scope": "frame", "hotkey": "1"},
+        ]
+        body = {"attributes": attrs}
+        if skeleton is not None:
+            body["skeleton"] = skeleton
+        c.put(f"/projects/{project_name}/classes/{class_name}/schema", json=body)
+except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the other sessions still run
+    print(f"video tracks project skipped: {exc}", flush=True)
+
+
 # The yard's camera: 1.6 m up, tipped down by this much, a 60 degree lens.
 YARD_PITCH_DEGREES = 15.0
 
@@ -268,6 +478,76 @@ semantic_project = (
     .get("name", "failed")
 )
 
+# The tasks session: one image project asking for boxes, outlines and the picture's class.
+up = c.post("/uploads").json()["upload_id"]
+c.post(f"/uploads/{up}/batch", files=[("files", (f"corner{i}.png", photo(20 + i))) for i in range(2)])
+tasks_project = (
+    c.post(
+        "/projects",
+        json={
+            "name": "Corners",
+            "description": "tasks session",
+            "setup_type": "Multi-task",
+            "tasks": [
+                {"key": "objects", "type": "box", "name": "Objects", "classes": ["disc", "block"]},
+                {"key": "outlines", "type": "polygon", "name": "Outlines", "classes": ["disc"]},
+                {"key": "weather", "type": "classification", "name": "Weather", "classes": ["sunny", "rain"]},
+            ],
+            "upload_id": up,
+        },
+    )
+    .json()
+    .get("name", "failed")
+)
+
+# The W5 session: keypoints with a skeleton and attributes, polylines and points.
+up = c.post("/uploads").json()["upload_id"]
+c.post(f"/uploads/{up}/batch", files=[("files", (f"posegallery{i}.png", photo(40 + i))) for i in range(2)])
+w5_project = (
+    c.post(
+        "/projects",
+        json={
+            "name": "PoseGallery",
+            "description": "keypoints and attributes session",
+            "setup_type": "Multi-task",
+            "tasks": [
+                {"key": "pose", "type": "keypoints", "name": "Pose", "classes": ["person"]},
+                {"key": "lines", "type": "polyline", "name": "Lines", "classes": ["route"]},
+                {"key": "dots", "type": "point", "name": "Dots", "classes": ["dot"]},
+            ],
+            "upload_id": up,
+        },
+    )
+    .json()
+    .get("name", "failed")
+)
+if w5_project != "failed":
+    c.put(
+        f"/projects/{w5_project}/classes/person/schema",
+        params={"task": "pose"},
+        json={
+            "attributes": [
+                {"key": "occluded", "type": "bool", "hotkey": "1"},
+                {"key": "activity", "type": "select", "options": ["Standing", "Walking"], "required": True},
+                {"key": "carrying", "type": "multi", "options": ["newspaper", "bag"]},
+                {"key": "note", "type": "text"},
+            ],
+            "skeleton": "coco17",
+        },
+    )
+
+# One project per image preset the other sessions leave out, for the tasks session.
+for preset, setup in (
+    ("PresetObb", "Oriented Bounding Box"),
+    ("PresetSeg", "Segmentation"),
+    ("PresetCls", "Classification"),
+):
+    up = c.post("/uploads").json()["upload_id"]
+    c.post(f"/uploads/{up}/batch", files=[("files", ("one.png", photo(30)))])
+    c.post(
+        "/projects", json={"name": preset, "setup_type": setup, "classes": ["disc", "block"], "upload_id": up}
+    )
+
 # Two synthetic rooms for the 3D scene session, when the scenes extra is installed.
 scenes_project = "none"
 try:
@@ -327,9 +607,95 @@ if large:
     seed_large("Large", large)
     print(f"seeded Large with {large} images in {time.perf_counter() - started:.1f}s", flush=True)
 
+# The OCR session: the Text recognition preset, two pictures, and sign0.png's
+# lines -- one accepted annotation and two predictions (one sure, one unsure).
+up = c.post("/uploads").json()["upload_id"]
+c.post(f"/uploads/{up}/batch", files=[("files", (f"sign{i}.png", photo(40 + i))) for i in range(2)])
+ocr_project = (
+    c.post(
+        "/projects",
+        json={
+            "name": "Signs",
+            "description": "ocr session",
+            "setup_type": "Text Recognition (OCR)",
+            "classes": ["text", "phone number", "address"],
+            "ocr_language": "en",
+            "upload_id": up,
+        },
+    )
+    .json()
+    .get("name", "failed")
+)
+try:
+    c.put(
+        f"/projects/{ocr_project}/images/sign0.png/annotations",
+        json={
+            "annotations": [
+                {
+                    "label": "address",
+                    "bbox": [40, 150, 200, 24],
+                    "text": "Main St",
+                    "reading_order": 3,
+                    "text_meta": {
+                        "language": "en",
+                        "script": "printed",
+                        "legibility": "legible",
+                        "granularity": "line",
+                    },
+                }
+            ]
+        },
+    ).raise_for_status()
+    c.put(
+        f"/projects/{ocr_project}/images/sign0.png/predictions",
+        json={
+            "predictions": [
+                {
+                    "label": "text",
+                    "bbox": [40, 30, 220, 28],
+                    "text": "60606",
+                    "reading_order": 1,
+                    "confidence": 0.96,
+                    "origin": "model:rapidocr",
+                    "text_meta": {
+                        "language": "en",
+                        "script": "printed",
+                        "legibility": "legible",
+                        "granularity": "line",
+                        "confidence": 0.96,
+                    },
+                },
+                {
+                    "label": "text",
+                    "bbox": [40, 90, 240, 26],
+                    "text": "CONSTRUCTION",
+                    "reading_order": 2,
+                    "confidence": 0.62,
+                    "origin": "model:rapidocr",
+                    "text_meta": {
+                        "language": "en",
+                        "script": "printed",
+                        "legibility": "legible",
+                        "granularity": "line",
+                        "confidence": 0.62,
+                    },
+                },
+            ],
+            "replace": True,
+        },
+    ).raise_for_status()
+except Exception as exc:  # noqa: BLE001 - the OCR session reports it and the others still run
+    print(f"ocr seed failed: {exc}", flush=True)
+
+# The Incidents session: a few incidents of every source but the browser's, which it makes itself.
+from tests.e2e.seed_incidents import seed_incidents  # noqa: E402
+
+seed_incidents(app, "PlaywrightDemo")
+
 print(
     f"READY project={r.json()['name']} images={r.json()['image_count']} "
-    f"video={video_project} three_d={three_d} scenes={scenes_project} semantic={semantic_project} "
+    f"video={video_project} fields_video={fields_video} three_d={three_d} scenes={scenes_project} "
+    f"semantic={semantic_project} tasks={tasks_project} w5={w5_project} ocr={ocr_project} "
     f"port={PORT} fake_llm={fake_llm.base_url}",
     flush=True,
 )

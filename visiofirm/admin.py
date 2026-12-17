@@ -60,6 +60,10 @@ def _refusal(user_id: int) -> AdminRequired | None:
     who = current()
     if who.scopes is not None and "admin" not in who.scopes:
         return AdminRequired("This token lacks the admin scope", reason="token_scope")
+    if who.projects is not None:
+        return AdminRequired(
+            "This token is limited to some projects; the console reaches every one", reason="token_projects"
+        )
     if who.is_agent and not agents_may_administer():
         return AdminRequired(
             "Agents may not use administrator tools on this install; an administrator can allow it",
@@ -103,6 +107,7 @@ TWO_FACTOR_SETUP = (
     "/api/v1/me/password",
     "/api/v1/me/sessions",
     "/api/v1/me/preferences",
+    "/api/v1/me/shortcuts",
 )
 
 
@@ -117,10 +122,14 @@ def require_two_factor_setup(user_id: int, path: str) -> None:
         )
 
 
-def set_signup_policy(policy: SignupPolicy) -> None:
-    settings_store.install_put(SIGNUP, policy.mode)
-    settings_store.install_put(REQUIRE_TWO_FACTOR, policy.require_two_factor)
+def set_signup_policy(mode: SignupMode, require_two_factor: bool | None = None) -> SignupPolicy:
+    """Change who may sign up; the two-step rule changes only when it is given."""
+    settings_store.install_put(SIGNUP, mode)
+    if require_two_factor is not None:
+        settings_store.install_put(REQUIRE_TWO_FACTOR, require_two_factor)
+    policy = signup_policy()
     events.emit("settings.signup", mode=policy.mode, require_two_factor=policy.require_two_factor)
+    return policy
 
 
 def set_agents_may_administer(allowed: bool) -> None:

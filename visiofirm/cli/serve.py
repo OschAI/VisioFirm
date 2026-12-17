@@ -8,7 +8,6 @@ module was never copied into the container image, and shipping a module called
 from __future__ import annotations
 
 import argparse
-import atexit
 import socket
 import threading
 import webbrowser
@@ -30,7 +29,7 @@ VisioFirm v{version}
 VisioFirm running on {url}
 Stay updated by visiting our GitHub Repository https://github.com/OschAI/VisioFirm
 
-If you face an error, please report the content of the json error tracker to
+If you face an error, `visiofirm support-bundle` writes a redacted zip to attach to
 https://github.com/OschAI/VisioFirm/issues
 """
 
@@ -122,17 +121,9 @@ def run(
     import uvicorn
 
     import visiofirm
-    from visiofirm.errortracker import VFSessionTracker
 
     app = visiofirm.create_app()
     print(BANNER.format(version=visiofirm.__version__, url=_url(host, port)))
-
-    # Claimed before startup so the lifespan adopts it rather than making its
-    # own, which is what lets the session summary print on exit.
-    tracker = VFSessionTracker()
-    tracker.start_session()
-    app.state.tracker = tracker
-    atexit.register(lambda: tracker.end_session(print_path=True))
 
     if open_browser:
         threading.Timer(1.5, lambda: webbrowser.open(_url(host, port))).start()
@@ -147,7 +138,12 @@ def run(
 
 def worker(args: argparse.Namespace) -> int:
     """Claim and execute queued jobs; ``main`` reports a VisioFirmError."""
+    from visiofirm.config import get_settings
+    from visiofirm.observability.logs import configure_logging
     from visiofirm.services.queue import run_worker
+
+    settings = get_settings()
+    configure_logging(settings.logs_dir, settings.log_level)
 
     try:
         return run_worker(args.redis_url, pool=args.pool)

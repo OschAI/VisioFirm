@@ -12,8 +12,16 @@ from typing import Any
 from fastapi import APIRouter, Query, status
 
 from visiofirm import events
-from visiofirm.api.deps import CurrentUser, Jobs, Projects, authorise_project
-from visiofirm.api.v1.annotations import _image_id
+from visiofirm.api.deps import (
+    CurrentUser,
+    Jobs,
+    Projects,
+    ReadableProject,
+    TaskProject,
+    WritingUser,
+    authorise_project,
+)
+from visiofirm.api.v1.annotations import image_id_of
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.errors import NotFound
 from visiofirm.models.user import User
@@ -27,6 +35,8 @@ from visiofirm.schemas import (
     FlagIn,
     FlagOut,
     FlagResolve,
+    GuideAck,
+    GuideOut,
     JobStatus,
     LabelingGuide,
     SimilarImage,
@@ -34,7 +44,7 @@ from visiofirm.schemas import (
     UndoRequest,
     UndoResult,
 )
-from visiofirm.services import annotating, project_settings
+from visiofirm.services import annotating, guide
 from visiofirm.services.class_policy import check_class_change
 from visiofirm.storage import local_path
 
@@ -43,7 +53,9 @@ router = APIRouter(prefix="/projects/{name}", tags=["assist"])
 
 # ------------------------------------------------------------------- detection
 @router.post("/images/{filename}/detect", response_model=DetectOut, summary="Detect objects in one image now")
-def detect_one(name: str, filename: str, body: DetectRequest, user: CurrentUser, repo: Projects) -> DetectOut:
+def detect_one(
+    name: str, filename: str, body: DetectRequest, user: CurrentUser, repo: TaskProject
+) -> DetectOut:
     """Run the detector on this image with any prompt and return what it finds.
 
     Nothing is stored unless ``save_as_predictions``: try a prompt on a few
@@ -51,12 +63,12 @@ def detect_one(name: str, filename: str, body: DetectRequest, user: CurrentUser,
     """
     from visiofirm.services.detect import detect, prompting
 
-    image_id = _image_id(repo, name, filename)
+    image_id = image_id_of(repo, name, filename)
     record = repo.require_image_by_id(image_id)
     plan = prompting(repo.classes(), only=body.classes, prompt_map=body.prompt_map, prompt=body.prompt)
     found = detect(
         local_path(record.path),
-        repo.setup_type,
+        repo.task.type,
         plan,
         mode=body.mode,
         model=body.model,
@@ -65,8 +77,22 @@ def detect_one(name: str, filename: str, body: DetectRequest, user: CurrentUser,
     )
     saved = 0
     if body.save_as_predictions:
+        model_used = (found[0].origin or "").split(":", 1)[-1] if found else ""
         saved, _ = annotating.put_predictions(
-            repo, image_id, found, origin=found[0].origin if found else None
+            repo,
+            image_id,
+            found,
+            origin=found[0].origin if found else None,
+            run_kind="detect",
+            run_model=model_used or body.model,
+            run_parameters={
+                "mode": body.mode,
+                "model": body.model,
+                "box_threshold": body.box_threshold,
+                "prompt": body.prompt,
+                "classes": body.classes,
+                "prompt_map": body.prompt_map,
+            },
         )
     return DetectOut(
         image=Path(record.path).name,
@@ -91,7 +117,7 @@ def _flag_out(repo: ProjectRepository, row: dict[str, Any]) -> FlagOut:
     summary="Flag an image or annotation for human review",
 )
 async def raise_flag(name: str, filename: str, body: FlagIn, user: CurrentUser, repo: Projects) -> FlagOut:
-    row = annotating.flag(repo, _image_id(repo, name, filename), body.reason, body.annotation_id)
+    row = annotating.flag(repo, image_id_of(repo, name, filename), body.reason, body.annotation_id)
     return _flag_out(repo, row)
 
 
@@ -104,7 +130,7 @@ async def list_flags(
     image: str | None = Query(default=None),
 ) -> list[FlagOut]:
     rows = annotating.flags(
-        repo, open_only=open_only, image_id=_image_id(repo, name, image) if image else None
+        repo, open_only=open_only, image_id=image_id_of(repo, name, image) if image else None
     )
     return [_flag_out(repo, r) for r in rows]
 
@@ -130,6 +156,7 @@ async def build_index(name: str, user: CurrentUser, repo: Projects, jobs: Jobs) 
         "embed",
         f"embed:{name}",
         lambda handle: {"embedded": embed_project(repo, progress=handle.progress)},
+        project=repo.folder,
     )
     return JobStatus(**job.snapshot())
 
@@ -139,22 +166,29 @@ def similar(name: str, body: SimilarityQuery, user: CurrentUser, repo: Projects)
     """By example image or by text ("a forklift carrying pallets")."""
     from visiofirm.services.similarity import search
 
-    image_id = _image_id(repo, name, body.image) if body.image else None
+    image_id = image_id_of(repo, name, body.image) if body.image else None
     hits = search([repo.project_id], image_id=image_id, text=body.text, k=body.k)
     return [SimilarImage(image=Path(h["path"]).name, image_id=h["image_id"], score=h["score"]) for h in hits]
 
 
 # ----------------------------------------------------------------------- guide
-@router.get("/guide", response_model=LabelingGuide, summary="The labelling guide")
-async def get_guide(name: str, user: CurrentUser, repo: Projects) -> LabelingGuide:
-    return LabelingGuide(guide=repo.labeling_guide())
+@router.get("/guide", response_model=GuideOut, summary="The labelling guide")
+async def get_guide(name: str, user: CurrentUser, repo: Projects) -> GuideOut:
+    """Its text and version, and whether you have acknowledged that version."""
+    return guide.read(repo, user.id)
 
 
-@router.put("/guide", response_model=LabelingGuide, summary="Replace the labelling guide")
-async def put_guide(name: str, body: LabelingGuide, user: CurrentUser, repo: Projects) -> LabelingGuide:
-    """Class definitions and edge cases, read by annotators and agents first."""
-    project_settings.set_guide(repo, user.id, body.guide)
-    return LabelingGuide(guide=repo.labeling_guide())
+@router.put("/guide", response_model=GuideOut, summary="Replace the labelling guide")
+async def put_guide(name: str, body: LabelingGuide, user: CurrentUser, repo: Projects) -> GuideOut:
+    """Class definitions and edge cases, read by annotators and agents first. A change is a
+    new version, which the editor shows again to everyone who had read the last one."""
+    return guide.write(repo, user.id, body.guide)
+
+
+@router.post("/guide/ack", response_model=GuideOut, summary="Acknowledge the labelling guide")
+async def acknowledge_guide(name: str, body: GuideAck, user: WritingUser, repo: ReadableProject) -> GuideOut:
+    """Record that you read the guide; the editor stops opening it until it changes. Viewers may too."""
+    return guide.acknowledge(repo, user.id, body.version)
 
 
 # --------------------------------------------------------------------- classes
@@ -167,7 +201,7 @@ def _class_gate(repo: ProjectRepository, user: User, action: str, payload: dict[
 
 @router.post("/classes/{class_name}/rename", response_model=ClassChange, summary="Rename a class")
 async def rename_class(
-    name: str, class_name: str, body: ClassRename, user: CurrentUser, repo: Projects
+    name: str, class_name: str, body: ClassRename, user: CurrentUser, repo: TaskProject
 ) -> ClassChange:
     """Every annotation and prediction carrying the class is relabelled."""
     if body.dry_run:
@@ -188,13 +222,13 @@ async def rename_class(
 
 
 @router.post("/classes/merge", response_model=ClassChange, summary="Merge classes into one")
-async def merge_classes(name: str, body: ClassMerge, user: CurrentUser, repo: Projects) -> ClassChange:
+async def merge_classes(name: str, body: ClassMerge, user: CurrentUser, repo: TaskProject) -> ClassChange:
     """Fold ``sources`` into ``target`` ("van" -> "car"); ``target`` is created if missing."""
     if body.dry_run:
         changed = sum(sum(repo.class_usage(s).values()) for s in body.sources if s in repo.classes())
         return ClassChange(changed=changed, dry_run=True, classes=repo.classes())
     _class_gate(repo, user, "merge", {"sources": body.sources, "target": body.target})
-    changed = repo.merge_classes(body.sources, body.target)
+    changed = annotating.merge_classes(repo, body.sources, body.target)
     events.emit(
         "class.merged", project_id=repo.project_id, target=body.target, sources=body.sources, changed=changed
     )
@@ -206,7 +240,7 @@ async def delete_class(
     name: str,
     class_name: str,
     user: CurrentUser,
-    repo: Projects,
+    repo: TaskProject,
     delete_annotations: bool = Query(default=False, description="Also delete annotations using it."),
     dry_run: bool = Query(default=False),
 ) -> ClassChange:
@@ -217,7 +251,7 @@ async def delete_class(
             changed=usage["annotations"] + usage["predictions"], dry_run=True, classes=repo.classes()
         )
     _class_gate(repo, user, "delete", {"name": class_name, "delete_annotations": delete_annotations})
-    changed = repo.delete_class(class_name, delete_annotations=delete_annotations)
+    changed = annotating.delete_class(repo, class_name, delete_annotations=delete_annotations)
     events.emit("class.deleted", project_id=repo.project_id, target=class_name, changed=changed)
     return ClassChange(changed=changed, classes=repo.classes())
 

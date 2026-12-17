@@ -1,5 +1,26 @@
 # Upgrading
 
+## From 1.6 to 2.0
+
+Start 2.0 on the same cache folder and database: the first start brings the
+schema up to date, on SQLite and PostgreSQL alike, with the migrations
+`0010_annotation_sets` to `0022_keyboard`. Copy the database first, as
+before any upgrade. Projects, annotations, versions, exports and REST answers
+stay what they were, with two differences you may notice:
+
+- **Videos and label maps show uncommitted changes.** Versions now record a
+  video object's track and a label map's pixels, which 1.6 commits left out, so
+  every annotated frame or label map differs from its last version until you
+  commit once. A 1.6 version of a Semantic Segmentation project cannot be
+  exported, as before: it never held the pixels.
+- **Video exports carry track numbers.** MOT and COCO-Video exports wrote `-1`
+  or nothing as an object's identity; boxes tracked or keyed under one class
+  now have their track's number.
+
+Filters on a date or date-time column computed by a development version of 2.0
+find nothing until it is computed again: delete the column and add it back. No
+release had such columns.
+
 ## From a pre-1.4 install
 
 Before 1.4 every project carried its own SQLite file — `config.db` inside the

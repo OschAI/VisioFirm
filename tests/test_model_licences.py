@@ -55,6 +55,41 @@ def test_yolo_depth_models_are_hidden_without_the_extra(monkeypatch) -> None:
     assert len(depth.available_models()) == len(depth.DEPTH_MODELS)
 
 
+def test_the_ocr_engines_are_permissively_licensed_with_rapidocr_default() -> None:
+    engines = {spec.name: spec for spec in registry.ocr_engines()}
+    assert set(engines) == {"rapidocr", "doctr", "tesseract"}
+    assert engines["rapidocr"].default and "rapidocr" in engines["rapidocr"].requires
+    assert "onnxruntime" in engines["rapidocr"].requires
+    for spec in engines.values():
+        assert spec.licence.startswith("Apache-2.0"), spec
+    assert engines["tesseract"].binary == "tesseract"
+    # EasyOCR (CRAFT weights unlicensed) and Surya (OpenRAIL-M weights) are not shipped.
+    assert not {"easyocr", "surya", "surya-ocr"} & set(engines)
+    assert registry.resolve_ocr("rapidocr") == "rapidocr"
+    from visiofirm.errors import InferenceFailed
+
+    with pytest.raises(InferenceFailed):
+        registry.resolve_ocr("surya")
+
+
+def test_the_model_catalogue_lists_the_ocr_engines() -> None:
+    from fastapi.testclient import TestClient
+
+    import visiofirm
+    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+
+    init_db()
+    create_user("Ocr", "Lic", "ocrlic", "ocrlic@test.local", "pw", "acme")
+    key = generate_api_key(get_user_by_username("ocrlic").id)
+    with TestClient(visiofirm.create_app()) as test:
+        found = test.get("/api/v1/models", headers={"Authorization": f"Bearer {key}"})
+        assert found.status_code == 200, found.text
+        ocr = {item["name"]: item for item in found.json()["ocr"]}
+        assert set(ocr) >= {"rapidocr", "doctr", "tesseract"}
+        assert ocr["rapidocr"]["default"] is True and "Apache-2.0" in ocr["rapidocr"]["licence"]
+        assert ocr["tesseract"]["runtime"] == "system binary"
+
+
 def test_tracking_names_only_known_sam2_checkpoints():
     import pytest
 

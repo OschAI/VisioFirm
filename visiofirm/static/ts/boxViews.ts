@@ -89,8 +89,8 @@ interface Drag {
 export interface BoxViewsHost {
     /** The box being shown, or null to show nothing. */
     selected: () => Box3D | null;
-    /** Called once as a drag starts changing the box. */
-    begin: () => void;
+    /** Called once as a drag starts changing the box; false when it may not. */
+    begin: () => boolean;
     /** The box as the drag leaves it, at each move. */
     edit: (change: (box: Box3D) => Box3D) => void;
     /** Called once a drag that changed the box is let go. */
@@ -270,8 +270,11 @@ export class BoxViews {
         if (drag.grip === 'click') return;
         if (drag.pressed) {
             if (Math.hypot(at.x - drag.start.x, at.y - drag.start.y) < CLICK_PIXELS) return;
+            if (!this.host.begin()) {
+                this.drag = null;
+                return;
+            }
             drag.pressed = false;
-            this.host.begin();
         }
         const next = this.dragged(drag, drag.grip, at);
         this.host.edit(() => next);

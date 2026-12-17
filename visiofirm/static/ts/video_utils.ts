@@ -1,3 +1,4 @@
+import { updateKeypointsBox } from './annotypes/keypoints.js';
 import type { Annotation, Point } from './types.js';
 import type { ViewTransform } from './videoTypes.js';
 
@@ -24,7 +25,21 @@ export function clampToImageBounds(point: Point, currentVideo: HTMLVideoElement 
 }
 
 export function clampAnnotationToBounds(annotation: Annotation, currentVideo: HTMLVideoElement | null): void {
-    if (!currentVideo || annotation.type !== 'rect') return;
+    if (!currentVideo) return;
+    if (annotation.type === 'keypoints' && annotation.keypoints) {
+        annotation.keypoints = annotation.keypoints.map(([x, y, v]) => {
+            if (v === 0) return [x, y, v] as [number, number, 0 | 1 | 2];
+            const point = clampToImageBounds({ x, y }, currentVideo);
+            return [point.x, point.y, v] as [number, number, 0 | 1 | 2];
+        });
+        updateKeypointsBox(annotation);
+        return;
+    }
+    if (annotation.type === 'polygon' && annotation.points) {
+        annotation.points = annotation.points.map(point => clampToImageBounds(point, currentVideo));
+        return;
+    }
+    if (annotation.type !== 'rect') return;
     annotation.x = Math.max(0, annotation.x);
     annotation.y = Math.max(0, annotation.y);
     annotation.width = Math.min(annotation.width, currentVideo.videoWidth - annotation.x);
@@ -52,6 +67,15 @@ function isPointInAnnotation(imgPoint: Point, annotation: Annotation): boolean {
             if (intersect) inside = !inside;
         }
         return inside;
+    } else if (annotation.type === 'keypoints' && annotation.keypoints) {
+        const tol = 10;
+        if (annotation.keypoints.some(([x, y, v]) => v > 0 && Math.hypot(x - imgPoint.x, y - imgPoint.y) <= tol)) {
+            return true;
+        }
+        return annotation.x !== undefined && annotation.y !== undefined && annotation.width !== undefined
+            && annotation.height !== undefined && imgPoint.x >= annotation.x - tol
+            && imgPoint.x <= annotation.x + annotation.width + tol
+            && imgPoint.y >= annotation.y - tol && imgPoint.y <= annotation.y + annotation.height + tol;
     }
     return false;
 }
@@ -122,6 +146,12 @@ export function resizeAnnotation(anno: Annotation, index: number, dx: number, dy
     } else if (anno.type === 'polygon' && index >= 0) {
         anno.points[index].x += dx;
         anno.points[index].y += dy;
+    } else if (anno.type === 'keypoints' && index >= 0 && anno.keypoints?.[index]) {
+        const [x, y, v] = anno.keypoints[index];
+        if (v > 0) {
+            anno.keypoints[index] = [x + dx, y + dy, v];
+            updateKeypointsBox(anno);
+        }
     }
 }
 

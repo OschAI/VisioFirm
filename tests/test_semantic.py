@@ -16,10 +16,14 @@ import numpy as np
 import pytest
 from PIL import Image
 from png_headers import claimed_png
+from sqlalchemy import func, select
 
+from visiofirm.annotypes import get_type
+from visiofirm.db.engine import connection
+from visiofirm.db.tables import annotation_blob
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Mask, SetupType
 from visiofirm.errors import ValidationFailed
-from visiofirm.services import semantic
+from visiofirm.services import semantic, versioning
 
 WIDTH, HEIGHT = 40, 30
 CLASSES = ["sky", "road", "car"]
@@ -321,6 +325,45 @@ def test_export_as_label_pngs_and_coco_stuff_and_import_them_back(client, projec
         }, fmt
 
 
+def test_a_version_keeps_the_pixels(client, project) -> None:
+    """A commit holds the label map itself: a hole inside the same bounds is a change, and a tag exports it."""
+    at = f"/projects/{project}"
+    _put_mask(client, project, "a.png", _png(_label_map(), "P"))
+    assert client.post(f"{at}/versions/commits", json={"message": "As labelled"}).status_code == 201
+    assert client.post(f"{at}/versions/tags", json={"name": "first"}).status_code == 201
+
+    holed = _label_map()
+    holed[3:6, 4:8] = 0
+    assert _put_mask(client, project, "a.png", _png(holed, "P")).status_code == 200
+
+    def kept() -> int:
+        with connection() as conn:
+            return conn.execute(select(func.count()).select_from(annotation_blob)).scalar_one()
+
+    before = kept()
+    changes = client.get(f"{at}/versions/diff").json()
+    assert changes["summary"]["images_changed"] == 1 and changes["summary"]["moved"] == 1
+    assert (
+        client.get(f"{at}/versions/diff", params={"from": "main", "to": "first"}).json()["summary"]
+        == (changes["summary"])
+    )
+    assert kept() == before  # looking stores no pixels
+
+    body = {"format": "MASK", "split_choices": ["train"], "split_ratios": {"train": 100}}
+    for ref, expected in (("first", _label_map()), ("main", holed)):
+        response = client.post(f"{at}/exports", json={**body, "ref": ref})
+        assert response.status_code == 200, response.text
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            exported = Image.open(io.BytesIO(archive.read("train/labels/a.png")))
+            assert np.array_equal(np.asarray(exported), expected), ref
+
+
+def test_a_version_from_1_6_without_pixels_says_so() -> None:
+    old = [{"label": "sky", "kind": "mask", "bbox": [0, 0, 5, 5]}]
+    with pytest.raises(ValidationFailed, match="before VisioFirm 2.0"):
+        versioning.to_annotations(old)
+
+
 def _ingest(client, name: str, data: bytes):
     upload = client.post("/uploads").json()["upload_id"]
     client.put(
@@ -364,7 +407,7 @@ def test_one_malformed_coco_mask_is_skipped_not_the_import(client, project) -> N
 
 
 def test_semantic_projects_are_a_setup_type() -> None:
-    assert SetupType("Semantic Segmentation").kind is AnnotationKind.MASK
+    assert get_type(SetupType("Semantic Segmentation").preset_type).kind is AnnotationKind.MASK
 
 
 # ------------------------------------------------------------------ pre-annotation
@@ -478,3 +521,41 @@ def test_the_agent_reads_coverage_and_paints_with_one_click(client, project, mon
         "/agent/tools/view_image", json={"arguments": {"project": project, "image": "a.png"}}
     ).json()
     assert not view["isError"] and view["content"][1]["mimeType"] == "image/jpeg"
+
+
+def test_running_out_of_gpu_memory_stops_the_run_to_resume_on_cpu(client, monkeypatch) -> None:
+    pytest.importorskip("torch", reason="needs the inference extra")
+    from visiofirm.schemas import PreannotateRequest
+    from visiofirm.utils import VFPreAnnotator
+
+    client.post(
+        "/projects", json={"name": "Squeezed", "setup_type": "Semantic Segmentation", "classes": CLASSES}
+    )
+    pictures = [("files", (name, _picture(), "image/png")) for name in ("a.png", "b.png")]
+    client.post("/projects/Squeezed/images", files=pictures)
+
+    class OutOfMemoryError(RuntimeError):
+        pass
+
+    class Processor:
+        def __init__(self, device: str, **kwargs) -> None:
+            self.policy = _Policy()
+            self.device = device
+
+        def process_image(self, image, **kwargs):
+            if self.device == "cuda":
+                raise OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB")
+            return {
+                "boxes": [[0, 0, WIDTH, 10]],
+                "labels": ["sky"],
+                "scores": [0.9],
+                "masks": [_label_map() == 1],
+            }
+
+    monkeypatch.setattr(VFPreAnnotator, "ImageProcessor", Processor)
+    # Not one image skipped after another: the run ends, for the job to say why.
+    with pytest.raises(OutOfMemoryError):
+        _run(_repo("Squeezed"), PreannotateRequest(mode="zero-shot", model="tiny", device="cuda"))
+    # Resumed on the CPU, it does the images still pending.
+    result = _run(_repo("Squeezed"), PreannotateRequest(mode="zero-shot", model="tiny", device="cpu"))
+    assert result["processed"] == 2 and result["skipped"] == 0

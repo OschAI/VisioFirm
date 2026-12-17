@@ -17,6 +17,7 @@ import os
 import platform
 import secrets
 import stat
+import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -49,6 +50,10 @@ def _default_cache_dir() -> Path:
     return base / "visiofirm_cache"
 
 
+# Two first requests at once must not each make a signing key.
+_key_lock = threading.Lock()
+
+
 class Settings(BaseSettings):
     """Validated application settings."""
 
@@ -73,7 +78,9 @@ class Settings(BaseSettings):
         """
         return _default_cache_dir() if isinstance(value, str) and not value.strip() else value
 
-    @field_validator("secret_key", "database_url_override", "media_accel_prefix", mode="before")
+    @field_validator(
+        "secret_key", "database_url_override", "media_accel_prefix", "sentry_dsn", "trace_url", mode="before"
+    )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         """An empty string means "not configured", not "configured as empty".
@@ -131,6 +138,22 @@ class Settings(BaseSettings):
     job_history: int = Field(default=100, ge=1, description="Finished jobs kept in memory.")
     job_history_seconds: int = Field(default=3600, ge=60, description="How long Redis keeps a finished job.")
 
+    # --- errors and tracing ----------------------------------------------
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
+        default="INFO", description="Level of <cache>/logs/visiofirm.jsonl and of the console."
+    )
+    sentry_dsn: SecretStr | None = Field(
+        default=None,
+        description="Also send errors to Sentry, redacted; needs pip install 'visiofirm[sentry]'. Off when unset.",
+    )
+    trace_url: str | None = Field(
+        default=None,
+        description=(
+            "Link an incident to its trace, e.g. 'https://jaeger.example/trace/{trace_id}'. "
+            "Tracing itself is on when OTEL_EXPORTER_OTLP_ENDPOINT is set and the 'otel' extra is installed."
+        ),
+    )
+
     # --- inference --------------------------------------------------------
     device: DevicePreference = "auto"
     batch_size: int = Field(default=0, ge=0, description="0 selects a per-device default.")
@@ -155,6 +178,16 @@ class Settings(BaseSettings):
     @property
     def uploads_dir(self) -> Path:
         return self.cache_dir / "uploads"
+
+    @property
+    def database_kind(self) -> str:
+        """``PostgreSQL`` or ``SQLite``, for people and bug reports."""
+        return "PostgreSQL" if self.database_url.startswith("postgresql") else "SQLite"
+
+    @property
+    def logs_dir(self) -> Path:
+        """visiofirm.jsonl and its rotations."""
+        return self.cache_dir / "logs"
 
     @property
     def database_file(self) -> Path:
@@ -203,16 +236,17 @@ class Settings(BaseSettings):
             return self.secret_key.get_secret_value()
 
         key_file = self.secret_key_file
-        if key_file.exists():
-            existing = key_file.read_text(encoding="utf-8").strip()
-            if existing:
-                return existing
+        with _key_lock:
+            if key_file.exists():
+                existing = key_file.read_text(encoding="utf-8").strip()
+                if existing:
+                    return existing
 
-        key_file.parent.mkdir(parents=True, exist_ok=True)
-        generated = secrets.token_hex(32)
-        key_file.write_text(generated, encoding="utf-8")
-        key_file.chmod(stat.S_IRUSR | stat.S_IWUSR)
-        return generated
+            key_file.parent.mkdir(parents=True, exist_ok=True)
+            generated = secrets.token_hex(32)
+            key_file.write_text(generated, encoding="utf-8")
+            key_file.chmod(stat.S_IRUSR | stat.S_IWUSR)
+            return generated
 
 
 @lru_cache(maxsize=1)
@@ -256,6 +290,6 @@ VALID_VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv"}
 VALID_SCENE_EXTENSIONS = {".ply", ".pcd", ".las", ".laz", ".obj", ".glb", ".gltf", ".stl"}
 # What a project made from a local folder of images may be: every type but a 3D
 # scene's, whose files are not images.
-VALID_SETUP_TYPES = {t.value for t in SetupType if not t.is_scene}
+VALID_SETUP_TYPES = {t.value for t in SetupType if t.preset_type and not t.is_scene}
 VALID_IMAGE_FORMATS = {"COCO", "YOLO", "PASCAL_VOC", "CSV", "MASK", "KITTI_3D", "NUSCENES"}
 VALID_VIDEO_FORMATS = {"COCO_VIDEO", "MOT", "COCO_SEG_VIDEO", "MASK_SEQUENCE", "MASK_VIDEO"}

@@ -10,6 +10,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("ultralytics", reason="YOLO needs the ultralytics extra")
 
+from visiofirm.annotypes import get_type  # noqa: E402
 from visiofirm.domain import AnnotationKind, SetupType  # noqa: E402
 from visiofirm.utils import downloader  # noqa: E402
 
@@ -118,7 +119,7 @@ def test_an_oriented_model_keeps_its_angle_in_an_oriented_project() -> None:
     rows = [(100.0, 80.0, 40.0, 20.0, math.radians(30), 0.9, 0), (50.0, 50.0, 10.0, 10.0, 0.0, 0.8, 1)]
     out = _processor(rows).process_image(Image.new("RGB", (200, 160)), "plane", mode="OrientedBoundingBox")
 
-    annotations = to_annotations(out, SetupType.ORIENTED_BOUNDING_BOX)
+    annotations = to_annotations(out, get_type("obb"))
     assert [a.label for a in annotations] == ["plane"], "only the project's classes"
     plane = annotations[0]
     assert plane.kind is AnnotationKind.OBBOX
@@ -139,16 +140,18 @@ def test_an_oriented_model_gives_a_box_project_the_enclosing_box() -> None:
     assert np.asarray(out["boxes"][0]) == pytest.approx([90.0, 60.0, 110.0, 100.0], abs=1e-3)
 
 
-def test_every_project_type_can_be_pre_annotated() -> None:
-    """A setup type missing here failed the whole job with a bare KeyError.
+def test_every_preset_task_can_be_pre_annotated() -> None:
+    """A type missing here failed the whole job with a bare KeyError.
 
     3D scenes have no image for a model to look at; run_preannotation refuses them.
     """
-    from visiofirm.services.preannotate import PROCESSOR_MODE
+    from visiofirm.services.preannotate import processor_mode
 
-    assert set(PROCESSOR_MODE) == {t for t in SetupType if not t.is_scene}
-    assert PROCESSOR_MODE[SetupType.ORIENTED_BOUNDING_BOX] == "OrientedBoundingBox"
-    assert PROCESSOR_MODE[SetupType.BOUNDING_BOX_3D] == "Segmentation"
+    for preset in SetupType:
+        if preset.preset_type and not preset.is_scene:
+            assert processor_mode(get_type(preset.preset_type))
+    assert processor_mode(get_type("obb")) == "OrientedBoundingBox"
+    assert processor_mode(get_type("box3d")) == "Segmentation"
 
 
 def test_a_3d_project_gets_a_box_lifted_from_each_mask(monkeypatch) -> None:

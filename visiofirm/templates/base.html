@@ -10,6 +10,7 @@
     <!-- Tokens first: styles.css and setup.css read them. -->
     <link rel="stylesheet" href="/static/css/theme.css">
     <link rel="stylesheet" href="/static/css/styles.css">
+    <link rel="stylesheet" href="/static/css/schema.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A==" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
@@ -112,22 +113,9 @@
         .menu-icon:hover {
             color: var(--primary-color);
         }
-
-        /* Placed and styled with the other toasts in theme.css. */
-        .flash-modal { display: none; }
-        .flash-modal p { margin: 0; }
-        .flash-modal.show {
-            display: block;
-        }
     </style>
 </head>
 <body>
-    <!-- Flash messages: Adapted for query params -->
-    {% if request.query_params.get('flash') %}
-        <div class="flash-modal {{ request.query_params.get('flash') }}">
-            <p>{{ request.query_params.get('message') }}</p>
-        </div>
-    {% endif %}
     <header>
         {% set account = user or current_user %}
         <nav class="top-bar">
@@ -164,7 +152,7 @@
 
                 <p class="sidebar-heading">Your projects</p>
                 {% for recent in vf_recent_projects(account) %}
-                <a href="/annotation/{{ recent.folder }}" class="sidebar-project" title="{{ recent.title }}"><i class="fa-regular fa-folder"></i> <span>{{ recent.title }}</span></a>
+                <a href="/annotation/{{ recent.folder }}" class="sidebar-project" data-tip="{{ recent.title }}" data-tip-side="right"><i class="fa-regular fa-folder"></i> <span>{{ recent.title }}</span></a>
                 {% else %}
                 <span class="sidebar-empty">No project yet</span>
                 {% endfor %}
@@ -212,11 +200,16 @@
         {% block content %}{% endblock %}
     </main>
     <script type="module" src="/static/js/noBrowserZoom.js"></script>
+    <script type="module" src="/static/js/ui/tooltip.js"></script>
+    {% if request.query_params.get('flash') %}
+    <script type="module" src="/static/js/flashNote.js"></script>
+    {% endif %}
     {% if account %}
     <script id="vf-preferences" type="application/json">{{ vf_preferences(account).model_dump()|tojson }}</script>
     <script type="module" src="/static/js/workspaceSwitcher.js"></script>
     {% endif %}
     {% if user %}
+    <script type="module" src="/static/js/errorReporter.js"></script>
     <link rel="stylesheet" href="/static/css/assistant.css">
     <div id="vf-assistant" data-project="{{ project_name|default('', true) }}" hidden></div>
     <script type="module" src="/static/js/assistantPanel.js"></script>
@@ -225,8 +218,6 @@
         document.addEventListener('DOMContentLoaded', () => {
             const menuIcon = document.querySelector('.menu-icon');
             const sidebar = document.querySelector('.sidebar');
-            const flashModals = document.querySelectorAll('.flash-modal');
-            
             menuIcon.addEventListener('click', () => {
                 sidebar.classList.toggle('open');
             });
@@ -239,22 +230,6 @@
                 if (!sidebar.contains(e.target) && !menuIcon.contains(e.target)) {
                     sidebar.classList.remove('open');
                 }
-            });
-
-            // Show and auto-dismiss flash modals; drop the message from the
-            // address so a reload does not show it again.
-            if (flashModals.length) {
-                const url = new URL(window.location.href);
-                url.searchParams.delete('flash');
-                url.searchParams.delete('message');
-                history.replaceState(null, '', url);
-            }
-            flashModals.forEach(modal => {
-                modal.classList.add('show');
-                setTimeout(() => {
-                    modal.classList.remove('show');
-                    setTimeout(() => modal.remove(), 300); // Remove after fade-out
-                }, 3000);
             });
         });
     </script>

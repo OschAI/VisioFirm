@@ -296,13 +296,22 @@ await page.keyboard.press('i');
 await page.fill('#frame-input', '12');
 await page.press('#frame-input', 'Enter');
 await page.keyboard.press('o');
+/** Start the tracker and wait for its job's card in the activity tray to end; null, or why it failed. */
+async function runTracker(timeout) {
+    const started = page.waitForResponse((r) => /\/videos\/\d+\/tracking$/.test(r.url()) && r.request().method() === 'POST');
+    await page.click('#start-tracking');
+    const job = await (await started).json();
+    const note = page.locator(`.vf-tray .vf-note[data-job="${job.id}"]:not([data-running])`);
+    await note.waitFor({ timeout });
+    return (await note.evaluate((el) => el.classList.contains('vf-note--error')))
+        ? note.locator('.vf-note__body').textContent() : null;
+}
 async function track(method, last) {
     await page.keyboard.press('t');
     await page.locator('#tracker-modal.is-open').waitFor();
     await page.click(`.method-option[data-method="${method}"]`);
-    await page.click('#start-tracking');
-    await page.waitForFunction(() => !document.querySelector('#tracker-modal').classList.contains('is-open'),
-        null, { timeout: 120000 });
+    const failure = await runTracker(120000);
+    if (failure) throw new Error(`tracking failed: ${failure}`);
     return page.evaluate(async (end) => {
         const { globals } = await import('/static/js/video_globals.js');
         const boxes = {};
@@ -362,12 +371,7 @@ if (methods.includes('sam2')) {
         await page.locator('#tracker-modal.is-open').waitFor();
         await page.click('.method-option[data-method="sam2"]');
         await page.selectOption('#sam-device', 'cpu');
-        await page.click('#start-tracking');
-        await page.waitForFunction(() => !document.querySelector('#tracker-modal').classList.contains('is-open')
-            || document.querySelector('#tracker-status')?.textContent.startsWith('Failed'), null, { timeout: 300000 });
-        const failure = await page.evaluate(() => (document.querySelector('#tracker-modal').classList.contains('is-open')
-            ? document.querySelector('#tracker-status').textContent : null));
-        if (failure) await page.click('#cancel-tracking');
+        const failure = await runTracker(300000);
         const tracks = await page.evaluate(async () => {
             const { globals } = await import('/static/js/video_globals.js');
             return globals.annotationMap.map(frame => frame.filter(a => a.isPreannotation)

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}{{ project_title }} runs &amp; evaluation{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/settings.css">
+<div class="vf-settings runs-page" id="runs-page" data-project="{{ project_name }}" data-writable="{{ 'true' if can_write else 'false' }}">
+    <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ project_name }}">{{ project_title }}</a> / Runs &amp; evaluation</p>
+    <div class="vf-settings-head">
+        <div>
+            <h1>Prediction runs &amp; evaluation</h1>
+            <p class="vf-muted">Every pre-annotation, detection, tracker, agent and import write is a run.
+                Evaluate a run against the Final (human) annotations, per task, or compare two runs side by side.</p>
+        </div>
+        <div class="vf-settings-head__side">
+            <a class="vf-btn vf-btn--sm" href="/projects/{{ project_name }}/settings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Project settings</a>
+        </div>
+    </div>
+
+    {% if not can_write %}
+    <div class="vf-callout">This project is read-only for you: evaluations need the editor role.</div>
+    {% endif %}
+
+    <section class="vf-card" id="evaluate-card" aria-labelledby="evaluate-title">
+        <h2 id="evaluate-title"><i class="fa-solid fa-flask" aria-hidden="true"></i> Evaluate a run</h2>
+        <p class="vf-muted">Measures the run's predictions against the Final set for each task: per-class precision, recall,
+            F1, AP, mAP@&nbsp;0.5 and mAP@&nbsp;0.5:0.95, a confusion matrix and per-image FP/FN counts. OCR adds detection F1,
+            CER, WER and per-language accuracy; keypoints use OKS and video events/segments temporal matching.</p>
+        <form id="evaluate-form" class="runs-toolbar">
+            <label class="runs-field">Run
+                <select id="runs-run" class="vf-select" name="run" aria-label="Run to evaluate"></select>
+            </label>
+            <label class="runs-field">Baseline <span class="vf-muted">(optional)</span>
+                <select id="runs-baseline" class="vf-select" name="baseline" aria-label="Baseline run to compare"></select>
+            </label>
+            <label class="runs-field runs-field--num">IoU threshold
+                <input type="text" class="vf-input" data-stepper="sm" id="runs-iou" name="iou" value="0.5" min="0.05" max="0.95" step="0.05" aria-label="IoU threshold">
+            </label>
+            <label class="runs-field runs-field--num">Confidence floor
+                <input type="text" class="vf-input" data-stepper="sm" id="runs-confidence" name="confidence" value="0" min="0" max="1" step="0.05" aria-label="Confidence floor">
+            </label>
+            <button type="submit" class="vf-btn vf-btn--primary" id="runs-evaluate" disabled>
+                <i class="fa-solid fa-play" aria-hidden="true"></i> Evaluate
+            </button>
+        </form>
+        <p id="evaluate-feedback" class="vf-muted" aria-live="polite"></p>
+    </section>
+
+    <section class="vf-card" id="runs-card" aria-labelledby="runs-title">
+        <h2 id="runs-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Prediction runs</h2>
+        <div class="vf-table-wrap">
+            <table class="vf-table runs-runs-table">
+                <thead><tr>
+                    <th scope="col">Run</th><th scope="col">Kind</th><th scope="col">Model</th>
+                    <th scope="col">Task</th><th scope="col">Created</th><th scope="col">By</th>
+                    <th scope="col">Images</th><th scope="col">Predictions</th>
+                </tr></thead>
+                <tbody id="runs-table-body"></tbody>
+            </table>
+        </div>
+        <p id="runs-empty" class="vf-muted" hidden>No prediction runs yet: run pre-annotation, detect on an image or write predictions to create one.</p>
+    </section>
+
+    <section class="vf-card" id="results-card" aria-labelledby="results-title" hidden>
+        <div class="vf-card-head">
+            <h2 id="results-title"><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Evaluation</h2>
+            <span id="results-meta" class="vf-muted"></span>
+        </div>
+        <div id="evaluation-results" aria-live="polite"></div>
+    </section>
+
+    <section class="vf-card" id="evaluations-card" aria-labelledby="evaluations-title">
+        <h2 id="evaluations-title"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Saved evaluations</h2>
+        <div class="vf-table-wrap">
+            <table class="vf-table runs-evals-table">
+                <thead><tr>
+                    <th scope="col">#</th><th scope="col">Run</th><th scope="col">Baseline</th>
+                    <th scope="col">Task</th><th scope="col">Created</th><th scope="col">By</th>
+                    <th scope="col"><span class="vf-sr-only">Open</span></th>
+                </tr></thead>
+                <tbody id="evaluations-table-body"></tbody>
+            </table>
+        </div>
+        <p id="evaluations-empty" class="vf-muted" hidden>No evaluation saved yet.</p>
+    </section>
+</div>
+<script type="module" src="/static/js/runsView.js"></script>
+{% endblock %}

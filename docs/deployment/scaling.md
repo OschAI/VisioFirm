@@ -34,6 +34,9 @@ treat the log line as the alert it is.
   it is cooperative, not a kill.
 - One live job per target key. Submitting a second pre-annotation for the same
   project while one is running answers 409.
+- [Webhook deliveries](../guides/webhooks.md) are not jobs, on either backend:
+  the web process and every worker send them on threads of their own, and the
+  database says who makes which attempt.
 
 ## Splitting the platform from the workers
 

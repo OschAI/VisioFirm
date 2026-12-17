@@ -9,8 +9,8 @@ import type { SetupType } from './types.js';
 export interface TaskInfo {
     name: string;
     blurb: string;
-    /** The card animation, under /static/img. */
-    clip: string;
+    /** The card animation, under /static/img; none for text-only types. */
+    clip?: string;
     features: readonly string[];
     exports: readonly string[];
     fresh?: boolean;
@@ -107,6 +107,18 @@ export const TASKS: Record<SetupType, TaskInfo> = {
         exports: ['KITTI', 'nuScenes'],
         fresh: true,
     },
+    'Multi-task': {
+        name: 'Several tasks',
+        blurb: 'Boxes, rotated boxes, polygons, keypoints, polylines, points and image classes on the same images.',
+        clip: 'bb_logo',
+        features: [
+            'A task per kind of label, each with its own classes and attributes',
+            'Switch task with Alt+1\u20139; the others stay visible, faded',
+            'Each task exports on its own, or all of them in one VisioFirm file',
+        ],
+        exports: ['COCO', 'YOLO', 'CSV', 'VisioFirm JSONL'],
+        fresh: true,
+    },
     'Video Detection': {
         name: 'Video detection',
         blurb: 'Boxes across frames, with tracking.',
@@ -128,6 +140,30 @@ export const TASKS: Record<SetupType, TaskInfo> = {
         ],
         exports: ['COCO video', 'Mask sequences', 'Mask videos'],
     },
+    'Text Recognition (OCR)': {
+        name: 'Text recognition (OCR)',
+        blurb: 'Text regions transcribed in reading order, with optional entity classes.',
+        features: [
+            'Draw a text box and the local model fills its transcription at once',
+            'Reading order tool, Alt+↑/↓ reorder, and an inline list with confidence filters',
+            'RapidOCR (PP-OCRv5 ONNX) by default; docTR and Tesseract when installed',
+            'Full-text search, COCO-Text, ICDAR, PAGE-XML and PaddleOCR exports',
+        ],
+        exports: ['COCO-Text', 'ICDAR', 'PAGE-XML', 'PaddleOCR', 'TXT', 'CSV'],
+        fresh: true,
+    },
+    'Video Keypoints': {
+        name: 'Video keypoints',
+        blurb: 'Poses across frames: each joint tracked on its own.',
+        clip: 'video_det_logo',
+        features: [
+            'Skeleton keyframes with per-joint visibility',
+            'Interpolation or Lucas-Kanade optical flow per point',
+            'Persistent tracks with per-track and per-frame attributes',
+        ],
+        exports: ['COCO video'],
+        fresh: true,
+    },
 };
 
 export const DOMAINS: readonly TaskDomain[] = [
@@ -138,7 +174,7 @@ export const DOMAINS: readonly TaskDomain[] = [
             {
                 name: 'Visual perception',
                 types: ['Bounding Box', 'Oriented Bounding Box', 'Segmentation', 'Semantic Segmentation',
-                        'Classification'],
+                        'Classification', 'Multi-task'],
             },
             { name: '3D perception', types: ['3D Bounding Box', '3D Scene'] },
         ],
@@ -146,8 +182,8 @@ export const DOMAINS: readonly TaskDomain[] = [
     {
         name: 'Video streams',
         icon: 'video',
-        groups: [{ name: 'Tracking', types: ['Video Detection', 'Video Segmentation'] }],
+        groups: [{ name: 'Tracking', types: ['Video Detection', 'Video Segmentation', 'Video Keypoints'] }],
     },
-    { name: 'Text', icon: 'font', groups: [] },
+    { name: 'Text', icon: 'font', groups: [{ name: 'Recognition', types: ['Text Recognition (OCR)'] }] },
     { name: 'Audio', icon: 'wave-square', groups: [] },
 ];

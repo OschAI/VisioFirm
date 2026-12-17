@@ -8,6 +8,8 @@ and no path between them except an explicit invitation.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -181,6 +183,40 @@ def test_last_owner_cannot_be_removed(api):
     org = store.organisation_by_slug("lab-team")
     with pytest.raises(Conflict):
         store.remove_member(org.org_id, get_user_by_username("alice").id)
+
+
+@pytest.mark.parametrize("change", ["remove", "demote"])
+def test_two_owners_who_act_on_each_other_leave_one(api, change):
+    """On PostgreSQL the two really run at once; SQLite makes one wait for the other."""
+    from threading import Barrier
+
+    from visiofirm.db.accounts import Role, get_account_store
+    from visiofirm.errors import Conflict
+    from visiofirm.models.user import get_user_by_username
+
+    store = get_account_store()
+    pair = [get_user_by_username(name).id for name in ("alice", "bob")]
+    org_id = store.create_organisation(f"Race {change}", owner_id=pair[0]).org_id
+
+    def act(other: int, ready: Barrier) -> str:
+        ready.wait()
+        try:
+            if change == "remove":
+                store.remove_member(org_id, other)
+            else:
+                store.add_member(org_id, other, Role.VIEWER)
+        except Conflict:
+            return "refused"
+        return "done"
+
+    with ThreadPoolExecutor(2) as pool:
+        for _ in range(25):
+            for user_id in pair:
+                store.add_member(org_id, user_id, Role.OWNER)
+            ready = Barrier(2)
+            ended = list(pool.map(lambda other, ready=ready: act(other, ready), reversed(pair)))
+            assert sorted(ended) == ["done", "refused"]
+            assert [store.role_in(org_id, user_id) for user_id in pair].count(Role.OWNER) == 1
 
 
 def test_pre_tenancy_install_is_imported(api, tmp_path):

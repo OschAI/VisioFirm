@@ -12,6 +12,21 @@
             <input type="search" class="vf-input" id="task-search" aria-label="Search project types"
                    placeholder="Search: &ldquo;3D&rdquo;, &ldquo;video&rdquo;, &ldquo;polygon&rdquo;&hellip;" autocomplete="off">
         </div>
+        <div class="np-templates" id="templates-section">
+            <p class="np-group__name">Templates</p>
+            <div class="np-template-rows" id="template-rows" role="group" aria-label="Templates"></div>
+            <div class="np-template-tools">
+                <button type="button" class="np-row np-row--custom" id="template-custom" aria-pressed="true" data-search="custom build from scratch">
+                    <span class="np-thumb np-thumb--text"><i class="fas fa-sliders" aria-hidden="true"></i></span>
+                    <span>Custom</span>
+                    <span class="np-template-media">Build from scratch</span>
+                </button>
+                <button type="button" class="vf-btn vf-btn--sm" id="template-import">
+                    <i class="fas fa-file-import" aria-hidden="true"></i> Import project.json</button>
+                <input type="file" id="template-import-file" accept=".json,application/json" hidden>
+            </div>
+        </div>
+        <p class="np-group__name np-group__name--types">Project types</p>
         <div id="task-list"></div>
         <p class="vf-hint np-none" id="task-none" hidden>No project type matches.</p>
     </aside>
@@ -37,18 +52,29 @@
             </div>
             <div class="form-group" id="project-org-group" hidden>
                 <label for="project-org">Workspace</label>
-                <select id="project-org"></select>
+                <select id="project-org" class="vf-select"></select>
                 <span class="vf-hint">Your own workspace is private; a shared one is visible to its members.</span>
             </div>
             <div class="form-group np-full">
                 <label for="description">Description</label>
                 <textarea id="description" placeholder="Optional: what is in this dataset?"></textarea>
             </div>
-            <div class="form-group np-full">
-                <label for="class-names">Classes <span class="req">*</span></label>
-                <span class="vf-hint">Separate with commas. The order sets their numbering in a YOLO export.</span>
+            <div class="form-group np-full" id="classes-option">
+                <label for="class-names">Classes <span class="req" id="classes-req">*</span></label>
+                <span class="vf-hint" id="classes-hint">Separate with commas. The order sets their numbering in a YOLO export.</span>
                 <input type="text" id="class-names" placeholder="car, truck, person" autocomplete="off">
                 {{ class_picker('class-picker') }}
+            </div>
+            <div class="form-group np-full" id="ocr-language-option" hidden>
+                <label for="ocr-language">Default language</label>
+                <span class="vf-hint">A BCP-47 code such as <code>en</code> or <code>fr-FR</code>. Each line can override it.</span>
+                <input type="text" id="ocr-language" value="en" maxlength="35" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="form-group np-full" id="tasks-option" hidden>
+                <span class="np-label">Tasks <span class="req">*</span></span>
+                <span class="vf-hint">Each task has its own type and classes; the editor works on one at a time (Alt+1&ndash;9). More can be added later, in the project's settings.</span>
+                <div class="np-tasks" id="task-rows"></div>
+                <button type="button" class="vf-btn vf-btn--sm" id="add-task"><i class="fas fa-plus" aria-hidden="true"></i> Add a task</button>
             </div>
             <div class="form-group np-full">
                 <span class="np-label">Data <span class="req">*</span></span>
@@ -61,7 +87,7 @@
             </div>
             <div class="form-group np-full fps-option" id="up-axis-option" hidden>
                 <label for="up-axis">Which way is up in the files</label>
-                <select id="up-axis">
+                <select id="up-axis" class="vf-select">
                     <option value="auto">From the floor in the scan (else the format: +Z, or +Y for OBJ and glTF)</option>
                     <option value="+z">+Z (lidar, surveying, CAD)</option>
                     <option value="+y">+Y (glTF, most meshes)</option>

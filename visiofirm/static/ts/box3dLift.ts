@@ -14,8 +14,9 @@
  * The server does the measuring, because it already holds the depth map and
  * the camera, and a 16-bit depth PNG loses precision going through a canvas.
  */
+import { notifyError } from './ui/tray.js';
 import type { Annotation } from './types.js';
-import { annotations, currentImageKey, projectName, setSelectedAnnotation, updateTagHighlights } from './globals.js';
+import { annotations, currentEditKey, currentImageKey, filenameOf, projectName, setSelectedAnnotation } from './globals.js';
 import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
@@ -32,29 +33,30 @@ export interface LiftRegion {
 
 export async function liftToBox3D(region: LiftRegion, label: string): Promise<Annotation | null> {
     const project = projectName;
-    const filename = decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
+    const filename = filenameOf(currentImageKey);
+    const item = currentEditKey;
     const body: Record<string, unknown> = {
         x: Math.max(0, region.x), y: Math.max(0, region.y),
         width: region.width, height: region.height,
     };
     if (region.polygon) body.polygon = region.polygon;
     try {
-        return await placeBox3D(await api.depth.lift(project, filename, body), label);
+        return await placeBox3D(await api.depth.lift(project, filename, body), label, item);
     } catch (error) {
         // Almost always "no depth map yet": say so rather than leaving the
         // annotator wondering why the drag did nothing.
-        alert(`Could not place a 3D box: ${(error as Error).message}`);
+        notifyError('Could not place a 3D box', error);
         drawImage();
         return null;
     }
 }
 
-/** Add a 3D box the server measured, selected, as a finished drawing. */
-export async function placeBox3D(box3d: Annotation['box3d'], label: string): Promise<Annotation> {
+/** Add a 3D box the server measured, selected, as a finished drawing; null when `item`, what it was drawn on, is no longer in view. */
+export async function placeBox3D(box3d: Annotation['box3d'], label: string, item: string): Promise<Annotation | null> {
     const { loadCamera } = await import('./camera3d.js');
     // The camera the wireframe is drawn through; usually cached already.
-    await loadCamera(projectName, decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? ''));
-    pushToUndoStack();
+    await loadCamera(projectName, filenameOf(currentImageKey));
+    if (currentEditKey !== item || !pushToUndoStack()) return null;
     const placed = {
         type: 'box3d',
         label,
@@ -69,7 +71,6 @@ export async function placeBox3D(box3d: Annotation['box3d'], label: string): Pro
     // Selected on arrival, so the panel's numbers and the rotate buttons are
     // live on the box just drawn rather than needing a second click.
     setSelectedAnnotation(placed);
-    updateTagHighlights();
     drawImage();
     return placed;
 }

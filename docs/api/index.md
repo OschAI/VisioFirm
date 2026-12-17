@@ -1,7 +1,7 @@
 # REST API
 
 One authenticated API over the same services the browser uses, so the UI, the
-[Python SDK](../python-sdk.md), the [command line](../cli.md) and `curl` all
+[Python SDK](../guides/python-sdk.md), the [command line](../cli.md) and `curl` all
 go through one implementation. Every endpoint, with its parameters and models,
 is in [the reference](reference.md), generated from the schema the
 application produces.
@@ -86,7 +86,7 @@ Every failure has the same JSON body:
 | 400 | `invalid_request` | the request does not make sense for this project, or a file is over `VISIOFIRM_MAX_UPLOAD_BYTES` |
 | 401 | `unauthenticated` | no credential, an expired or revoked one, or a browser-only endpoint called with a token |
 | 403 | `forbidden` | your role or your token does not allow it |
-| 403 | `admin_required` | an `/admin` route for someone who is not an install administrator; `context.reason` is `not_admin`, `token_scope` or `agents_off` |
+| 403 | `admin_required` | an `/admin` route for someone who is not an install administrator; `context.reason` is `not_admin`, `token_scope`, `token_projects` or `agents_off` |
 | 403 | `two_factor_required` | the install requires two-step sign-in and this browser session has not set it up |
 | 404 | `not_found` | no such thing, or one you may not see |
 | 409 | `conflict`, `archived` | it exists already, something is already running, or the project is archived |
@@ -110,6 +110,11 @@ curl -s -X POST "$BASE/projects" -H "Authorization: Bearer $TOKEN" \
 ```
 
 A 500 never contains SQL, paths or a stack trace.
+
+In [the schema](openapi.json), every operation lists the 4xx answers above as
+`ErrorResponse`, and its `operationId` is the name of the function that
+serves it (`list_images`, `save_batch`), so a generated client gets stable
+method names.
 
 ## A few requests
 
@@ -235,13 +240,15 @@ in [Configuration](../configuration.md#background-jobs)).
 | [Projects](reference.md#projects) | create, list, settings, classes, visibility, transfer, archive, delete, export, import | `/projects`, `/projects/{name}`, `.../settings`, `.../exports`, `.../imports` |
 | [Uploads](reference.md#uploads) | resumable, chunked uploads that an import then consumes | `/uploads` |
 | [Media](reference.md#media) | images and videos: list, page, counts, upload, delete, thumbnails, render | `.../images`, `.../videos` |
-| [Annotations](reference.md#annotations) | read and write annotations and predictions, a semantic segmentation image's label map as a PNG, bulk changes, pre-annotation, accepting, tracking | `.../annotations`, `.../mask`, `.../predictions`, `.../tracking` |
+| [Annotations](reference.md#annotations) | read and write annotations and predictions, many images in one request, a semantic segmentation image's label map as a PNG, bulk changes, pre-annotation, accepting, tracking | `.../annotations`, `.../annotations/batch`, `.../mask`, `.../predictions`, `.../tracking` |
+| [OCR](reference.md#ocr) | read text on an image or region synchronously, set a reading order, search the project's transcriptions | `.../ocr`, `.../reading-order`, `.../text` |
 | [Assist](reference.md#assist) | single-image detection, similarity search, the labelling guide, class rename and merge, review flags, undoing an agent session | `.../detect`, `.../similarity`, `.../guide`, `.../flags` |
 | [Segment](reference.md#segment) | one-click segmentation | `.../segment` |
 | [Depth](reference.md#depth) | depth maps, point clouds, 3D boxes | `.../depth`, `.../pointcloud`, `.../box3d` |
 | [Versions](reference.md#versions) | commits, tags, refs, diffs | `.../versions` |
 | [Agent](reference.md#agent) | the assistant: endpoints, sessions, tools, approvals, MCP setup | `/agent` |
 | [Admin](reference.md#admin) | install settings, for administrators | `/admin/settings` |
+| [Webhooks](reference.md#webhooks) | project- or organisation-scoped subscriptions, signed deliveries, retries, test send, redeliver and the delivery log | `/webhooks`, `/webhooks/{id}`, `/webhooks/events`, `.../deliveries`, `.../test`, `.../redeliver`, `/deliveries` |
 
 Many read endpoints take `ref` (a tag, branch or commit) to read a past
 version, and an export takes `ref` in its body. See

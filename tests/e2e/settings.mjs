@@ -32,7 +32,11 @@ function watch(page) {
   page.on('response', (res) => {
     if (res.status() >= 500) consoleErrors.push({ url: res.url(), text: `HTTP ${res.status()}` });
   });
-  page.on('dialog', (dialog) => dialog.accept());
+  // The pages ask with VisioFirm's dialogs; a browser dialog is a regression.
+  page.on('dialog', (dialog) => {
+    pageErrors.push({ url: page.url(), text: `native ${dialog.type()}: ${dialog.message()}` });
+    void dialog.dismiss();
+  });
   return page;
 }
 
@@ -112,7 +116,7 @@ try {
     const title = (await page.locator('.vf-settings h1').innerText()).trim();
     step(`${href} renders in the settings layout`, title.length > 0 && active.length > 0, `${active} / ${title}`);
   }
-  step('every section is there', sections.length === 5, sections.join(' '));
+  step('every section is there', sections.length === 6, sections.join(' '));
 
   // --------------------------------------------- a preference, live on canvas
   const editor = page;
@@ -167,11 +171,45 @@ try {
   await page.click('#class-list li[data-class="lorry"] button[aria-label="Move lorry up"]');
   await page.locator('#class-list li[data-class="lorry"] .vf-class-list__index', { hasText: '3' }).waitFor();
   await page.click('#class-list li[data-class="bus"] button[aria-label="Delete bus"]');
+  await page.locator('dialog.vf-dialog[open] button[type="submit"]').click();
   await page.locator('#class-list li[data-class="bus"]').waitFor({ state: 'detached' });
   current = (await api('GET', `/projects/${PROJECT}/settings`)).body;
   step('Classes: add, rename, reorder, delete', current.classes.join() === 'car,van,lorry', current.classes.join());
 
-  await page.locator('#layout-classes tr[data-class="car"] input[type="color"]').fill('#ff0000');
+  // The builder saves the whole schema, so it must know what the Classes card changed, and the
+  // card's changes must leave the builder's own unsaved edits alone.
+  const builderHas = (name) => page.waitForFunction((name) => ['task-list', 'fields-outline']
+    .every((id) => document.getElementById(id).textContent.includes(name)), name, { timeout: 8000 })
+    .then(() => true, () => false);
+  await page.click('#field-add');
+  const fieldDialog = page.locator('.vf-sdialog[open]');
+  await fieldDialog.locator('input[aria-label="Field key"]').fill('weather');
+  await fieldDialog.locator('button[type="submit"]').click();
+  await page.locator('#schema-status', { hasText: 'unsaved' }).waitFor();
+  await page.fill('#class-add input', 'moped');
+  await page.click('#class-add button');
+  await page.locator('#class-list li[data-class="moped"]').waitFor();
+  await builderHas('moped');
+  await page.click('#schema-save');
+  await Promise.race([page.locator('#schema-status', { hasText: 'Saved' }).waitFor({ timeout: 10000 }),
+                      page.locator('dialog[open]').waitFor({ timeout: 10000 })]).catch(() => {});
+  const impact = await page.locator('dialog[open]').allTextContents();
+  const stored = (await api('GET', `/projects/${PROJECT}/schema`)).body;
+  step('saving the builder after a class change warns of nothing and keeps both', impact.length === 0
+       && stored.tasks[0].classes.map((c) => c.name).join() === 'car,van,lorry,moped' && stored.fields.length === 1,
+       impact.join().replace(/\s+/g, ' ').slice(0, 120));
+  await page.locator('.vf-danger [data-action="archive"]').click({ timeout: 5000 });
+  await page.locator('#danger-dialog[open]').waitFor({ timeout: 5000 });
+  step('the dialogs of the danger zone open after a save', true, await page.textContent('#danger-dialog-title'));
+  await page.keyboard.press('Escape');
+  // As the steps below expect it.
+  await api('DELETE', `/projects/${PROJECT}/classes/moped?delete_annotations=true`);
+  await page.reload({ waitUntil: 'networkidle' });
+
+  await page.click('#layout-classes tr[data-class="car"] button[aria-label="car colour"]');
+  await page.fill('input[aria-label="car colour, hex"]', 'ff0000');
+  await page.press('input[aria-label="car colour, hex"]', 'Tab');
+  await page.keyboard.press('Escape');
   await page.locator('#layout-classes tr[data-class="van"] input[aria-label="van line width"]').fill('5');
   await page.locator('#layout-classes tr[data-class="van"] input[aria-label="van line width"]').dispatchEvent('change');
   await page.click('#layout-save');

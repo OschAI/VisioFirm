@@ -135,7 +135,7 @@ def test_settings_read_and_update(api):
     found = api.get(f"/projects/{name}/settings", headers=me).json()
     assert found["project"] == name and found["classes"] == ["car", "van", "bus"]
     assert found["visibility"] == "organisation" and found["archived"] is False and found["personal"] is True
-    assert found["preannotation"] == {"box_threshold": 0.2, "review_threshold": 0.4}
+    assert found["preannotation"] == {"box_threshold": 0.2, "review_threshold": 0.4, "reveal": "always"}
 
     style = {"defaults": {"stroke_width": 3}, "classes": {"car": {"stroke_color": "#ff0000"}}}
     changed = api.patch(
@@ -153,7 +153,7 @@ def test_settings_read_and_update(api):
     assert changed["description"] == "Dashcam frames"
     assert changed["labeling_guide"].startswith("car:")
     assert changed["annotation_style"]["classes"]["car"]["stroke_color"] == "#ff0000"
-    assert changed["preannotation"] == {"box_threshold": 0.35, "review_threshold": 0.6}
+    assert changed["preannotation"] == {"box_threshold": 0.35, "review_threshold": 0.6, "reveal": "always"}
     # A partial change leaves the rest alone.
     again = api.patch(f"/projects/{name}/settings", json={"description": "x"}, headers=me).json()
     assert again["name"] == "Street cars" and again["preannotation"]["box_threshold"] == 0.35

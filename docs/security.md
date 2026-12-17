@@ -90,6 +90,7 @@ console refuse anyone else with `403` and the code `admin_required`;
 |---|---|
 | `not_admin` | The account is not an install administrator, or no longer is: an admin token stops working the moment its owner is removed from the administrators |
 | `token_scope` | An administrator's token without the `admin` scope |
+| `token_projects` | An administrator's token limited to some projects |
 | `agents_off` | An MCP agent or the assistant, while *Agents may use admin tokens* is off (the default) |
 
 There is always at least one administrator, and an administrator cannot
@@ -123,7 +124,10 @@ when, from which address, and the channel: `web`, `api` (scripts and the SDK),
 - Upload ids are server-issued and validated on use; a client cannot name its
   own staging directory.
 - Filenames are sanitised and length-bounded.
-- Unexpected errors are logged with a traceback under an incident id and
-  returned without SQL, paths or stack internals.
+- Unexpected errors are logged with a traceback, filed as an incident and
+  returned without SQL, paths or stack internals. Tokens, passwords,
+  credentials in URLs and e-mail addresses are removed before an incident is
+  stored, and nothing is sent elsewhere unless Sentry or OpenTelemetry is
+  configured; see [Errors and incidents](deployment/errors-and-incidents.md).
 - Passwords are argon2id (older bcrypt hashes are upgraded at sign-in); API
   keys, token secrets and recovery codes are stored only as hashes.

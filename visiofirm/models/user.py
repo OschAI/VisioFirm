@@ -12,6 +12,7 @@ one column would have silently signed people in as each other.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from visiofirm.db.accounts import Account, UserUpdate, get_account_store
@@ -106,14 +107,18 @@ def get_user_by_api_key(api_key: str) -> Account | None:
     return get_account_store().by_api_key(api_key) if api_key else None
 
 
+def initials_of(user_ids: Iterable[int | None]) -> dict[int, str]:
+    """Display initials of the annotators that have a full name, for a list of things they did."""
+    return {
+        account.id: f"{account.first_name[0]}.{account.last_name[0]}"
+        for account in get_account_store().by_ids({i for i in user_ids if i is not None})
+        if account.first_name and account.last_name
+    }
+
+
 def user_initials(user_id: int | None) -> str | None:
     """Display initials for an annotator, or ``None`` when unknown."""
-    if user_id is None:
-        return None
-    account = get_user_by_id(user_id)
-    if account is None or not account.first_name or not account.last_name:
-        return None
-    return f"{account.first_name[0]}.{account.last_name[0]}"
+    return initials_of([user_id]).get(user_id) if user_id is not None else None
 
 
 __all__ = [
@@ -127,6 +132,7 @@ __all__ = [
     "get_user_by_id",
     "get_user_by_username",
     "init_db",
+    "initials_of",
     "update_user",
     "user_initials",
 ]

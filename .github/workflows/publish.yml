@@ -87,6 +87,11 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && { echo "Release exists"; exit 0; }
           VERSION="${GITHUB_REF_NAME#v}"
-          awk -v v="## $VERSION" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          # A beta, v2.0.0b1, has the section "## 2.0.0 beta" and is not the latest release.
+          case "$VERSION" in
+            *b*) HEADING="## ${VERSION%%b*} beta"; KIND=--prerelease ;;
+            *) HEADING="## $VERSION"; KIND=--latest ;;
+          esac
+          awk -v v="$HEADING" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
           if [ -s notes.md ]; then NOTES=(--notes-file notes.md); else NOTES=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "VisioFirm $VERSION" "${NOTES[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag $KIND --title "VisioFirm $VERSION" "${NOTES[@]}"

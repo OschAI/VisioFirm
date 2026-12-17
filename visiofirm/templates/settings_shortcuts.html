@@ -1,0 +1,20 @@
+{% extends "settings_base.html" %}
+{% block title %}Keyboard shortcuts{% endblock %}
+{% block settings %}
+<div class="vf-settings-head">
+    <div>
+        <h1>Keyboard shortcuts</h1>
+        <p class="vf-muted">The keys of the image and video editors, for you, on every device you sign in from.
+            A class may have a key of its own, which its project sets under <strong>Tasks &amp; fields</strong> and which
+            comes first there.</p>
+    </div>
+    <div class="vf-settings-head__side">
+        <span id="shortcuts-status" class="vf-muted" aria-live="polite"></span>
+        <button type="button" id="shortcuts-reset" class="vf-btn vf-btn--ghost vf-btn--sm" disabled>Reset all</button>
+    </div>
+</div>
+<input type="search" class="vf-input" id="shortcuts-search" placeholder="Search an action or a key&hellip;" aria-label="Search an action or a key">
+<div id="shortcuts-list"></div>
+<script id="vf-shortcuts" type="application/json">{{ vf_shortcuts(user).model_dump()|tojson }}</script>
+<script type="module" src="/static/js/settingsShortcuts.js"></script>
+{% endblock %}

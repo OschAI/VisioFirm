@@ -89,7 +89,7 @@ def server(cache_dir: Path):
     )
     assert created.status_code == 201, created.text
     video_id = api.get("/projects/Moves/videos").json()[0]["id"]
-    yield {"url": url, "api": api, "key": key, "video_id": video_id}
+    yield {"url": url, "api": api, "key": key, "video_id": video_id, "clip": str(path)}
     srv.should_exit = True
     thread.join(timeout=10)
 
@@ -114,15 +114,15 @@ def test_sdk_tracking_options(server):
     from visiofirm import Client
 
     options = Client(server["url"], api_key=server["key"]).tracking_options()
-    assert "interpolate" in options["methods"] and "csrt" in options["opencv_trackers"]
+    assert "interpolate" in options.methods and "csrt" in options.opencv_trackers
 
 
 def test_sdk_frames_and_frame_annotations(server, project):
     video_id = server["video_id"]
     frames = project.video_frames(video_id)
-    assert [f["frame_number"] for f in frames] == list(range(FRAMES))
-    assert project.save_frame_annotations(video_id, 3, [_box(3)])["saved"] == 1
-    assert project.video_annotations(video_id)["3"]["annotations"][0]["bbox"] == _box(3)["bbox"]
+    assert [f.frame_number for f in frames] == list(range(FRAMES))
+    assert project.save_frame_annotations(video_id, 3, [_box(3)]).saved == 1
+    assert project.video_annotations(video_id)[3].annotations[0].bbox == _box(3)["bbox"]
 
 
 def test_sdk_interpolates_between_keyframes(server, project):
@@ -136,13 +136,11 @@ def test_sdk_interpolates_between_keyframes(server, project):
         method="interpolate",
         annotations=[{**_box(n), "keyframe_frame": n} for n in (2, 12)],
     )
-    assert job.wait(timeout=60)["result"] == {"frames": 9, "stored": 9}
+    assert job.wait(timeout=60).result == {"frames": 9, "stored": 9}
     frames = project.video_annotations(video_id)
-    tracked = {int(n): f["predictions"] for n, f in frames.items() if f["predictions"]}
+    tracked = {int(n): f.predictions for n, f in frames.items() if f.predictions}
     assert sorted(tracked) == list(range(3, 12))
-    assert (
-        tracked[7][0]["bbox"][0] == pytest.approx(_x(7)) and tracked[7][0]["origin"] == "tracker:interpolate"
-    )
+    assert tracked[7][0].bbox[0] == pytest.approx(_x(7)) and tracked[7][0].origin == "tracker:interpolate"
 
 
 def test_a_draft_save_keeps_a_tracked_box_a_proposal_with_its_origin(server, project):
@@ -155,9 +153,9 @@ def test_a_draft_save_keeps_a_tracked_box_a_proposal_with_its_origin(server, pro
         f"/projects/Moves/videos/{video_id}/frames/5/annotations",
         json={"annotations": [proposal, _box(5)], "draft": True},
     )
-    frame = project.video_annotations(video_id)["5"]
-    assert [p["origin"] for p in frame["predictions"]] == ["tracker:csrt"]
-    assert len(frame["annotations"]) == 1
+    frame = project.video_annotations(video_id)[5]
+    assert [p.origin for p in frame.predictions] == ["tracker:csrt"]
+    assert len(frame.annotations) == 1
 
 
 # ------------------------------------------------------------------- the CLI
@@ -178,8 +176,8 @@ def test_cli_lists_videos_and_tracks(server, project, tmp_path, monkeypatch, cap
     command = ["track", str(video_id), "--project", "Moves", "--to", "10", "--tracker", "csrt"]
     assert main(command) == 0
     assert "Tracked 10 frame(s)" in capsys.readouterr().out
-    tracked = project.video_annotations(video_id)["10"]["predictions"][0]
-    assert abs(tracked["bbox"][0] - _x(10)) <= 4 and tracked["origin"] == "tracker:csrt"
+    tracked = project.video_annotations(video_id)[10].predictions[0]
+    assert abs(tracked.bbox[0] - _x(10)) <= 4 and tracked.origin == "tracker:csrt"
     # Nothing saved in the range: nothing to track from.
     assert main(["track", str(video_id), "--project", "Moves", "--from", "15"]) == 1
 
@@ -268,7 +266,7 @@ def test_set_frame_annotations_asks_first_then_corrects_the_frame(server, projec
         server, "set_frame_annotations", project="Moves", video_id=video_id, frame=4, annotations=[_box(4)]
     )
     assert dry["dry_run"] and dry["would_replace"][0]["bbox"] == [0, 0, 10, 10]
-    assert project.video_annotations(video_id)["4"]["annotations"][0]["bbox"] == [0, 0, 10, 10]
+    assert project.video_annotations(video_id)[4].annotations[0].bbox == [0, 0, 10, 10]
 
     done = _tool(
         server,
@@ -280,4 +278,174 @@ def test_set_frame_annotations_asks_first_then_corrects_the_frame(server, projec
         confirm=True,
     )
     assert done["saved"] == 1
-    assert project.video_annotations(video_id)["4"]["annotations"][0]["bbox"] == _box(4)["bbox"]
+    assert project.video_annotations(video_id)[4].annotations[0].bbox == _box(4)["bbox"]
+
+
+# ---------------------------------------------------- tracks, attributes, keypoints
+
+
+def test_sdk_tracks_and_attributes(server, project):
+    from visiofirm import Box
+
+    video_id = server["video_id"]
+    api = server["api"]
+    schema = api.put(
+        "/projects/Moves/classes/square/schema",
+        json={
+            "attributes": [
+                {
+                    "key": "role",
+                    "type": "select",
+                    "options": ["Passenger", "Driver"],
+                    "scope": "track",
+                    "default": "Passenger",
+                },
+                {"key": "activity", "type": "select", "options": ["Sitting", "Walking"], "scope": "frame"},
+            ]
+        },
+    )
+    assert schema.status_code == 200, schema.text
+    try:
+        track = project.create_track(video_id, "square", attributes={"role": "Driver"})
+        assert track.label == "square" and track.attributes == {"role": "Driver"}
+        assert track.id in {t.id for t in project.tracks(video_id)}
+        project.save_frame_annotations(
+            video_id,
+            0,
+            [Box("square", _x(0), 40, 30, 30, track_id=track.id, attributes={"activity": "Sitting"})],
+        )
+        saved = project.video_annotations(video_id)[0].annotations[0]
+        assert saved.track_id == track.id and saved.attributes == {"activity": "Sitting"}
+        result = track.set("role", "Passenger")
+        assert result.scope == "track" and track.attributes["role"] == "Passenger"
+        project.save_frame_annotations(
+            video_id,
+            5,
+            [Box("square", _x(5), 40, 30, 30, track_id=track.id, attributes={"activity": "Sitting"})],
+        )
+        changed = track.set("activity", "Walking", from_frame=5, until="end")
+        assert changed.scope == "frame" and changed.frames == [5]
+        frames = project.video_annotations(video_id)
+        assert frames[5].annotations[0].attributes == {"activity": "Walking"}
+        assert frames[0].annotations[0].attributes == {"activity": "Sitting"}
+        updated = project.update_track(track.id, label="square", attributes={"role": "Driver"})
+        assert updated.attributes == {"role": "Driver"}
+        # Renaming without naming attributes keeps them.
+        renamed = project.update_track(track.id, label="square")
+        assert renamed.attributes == {"role": "Driver"}
+    finally:
+        api.put("/projects/Moves/classes/square/schema", json={"attributes": []})
+        api.request("DELETE", "/projects/Moves/annotations", params={"video_id": video_id})
+
+
+def test_sdk_keypoints_tracking_and_tools(server, project, tmp_path, monkeypatch, capsys):
+    import io
+
+    from visiofirm import Client
+
+    api = server["api"]
+    client = Client(server["url"], api_key=server["key"])
+    made = client.create_project(
+        "MovesPose", setup_type="Video Keypoints", classes=["person"], files=[server["clip"]]
+    )
+    assert made.name == "MovesPose"
+    pose = client.project("MovesPose")
+    schema = pose.class_schema(
+        "person",
+        attributes=[
+            {"key": "activity", "type": "select", "options": ["Sitting", "Walking"], "scope": "frame"}
+        ],
+        skeleton="coco17",
+    )
+    assert schema.skeleton is not None
+    video_id = pose.videos()[0].id
+    points = [[10 + 5 * i, 20 + 5 * i, 2] for i in range(17)]
+    moved = [[10 + 5 * i + 5, 20 + 5 * i, 2] for i in range(17)]
+    pose.save_frame_annotations(
+        video_id, 0, [{"label": "person", "keypoints": points, "attributes": {"activity": "Sitting"}}]
+    )
+    pose.save_frame_annotations(video_id, 5, [{"label": "person", "keypoints": moved}])
+    job = pose.track_keypoints(
+        video_id,
+        start_frame=0,
+        end_frame=5,
+        annotations=[
+            {
+                "label": "person",
+                "keypoints": points,
+                "keyframe_frame": 0,
+                "attributes": {"activity": "Sitting"},
+            },
+            {"label": "person", "keypoints": moved, "keyframe_frame": 5},
+        ],
+        method="interpolate",
+    )
+    result = job.wait(timeout=60)
+    assert result.state == "completed", result
+    frames = pose.video_annotations(video_id)
+    tracked = frames[2].predictions[0]
+    assert tracked.origin == "tracker:interpolate" and tracked.track_id is not None
+    assert tracked.keypoints[0][0] == pytest.approx(12.0)
+    assert tracked.attributes == {"activity": "Sitting"}
+
+    made_track = api.post(
+        "/agent/tools/create_track",
+        json={"arguments": {"project": "MovesPose", "video_id": video_id, "label": "person"}},
+    ).json()
+    assert not made_track["isError"], made_track
+    extra_id = made_track["structuredContent"]["id"]
+    renamed = api.post(
+        "/agent/tools/update_track",
+        json={"arguments": {"project": "MovesPose", "track_id": extra_id, "label": "person"}},
+    ).json()
+    assert not renamed["isError"], renamed
+    tools = api.post(
+        "/agent/tools/list_tracks",
+        json={"arguments": {"project": "MovesPose", "video_id": video_id}},
+    ).json()
+    assert not tools["isError"], tools
+    assert extra_id in {t["id"] for t in tools["structuredContent"]["tracks"]}
+    track_id = next(t["id"] for t in tools["structuredContent"]["tracks"] if t["id"] != extra_id)
+    changed = api.post(
+        "/agent/tools/set_track_attribute",
+        json={
+            "arguments": {
+                "project": "MovesPose",
+                "track_id": track_id,
+                "key": "activity",
+                "value": "Walking",
+                "from_frame": 2,
+                "until": "frame",
+            }
+        },
+    ).json()
+    assert not changed["isError"], changed
+    assert changed["structuredContent"]["frames"] == [2]
+
+    # CLI: tracks and track-attr
+    from visiofirm.cli import main
+
+    monkeypatch.setenv("VISIOFIRM_CREDENTIALS", str(tmp_path / "creds.json"))
+    monkeypatch.delenv("VISIOFIRM_TOKEN", raising=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert main(["login", server["url"], "--token", server["key"]]) == 0
+    assert main(["tracks", str(video_id), "--project", "MovesPose"]) == 0
+    assert "person" in capsys.readouterr().out
+    assert (
+        main(
+            [
+                "track-attr",
+                str(track_id),
+                "activity",
+                "Walking",
+                "--from",
+                "3",
+                "--until",
+                "frame",
+                "--project",
+                "MovesPose",
+            ]
+        )
+        == 0
+    )
+    assert "Track" in capsys.readouterr().out

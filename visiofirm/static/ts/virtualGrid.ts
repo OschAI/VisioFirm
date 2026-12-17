@@ -11,7 +11,10 @@
 export interface GridLayout {
     /** Smallest cell width; the columns stretch to fill the width. */
     minWidth: number;
-    rowHeight: number;
+    /** A fixed number of columns instead, each as wide as the width allows. */
+    columns?: number;
+    /** Every row's height, from the width a cell ends up with. */
+    rowHeight: (cellWidth: number) => number;
     gap: number;
 }
 
@@ -39,8 +42,16 @@ export class VirtualGrid {
         new ResizeObserver(() => this.schedule()).observe(scroller);
     }
 
-    setLayout(layout: GridLayout): void {
+    /** How many cells a row holds at the current width. */
+    get columnCount(): number {
+        return this.columns;
+    }
+
+    /** Lay out anew with cells built afresh, for when their markup or size changed. */
+    rebuild(layout: GridLayout): void {
         this.layout = layout;
+        for (const cell of this.cells) cell.remove();
+        this.cells.length = 0;
         this.refresh();
     }
 
@@ -52,8 +63,8 @@ export class VirtualGrid {
 
     /** Bring an index into view, scrolling as little as possible. */
     scrollToIndex(index: number): void {
-        const { rowHeight, gap } = this.layout;
-        const top = Math.floor(index / this.columns) * (rowHeight + gap) + this.sizer.offsetTop;
+        const rowHeight = this.layout.rowHeight(this.cellWidth);
+        const top = Math.floor(index / this.columns) * (rowHeight + this.layout.gap) + this.sizer.offsetTop;
         const view = this.scroller.clientHeight;
         if (top < this.scroller.scrollTop) this.scroller.scrollTop = top;
         else if (top + rowHeight > this.scroller.scrollTop + view) this.scroller.scrollTop = top + rowHeight - view;
@@ -74,12 +85,13 @@ export class VirtualGrid {
     }
 
     private render(force: boolean): void {
-        const { minWidth, rowHeight, gap } = this.layout;
+        const { minWidth, gap } = this.layout;
         // The sizer's width is the scroller's less any margin set in CSS.
         const width = this.sizer.clientWidth;
         if (!width) return;
-        const columns = Math.max(1, Math.floor((width + gap) / (minWidth + gap)));
+        const columns = this.layout.columns ?? Math.max(1, Math.floor((width + gap) / (minWidth + gap)));
         const cellWidth = (width - gap * (columns - 1)) / columns;
+        const rowHeight = this.layout.rowHeight(cellWidth);
         const resized = columns !== this.columns || cellWidth !== this.cellWidth;
         this.columns = columns;
         this.cellWidth = cellWidth;
@@ -108,7 +120,7 @@ export class VirtualGrid {
             }
             cell.hidden = false;
             const moved = cell.dataset.index !== String(index);
-            if (moved || resized) {
+            if (moved || resized || force) {
                 const row = Math.floor(index / columns);
                 const column = index % columns;
                 cell.style.transform = `translate(${column * (cellWidth + gap)}px, ${row * pitch}px)`;

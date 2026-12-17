@@ -11,6 +11,8 @@
     ('access', 'fa-key', 'Access & sign-up'),
     ('agents', 'fa-robot', 'Agents & MCP'),
     ('system', 'fa-server', 'System & storage'),
+    ('incidents', 'fa-bug', 'Incidents'),
+    ('webhooks', 'fa-bolt', 'Webhooks'),
     ('audit', 'fa-list', 'Audit log'),
 ] %}
 <div class="adm" id="admin-console" data-section="{{ section }}" data-version="{{ version }}" data-database="{{ database }}" data-me="{{ user.id }}">
@@ -19,7 +21,7 @@
             <span><b>Install administrator</b><small>{{ user.username }}</small></span></div>
         {% for slug, icon, label in sections %}
         <a class="adm-nav{% if slug == section %} is-on{% endif %}" href="/admin/{{ slug }}" data-section="{{ slug }}"
-           {% if slug == section %}aria-current="page"{% endif %}><i class="fa-solid {{ icon }}" aria-hidden="true"></i> {{ label }}</a>
+           {% if slug == section %}aria-current="page"{% endif %}><i class="fa-solid {{ icon }}" aria-hidden="true"></i> {{ label }}{% if slug == 'incidents' %}<span class="adm-badge" id="incidents-badge" aria-label="{{ open_incidents }} open"{% if not open_incidents %} hidden{% endif %}>{{ open_incidents }}</span>{% endif %}</a>
         {% endfor %}
         <p class="adm-foot">VisioFirm {{ version }} &middot; {{ database }}<br>Everything here is also in the API, the Python SDK,
             the CLI and the MCP tools, for an administrator's token with the <b>admin</b> scope.</p>

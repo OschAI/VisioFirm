@@ -9,21 +9,24 @@ those integers back into metres; see :class:`visiofirm.inference.depth.DepthMap`
 from __future__ import annotations
 
 import logging
+import struct
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
+from visiofirm.config import DevicePreference
 from visiofirm.db.repository import DepthRecord, ProjectRepository
 from visiofirm.domain import BBox, Box3D
-from visiofirm.errors import InferenceFailed, NotFound, ValidationFailed
+from visiofirm.errors import InferenceFailed, NotFound, ValidationFailed, VisioFirmError
 from visiofirm.inference.depth import (
     DEFAULT_HFOV_DEGREES,
     DEFAULT_MODEL,
     DepthMap,
     Intrinsics,
 )
+from visiofirm.services.jobs import Job, JobBackend, JobHandle
 from visiofirm.services.scenes import estimated_up, levelled_on
 from visiofirm.storage import local_path
 
@@ -112,6 +115,35 @@ def estimate_for_image(
     )
     logger.info("Depth for %s: %.2f-%.2f m", Path(image_path).name, low, high)
     return depth, saved
+
+
+def estimate_project(
+    jobs: JobBackend, repo: ProjectRepository, *, model: str, device: DevicePreference, refresh: bool
+) -> Job:
+    """Estimate every image without a depth map yet (all of them with ``refresh``), in the background."""
+    pending = repo.images() if refresh else repo.images_without_depth()
+
+    def work(handle: JobHandle) -> dict[str, int]:
+        estimated = failed = 0
+        for index, image in enumerate(pending):
+            handle.raise_if_cancelled()
+            handle.progress(
+                100.0 * index / max(1, len(pending)),
+                Path(image.path).name,
+                done=index,
+                total=len(pending),
+                items="images",
+            )
+            try:
+                estimate_for_image(repo, image.path, model=model, device=device, refresh=refresh)
+                estimated += 1
+            except VisioFirmError as exc:
+                # One unreadable image should not abandon the other thousand.
+                logger.warning("Depth failed for %s: %s", image.path, exc.detail)
+                failed += 1
+        return {"estimated": estimated, "failed": failed}
+
+    return jobs.submit("depth", f"depth:{repo.folder}", work, project=repo.folder)
 
 
 def load_cached(record: DepthRecord) -> DepthMap | None:
@@ -704,6 +736,11 @@ def lift_object(
     return fit_to_silhouette(fit_box(points), silhouette, intrinsics, (depth.width, depth.height))
 
 
+# magic (so a stale response fails loudly), version, points, fx, fy, cx, cy, rotation (3x3, row-major).
+CLOUD_HEADER = struct.Struct("<4sIIffff9f")
+CLOUD_MAGIC, CLOUD_VERSION = b"VFPC", 2
+
+
 def pack(cloud: Cloud) -> bytes:
     """Serialise a cloud for the browser.
 
@@ -712,12 +749,9 @@ def pack(cloud: Cloud) -> bytes:
     Layout is a 64-byte header -- the camera, then the turn that levels the
     view, row-major -- then the positions, then the colours.
     """
-    import struct
-
-    header = struct.pack(
-        "<4sIIffff9f",
-        b"VFPC",  # magic, so a stale response fails loudly
-        2,  # layout version
+    header = CLOUD_HEADER.pack(
+        CLOUD_MAGIC,
+        CLOUD_VERSION,
         len(cloud),
         cloud.intrinsics.fx,
         cloud.intrinsics.fy,

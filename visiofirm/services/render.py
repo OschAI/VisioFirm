@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from visiofirm.domain import Annotation
+from visiofirm.domain import Annotation, AnnotationKind
 from visiofirm.errors import ValidationFailed
 from visiofirm.schemas import AnnotationStyleConfig
 from visiofirm.services import semantic
@@ -136,6 +136,41 @@ def render(
             else:
                 draw.rectangle((x1, y1, x2, y2), outline=rgb + (255,), width=stroke)
                 tag_point = (x1, y1)
+        if a.kind is AnnotationKind.KEYPOINTS:
+            from visiofirm.annotypes.keypoints import points_of
+
+            joints = [to_canvas(x, y) for x, y, v in points_of(a) if v > 0]
+            for jx, jy in joints:
+                radius = max(2, stroke + 1)
+                draw.ellipse(
+                    (jx - radius, jy - radius, jx + radius, jy + radius),
+                    fill=rgb + (255,),
+                    outline=(255, 255, 255, 255),
+                )
+            if joints and tag_point is None:
+                tag_point = min(joints, key=lambda point: (point[1], point[0]))
+        elif a.kind is AnnotationKind.POLYLINE:
+            from visiofirm.annotypes.polyline import points_of as polyline_points
+
+            line = [to_canvas(x, y) for x, y in polyline_points(a)]
+            if len(line) >= 2:
+                draw.line(line, fill=rgb + (255,), width=stroke, joint="curve")
+                if tag_point is None:
+                    tag_point = min(line, key=lambda point: (point[1], point[0]))
+        elif a.kind is AnnotationKind.POINT:
+            from visiofirm.annotypes.point import point_of
+
+            px, py = point_of(a)
+            cx, cy = to_canvas(px, py)
+            radius = max(3, stroke + 2)
+            draw.ellipse(
+                (cx - radius, cy - radius, cx + radius, cy + radius),
+                fill=rgb + (255,),
+                outline=(255, 255, 255, 255),
+                width=1,
+            )
+            if tag_point is None:
+                tag_point = (cx, cy)
         if tag_point is None or not numbered:
             continue
         text = f"#{a.annotation_id} {a.label}" if a.annotation_id is not None else a.label

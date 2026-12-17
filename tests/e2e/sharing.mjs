@@ -59,8 +59,8 @@ step('a shared workspace can be created from the UI',
     (await owner.locator('.ws-name', { hasText: WORKSPACE }).count()) === 1);
 
 const shared = owner.locator('.ws-card').filter({ has: owner.locator('.ws-name', { hasText: WORKSPACE }) });
-await shared.locator('.ws-invite input').fill('mate');
-await shared.locator('.ws-invite button').click();
+await shared.locator('.ws-invite input[name="member"]').fill('mate');
+await shared.locator('.ws-invite button[type="submit"]').click();
 await owner.waitForFunction((name) => {
     const card = [...document.querySelectorAll('.ws-card')].find((c) => c.querySelector('.ws-name').textContent === name);
     return card && card.querySelectorAll('.ws-member').length === 2;
@@ -138,9 +138,9 @@ step('an outsider is refused the media route',
 await owner.goto(`${BASE}/settings/organisations`, { waitUntil: 'networkidle' });
 await owner.waitForSelector('.ws-card');
 const lab = owner.locator('.ws-card').filter({ has: owner.locator('.ws-name', { hasText: WORKSPACE }) });
-await lab.locator('.ws-invite input').fill('outsider');
+await lab.locator('.ws-invite input[name="member"]').fill('outsider');
 await lab.locator('.ws-invite select').selectOption('viewer');
-await lab.locator('.ws-invite button').click();
+await lab.locator('.ws-invite button[type="submit"]').click();
 await owner.waitForFunction((name) => {
     const card = [...document.querySelectorAll('.ws-card')].find((c) => c.querySelector('.ws-name').textContent === name);
     return card && card.querySelectorAll('.ws-member').length === 3;

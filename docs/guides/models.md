@@ -24,7 +24,7 @@ rather than failing when one is used.
 | Grounding DINO | open-vocabulary pre-annotation and the agents' `detect` tool | tiny | Apache-2.0 | `inference` |
 | MoGe-2 | metric depth, 3D boxes | large (`moge-2-vitl`) | MIT | `inference` |
 | CLIP | Classification pre-annotation, similarity search | ViT-B/32 (`openai/clip-vit-base-patch32`) | MIT | `inference` |
-| YOLO26, YOLO11, YOLOv8 and earlier | pre-annotation with fixed classes: detect, segment, oriented boxes, classify | small (`yolo26s.pt`) | AGPL-3.0 | `ultralytics` |
+| YOLO26, YOLO11, YOLOv8 and earlier | pre-annotation with fixed classes: detect, segment, oriented boxes, classify, pose keypoints (`-pose.pt`) | small (`yolo26s.pt`; pose `yolo26n-pose.pt`) | AGPL-3.0 | `ultralytics` |
 | YOLO-World, YOLOE | open-vocabulary pre-annotation | | AGPL-3.0 | `ultralytics` |
 | YOLO26 depth heads | depth, as a lighter alternative to MoGe-2 | | AGPL-3.0 | `ultralytics` |
 | Your own `.pt` | pre-annotation with your classes | | yours | `ultralytics` |
@@ -99,8 +99,9 @@ pip install "visiofirm[ultralytics]"
 
 This adds [Ultralytics](https://github.com/ultralytics/ultralytics) and with
 it the YOLO family: YOLO26, YOLO12, YOLO11, YOLOv10 back to YOLOv3, for
-detection, segmentation (`-seg`), oriented boxes (`-obb`) and classification
-(`-cls`); the open-vocabulary YOLO-World and YOLOE; the YOLO26 depth heads;
+detection, segmentation (`-seg`), oriented boxes (`-obb`), classification
+(`-cls`) and pose keypoints (`-pose`, 17 COCO joints); the open-vocabulary
+YOLO-World and YOLOE; the YOLO26 depth heads;
 and your own trained `.pt` files. The list in the menus is Ultralytics' own
 catalogue, read at run time, so a newer Ultralytics brings its new models
 without a VisioFirm release. With the extra installed, *Pretrained* starts on
@@ -210,6 +211,7 @@ models.
 ## Related
 
 - [AI pre-annotation](pre-annotation.md): running the detectors over a project
+- [Prediction runs and evaluation](evaluation.md): run history, mAP/OKS/OCR metrics and uncertainty ordering
 - [Annotating](annotating.md#one-click-annotation): one-click segmentation
 - [Video](video.md#tracking) and [3D bounding boxes](three-d.md)
 - [Configuration](../configuration.md)

@@ -1,8 +1,11 @@
-import { ctx, setupType, currentImage, viewport, annotations, isAnnotationVisible, selectedAnnotation, selectedPointIndex, gridEnabled, gridSize, currentAnnotation, isDrawing, mode, shownOtherView, } from './globals.js';
+import { ctx, activeType, otherTasks, ownTask, typeOf, currentImage, viewport, annotations, isAnnotationVisible, selectedAnnotation, selectedPointIndex, gridEnabled, gridSize, currentAnnotation, isDrawing, mode, shownOtherView, schemaFor, } from './globals.js';
 import { drawMasks } from './maskEditor.js';
+import { refreshTaskSwitcher } from './editorTasks.js';
 import { onCanvas, toCanvasCoords } from './annotationCore.js';
+import { drawPins } from './issuePins.js';
 import { ROTATION_LIFT, drawObbHandles } from './obbHandles.js';
 import { drawLabelTag, getResolvedAnnotationStyle } from './annotationStyles.js';
+import { lineNumber } from './ocrOrder.js';
 import { hexToRgb, hexToRgba } from './color.js';
 import { preferences } from './preferences.js';
 import { EDGES, corners, handles, project } from './camera3d.js';
@@ -19,11 +22,16 @@ export function setHoveredAnnotation(annotation) {
 export function setPointer(at) {
     pointer = at;
 }
-/** The shape's style now: dimmed when another shape is selected and the person wants that. */
+/**
+ * The shape's style now: dimmed when another shape is selected and the person
+ * wants that, or when it answers a task not being worked on and those are faded.
+ */
 function styleOf(anno) {
+    const otherTask = !ownTask(anno) && otherTasks === 'dimmed';
     return getResolvedAnnotationStyle(anno, {
         selected: anno === selectedAnnotation,
-        dimmed: preferences.dim_unselected && selectedAnnotation !== null && anno !== selectedAnnotation,
+        dimmed: otherTask
+            || (preferences.dim_unselected && selectedAnnotation !== null && anno !== selectedAnnotation),
     });
 }
 function animateCanvasEffects(timestamp) {
@@ -43,7 +51,16 @@ requestAnimationFrame(animateCanvasEffects);
 // No teardown handler: the browser cancels pending animation frames when the
 // document goes away, and `unload` is blocked by Permissions Policy in current
 // Chrome, which logged a violation on every page load.
+const redrawListeners = [];
+/** Told whenever the canvas is redrawn, to keep live values (computed columns) in step. */
+export function onRedraw(listener) {
+    redrawListeners.push(listener);
+}
 export function drawImage() {
+    // Every change is redrawn: the task chips' counts follow it (a no-op when nothing changed).
+    refreshTaskSwitcher();
+    for (const listener of redrawListeners)
+        listener();
     const other = shownOtherView();
     if (other) {
         other.draw();
@@ -67,7 +84,7 @@ export function drawImage() {
         viewport.y = Math.max(viewport.height - drawHeight, Math.min(0, viewport.y));
     }
     ctx.drawImage(currentImage, viewport.x, viewport.y, drawWidth, drawHeight);
-    if (setupType === 'Semantic Segmentation')
+    if (activeType.paints)
         drawMasks(ctx, mode);
     drawAnnotations();
     if (currentAnnotation) {
@@ -76,6 +93,12 @@ export function drawImage() {
         }
         else if (currentAnnotation.type === 'polygon') {
             drawPolygonAnnotation(currentAnnotation);
+        }
+        else if (currentAnnotation.type === 'polyline') {
+            drawPolylineAnnotation(currentAnnotation);
+        }
+        else if (currentAnnotation.type === 'keypoints') {
+            drawKeypointsAnnotation(currentAnnotation);
         }
     }
     if (gridEnabled) {
@@ -104,6 +127,7 @@ export function drawImage() {
     else if (hoveredAnnotation) {
         drawLabel(hoveredAnnotation);
     }
+    drawPins(ctx);
     if (preferences.crosshair && pointer)
         drawCrosshair(pointer);
 }
@@ -137,10 +161,49 @@ function drawAnnotations() {
         else if (anno.type === 'polygon') {
             drawPolygonAnnotation(anno);
         }
+        else if (anno.type === 'polyline') {
+            drawPolylineAnnotation(anno);
+        }
+        else if (anno.type === 'point') {
+            drawPointAnnotation(anno);
+        }
+        else if (anno.type === 'keypoints') {
+            drawKeypointsAnnotation(anno);
+        }
         else if (anno.type === 'box3d' && anno.box3d) {
             drawBox3DAnnotation(anno);
         }
+        if (typeOf(anno).key === 'text_region') {
+            const peers = annotations.filter(other => other.task === anno.task && typeOf(other).key === 'text_region');
+            const number = lineNumber(anno, peers);
+            if (number !== null)
+                drawOrderBadge(anno, number);
+        }
     });
+}
+/** The blue 1..n circle on a text region's top-left corner: its reading order. */
+function drawOrderBadge(anno, number) {
+    const anchor = labelAnchor(anno);
+    if (!anchor)
+        return;
+    const style = styleOf(anno);
+    const x = anchor.x + 9;
+    const y = anchor.y + 9;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.35, style.alpha);
+    ctx.beginPath();
+    ctx.arc(x, y, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#2563eb';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 11px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(number), x, y + 0.5);
+    ctx.restore();
 }
 /**
  * A 3D box on the photograph: its eight corners projected back through the
@@ -417,6 +480,151 @@ function drawPolygonAnnotation(anno) {
     }
     ctx.restore();
 }
+/** An open polyline: the polygon tool's path, without closing or filling it. */
+function drawPolylineAnnotation(anno) {
+    if (!anno.points || anno.points.length < 1)
+        return;
+    ctx.save();
+    const style = styleOf(anno);
+    ctx.beginPath();
+    const first = toCanvasCoords(anno.points[0].x, anno.points[0].y);
+    ctx.moveTo(first.x, first.y);
+    let perimeter = 0;
+    let previous = first;
+    for (let i = 1; i < anno.points.length; i++) {
+        const p = toCanvasCoords(anno.points[i].x, anno.points[i].y);
+        perimeter += Math.hypot(p.x - previous.x, p.y - previous.y);
+        ctx.lineTo(p.x, p.y);
+        previous = p;
+    }
+    ctx.globalAlpha = style.alpha;
+    ctx.setLineDash(style.dash);
+    if (anno.isPreannotation)
+        ctx.lineDashOffset = dashOffset;
+    strokeCurrentPath(style, { selected: anno === selectedAnnotation, perimeter });
+    const handles = anno === selectedAnnotation || anno === currentAnnotation;
+    if (handles) {
+        anno.points.forEach((point, index) => {
+            const p = toCanvasCoords(point.x, point.y);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = index === selectedPointIndex && anno === selectedAnnotation ? '#2563eb' : '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = style.strokeColor;
+            ctx.stroke();
+        });
+    }
+    ctx.restore();
+}
+/** One point: a filled dot with a white ring, on the class's colour. */
+function drawPointAnnotation(anno) {
+    const at = anno.points?.[0];
+    if (!at)
+        return;
+    const p = toCanvasCoords(at.x, at.y);
+    const style = styleOf(anno);
+    ctx.save();
+    ctx.globalAlpha = style.alpha;
+    ctx.setLineDash(style.dash);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = style.strokeColor;
+    ctx.fill();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    if (anno === selectedAnnotation) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = style.strokeColor;
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+/** A pose: skeleton edges between labelled joints, joints coloured and styled by visibility. */
+function drawKeypointsAnnotation(anno) {
+    if (!anno.keypoints || !anno.keypoints.length)
+        return;
+    const style = styleOf(anno);
+    const skeleton = schemaFor(anno)?.skeleton ?? null;
+    const selected = anno === selectedAnnotation;
+    const drafting = anno === currentAnnotation;
+    ctx.save();
+    if (Number.isFinite(anno.x) && Number.isFinite(anno.width) && anno.width > 0 && anno.height > 0) {
+        const topLeft = toCanvasCoords(anno.x, anno.y);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.globalAlpha = style.alpha * 0.5;
+        ctx.strokeStyle = style.strokeColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(topLeft.x, topLeft.y, anno.width * viewport.zoom, anno.height * viewport.zoom);
+        ctx.restore();
+    }
+    if (skeleton) {
+        ctx.globalAlpha = style.alpha;
+        ctx.strokeStyle = style.strokeColor;
+        ctx.lineWidth = Math.max(1.2, style.strokeWidth * 0.75);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (const [a, b] of skeleton.edges) {
+            const pa = anno.keypoints[a];
+            const pb = anno.keypoints[b];
+            if (!pa || !pb || pa[2] === 0 || pb[2] === 0)
+                continue;
+            const ca = toCanvasCoords(pa[0], pa[1]);
+            const cb = toCanvasCoords(pb[0], pb[1]);
+            ctx.moveTo(ca.x, ca.y);
+            ctx.lineTo(cb.x, cb.y);
+        }
+        ctx.stroke();
+    }
+    anno.keypoints.forEach((kp, index) => {
+        if (kp[2] === 0)
+            return;
+        const p = toCanvasCoords(kp[0], kp[1]);
+        const colour = skeleton?.points[index]?.color ?? skeleton?.colors?.[index] ?? style.strokeColor;
+        ctx.save();
+        ctx.globalAlpha = style.alpha;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        if (kp[2] === 1) {
+            // Occluded: a hollow ring with a dot at its centre.
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.fill();
+            ctx.setLineDash([2, 2]);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = colour;
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2);
+            ctx.fillStyle = colour;
+            ctx.fill();
+        }
+        else {
+            ctx.fillStyle = colour;
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+        }
+        ctx.restore();
+        if ((selected || drafting) && index === selectedPointIndex) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, drafting ? 8 : preferences.handle_size + 3, 0, Math.PI * 2);
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = drafting ? '#f59e0b' : '#2563eb';
+            ctx.stroke();
+            ctx.restore();
+        }
+    });
+    ctx.restore();
+}
 /** The shape's top-left corner on screen, where its label goes. */
 function labelAnchor(anno) {
     if (anno.type === 'rect' || anno.type === 'obbox') {
@@ -427,6 +635,21 @@ function labelAnchor(anno) {
         return toCanvasCoords(anno.x, anno.y);
     if (anno.type === 'polygon' && anno.points.length) {
         const screen = anno.points.map(point => toCanvasCoords(point.x, point.y));
+        return { x: Math.min(...screen.map(p => p.x)), y: Math.min(...screen.map(p => p.y)) };
+    }
+    if (anno.type === 'polyline' && anno.points?.length) {
+        const screen = anno.points.map(point => toCanvasCoords(point.x, point.y));
+        return { x: Math.min(...screen.map(p => p.x)), y: Math.min(...screen.map(p => p.y)) };
+    }
+    if (anno.type === 'point' && anno.points?.[0]) {
+        const p = toCanvasCoords(anno.points[0].x, anno.points[0].y);
+        return { x: p.x, y: p.y };
+    }
+    if (anno.type === 'keypoints' && anno.keypoints?.length) {
+        const placed = anno.keypoints.filter(([, , v]) => v > 0);
+        if (!placed.length)
+            return null;
+        const screen = placed.map(([x, y]) => toCanvasCoords(x, y));
         return { x: Math.min(...screen.map(p => p.x)), y: Math.min(...screen.map(p => p.y)) };
     }
     if (anno.type === 'box3d' && anno.box3d) {
@@ -449,9 +672,9 @@ function drawSelectionHandles(anno) {
     const shakerRadius = preferences.handle_size;
     const selectedHandleRadius = shakerRadius + 10;
     if (anno.type === 'rect' || anno.type === 'obbox') {
-        drawObbHandles(ctx, onCanvas(anno), selectedPointIndex, shakerRadius, ROTATION_LIFT / viewport.zoom, setupType === 'Oriented Bounding Box');
+        drawObbHandles(ctx, onCanvas(anno), selectedPointIndex, shakerRadius, ROTATION_LIFT / viewport.zoom, typeOf(anno).rotates);
     }
-    else if (anno.type === 'polygon') {
+    else if ((anno.type === 'polygon' || anno.type === 'polyline') && anno.points) {
         ctx.fillStyle = 'red';
         anno.points.forEach((point, index) => {
             const p = toCanvasCoords(point.x, point.y);

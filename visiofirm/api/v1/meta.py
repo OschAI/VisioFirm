@@ -10,11 +10,11 @@ from fastapi import APIRouter, Query
 from pydantic import JsonValue
 
 from visiofirm import preferences
-from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs
-from visiofirm.errors import NotFound, VisioFirmError
+from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs, WritingUser
+from visiofirm.errors import VisioFirmError
 from visiofirm.inference import describe as describe_segmenters
-from visiofirm.inference.registry import DETECTORS, SEMANTIC_MODELS
-from visiofirm.models.user import User, generate_api_key
+from visiofirm.inference.registry import DETECTORS, SEMANTIC_MODELS, ocr_engines
+from visiofirm.models.user import generate_api_key
 from visiofirm.schemas import (
     Account,
     ApiKey,
@@ -23,10 +23,14 @@ from visiofirm.schemas import (
     Health,
     JobStatus,
     ModelCatalog,
+    OcrEngineInfo,
     Preferences,
+    Shortcuts,
+    ShortcutsPatch,
+    ShortcutsReplace,
     TrackingOptions,
 )
-from visiofirm.services.jobs import Job, JobBackend, JobState
+from visiofirm.services.jobs import JobState
 from visiofirm.utils.downloader import catalogue
 
 router = APIRouter(tags=["meta"])
@@ -55,7 +59,7 @@ async def health() -> Health:
 
 
 @router.get("/devices", response_model=DeviceInfo, summary="What this host can run on")
-async def devices(user: CurrentUser) -> DeviceInfo:
+def devices(user: CurrentUser) -> DeviceInfo:
     description, cuda = _device_description()
     return DeviceInfo(
         device=description,
@@ -79,7 +83,7 @@ async def tracking_options(user: CurrentUser) -> TrackingOptions:
 
 
 @router.get("/models", response_model=ModelCatalog, summary="Installed inference backends")
-async def models(user: CurrentUser) -> ModelCatalog:
+def models(user: CurrentUser) -> ModelCatalog:
     """Optional backends appear with ``available: false`` and their missing
     imports, rather than failing only once a job is submitted."""
     description, _ = _device_description()
@@ -99,16 +103,29 @@ async def models(user: CurrentUser) -> ModelCatalog:
         # rest are Ultralytics weights, listed when that extra is installed.
         detectors={
             task: [*hub.get(task, []), *catalogue(task)]
-            for task in ("detect", "segment", "obb", "classify", "semantic")
+            for task in ("detect", "segment", "obb", "classify", "pose", "semantic")
         },
         # Grounding DINO is addressed by size, the rest by weight name.
         open_vocabulary=["tiny", "base", *catalogue("open_vocabulary")],
+        ocr=[
+            OcrEngineInfo(
+                name=spec.name,
+                label=spec.label,
+                licence=spec.licence,
+                runtime=spec.runtime,
+                description=spec.description,
+                available=spec.is_available,
+                missing=spec.missing,
+                default=spec.default,
+            )
+            for spec in ocr_engines()
+        ],
         device=description,
     )
 
 
 @router.get("/me", response_model=Account, summary="The signed-in account")
-async def me(user: CurrentUser) -> Account:
+def me(user: CurrentUser) -> Account:
     return Account(
         id=user.id,
         username=user.username,
@@ -127,7 +144,7 @@ async def get_preferences(user: CurrentUser) -> Preferences:
 
 
 @router.patch("/me/preferences", response_model=Preferences, summary="Change some display preferences")
-async def patch_preferences(changes: dict[str, JsonValue], user: CurrentUser) -> Preferences:
+async def patch_preferences(changes: dict[str, JsonValue], user: WritingUser) -> Preferences:
     """Any subset of the fields of ``Preferences``; the others keep their value.
 
     They apply on every project, on top of each project's annotation layout:
@@ -137,8 +154,31 @@ async def patch_preferences(changes: dict[str, JsonValue], user: CurrentUser) ->
 
 
 @router.delete("/me/preferences", response_model=Preferences, summary="Back to the default preferences")
-async def reset_preferences(user: CurrentUser) -> Preferences:
+async def reset_preferences(user: WritingUser) -> Preferences:
+    """Your shortcuts stay: ``PUT /me/shortcuts`` with ``{}`` resets those."""
     return preferences.reset(user.id)
+
+
+@router.get("/me/shortcuts", response_model=Shortcuts, summary="The editors' actions and your keys")
+async def get_shortcuts(user: CurrentUser) -> Shortcuts:
+    """Every action with the keys it answers to for you, and where a project's class takes one of yours."""
+    return preferences.get_shortcuts(user.id)
+
+
+@router.put("/me/shortcuts", response_model=Shortcuts, summary="Replace your keys")
+async def put_shortcuts(body: ShortcutsReplace, user: WritingUser) -> Shortcuts:
+    """Your own keys, by action id; the actions left out go back to their default, so ``{}`` resets them all.
+
+    Refused (400): a key another action has, one the browser keeps, and digits,
+    which pick classes, fields and tasks.
+    """
+    return preferences.set_shortcuts(user.id, body.shortcuts)
+
+
+@router.patch("/me/shortcuts", response_model=Shortcuts, summary="Change some of your keys")
+async def patch_shortcuts(body: ShortcutsPatch, user: WritingUser) -> Shortcuts:
+    """Only the actions named: their new keys, ``[]`` for none, ``null`` for the default."""
+    return preferences.change_shortcuts(user.id, body.shortcuts)
 
 
 @router.post("/me/api-key", response_model=ApiKey, summary="Issue a new API key")
@@ -153,15 +193,7 @@ async def rotate_api_key(browser: BrowserSession) -> ApiKey:
 
 @router.get("/jobs", response_model=list[JobStatus], summary="List active jobs")
 async def list_jobs(user: CurrentUser, jobs: Jobs) -> list[JobStatus]:
-    return [JobStatus(**job.snapshot()) for job in jobs.active() if job.owner_id == user.id]
-
-
-def _own_job(jobs: JobBackend, job_id: str, user: User) -> Job:
-    """The job, if this user submitted it; anyone else is told it does not exist."""
-    job = jobs.get(job_id)
-    if job.owner_id != user.id:
-        raise NotFound("Job not found", job_id=job_id)
-    return job
+    return [JobStatus(**job.snapshot()) for job in jobs.active_for(user.id)]
 
 
 @router.get("/jobs/{job_id}", response_model=JobStatus, summary="Poll a job")
@@ -178,7 +210,7 @@ async def get_job(
     ),
 ) -> JobStatus:
     deadline = time.monotonic() + wait
-    job = _own_job(jobs, job_id, user)
+    job = jobs.own(job_id, user.id)
     while wait and not JobState(job.state).is_final and time.monotonic() < deadline:
         await asyncio.sleep(0.25)
         job = jobs.get(job_id)
@@ -186,7 +218,7 @@ async def get_job(
 
 
 @router.delete("/jobs/{job_id}", response_model=JobStatus, summary="Cancel a job")
-async def cancel_job(job_id: str, user: CurrentUser, jobs: Jobs) -> JobStatus:
-    _own_job(jobs, job_id, user)
+async def cancel_job(job_id: str, user: WritingUser, jobs: Jobs) -> JobStatus:
+    jobs.own(job_id, user.id)
     jobs.cancel(job_id)
     return JobStatus(**jobs.get(job_id).snapshot())

@@ -7,8 +7,9 @@
  */
 import { api } from './api.js';
 import { paintEmblems, workspaceEmblem } from './emblem.js';
-import { errorText, h, initPopover, plural, requireId } from './dom.js';
+import { h, initPopover, plural, requireId } from './dom.js';
 import { preferences, savePreferences } from './preferences.js';
+import { notifyError } from './ui/tray.js';
 const ALL = 'all';
 function allEmblem() {
     return h('span', { class: 'vf-emblem vf-emblem--all', 'aria-hidden': 'true' }, h('i', { class: 'fa-solid fa-layer-group' }));
@@ -26,7 +27,7 @@ async function mount(root) {
     const orgs = await api.orgs.list();
     const current = orgs.find((org) => org.slug === preferences.workspace) ?? null;
     const label = current ? (current.personal ? 'Personal' : current.name) : 'All workspaces';
-    const button = h('button', { type: 'button', class: 'ws-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Switch workspace' }, current ? workspaceEmblem(current, username) : allEmblem(), h('span', { class: 'ws-button__name' }, label), h('i', { class: 'fa-solid fa-chevron-down ws-button__caret', 'aria-hidden': 'true' }));
+    const button = h('button', { type: 'button', class: 'ws-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-tip': 'Switch workspace' }, current ? workspaceEmblem(current, username) : allEmblem(), h('span', { class: 'ws-button__name' }, label), h('i', { class: 'fa-solid fa-chevron-down ws-button__caret', 'aria-hidden': 'true' }));
     const panel = h('div', { class: 'vf-popover__panel ws-menu', role: 'menu', 'aria-label': 'Workspaces' });
     panel.hidden = true;
     panel.append(h('p', { class: 'ws-menu__heading' }, 'Workspaces'));
@@ -50,7 +51,7 @@ async function mount(root) {
         if (!item)
             return;
         const slug = item.dataset.workspace === ALL ? null : item.dataset.workspace ?? null;
-        void choose(slug).catch((error) => alert(`Could not switch workspace: ${errorText(error)}`));
+        void choose(slug).catch((error) => notifyError('Could not switch workspace', error));
     });
     root.replaceChildren(button, panel);
     root.hidden = false;

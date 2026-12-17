@@ -33,6 +33,11 @@ def hint(text: str) -> None:
     print(paint(text, "dim"))
 
 
+def detail(text: str) -> None:
+    """More about an error, or progress: beside the answer, so a script reading that is not given it."""
+    print(paint(text, "dim"), file=sys.stderr)
+
+
 def success(text: str) -> None:
     print(f"{paint('✓', 'green')} {text}")
 

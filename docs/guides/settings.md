@@ -20,6 +20,7 @@ both editors, opens that project's settings.
 | Section | What is there |
 |---|---|
 | Annotation display | The display preferences below, with a live preview |
+| Keyboard shortcuts | The editors' keys, [below](#keyboard-shortcuts) |
 | Account | Name, email, company (the old `/auth/profile` address lands here) |
 | Organisations | Your workspaces, their members and roles; create a shared one, invite people, set its logo |
 | Security | Password, passkeys, two-step sign-in, sessions, access tokens, API key |
@@ -60,6 +61,39 @@ tune most often while labelling.
 
 A value out of range is refused with the field named, and nothing is changed.
 
+### Keyboard shortcuts
+
+**Settings > Keyboard shortcuts** lists every action of the image and video
+editors with its keys. Search by name or by key, press **Change**, then the key
+you want, alone or with <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>Shift</kbd>,
+and **Save**. *No key* leaves the action to the
+[command palette](annotating.md#command-palette). **Reset** puts one action
+back, **Reset all** every one; resetting the display preferences leaves your
+keys alone. They belong to your account, and an editor open in another tab
+follows at once.
+
+A key is refused, with the reason, when:
+
+- another action that can be in hand at the same time has it. The dialog then
+  offers to take it from that action. Two actions that never meet, such as
+  *Brush* and *3D box*, may share a key;
+- the browser keeps it (<kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>T</kbd>,
+  <kbd>F5</kbd>…);
+- it is <kbd>Esc</kbd>, <kbd>Enter</kbd> or <kbd>Tab</kbd>, or a digit: digits
+  pick classes, attributes, item fields and tasks.
+
+On some layouts a default sits on a digit's key and cannot be pressed, such as
+<kbd>-</kbd> on AZERTY or <kbd>/</kbd> on a German keyboard: give that action
+another key here ([which ones](annotating.md#other-keyboard-layouts)).
+
+A class can have [a key of its own](fields-columns.md#class-keys), the same for
+everyone on its project. Where it is also one of yours, the class wins in that
+project, and a warning under the action names the class and the project.
+
+From code: `GET`, `PUT` and `PATCH /me/shortcuts`,
+[`vf.me.shortcuts`](python-sdk.md#preferences-and-project-settings),
+`visiofirm prefs shortcuts`, and the `shortcuts` preference.
+
 ### Project layout and your preferences
 
 The **project owns what a class looks like**: its colour, line width, fill
@@ -84,22 +118,42 @@ viewer sees them read-only.
 
 **General.** The display name shown on the dashboard (the address and folder
 never change), a description, and the **labelling guide**: what each class
-means and the edge cases. Annotators read it, and agents read it before they
-label.
+means and the edge cases. Annotators [read it in the
+editor](annotating.md#the-labelling-guide), where each change opens it again
+until they say they have read it, and agents read it before they label.
 
 **Classes.** Add, rename, reorder and delete. Renaming a class to the name of
 another merges the two. Every change applies to the annotations that use the
 class; deleting asks first and says how many annotations go with it. The
-order numbers a YOLO export and the <kbd>1</kbd>–<kbd>9</kbd> shortcuts. A
-class's layout follows it through a rename.
+order numbers a YOLO export and the <kbd>1</kbd>–<kbd>9</kbd> shortcuts; a
+class can have [a key of its own](fields-columns.md#class-keys) as well. A
+class's layout follows it through a rename. The sliders button beside a class
+opens its [attributes](attributes.md) and, on a keypoints task, its
+[skeleton](keypoints.md) template.
 
 **Annotation layout.** The defaults (render mode, line width, fill opacity,
 selected line width, prediction fill opacity) and, per class, a colour, line
 width, fill opacity and render mode. An empty cell takes the default.
 
 **Pre-annotation.** Where the pre-annotation dialog's detection threshold
-starts, and the confidence below which the editor's prediction filter hides
-predictions until you lower it.
+starts, the confidence below which the editor's prediction filter hides
+predictions until you lower it, and **Reveal predictions**: *Always show*, or
+*On first draw or request* (`reveal: "on_demand"`) to keep predictions hidden
+until the annotator draws a first region or asks to reveal them. See
+[Prediction runs and evaluation](evaluation.md#reveal-predictions-on-demand).
+
+**Several annotators.** In a shared project, whether blind mode is on: nobody
+sees another member's pass of an image before submitting their own. On by
+default; see [Several annotators per image](multiple-annotators.md#blind-mode).
+
+**Team workflow.** In a shared project, how work is handed out and checked:
+annotators per image, whether submitted images wait for a reviewer (all of
+them or a sample), self-review, where skipped and rejected images go, whether
+skipping needs a reason, and a per-person task limit; see
+[Teams, queues and review](teams-and-review.md#the-settings).
+
+**Webhooks.** Project-scoped subscriptions to the event catalogue, with their
+delivery log and a test send; see [Webhooks](webhooks.md).
 
 ## Danger zone
 
@@ -146,13 +200,15 @@ a page saying it is for administrators, and the API answers them
 | Section | What is there |
 |---|---|
 | Overview | Accounts, active accounts, organisations, projects, annotations, storage; work per day; what needs attention; storage by organisation; projects by type; what is running; recent audited actions. Each panel links to its section. |
-| Usage | Work per day over 7 to 365 days, for the install or one organisation, and per organisation |
+| Usage | Work per day over 7 to 365 days, for the install or one organisation, and per organisation: people, accepted and rejected predictions, accuracy and active annotation time |
 | Users | Every account: organisations, two-step sign-in, last seen, projects, state. Disable or enable, reset two-step sign-in, make or remove an administrator, sign out everywhere. |
 | Organisations | Owners, members, projects and disk use of each; personal workspaces together |
 | Projects | Every project's workspace, type, item count, disk use and creator: names and sizes, not data |
 | Access & sign-up | The sign-up policy, the administrators, and admin tokens |
 | Agents & MCP | The install's agents switch, *Agents may use admin tokens*, and the MCP clients holding a token |
 | System & storage | Version, database, disk split, model weights on disk, the click model, background jobs, disk use per project |
+| Incidents | Unexpected errors from the server, background jobs, agents and browsers, grouped, with their tracebacks, latest event and breadcrumbs; resolve, ignore, copy as a redacted GitHub issue. See [Errors and incidents](../deployment/errors-and-incidents.md). |
+| Webhooks | Organisation-wide [webhook](webhooks.md) subscriptions: create, edit, enable, delete, send a test delivery and read the delivery log with redelivery |
 | Audit log | Invitations, members, sign-ups, account actions, administrators, tokens, policy, projects moved or deleted, with the channel each came through |
 
 **Work per day** counts two things, both recorded as they happen: images and
@@ -164,7 +220,7 @@ what reviewing it means.
 **Sign-up policy.** *Open*: anyone who reaches the server may register.
 *Invite only*: only through an invitation link. *Closed*: nobody registers,
 not even with an invitation link (existing accounts can still accept one);
-accounts come from `visiofirm users create` or single sign-on. The first
+accounts come from `visiofirm users add` or single sign-on. The first
 account on a new install can always register. *Require two-step sign-in*
 sends every browser without an authenticator to **Settings > Security**, and
 until it is set up the API refuses that account's other requests with

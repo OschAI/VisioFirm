@@ -35,15 +35,16 @@ PLATFORM_REQUIRES = [
     # installing the [ultralytics] extra pulls a second build into the same
     # `cv2` package; the Dockerfile and CI both reinstall contrib last to undo that.
     "opencv-contrib-python-headless>=5.1",
-    "requests>=2.31.0",
     "PyYAML>=6.0.2",
     "filelock>=3.16",
     "psutil>=7.0.0",
     "rarfile>=4.2",
     "rapidfuzz>=3.13.0",
+    # Matching several people's annotations of one image, object to object.
+    "scipy>=1.11",
     # Licence signatures (Ed25519) and encrypted LLM keys at rest.
     "cryptography>=42",
-    # The agent chat talks to OpenAI-compatible endpoints.
+    # The Python SDK, and the agent chat's calls to OpenAI-compatible endpoints.
     "httpx>=0.27",
     "tqdm>=4.67.1",
 ]
@@ -54,13 +55,19 @@ INFERENCE_REQUIRES = [
     # SAM 2.1 (clicks, masks, video tracking), Grounding DINO, RT-DETRv2, CLIP.
     "transformers>=5.26.0",
     "networkx>=3.4.2",
-    # The vendored MoGe-2 depth backend: scipy solves for the focal length and
-    # shift, huggingface-hub fetches the checkpoint.  See
+    # The vendored MoGe-2 depth backend (scipy, a base requirement, solves for
+    # the focal length and shift); huggingface-hub fetches the checkpoint.  See
     # visiofirm/inference/moge/VENDOR.md for why it is vendored rather than
     # installed -- MoGe is not on PyPI and pulls a CUDA extension.
-    "scipy>=1.11",
     "huggingface-hub>=0.26",
+    # OCR: docTR is the second engine, for document-like projects.
+    "python-doctr>=0.9",
 ]
+
+# OCR: local, permissively licensed recognition. RapidOCR runs PP-OCRv5 ONNX
+# models through onnxruntime (Apache-2.0 code and models); Tesseract is used
+# when its system binary is on PATH. EasyOCR and Surya are not shipped.
+OCR_REQUIRES = ["rapidocr>=3", "onnxruntime>=1.20"]
 
 # Optional and AGPL-3.0: the YOLO detectors and YOLO26 depth heads. Kept out
 # of [inference] and [all] so the default model stack stays permissively
@@ -68,14 +75,13 @@ INFERENCE_REQUIRES = [
 ULTRALYTICS_REQUIRES = ["ultralytics>=8.4.227"]
 
 # 3D Scene projects: one reader per family of formats, each the library made
-# for it, and scipy for the one-click box's k-d tree, graph and rotations.
-# About 100 MB, nearly all of it scipy, and no torch: a server can annotate
-# point clouds without the model stack.
+# for it; the one-click box's k-d tree, graph and rotations use scipy, which
+# every install has. No torch: a server can annotate point clouds without the
+# model stack.
 SCENES_REQUIRES = [
     "trimesh>=4.5",  # PLY, OBJ, glTF/GLB, STL
     "laspy[lazrs]>=2.5",  # LAS, and LAZ through the lazrs decompressor
     "pypcd4>=1.1",  # PCD: ASCII, binary and LZF-compressed
-    "scipy>=1.11",
 ]
 
 PLOTS_REQUIRES = ["matplotlib>=3.8.0"]
@@ -86,6 +92,20 @@ QUEUE_REQUIRES = ["redis>=5.0"]
 
 # PostgreSQL is opt-in: the default single-file SQLite install needs no driver.
 POSTGRES_REQUIRES = ["psycopg[binary]>=3.2"]
+
+# Optional error and trace exporters, off unless configured: Sentry with
+# VISIOFIRM_SENTRY_DSN, OpenTelemetry with OTEL_EXPORTER_OTLP_ENDPOINT.
+SENTRY_REQUIRES = ["sentry-sdk>=2.0"]
+OTEL_REQUIRES = [
+    "opentelemetry-sdk>=1.27",
+    "opentelemetry-exporter-otlp-proto-http>=1.27",
+    "opentelemetry-instrumentation-fastapi>=0.48b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.48b0",
+    "opentelemetry-instrumentation-httpx>=0.48b0",
+]
+
+# The unified VISIOFIRM_PARQUET export: every task of every item as one table.
+PARQUET_REQUIRES = ["pyarrow>=17"]
 
 # Building the documentation site; the sources read fine as Markdown without it.
 DOCS_REQUIRES = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
@@ -134,14 +154,24 @@ setup(
     install_requires=PLATFORM_REQUIRES,
     extras_require={
         "inference": INFERENCE_REQUIRES,
+        "ocr": OCR_REQUIRES,
         "ultralytics": INFERENCE_REQUIRES + ULTRALYTICS_REQUIRES,
         "scenes": SCENES_REQUIRES,
         "plots": PLOTS_REQUIRES,
         "queue": QUEUE_REQUIRES,
         "postgres": POSTGRES_REQUIRES,
+        "sentry": SENTRY_REQUIRES,
+        "otel": OTEL_REQUIRES,
+        "parquet": PARQUET_REQUIRES,
         "docs": DOCS_REQUIRES,
         "dev": DEV_REQUIRES,
-        "all": INFERENCE_REQUIRES + SCENES_REQUIRES + PLOTS_REQUIRES + QUEUE_REQUIRES + POSTGRES_REQUIRES,
+        "all": INFERENCE_REQUIRES
+        + OCR_REQUIRES
+        + SCENES_REQUIRES
+        + PLOTS_REQUIRES
+        + QUEUE_REQUIRES
+        + POSTGRES_REQUIRES
+        + PARQUET_REQUIRES,
     },
     entry_points={
         "console_scripts": [

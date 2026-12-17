@@ -6,6 +6,8 @@ and pays nothing when they are absent.
 
 Subscribers run synchronously and in order, and a failing subscriber is logged
 and skipped: an audit sink that is down must not fail an annotator's save.
+Inside :func:`visiofirm.db.engine.atomic` they run once the block is stored,
+so nothing is announced that was rolled back.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from visiofirm import actor as actor_context
+from visiofirm.db.engine import after_commit, connection
 
 logger = logging.getLogger(__name__)
 
@@ -72,19 +75,22 @@ def emit(
         ip=who.ip,
         channel=who.via,
     )
+    after_commit(lambda: _deliver(event))
+    return event
+
+
+def _deliver(event: Event) -> None:
     for pattern, handler in list(_subscribers):
-        if fnmatch.fnmatchcase(action, pattern):
+        if fnmatch.fnmatchcase(event.action, pattern):
             try:
                 handler(event)
             except Exception:  # noqa: BLE001 - one broken sink must not break a save
-                logger.exception("Event subscriber %r failed on %s", handler, action)
-    return event
+                logger.exception("Event subscriber %r failed on %s", handler, event.action)
 
 
 def _org_of(project_id: int) -> int | None:
     from sqlalchemy import select
 
-    from visiofirm.db.engine import connection
     from visiofirm.db.tables import project
 
     with connection() as conn:

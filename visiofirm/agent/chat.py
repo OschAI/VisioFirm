@@ -26,14 +26,17 @@ from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, insert, select, update
 
 from visiofirm import actor, events
 from visiofirm.agent import llm, tools
 from visiofirm.agent.llm import Provider
-from visiofirm.db.engine import connection, transaction
+from visiofirm.db.engine import atomic, connection, transaction
 from visiofirm.db.tables import _now, agent_message, agent_session, llm_usage
 from visiofirm.errors import Conflict, NotFound, ValidationFailed, VisioFirmError
+from visiofirm.observability.incidents import Where, record_exception
+from visiofirm.observability.redact import redact
+from visiofirm.services import annotating
 
 if TYPE_CHECKING:
     from visiofirm.models.user import User
@@ -83,10 +86,11 @@ def create_session(
             )
         )
     events.emit("agent.session_started", project_id=project_id, target=session_id, channel=channel)
-    return get_session(session_id, user_id)
+    return get_session(session_id)
 
 
 def get_session(session_id: str, user_id: int | None = None) -> dict[str, Any]:
+    """One session. With ``user_id`` it must be theirs, and of a project the caller's token reaches."""
     from visiofirm.db.tables import project
 
     with connection() as conn:
@@ -95,7 +99,10 @@ def get_session(session_id: str, user_id: int | None = None) -> dict[str, Any]:
             .select_from(agent_session.outerjoin(project, project.c.id == agent_session.c.project_id))
             .where(agent_session.c.id == session_id)
         ).first()
-    if row is None or (user_id is not None and row.user_id != user_id):
+    reach = actor.current().projects
+    if row is None or (
+        user_id is not None and (row.user_id != user_id or (reach is not None and row.folder not in reach))
+    ):
         raise NotFound("Agent session not found", session_id=session_id)
     out = dict(row._mapping)
     out["project"] = out.pop("folder")
@@ -107,17 +114,21 @@ def get_session(session_id: str, user_id: int | None = None) -> dict[str, Any]:
 
 
 def list_sessions(user_id: int, *, limit: int = 50) -> list[dict[str, Any]]:
-    with connection() as conn:
-        ids = (
-            conn.execute(
-                select(agent_session.c.id)
-                .where(agent_session.c.user_id == user_id)
-                .order_by(agent_session.c.updated_at.desc())
-                .limit(limit)
-            )
-            .scalars()
-            .all()
+    from visiofirm.db.tables import project
+
+    mine = (
+        select(agent_session.c.id)
+        .where(agent_session.c.user_id == user_id)
+        .order_by(agent_session.c.updated_at.desc())
+        .limit(limit)
+    )
+    reach = actor.current().projects
+    if reach is not None:
+        mine = mine.where(
+            agent_session.c.project_id.in_(select(project.c.id).where(project.c.folder.in_(sorted(reach))))
         )
+    with connection() as conn:
+        ids = conn.execute(mine).scalars().all()
     return [get_session(i) for i in ids]
 
 
@@ -128,17 +139,8 @@ def delete_session(session_id: str, user_id: int) -> None:
 
 
 def append(session_id: str, role: str, content: dict[str, Any]) -> int:
-    with transaction() as conn:
-        seq = conn.execute(
-            select(func.coalesce(func.max(agent_message.c.seq), 0) + 1).where(
-                agent_message.c.session_id == session_id
-            )
-        ).scalar_one()
-        conn.execute(
-            insert(agent_message).values(
-                session_id=session_id, seq=seq, role=role, content=json.dumps(content)
-            )
-        )
+    with atomic(), transaction() as conn:
+        seq = annotating.append_entries(session_id, role, [content])
         conn.execute(update(agent_session).where(agent_session.c.id == session_id).values(updated_at=_now()))
     _wake(session_id)
     return seq
@@ -524,7 +526,10 @@ def run(session_id: str, user: User, provider: Provider, jobs: JobBackend, calle
             _set_status(session_id, "idle")
         except Exception as exc:  # noqa: BLE001 - surface to the user rather than dying silently
             logger.exception("Agent run failed")
-            append(session_id, "event", {"type": "error", "text": f"{type(exc).__name__}: {exc}"})
+            where = Where(user_id=user.id, context={"agent_session": session_id, "provider": provider.name})
+            incident = record_exception("agent", exc, culprit="assistant", where=where)
+            text = f"{type(exc).__name__}: {redact(str(exc))} (incident {incident})"
+            append(session_id, "event", {"type": "error", "text": text, "context": {"incident": incident}})
             _set_status(session_id, "idle")
         finally:
             with _lock:
@@ -555,7 +560,7 @@ def send(
     message: dict[str, Any] = {"text": text}
     if upload_id:
         # Described by the server from what arrived, not by the browser.
-        message["upload"] = tools.upload_summary(upload_id)
+        message["upload"] = tools.upload_summary(upload_id, user.id)
     seq = append(session_id, "user", message)
     if not session["title"]:
         with transaction() as conn:

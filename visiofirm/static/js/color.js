@@ -34,10 +34,12 @@ export function hslToHex(hue, saturation, lightness) {
     };
     return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
-/** Black or white, whichever reads better on a background colour. */
+/** Black or white, whichever contrasts more with a background colour (WCAG 2). */
 export function inkOn(color) {
     const { r, g, b } = hexToRgb(color);
-    // Perceived brightness (ITU-R BT.601 weights), 0..255.
-    return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#000' : '#fff';
+    const linear = (c) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+    const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    // Black's contrast, (L + 0.05) / 0.05, passes white's, 1.05 / (L + 0.05), above L = 0.179.
+    return luminance > 0.179 ? '#000' : '#fff';
 }
 //# sourceMappingURL=color.js.map

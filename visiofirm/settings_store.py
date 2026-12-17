@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 
 from pydantic import JsonValue
-from sqlalchemy import delete, select
+from sqlalchemy import Connection, Integer, ScalarSelect, Select, and_, cast, delete, func, or_, select
 
-from visiofirm.db.engine import connection, transaction
-from visiofirm.db.tables import _now, platform_setting
+from visiofirm.db.engine import connection, is_sqlite, transaction
+from visiofirm.db.tables import _now, platform_setting, project
 
 INSTALL = ("install", 0)
+LAST_PROJECT_ID = "last_project_id"
 
 
 def get(scope: str, scope_id: int, key: str, default: JsonValue = None) -> JsonValue:
@@ -32,19 +33,23 @@ def get(scope: str, scope_id: int, key: str, default: JsonValue = None) -> JsonV
 
 def put(scope: str, scope_id: int, key: str, value: JsonValue) -> None:
     with transaction() as conn:
+        _put_conn(conn, scope, scope_id, key, value)
+
+
+def _put_conn(conn: Connection, scope: str, scope_id: int, key: str, value: JsonValue) -> None:
+    conn.execute(
+        delete(platform_setting).where(
+            platform_setting.c.scope == scope,
+            platform_setting.c.scope_id == scope_id,
+            platform_setting.c.key == key,
+        )
+    )
+    if value is not None:
         conn.execute(
-            delete(platform_setting).where(
-                platform_setting.c.scope == scope,
-                platform_setting.c.scope_id == scope_id,
-                platform_setting.c.key == key,
+            platform_setting.insert().values(
+                scope=scope, scope_id=scope_id, key=key, value=json.dumps(value), updated_at=_now()
             )
         )
-        if value is not None:
-            conn.execute(
-                platform_setting.insert().values(
-                    scope=scope, scope_id=scope_id, key=key, value=json.dumps(value), updated_at=_now()
-                )
-            )
 
 
 def install_get(key: str, default: JsonValue = None) -> JsonValue:
@@ -53,3 +58,40 @@ def install_get(key: str, default: JsonValue = None) -> JsonValue:
 
 def install_put(key: str, value: JsonValue) -> None:
     put(*INSTALL, key, value)
+
+
+def grid_view_key(project_id: int) -> str:
+    """The key of a person's own layout of one project's image browser."""
+    return f"grid:{project_id}"
+
+
+def forget_project_conn(conn: Connection, project_id: int) -> None:
+    """Delete a project's settings and everyone's views of it, which no foreign key does."""
+    conn.execute(
+        delete(platform_setting).where(
+            or_(
+                and_(platform_setting.c.scope == "project", platform_setting.c.scope_id == project_id),
+                and_(platform_setting.c.scope == "user", platform_setting.c.key == grid_view_key(project_id)),
+            )
+        )
+    )
+    if is_sqlite(conn):
+        _put_conn(conn, *INSTALL, LAST_PROJECT_ID, max(project_id, conn.scalar(_last_project_id()) or 0))
+
+
+def _last_project_id() -> Select[tuple[int]]:
+    return select(cast(platform_setting.c.value, Integer)).where(
+        platform_setting.c.scope == INSTALL[0],
+        platform_setting.c.scope_id == INSTALL[1],
+        platform_setting.c.key == LAST_PROJECT_ID,
+    )
+
+
+def unused_project_id() -> ScalarSelect[int]:
+    """An id no project ever had, for SQLite: it gives a deleted newest row's id to the next one."""
+    return select(
+        func.max(
+            func.coalesce(func.max(project.c.id), 0), func.coalesce(_last_project_id().scalar_subquery(), 0)
+        )
+        + 1
+    ).scalar_subquery()

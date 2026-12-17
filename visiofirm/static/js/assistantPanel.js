@@ -21,7 +21,9 @@ import { api } from './api.js';
 import { assistant, } from './assistantApi.js';
 import { uploadFiles } from './chunkedUpload.js';
 import { errorText, h, plural } from './dom.js';
-import { droppedFiles } from './importHandler.js';
+import { vfConfirm } from './ui/dialog.js';
+import { droppedFiles } from './ui/filedrop.js';
+import { enhanceSelect } from './ui/select.js';
 const STORAGE_KEY = 'vf-assistant';
 let state;
 let root;
@@ -88,12 +90,16 @@ async function boot() {
         setOpen(state.open);
     }
 }
+/** A round button with an icon, named by its tooltip. */
+function iconButton(label, icon, onclick) {
+    return h('button', { class: 'vf-icon-btn', type: 'button', 'data-tip': label, 'aria-label': label, onclick }, h('i', { class: `fa-solid ${icon}`, 'aria-hidden': 'true' }));
+}
 function build() {
     const launcher = h('button', {
-        class: 'vf-assistant-launcher', type: 'button', title: 'Assistant', 'aria-label': 'Open the assistant',
+        class: 'vf-assistant-launcher', type: 'button', 'data-tip': 'Assistant', 'aria-label': 'Open the assistant',
         onclick: () => setOpen(!state.open),
     }, h('i', { class: 'vf-crow', 'aria-hidden': 'true' }));
-    const providerSelect = h('select', { class: 'vf-assistant-provider', title: 'Model', 'aria-label': 'Model' }, ...state.status.providers.map(p => h('option', { value: String(p.id), ...(p.id === state.provider.id ? { selected: true } : {}) }, `${p.name} · ${p.model}${p.source === 'org' ? ' (workspace)' : ''}`)));
+    const providerSelect = h('select', { class: 'vf-assistant-provider vf-select', 'data-size': 'sm', 'aria-label': 'Model' }, ...state.status.providers.map(p => h('option', { value: String(p.id), ...(p.id === state.provider.id ? { selected: true } : {}) }, `${p.name} · ${p.model}${p.source === 'org' ? ' (workspace)' : ''}`)));
     providerSelect.addEventListener('change', () => {
         state.provider = state.status.providers.find(p => p.id === Number(providerSelect.value)) ?? state.provider;
         remember();
@@ -123,9 +129,7 @@ function build() {
             picker.value = '';
         });
     }
-    const panel = h('section', { class: 'vf-assistant-panel', 'aria-label': 'Assistant' }, h('header', { class: 'vf-assistant-head' }, h('strong', {}, 'Assistant'), state.project ? h('span', { class: 'vf-assistant-scope' }, state.project) : null, h('span', { class: 'vf-assistant-spacer' }), h('button', { class: 'vf-icon-btn', type: 'button', title: 'New conversation', onclick: () => newSession() }, h('i', { class: 'fa-solid fa-plus' })), h('button', { class: 'vf-icon-btn', type: 'button', title: 'Undo everything this conversation changed', onclick: () => void undo() }, h('i', { class: 'fa-solid fa-rotate-left' })), h('a', { class: 'vf-icon-btn', href: '/settings/assistant', title: 'Settings' }, h('i', { class: 'fa-solid fa-gear' })), h('button', { class: 'vf-icon-btn', type: 'button', title: 'Close', onclick: () => setOpen(false) }, h('i', { class: 'fa-solid fa-xmark' }))), h('div', { class: 'vf-assistant-sub' }, providerSelect, tokenLine), log, h('footer', { class: 'vf-assistant-foot' }, attachLine, input, h('div', { class: 'vf-assistant-actions' }, h('button', { class: 'vf-icon-btn', type: 'button', title: 'Attach files or a zip',
-        onclick: () => filesInput.click() }, h('i', { class: 'fa-solid fa-paperclip' })), h('button', { class: 'vf-icon-btn', type: 'button', title: 'Attach a folder',
-        onclick: () => folderInput.click() }, h('i', { class: 'fa-solid fa-folder-open' })), filesInput, folderInput, h('span', { class: 'vf-assistant-spacer' }), statusLine, stopButton, sendButton)));
+    const panel = h('section', { class: 'vf-assistant-panel', 'aria-label': 'Assistant' }, h('header', { class: 'vf-assistant-head' }, h('strong', {}, 'Assistant'), state.project ? h('span', { class: 'vf-assistant-scope' }, state.project) : null, h('span', { class: 'vf-assistant-spacer' }), iconButton('New conversation', 'fa-plus', () => newSession()), iconButton('Undo everything this conversation changed', 'fa-rotate-left', () => void undo()), h('a', { class: 'vf-icon-btn', href: '/settings/assistant', 'data-tip': 'Settings', 'aria-label': 'Assistant settings' }, h('i', { class: 'fa-solid fa-gear', 'aria-hidden': 'true' })), iconButton('Close', 'fa-xmark', () => setOpen(false))), h('div', { class: 'vf-assistant-sub' }, providerSelect, tokenLine), log, h('footer', { class: 'vf-assistant-foot' }, attachLine, input, h('div', { class: 'vf-assistant-actions' }, iconButton('Attach files or a zip', 'fa-paperclip', () => filesInput.click()), iconButton('Attach a folder', 'fa-folder-open', () => folderInput.click()), filesInput, folderInput, h('span', { class: 'vf-assistant-spacer' }), statusLine, stopButton, sendButton)));
     panel.addEventListener('dragover', (event) => {
         event.preventDefault();
         panel.classList.add('is-dropping');
@@ -141,6 +145,7 @@ function build() {
             void droppedFiles(event.dataTransfer).then(attach);
     });
     root.append(launcher, panel);
+    enhanceSelect(providerSelect);
     if (!state.project)
         note('Open a project to work on it, or name the project in your message.');
     else
@@ -214,8 +219,7 @@ async function attach(files) {
 function showAttachment(progress) {
     const files = attachment?.files ?? 0;
     attachLine.hidden = !attachment || (!files && !progress);
-    attachLine.replaceChildren(h('i', { class: 'fa-solid fa-paperclip' }), progress ?? `${plural(files, 'file')} attached`, progress ? null : h('button', { class: 'vf-icon-btn', type: 'button', title: 'Remove the files',
-        onclick: () => void detach() }, h('i', { class: 'fa-solid fa-xmark' })));
+    attachLine.replaceChildren(h('i', { class: 'fa-solid fa-paperclip' }), progress ?? `${plural(files, 'file')} attached`, progress ? null : iconButton('Remove the files', 'fa-xmark', () => void detach()));
 }
 async function detach() {
     const uploadId = attachment?.uploadId;
@@ -321,7 +325,7 @@ function describeUpload(upload) {
     const kinds = [['images', 'image'], ['videos', 'video'], ['archives', 'archive'], ['annotation_files', 'annotation file']]
         .filter(([key]) => upload[key] > 0)
         .map(([key, noun]) => plural(upload[key], noun));
-    return h('span', { class: 'vf-msg-attachment', title: upload.names.join('\n') }, h('i', { class: 'fa-solid fa-paperclip' }), ` ${kinds.join(', ') || plural(upload.files, 'file')}`);
+    return h('span', { class: 'vf-msg-attachment', 'data-tip': upload.names.join(', ') }, h('i', { class: 'fa-solid fa-paperclip' }), ` ${kinds.join(', ') || plural(upload.files, 'file')}`);
 }
 /** The headline of a preview, or null when it is not one of the kinds told in words. */
 function headline(d) {
@@ -417,8 +421,12 @@ async function undo() {
             note(kept ? `Nothing to undo: a person has edited all ${kept} image(s) since.` : 'This conversation has not changed anything.');
             return;
         }
-        const skipped = kept ? ` (${kept} image(s) a person edited since are kept)` : '';
-        if (!window.confirm(`Restore ${count} image(s) to how they were before this conversation?${skipped}`))
+        const sure = await vfConfirm({
+            title: `Restore ${plural(count, 'image')} to how they were before this conversation?`,
+            body: kept ? `${plural(kept, 'image')} a person edited since are kept.` : undefined,
+            confirm: 'Restore',
+        });
+        if (!sure)
             return;
         const done = await assistant.undo(session.project, session.id, false);
         note(`Restored ${done.restored.length} image(s).`);

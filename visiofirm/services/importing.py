@@ -11,31 +11,56 @@ stores normalised centre-form, and both have to land as absolute ``xywh``.
 
 from __future__ import annotations
 
-import json
 import logging
-import math
 import os
 import shutil
 import tarfile
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
 from pathlib import Path, PurePosixPath
 
 import cv2
 import numpy as np
-import yaml
 from PIL import Image
 
+from visiofirm.annotypes import AnnotationType
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord, Mask, Polygon, SetupType
+from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord, Mask, Polygon
 from visiofirm.errors import ValidationFailed
-from visiofirm.services import semantic
-from visiofirm.utils.file_utils import CocoAnnotationParser, NameMatcher
+from visiofirm.fields import ClassSchema
+from visiofirm.schemas import RejectedFile
+from visiofirm.services import semantic, workflow
+from visiofirm.utils.file_utils import (
+    BAD_GEOMETRY,
+    MALFORMED,
+    NO_CLASS,
+    NO_GEOMETRY,
+    NO_MATCHING_IMAGE,
+    CocoAnnotationParser,
+    NameMatcher,
+    coco_box,
+    coco_polygon,
+    describe_skip_counts,
+    file_error_reason,
+    format_skip_counts,
+    load_json,
+    load_yolo_names,
+)
+from visiofirm.utils.formats import (
+    CVAT_XML,
+    DOTA,
+    LABEL_STUDIO,
+    LABELME,
+    apply_attributes,
+    detect_json_format,
+    looks_like_dota_line,
+    obb_from_corners,
+)
 
 logger = logging.getLogger(__name__)
 
-ANNOTATION_SUFFIXES = {".json", ".yaml", ".yml", ".txt"}
+ANNOTATION_SUFFIXES = {".json", ".yaml", ".yml", ".txt", ".xml"}
 ARCHIVE_SUFFIXES = {".zip", ".tar"}
 # Where label PNGs sit beside a semantic dataset's images: VisioFirm's own
 # export and Pascal VOC's ``SegmentationClass``. They are annotations, not images.
@@ -117,31 +142,23 @@ def _denormalise_points(values: Sequence[float], width: int, height: int) -> Pol
 
 
 def _obb_to_box(corners: Polygon) -> tuple[BBox, float]:
-    """Four corners to the box before it was turned, plus the rotation about its centre.
-
-    This is the inverse of the exporter's ``_corners``. The extents of the
-    turned corners would not do: they are larger than the box, and turning
-    them again on export makes the object grow on every round trip.
-    """
-    xs, ys = corners.points[0::2], corners.points[1::2]
-    sides = [math.hypot(xs[(i + 1) % 4] - xs[i], ys[(i + 1) % 4] - ys[i]) for i in range(4)]
-    # Opposite sides are equal in a rectangle; hand-drawn corners are only close to one.
-    along, across = (sides[0] + sides[2]) / 2, (sides[1] + sides[3]) / 2
-    rotation = math.degrees(math.atan2(ys[1] - ys[0], xs[1] - xs[0]))
-    return BBox(sum(xs) / 4 - along / 2, sum(ys) / 4 - across / 2, along, across), rotation
+    """Four corners to the box before it was turned, plus the rotation about its centre."""
+    (x, y, width, height), rotation = obb_from_corners(list(corners.points))
+    return BBox(x, y, width, height), rotation
 
 
-def _build(label: str, setup_type: SetupType, *, box=None, polygon=None, rotation=0.0) -> Annotation | None:
+def _build(
+    label: str,
+    kind: AnnotationType,
+    *,
+    box: BBox | None = None,
+    polygon: Polygon | None = None,
+    rotation: float = 0.0,
+) -> Annotation | None:
+    """What the task's type keeps of a shape read from a file; ``None`` when it keeps nothing."""
     try:
-        if setup_type.kind is AnnotationKind.POLYGON:
-            return Annotation(label=label, kind=AnnotationKind.POLYGON, polygon=polygon) if polygon else None
-        if box is None:
-            return None
-        return Annotation(
-            label=label,
-            kind=setup_type.kind,
-            box=box,
-            rotation=rotation if setup_type.is_rotated else 0.0,
+        return kind.from_import(
+            label, box=box, polygon=polygon.points if polygon is not None else None, rotation=rotation
         )
     except ValidationFailed as exc:
         logger.debug("Dropping imported annotation for %r: %s", label, exc.detail)
@@ -149,38 +166,98 @@ def _build(label: str, setup_type: SetupType, *, box=None, polygon=None, rotatio
 
 
 def _from_yolo(
-    label: str, values: Sequence[float], setup_type: SetupType, image: ImageRecord
+    label: str, values: Sequence[float], kind: AnnotationType, image: ImageRecord
 ) -> Annotation | None:
     """One row of a YOLO label file, without its class id."""
+    if hasattr(kind, "from_yolo"):
+        return kind.from_yolo(label, values, image.width, image.height)
     box = polygon = None
     rotation = 0.0
     if len(values) == 4:
         box = _denormalise_box(values, image.width, image.height)
-    elif setup_type.kind is AnnotationKind.POLYGON:
+    elif kind.kind is AnnotationKind.POLYGON:
         polygon = _denormalise_points(values, image.width, image.height)
     elif len(values) == 8:
         corners = _denormalise_points(values, image.width, image.height)
-        if setup_type.is_rotated:
+        if kind.kind is AnnotationKind.OBBOX:
             box, rotation = _obb_to_box(corners)
         else:
             box = corners.bbox
-    return _build(label, setup_type, box=box, polygon=polygon, rotation=rotation)
+    return _build(label, kind, box=box, polygon=polygon, rotation=rotation)
 
 
-def _yolo_names(configs: Iterable[Path]) -> dict[int, str] | None:
+def _from_coco(label: str, raw: Mapping[str, object], kind: AnnotationType) -> Annotation | None:
+    """One annotation of a COCO file, reading only the geometry the task holds."""
+    if hasattr(kind, "from_coco"):
+        return kind.from_coco(label, raw)
+    if kind.kind is AnnotationKind.POLYGON:
+        return _build(label, kind, polygon=coco_polygon(raw))
+    return _build(label, kind, box=coco_box(raw))
+
+
+def _with_schema(annotation: Annotation, raw_attributes: object, schema: ClassSchema | None) -> Annotation:
+    """Attach the attribute values a file carries, keeping only valid ones and
+    filling defaults for the rest."""
+    return apply_attributes(annotation, raw_attributes, schema)
+
+
+def _bump(counts: dict[str, int], reason: str) -> None:
+    counts[reason] = counts.get(reason, 0) + 1
+
+
+def _warn_skipped(filename: str, noun: str, total: int, counts: Mapping[str, int]) -> None:
+    """One summary warning per file, however many entries it skipped."""
+    skipped = sum(counts.values())
+    if skipped:
+        logger.warning(
+            "%s: skipped %d of %d %s (%s)", filename, skipped, total, noun, format_skip_counts(counts)
+        )
+
+
+def _ignore_file(rejected: list[RejectedFile] | None, filename: str, reason: str) -> None:
+    """A whole file that is not annotations this import can use."""
+    logger.warning("%s: ignored (%s)", filename, reason)
+    if rejected is not None:
+        rejected.append(RejectedFile(filename=filename, reason=reason))
+
+
+def _report_skips(
+    rejected: list[RejectedFile] | None,
+    filename: str,
+    total: int,
+    counts: Mapping[str, int],
+    *,
+    imported: int,
+    captions: bool = False,
+) -> None:
+    """Log the file's skipped entries once, and report it if nothing was imported from it."""
+    _warn_skipped(filename, "annotations", total, counts)
+    skipped = sum(counts.values())
+    if rejected is not None and total and imported == 0 and skipped >= total:
+        rejected.append(
+            RejectedFile(
+                filename=filename,
+                reason=describe_skip_counts(counts, total, captions=captions),
+            )
+        )
+
+
+def _yolo_names(
+    configs: Iterable[Path],
+    rejected: list[RejectedFile] | None,
+    source_dir: Path,
+) -> dict[int, str] | None:
     """The class names of the first YOLO ``data.yaml`` that lists them, by index."""
+    names: dict[int, str] | None = None
     for path in sorted(configs):
         try:
-            data = yaml.safe_load(path.read_text(errors="replace"))
-        except (OSError, yaml.YAMLError) as exc:
-            logger.warning("Could not read YOLO config %s: %s", path.name, exc)
+            parsed = load_yolo_names(path)
+        except ValueError as exc:
+            _ignore_file(rejected, str(path.relative_to(source_dir)), file_error_reason(exc))
             continue
-        names = data.get("names") if isinstance(data, dict) else None
-        if isinstance(names, list):
-            return {index: str(name) for index, name in enumerate(names)}
-        if isinstance(names, dict):
-            return {index: str(name) for index, name in names.items() if isinstance(index, int)}
-    return None
+        if names is None:
+            names = parsed
+    return names
 
 
 def import_annotations(
@@ -188,33 +265,50 @@ def import_annotations(
     source_dir: str | Path,
     *,
     matcher: NameMatcher | None = None,
+    rejected: list[RejectedFile] | None = None,
 ) -> int:
     """Attach every annotation file under ``source_dir`` to matching images.
 
-    Returns the number of images that received annotations.
+    Returns the number of images that received annotations. They go to the
+    task ``repo`` is bound to, else the first: only that task's work on a
+    matched image is replaced.
+
+    Files or entries that cannot be used are skipped with one summary warning
+    per file; wholly ignored annotation files are appended to ``rejected`` when
+    given.
     """
-    setup_type = repo.setup_type
-    if setup_type is SetupType.CLASSIFICATION:
-        logger.info("Classification projects do not import geometry; skipping")
+    repo = repo.for_task(repo.task)
+    kind = repo.task.type
+    if not kind.importers:
+        logger.info("%s tasks do not import from dataset files; skipping", kind.label)
         return 0
 
     classes = repo.classes()
+    schemas = repo.class_schemas()
     matcher = matcher or NameMatcher(classes)
+    source = Path(source_dir)
+    if repo.setup_type.media == "video":
+        return _import_video_files(repo, kind, source, matcher, schemas, rejected=rejected)
     by_name = {Path(image.path).name.lower(): image for image in repo.images()}
     if not by_name:
         return 0
-    if setup_type.is_semantic:
-        return _import_label_maps(repo, Path(source_dir), matcher, by_name)
+    if kind.key == "text_region":
+        from visiofirm.utils.ocr_formats import import_ocr_annotations
+
+        return import_ocr_annotations(repo, source, matcher=matcher, rejected=rejected)
+    if kind.kind is AnnotationKind.MASK:
+        return _import_label_maps(repo, source, matcher, by_name, rejected=rejected)
 
     files = [
         Path(root) / name
-        for root, _, names in os.walk(source_dir)
+        for root, _, names in os.walk(source)
         for name in names
         if Path(name).suffix.lower() in ANNOTATION_SUFFIXES
     ]
     if not files:
         logger.info("No annotation files under %s", source_dir)
         return 0
+    exact_by_name = {Path(image.path).name: image for image in by_name.values()}
 
     pending: dict[int, list[Annotation]] = {}
 
@@ -222,37 +316,131 @@ def import_annotations(
         if annotation is not None:
             pending.setdefault(image.image_id, []).append(annotation)
 
+    coco_files: list[Path] = []
     for path in (f for f in files if f.suffix.lower() == ".json"):
+        filename = str(path.relative_to(source))
+        try:
+            document = load_json(path)
+        except ValueError as exc:
+            _ignore_file(rejected, filename, file_error_reason(exc))
+            continue
+        detected = detect_json_format(document)
+        if detected == LABEL_STUDIO:
+            if LABEL_STUDIO in kind.importers:
+                from visiofirm.utils.formats.labelstudio import import_label_studio_files
+
+                imported_ls = import_label_studio_files(
+                    repo, [path], by_name, matcher, schemas, rejected=rejected
+                )
+                for image_id, items in imported_ls.items():
+                    pending.setdefault(image_id, []).extend(items)
+            else:
+                _ignore_file(rejected, filename, "Label Studio files are not imported for this task")
+            continue
+        if detected == LABELME:
+            if LABELME in kind.importers:
+                from visiofirm.utils.formats.labelme import import_labelme_files
+
+                imported_lm = import_labelme_files(repo, [path], by_name, matcher, schemas, rejected=rejected)
+                for image_id, items in imported_lm.items():
+                    pending.setdefault(image_id, []).extend(items)
+            else:
+                _ignore_file(rejected, filename, "LabelMe files are not imported for this task")
+            continue
+        coco_files.append(path)
+
+    for path in coco_files:
+        filename = str(path.relative_to(source))
         try:
             parser = CocoAnnotationParser(str(path))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Could not read COCO file %s: %s", path.name, exc)
+        except Exception as exc:  # noqa: BLE001 - one bad file must not stop the import
+            _ignore_file(rejected, filename, file_error_reason(exc))
             continue
-        for image in by_name.values():
-            for raw in parser.get_annotations_for_image(Path(image.path).name):
-                label = matcher.match(raw.get("category_name", ""))
+        counts: dict[str, int] = dict(parser.skip_counts)
+        imported = 0
+        for image_id, entries in parser.annotations_by_image.items():
+            file_name = parser.images_dict.get(image_id)
+            image = exact_by_name.get(file_name) if isinstance(file_name, str) else None
+            for raw in entries:
+                label = matcher.match(parser.categories.get(raw.get("category_id"), "unknown"))
                 if not label:
+                    _bump(counts, NO_CLASS)
                     continue
-                box = BBox.from_sequence(raw["bbox"]) if raw.get("bbox") and len(raw["bbox"]) == 4 else None
-                segmentation = raw.get("segmentation")
-                polygon = None
-                # A crowd's RLE mask (a dict) has no polygon; its bbox still serves box projects.
-                if isinstance(segmentation, list) and segmentation:
-                    flat = segmentation[0] if isinstance(segmentation[0], list) else segmentation
-                    if len(flat) >= 6:
-                        polygon = Polygon.from_flat(flat)
-                collect(image, _build(label, setup_type, box=box, polygon=polygon))
+                if image is None:
+                    _bump(counts, NO_MATCHING_IMAGE)
+                    continue
+                try:
+                    annotation = _from_coco(label, raw, kind)
+                    if annotation is not None:
+                        annotation = _with_schema(annotation, raw.get("attributes"), schemas.get(label))
+                except (TypeError, ValueError, ValidationFailed):
+                    _bump(counts, BAD_GEOMETRY)
+                    continue
+                if annotation is None:
+                    _bump(counts, NO_GEOMETRY)
+                    continue
+                collect(image, annotation)
+                imported += 1
+        _report_skips(
+            rejected,
+            filename,
+            parser.total_annotations,
+            counts,
+            imported=imported,
+            captions=parser.is_captions,
+        )
+
+    xml_files = [f for f in files if f.suffix.lower() == ".xml"]
+    if xml_files and CVAT_XML in kind.importers:
+        from visiofirm.utils.formats.cvat import import_cvat_images
+
+        for image_id, items in import_cvat_images(
+            repo, xml_files, by_name, matcher, schemas, rejected=rejected
+        ).items():
+            pending.setdefault(image_id, []).extend(items)
+
+    txt_files: list[Path] = []
+    dota_files: list[Path] = []
+    for path in (f for f in files if f.suffix.lower() == ".txt"):
+        if DOTA in kind.importers:
+            try:
+                preview = path.read_text(encoding="utf-8", errors="replace").splitlines()[:100]
+            except OSError:
+                preview = []
+            if any(looks_like_dota_line(line) for line in preview if line.strip()):
+                dota_files.append(path)
+                continue
+        txt_files.append(path)
+    if dota_files:
+        from visiofirm.utils.formats.dota import import_dota_files
+
+        for image_id, items in import_dota_files(
+            repo, dota_files, by_name, matcher, schemas, rejected=rejected
+        ).items():
+            pending.setdefault(image_id, []).extend(items)
 
     # A data.yaml names the label files' class indices; without one they index the project's classes.
-    names = _yolo_names(f for f in files if f.suffix.lower() in {".yaml", ".yml"})
-    for path in (f for f in files if f.suffix.lower() == ".txt"):
+    names = _yolo_names((f for f in files if f.suffix.lower() in {".yaml", ".yml"}), rejected, source)
+    for path in txt_files:
+        filename = str(path.relative_to(source))
         stem = path.stem.lower()
         image = next((img for name, img in by_name.items() if Path(name).stem == stem), None)
         if image is None:
             continue
-        for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as exc:
+            _ignore_file(rejected, filename, f"could not be read: {exc.strerror or exc}")
+            continue
+        counts = {}
+        total = 0
+        for line in lines:
+            if not line.strip():
+                continue
+            total += 1
             parts = line.split()
             if len(parts) < 5 or not parts[0].lstrip("-").isdigit():
+                _bump(counts, MALFORMED)
                 continue
             index = int(parts[0])
             if names is None:
@@ -260,51 +448,128 @@ def import_annotations(
             else:
                 label = matcher.match(names[index]) if index in names else None
             if not label:
+                _bump(counts, NO_CLASS)
                 continue
             try:
-                annotation = _from_yolo(label, [float(v) for v in parts[1:]], setup_type, image)
-            except (ValueError, ValidationFailed) as exc:
-                # One bad row must not lose the rest of the dataset.
-                logger.warning("Skipping row %d of %s: %s", number, path.name, exc)
+                annotation = _from_yolo(label, [float(v) for v in parts[1:]], kind, image)
+                if annotation is not None:
+                    annotation = _with_schema(annotation, None, schemas.get(label))
+            except (ValueError, ValidationFailed):
+                _bump(counts, BAD_GEOMETRY)
+                continue
+            if annotation is None:
+                _bump(counts, NO_GEOMETRY)
                 continue
             collect(image, annotation)
+        _warn_skipped(filename, "rows", total, counts)
 
-    for image_id, drawn in pending.items():
-        repo.replace_annotations(image_id, drawn, user_id=None, mark_reviewed=False)
+    if pending:
+        from visiofirm.services import runs
+
+        human_pending = {
+            image_id: drawn
+            for image_id, drawn in pending.items()
+            if any(item.confidence is None for item in drawn)
+        }
+        run = runs.create_import_run(repo, human_pending, model=kind.key, source=source.name)
+        human_images: list[int] = []
+        for image_id, drawn in pending.items():
+            human = [item for item in drawn if item.confidence is None]
+            predictions = [item for item in drawn if item.confidence is not None]
+            if human:
+                repo.replace_annotations(
+                    image_id,
+                    drawn,
+                    user_id=None,
+                    mark_reviewed=False,
+                    keep_predictions=True,
+                    run_id=run.id,
+                )
+                human_images.append(image_id)
+            elif predictions:
+                # Predictions alone never replace a person's work; they replace old proposals.
+                repo.discard_predictions(image_ids=[image_id])
+                repo.add_predictions(image_id, predictions, origin="import", run_id=run.id)
+        workflow.imported(repo, human_images)
+    else:
+        workflow.imported(repo, [])
 
     logger.info("Imported annotations for %d images", len(pending))
     return len(pending)
 
 
+def _import_video_files(
+    repo: ProjectRepository,
+    kind: AnnotationType,
+    source: Path,
+    matcher: NameMatcher,
+    schemas: Mapping[str, ClassSchema],
+    *,
+    rejected: list[RejectedFile] | None = None,
+) -> int:
+    """CVAT XML video tracks into a video project."""
+    if CVAT_XML not in kind.importers:
+        logger.info("%s tasks do not import CVAT video tracks; skipping", kind.label)
+        return 0
+    files = [
+        Path(root) / name
+        for root, _, names in os.walk(source)
+        for name in names
+        if Path(name).suffix.lower() == ".xml"
+    ]
+    if not files:
+        logger.info("No CVAT XML files under %s", source)
+        return 0
+    from visiofirm.utils.formats.cvat import import_cvat_videos
+
+    return import_cvat_videos(repo, files, matcher, schemas, rejected=rejected)
+
+
 # ------------------------------------------------------------------ semantic
-def _label_names(source_dir: Path) -> dict[int, str] | None:
+def _label_names(source_dir: Path, rejected: list[RejectedFile] | None = None) -> dict[int, str] | None:
     """Index to class name from a ``classes.json`` (VisioFirm's export writes one)."""
     for path in sorted(source_dir.rglob("classes.json")):
+        filename = str(path.relative_to(source_dir))
         try:
-            entries = json.loads(path.read_text(errors="replace"))
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("Could not read %s: %s", path.name, exc)
+            entries = load_json(path)
+        except ValueError as exc:
+            _ignore_file(rejected, filename, file_error_reason(exc))
             continue
-        if isinstance(entries, list):
-            return {
-                int(e["id"]): str(e["name"])
-                for e in entries
-                if isinstance(e, dict) and isinstance(e.get("id"), int) and "name" in e
-            }
+        if not isinstance(entries, list):
+            _ignore_file(rejected, filename, "not a classes.json: expected a JSON list")
+            continue
+        names: dict[int, str] = {}
+        counts: dict[str, int] = {}
+        for entry in entries:
+            if (
+                isinstance(entry, dict)
+                and isinstance(entry.get("id"), int)
+                and isinstance(entry.get("name"), str)
+            ):
+                names[entry["id"]] = entry["name"]
+            else:
+                _bump(counts, MALFORMED)
+        _warn_skipped(filename, "entries", len(entries), counts)
+        return names
     return None
 
 
-def _coco_masks(raw: dict[str, object], label: str, height: int, width: int) -> np.ndarray | None:
+def _coco_masks(
+    raw: Mapping[str, object], label: str, height: int, width: int
+) -> tuple[np.ndarray | None, str | None]:
     """A COCO annotation's pixels: its uncompressed RLE, or its polygons filled.
 
-    A malformed one (runs that miss pixels, a polygon with an odd number of
-    coordinates) is skipped with a warning, as an unreadable label PNG is.
+    Returns ``(pixels, None)`` or ``(None, reason)`` for an annotation whose
+    pixels cannot be read (runs that miss pixels, a polygon with an odd number
+    of coordinates, compressed RLE). The caller counts and reports it once.
     """
     segmentation = raw.get("segmentation")
     try:
         if isinstance(segmentation, dict) and isinstance(segmentation.get("counts"), list):
             found = Mask.from_values(segmentation)
-            return semantic.decode(found) if (found.height, found.width) == (height, width) else None
+            if (found.height, found.width) != (height, width):
+                return None, BAD_GEOMETRY
+            return semantic.decode(found), None
         if isinstance(segmentation, list) and segmentation:
             rings = segmentation if isinstance(segmentation[0], list) else [segmentation]
             canvas = np.zeros((height, width), dtype=np.uint8)
@@ -312,16 +577,21 @@ def _coco_masks(raw: dict[str, object], label: str, height: int, width: int) -> 
                 np.asarray(r, dtype=np.float32).reshape(-1, 2).round().astype(np.int32) for r in rings
             ]
             cv2.fillPoly(canvas, [p for p in polygons if len(p) >= 3], 1)
-            return canvas.astype(bool)
-    except (ValidationFailed, ValueError) as exc:
-        logger.warning("Skipped a malformed COCO %r: %s", label, exc)
-        return None
+            return canvas.astype(bool), None
+    except (ValidationFailed, ValueError, TypeError) as exc:
+        logger.debug("Skipped a malformed COCO mask %r: %s", label, exc)
+        return None, BAD_GEOMETRY
     logger.debug("No pixels for a COCO %r (compressed RLE is not read)", label)
-    return None
+    return None, NO_GEOMETRY
 
 
 def _import_label_maps(
-    repo: ProjectRepository, source_dir: Path, matcher: NameMatcher, by_name: dict[str, ImageRecord]
+    repo: ProjectRepository,
+    source_dir: Path,
+    matcher: NameMatcher,
+    by_name: dict[str, ImageRecord],
+    *,
+    rejected: list[RejectedFile] | None = None,
 ) -> int:
     """Label PNGs, and COCO files whose masks are RLE or polygons, onto a semantic project.
 
@@ -331,7 +601,7 @@ def _import_label_maps(
     """
     classes = repo.classes()
     by_stem = {Path(name).stem: image for name, image in by_name.items()}
-    names = _label_names(source_dir)
+    names = _label_names(source_dir, rejected)
     pending: dict[int, list[Annotation]] = {}
 
     # A PNG index to the project's: its class by name, or by position without classes.json.
@@ -358,29 +628,56 @@ def _import_label_maps(
     for path in sorted(source_dir.rglob("*.json")):
         if path.name == "classes.json":
             continue
+        filename = str(path.relative_to(source_dir))
         try:
             parser = CocoAnnotationParser(str(path))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Could not read COCO file %s: %s", path.name, exc)
+        except Exception as exc:  # noqa: BLE001 - one bad file must not stop the import
+            _ignore_file(rejected, filename, file_error_reason(exc))
             continue
-        # Only the images the file annotates, and a map only once a mask lands on one.
-        for coco_id, file_name in parser.images_dict.items():
-            image = by_name.get(Path(file_name).name.lower())
-            if image is None or coco_id not in parser.annotations_by_image:
-                continue
-            label_map: np.ndarray | None = None
-            for raw in parser.get_annotations_for_image(file_name):
-                label = matcher.match(raw.get("category_name", ""))
-                pixels = _coco_masks(raw, label, image.height, image.width) if label else None
-                if pixels is None:
+        counts: dict[str, int] = dict(parser.skip_counts)
+        imported = 0
+        label_maps: dict[object, tuple[ImageRecord, np.ndarray]] = {}
+        for coco_id, raw_entries in parser.annotations_by_image.items():
+            file_name = parser.images_dict.get(coco_id)
+            image = by_name.get(Path(file_name).name.lower()) if isinstance(file_name, str) else None
+            for raw in raw_entries:
+                label = matcher.match(parser.categories.get(raw.get("category_id"), "unknown"))
+                if not label:
+                    _bump(counts, NO_CLASS)
                     continue
-                if label_map is None:
+                if image is None:
+                    _bump(counts, NO_MATCHING_IMAGE)
+                    continue
+                pixels, problem = _coco_masks(raw, label, image.height, image.width)
+                if pixels is None:
+                    _bump(counts, problem or NO_GEOMETRY)
+                    continue
+                entry = label_maps.get(coco_id)
+                if entry is None:
                     label_map = np.zeros((image.height, image.width), dtype=np.uint16)
+                    label_maps[coco_id] = (image, label_map)
+                else:
+                    label_map = entry[1]
                 label_map[pixels & (label_map == 0)] = classes.index(label) + 1
-            if label_map is not None and label_map.any():
+                imported += 1
+        for image, label_map in label_maps.values():
+            if label_map.any():
                 pending[image.image_id] = semantic.split(label_map, classes)
+        _report_skips(
+            rejected,
+            filename,
+            parser.total_annotations,
+            counts,
+            imported=imported,
+            captions=parser.is_captions,
+        )
 
-    for image_id, masks in pending.items():
-        repo.replace_annotations(image_id, masks, user_id=None, mark_reviewed=False)
+    if pending:
+        from visiofirm.services import runs
+
+        run = runs.create_import_run(repo, pending, model="mask", source=source_dir.name)
+        for image_id, masks in pending.items():
+            repo.replace_annotations(image_id, masks, user_id=None, mark_reviewed=False, run_id=run.id)
+    workflow.imported(repo, list(pending))
     logger.info("Imported label maps for %d images", len(pending))
     return len(pending)

@@ -1,6 +1,8 @@
 import { requireId } from './dom.js';
 import { currentImageIndex } from './globals.js';
 import { showImage } from './imageBrowser.js';
+import { closeTask } from './workflow.js';
+import { stopVisit } from './timeTracking.js';
 /** Swap the grid view and the editor; only one is ever on screen. */
 function show(editor) {
     const grid = requireId('grid-view');
@@ -17,5 +19,7 @@ export function switchToAnnotationView(index = Math.max(0, currentImageIndex)) {
 }
 export function switchToGridView() {
     show(false);
+    stopVisit();
+    closeTask();
 }
 //# sourceMappingURL=viewManagement.js.map

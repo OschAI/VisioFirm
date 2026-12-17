@@ -14,8 +14,12 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from visiofirm.plugins import registry
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from visiofirm.db.repository import ProjectRepository
 
 
 @contextmanager
@@ -47,3 +51,7 @@ def stored(path: str | Path) -> None:
 def removed(path: str | Path) -> None:
     if registry.storage is not None:
         registry.storage.delete(str(path))
+
+
+def thumbnail_path(repo: ProjectRepository, image_id: int) -> Path:
+    return repo.root / "thumbnails" / f"{image_id}.webp"

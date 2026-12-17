@@ -1,14 +1,47 @@
 import {
-    mode, gridEnabled, viewport, setupType, setMode, setGridEnabled, setSelectedAnnotation, setCurrentAnnotation,
-    shownOtherView,
+    activeType, mode, gridEnabled, media, viewport, setMode, setGridEnabled, setSelectedAnnotation,
+    setCurrentAnnotation, setSelectedPointIndex, shownOtherView, currentAnnotation, tasks,
 } from './globals.js';
+import { annotationTypeUI, type Tool } from './annotypes/registry.js';
 import { drawImage, resetView } from './annotationDrawing.js';
 import { stepImage } from './imageBrowser.js';
 import { deleteSelected, duplicateSelected, redo, undo } from './annotationCore.js';
-import { requireId } from './dom.js';
+import { query, requireId } from './dom.js';
+import { resetKeypointsPlacement, updateKeypointsHint } from './keypointsTool.js';
+import { showOverflow } from './ui/overflow.js';
+import { setTip } from './ui/tooltip.js';
+import { keyOfAction } from './actions.js';
+
+/** The pickable modes, as the template's ``#<tool>-mode`` buttons name them. */
+const MODES: readonly Tool[] = [
+    'rect', 'polygon', 'magic', 'brush', 'eraser', 'fill', 'box3d', 'keypoints', 'polyline', 'point', 'select',
+    'order',
+];
+
+/**
+ * Show the active task's tools only. The page renders the tools of every task
+ * the project has; a project of one task shows them all, as it always did.
+ */
+export function showTaskTools(): void {
+    // Select picks shapes, whichever type drew them, and from an image's class those of the other
+    // tasks; a label map has none, nor has a project of image classes alone.
+    const pickable = !activeType.paints && tasks.some((task) => !annotationTypeUI(task.type).perItem);
+    for (const tool of MODES) {
+        const button = document.getElementById(`${tool}-mode`);
+        if (button) button.hidden = tool === 'select' ? !pickable : !activeType.tools.includes(tool);
+    }
+    const ocr = activeType.key === 'text_region';
+    const rect = document.getElementById('rect-mode');
+    if (rect) {
+        rect.dataset.action = ocr ? 'tool.text_box' : 'tool.rect';
+        setTip(rect, ocr ? 'Text box' : 'Rectangle', keyOfAction(rect.dataset.action));
+    }
+    updateButtonStates();
+}
 
 export function initToolControls() {
-    // The page renders only the drawing tools the project's type uses.
+    for (const strip of ['.canvas-controls', '#class-tags-container']) showOverflow(query(strip));
+    // The page renders only the drawing tools the project's tasks use.
     document.getElementById('rect-mode')?.addEventListener('click', () => {
         setMode('rect');
         setCurrentAnnotation(null);
@@ -16,8 +49,8 @@ export function initToolControls() {
         drawImage();
     });
 
-    // A Semantic Segmentation project's label-map tools.
-    for (const tool of ['brush', 'eraser', 'fill']) {
+    // A label map's tools.
+    for (const tool of ['brush', 'eraser', 'fill'] as const) {
         document.getElementById(`${tool}-mode`)?.addEventListener('click', () => {
             setMode(tool);
             setSelectedAnnotation(null);
@@ -35,6 +68,19 @@ export function initToolControls() {
         drawImage();
     });
 
+    for (const tool of ['keypoints', 'polyline', 'point'] as const) {
+        document.getElementById(`${tool}-mode`)?.addEventListener('click', () => {
+            if (tool === 'keypoints' || currentAnnotation?.type === 'keypoints') resetKeypointsPlacement();
+            setMode(tool);
+            setSelectedAnnotation(null);
+            setSelectedPointIndex(-1);
+            if (tool !== 'keypoints') setCurrentAnnotation(null);
+            updateButtonStates();
+            updateKeypointsHint();
+            drawImage();
+        });
+    }
+
     const box3dBtn = document.getElementById('box3d-mode');
     if (box3dBtn) {
         box3dBtn.addEventListener('click', () => {
@@ -43,11 +89,9 @@ export function initToolControls() {
             updateButtonStates();
             drawImage();
         });
-        // A 3D project offers no other drawing tool, so it starts on this one
-        // rather than on a rectangle mode whose button is not even rendered;
-        // a 3D scene on the one-click box, which fits itself to what is clicked.
-        if (setupType === '3D Bounding Box' || setupType === '3D Scene') {
-            setMode(setupType === '3D Scene' ? 'magic' : 'box3d');
+        // A 3D scene starts on the one-click box, which fits itself to what is clicked.
+        if (media === 'scene') {
+            setMode('magic');
             updateButtonStates();
         }
     }
@@ -60,6 +104,15 @@ export function initToolControls() {
         });
     }
 
+    const orderBtn = document.getElementById('order-mode');
+    if (orderBtn) {
+        orderBtn.addEventListener('click', () => {
+            setMode('order');
+            setCurrentAnnotation(null);
+            updateButtonStates();
+        });
+    }
+
     const resetBtn = document.getElementById('reset-view');
     if (resetBtn) {
         resetBtn.addEventListener('click', resetView);
@@ -67,7 +120,7 @@ export function initToolControls() {
 
     document.getElementById('undo-btn')?.addEventListener('click', undo);
     document.getElementById('redo-btn')?.addEventListener('click', redo);
-    document.getElementById('delete-btn')?.addEventListener('click', deleteSelected);
+    document.getElementById('delete-btn')?.addEventListener('click', () => void deleteSelected());
 
     const zoomInBtn = document.getElementById('zoom-in-btn');
     if (zoomInBtn) {
@@ -115,11 +168,11 @@ export function initToolControls() {
             // Load the server's model and encode this image now, so the
             // first click does not wait for both. A scene's one click needs
             // no model: it is fitted to the points.
-            if (setupType !== '3D Scene') void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
+            if (media !== 'scene') void import('./sam.js').then(({ prepareSegmentor }) => prepareSegmentor());
         });
     }
 
-    updateButtonStates();
+    showTaskTools();
 }
 
 /** Show or hide the grid of whichever view is showing; true when it is now shown. */

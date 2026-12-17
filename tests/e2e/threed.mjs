@@ -229,9 +229,9 @@ await page.dispatchEvent('#box3d-length', 'change');
 // Angles are typed in degrees and stored in radians.
 await page.fill('#box3d-yaw', '23');
 await page.dispatchEvent('#box3d-yaw', 'change');
-// Pitch and roll by their buttons: +15 then +1 pitch, -15 roll.
+// Pitch and roll by their buttons: +15, then the field's own + for 1 more pitch; -15 roll.
 await page.click('.view3d-rotate [data-rotate="pitch"][data-step="15"]');
-await page.click('.view3d-rotate [data-rotate="pitch"][data-step="1"]');
+await page.click('.vf-step:has(#box3d-pitch) button[aria-label^="Increase"]');
 await page.click('.view3d-rotate [data-rotate="roll"][data-step="-15"]');
 await page.waitForTimeout(300);
 const angles = await page.evaluate(() => ['yaw', 'pitch', 'roll'].map(

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+from importlib.util import find_spec
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -17,8 +18,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from visiofirm import preferences
+from visiofirm.annotypes import export_formats, get_type, listed_task
 from visiofirm.api.deps import open_project
-from visiofirm.api.v1.media import media_url, thumbnail_path, thumbnail_url
+from visiofirm.api.v1.media import media_url, thumbnail_url
 from visiofirm.api.v1.orgs import logo_url
 from visiofirm.config import PROJECTS_FOLDER, VALID_VIDEO_EXTENSIONS
 from visiofirm.db.accounts import get_account_store
@@ -27,8 +29,10 @@ from visiofirm.domain import SetupType
 from visiofirm.errors import AuthenticationFailed, NotFound, VisioFirmError
 from visiofirm.models.user import User
 from visiofirm.security import get_current_user_from_cookie
-from visiofirm.services import project_settings
+from visiofirm.services import annotation_sets, project_settings, workflow
+from visiofirm.services.annotation_tasks import list_tasks
 from visiofirm.services.scenes import INSTALL_HINT, missing_modules
+from visiofirm.storage import thumbnail_path
 from visiofirm.templating import install as install_template_globals
 
 logger = logging.getLogger(__name__)
@@ -168,8 +172,31 @@ async def annotation(
         # Media is addressed by folder, not by display name: "Highway Traffic"
         # lives in Highway_Traffic, and the two must not be confused.
         folder = repo.folder
-        record = get_account_store().project_record(folder)
+        accounts = get_account_store()
+        record = accounts.project_record(folder)
         archived = record is not None and record.archived
+        # Several people annotate each image on their own only where several people work.
+        shared = record is not None and not accounts.organisation(record.org_id).personal
+        role = accounts.role_in(record.org_id, user.id) if record is not None else None
+        can_write = role is not None and role.can_write and not archived
+        team_work = shared and can_write
+        # The page renders the tools and options of every task the project has;
+        # the editor shows the active task's.
+        tasks = list_tasks(repo)
+        kinds = [get_type(task.type) for task in tasks]
+        media = info.setup_type.media
+        task_context = {
+            "media": media,
+            "tasks": [task.model_dump(mode="json") for task in tasks],
+            "task_types": {kind.key for kind in kinds},
+            "object_tasks": any(kind.scope == "object" for kind in kinds),
+            "item_tasks": any(kind.scope == "item" for kind in kinds),
+            # The formats every task can be exported to, one folder each.
+            "export_formats": set.intersection(*(set(export_formats(kind, media)) for kind in kinds))
+            if kinds
+            else set(),
+            "parquet": find_spec("pyarrow") is not None,
+        }
 
         if info.setup_type.is_video:
             videos = [
@@ -185,19 +212,23 @@ async def annotation(
                 }
                 for video in repo.videos()
             ]
+            listed = tasks[listed_task([task.type for task in tasks])]
             return templates.TemplateResponse(
                 request,
                 "video_annotation.html",
                 {
                     "project_name": project_name,
                     "videos": videos,
-                    "classes": repo.classes(),
+                    "classes": listed.classes,
+                    "class_task": listed.key,
                     "setup_type": str(info.setup_type),
                     "image_annotators": {},
                     "user": user,
                     "current_user_avatar": user.avatar,
                     "annotation_style_config": info.annotation_style,
                     "archived": archived,
+                    "can_write": can_write,
+                    **task_context,
                 },
             )
 
@@ -214,6 +245,14 @@ async def annotation(
                 "user": user,
                 "archived": archived,
                 "preannotation": project_settings.preannotation_defaults(repo),
+                "annotation_sets": shared and annotation_sets.supported(media, kinds),
+                **task_context,
+                "can_write": can_write,
+                # The team workflow, where several people share the work.
+                "workflow": team_work,
+                "can_review": team_work and workflow.can_review(repo, user.id),
+                "skip_comment": team_work and workflow.settings(repo).skip_comment,
+                "team": workflow.team(repo) if team_work else [],
             },
         )
     except VisioFirmError:
@@ -223,16 +262,58 @@ async def annotation(
         raise
 
 
+@router.get("/projects/{name}/analytics", response_class=HTMLResponse, name="project_analytics")
+async def project_analytics_page(
+    name: str, request: Request, user: User = Depends(get_current_user_from_cookie)
+):
+    """Per-person and per-day analytics for one project."""
+    repo = open_project(name, user, write=False)
+    info = repo.info()
+    return templates.TemplateResponse(
+        request,
+        "project_analytics.html",
+        {"user": user, "project_name": repo.folder, "project_title": info.name},
+    )
+
+
 @router.get("/projects/{name}/settings", response_class=HTMLResponse, name="project_settings")
 async def project_settings_page(
     name: str, request: Request, user: User = Depends(get_current_user_from_cookie)
 ):
     """One project's settings: general, classes, annotation layout, pre-annotation and the Danger Zone."""
-    settings = project_settings.read(open_project(name, user, write=False), user.id)
+    repo = open_project(name, user, write=False)
+    settings = project_settings.read(repo, user.id)
     return templates.TemplateResponse(
         request,
         "project_settings.html",
-        {"user": user, "project_name": settings.project, "settings": settings.model_dump(mode="json")},
+        {
+            "user": user,
+            "project_name": settings.project,
+            "settings": settings.model_dump(mode="json"),
+            "several_passes": annotation_sets.supported_by(repo),
+        },
+    )
+
+
+@router.get("/projects/{name}/runs", response_class=HTMLResponse, name="project_runs")
+async def project_runs_page(name: str, request: Request, user: User = Depends(get_current_user_from_cookie)):
+    """Prediction runs, evaluation against the Final set and saved evaluations."""
+    repo = open_project(name, user, write=False)
+    accounts = get_account_store()
+    record = accounts.project_record(repo.folder)
+    role = accounts.role_in(record.org_id, user.id) if record is not None else None
+    archived = record is not None and record.archived
+    info = repo.info()
+    return templates.TemplateResponse(
+        request,
+        "project_runs.html",
+        {
+            "user": user,
+            "project_name": repo.folder,
+            "project_title": info.name,
+            "can_write": role is not None and role.can_write and not archived,
+            "archived": archived,
+        },
     )
 
 
@@ -254,6 +335,12 @@ async def preferences_settings(request: Request, user: User = Depends(get_curren
     return _settings_page(request, user, "preferences")
 
 
+@router.get("/settings/shortcuts", response_class=HTMLResponse, name="shortcuts_settings")
+async def shortcuts_settings(request: Request, user: User = Depends(get_current_user_from_cookie)):
+    """The editors' keys, for this account."""
+    return _settings_page(request, user, "shortcuts")
+
+
 @router.get("/settings/account", response_class=HTMLResponse, name="account_settings")
 async def account_settings(request: Request, user: User = Depends(get_current_user_from_cookie)):
     """Name, email and company."""
@@ -272,7 +359,19 @@ async def admin_settings() -> RedirectResponse:
     return RedirectResponse(url="/admin/agents", status_code=status.HTTP_301_MOVED_PERMANENTLY)
 
 
-ADMIN_SECTIONS = ("overview", "usage", "users", "orgs", "projects", "access", "agents", "system", "audit")
+ADMIN_SECTIONS = (
+    "overview",
+    "usage",
+    "users",
+    "orgs",
+    "projects",
+    "access",
+    "agents",
+    "system",
+    "incidents",
+    "webhooks",
+    "audit",
+)
 
 
 @router.get("/admin", response_class=HTMLResponse, name="admin_console")
@@ -299,11 +398,19 @@ async def admin_console(
             {"user": user, "reason": exc.detail},
             status_code=status.HTTP_403_FORBIDDEN,
         )
-    database = "PostgreSQL" if get_settings().database_url.startswith("postgresql") else "SQLite"
+    from visiofirm.observability.incidents import open_count
+
+    database = get_settings().database_kind
     return templates.TemplateResponse(
         request,
         "admin_console.html",
-        {"user": user, "section": section, "version": __version__, "database": database},
+        {
+            "user": user,
+            "section": section,
+            "version": __version__,
+            "database": database,
+            "open_incidents": open_count(),
+        },
     )
 
 

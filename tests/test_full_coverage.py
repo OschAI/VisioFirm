@@ -135,11 +135,11 @@ def test_sdk_project_from_a_folder_and_a_zip(vf, tmp_path):
     project = vf.create_project(
         "SdkCover", setup_type="Bounding Box", classes=["car", "van"], files=[folder, archive]
     )
-    assert {i["filename"] for i in project.images()} == {"f0.png", "f1.png", "f2.png", "z0.png"}
+    assert {i.filename for i in project.images()} == {"f0.png", "f1.png", "f2.png", "z0.png"}
     big = tmp_path / "big.png"
     big.write_bytes(_png(5, size=(1800, 1800)))  # over one chunk: goes in pieces
     assert big.stat().st_size > 8 * 1024 * 1024
-    assert project.import_files([big])["new_images"] == 1
+    assert project.import_files([big]).new_images == 1
 
 
 def test_sdk_classes_guide_annotations_and_versions(vf):
@@ -147,46 +147,46 @@ def test_sdk_classes_guide_annotations_and_versions(vf):
     project.save_annotations("f0.png", [_box("car", 5, 5), _box("car", 60, 60), _box("van", 10, 80)])
     project.save_annotations("f1.png", [_box("car", 5, 5, 10, 10)])
     balance = project.class_balance()
-    rows = {r["label"]: r for r in balance["classes"]}
-    assert rows["car"]["instances"] == 3 and rows["car"]["images"] == 2 and rows["van"]["instances"] == 1
-    assert rows["car"]["sizes"] == {"small": 1, "medium": 2, "large": 0}
-    assert balance["imbalance_ratio"] == 3.0 and balance["unlabelled_images"] == 3
-    assert rows["van"]["under_represented"] and not rows["car"]["under_represented"]
-    assert any("Label more 'van'" in s for s in balance["suggestions"])
+    rows = {r.label: r for r in balance.classes}
+    assert rows["car"].instances == 3 and rows["car"].images == 2 and rows["van"].instances == 1
+    assert rows["car"].sizes.model_dump() == {"small": 1, "medium": 2, "large": 0}
+    assert balance.imbalance_ratio == 3.0 and balance.unlabelled_images == 3
+    assert rows["van"].under_represented and not rows["car"].under_represented
+    assert any("Label more 'van'" in s for s in balance.suggestions)
 
-    assert project.rename_class("van", "lorry", dry_run=True)["changed"] == 1
+    assert project.rename_class("van", "lorry", dry_run=True).changed == 1
     project.rename_class("van", "lorry")
     project.add_classes(["bus"])
     project.merge_classes(["bus"], "car")
     assert "lorry" in project.classes() and "bus" not in project.classes()
-    assert project.delete_class("lorry", delete_annotations=True, dry_run=True)["changed"] == 1
+    assert project.delete_class("lorry", delete_annotations=True, dry_run=True).changed == 1
     project.set_guide("car: anything with four wheels")
     assert project.guide().startswith("car")
 
     saved = project.save_predictions("f2.png", [{**_box("car", 1, 1), "confidence": 0.7}])
-    assert saved["saved"] == 1
-    prediction = project.annotations("f2.png")["predictions"][0]
-    moved = project.update_annotation(prediction["id"], bbox=[2, 2, 30, 30])
-    assert moved["bbox"][0] == 2
-    project.delete_annotation(prediction["id"])
+    assert saved.saved == 1
+    prediction = project.annotations("f2.png").predictions[0]
+    moved = project.update_annotation(prediction.id, bbox=[2, 2, 30, 30])
+    assert moved.bbox[0] == 2
+    project.delete_annotation(prediction.id)
     assert project.render("f0.png")[:2] == b"\xff\xd8"
 
     flag = project.flag("f1.png", "is this a car?")
-    assert project.flags()[0]["id"] == flag["id"]
-    project.resolve_flag(flag["id"], "yes")
+    assert project.flags()[0].id == flag.id
+    project.resolve_flag(flag.id, "yes")
     assert project.flags() == [] and project.flags(include_resolved=True)
 
     first = project.commit("first labels")
-    project.tag("v1", first["sha"])
-    assert any(r["name"] == "v1" for r in project.refs())
-    assert project.log()[0]["sha"] == first["sha"]
-    assert project.version_status()["head"] == first["sha"]
-    assert "images" in json.dumps(project.diff("@empty", "v1"))
+    project.tag("v1", first.sha)
+    assert any(r.name == "v1" for r in project.refs())
+    assert project.log()[0].sha == first.sha
+    assert project.version_status().head == first.sha
+    assert "images" in project.diff("@empty", "v1").model_dump_json()
     project.delete_tag("v1")
-    assert not any(r["name"] == "v1" for r in project.refs())
+    assert not any(r.name == "v1" for r in project.refs())
 
-    assert project.delete_images(["z0.png"], dry_run=True)["would_delete"] == 1
-    assert project.delete_images(["z0.png"])["deleted"] == 1
+    assert project.delete_images(["z0.png"], dry_run=True).would_delete == 1
+    assert project.delete_images(["z0.png"]).deleted == 1
 
 
 def test_sdk_tool_catalogue(vf):
@@ -209,6 +209,16 @@ def test_balance_cli(vf, server, capsys, monkeypatch):
     assert "car" in printed and "S/M/L" in printed
 
 
+def test_tasks_cli(vf, server, capsys, monkeypatch):
+    from visiofirm.cli import main
+
+    monkeypatch.setenv("VISIOFIRM_TOKEN", server["key"])
+    assert main(["tasks", "--server", server["url"], "--project", "SdkCover"]) == 0
+    assert "box" in capsys.readouterr().out
+    assert main(["tasks", "--server", server["url"], "--project", "SdkCover", "--json"]) == 0
+    assert [t["type"] for t in json.loads(capsys.readouterr().out)] == ["box"]
+
+
 # ------------------------------------------------------------------ the tools
 def test_project_tools(vf, api, server, tmp_path):
     upload = vf.upload([_write(tmp_path / "a.png", _png(20)), _write(tmp_path / "b.png", _png(21))])
@@ -218,11 +228,11 @@ def test_project_tools(vf, api, server, tmp_path):
         name="ToolCover",
         setup_type="Bounding Box",
         classes=["cat"],
-        upload_id=upload["upload_id"],
+        upload_id=upload.upload_id,
     )
     assert made["image_count"] == 2
     more = vf.upload([_write(tmp_path / "c.png", _png(22))])
-    assert tool(vf, "import_upload", project="ToolCover", upload_id=more["upload_id"])["new_images"] == 1
+    assert tool(vf, "import_upload", project="ToolCover", upload_id=more.upload_id)["new_images"] == 1
 
     vf.project("ToolCover").save_annotations("a.png", [_box("cat", 3, 3)])
     assert tool(vf, "class_balance", project="ToolCover")["classes"][0]["instances"] == 1
@@ -241,11 +251,11 @@ def test_project_tools(vf, api, server, tmp_path):
     )
     assert styled["style"] == {"stroke_color": "#ff0000", "fill_opacity": 0.4}
     tool(vf, "set_class_style", project="ToolCover", **{"class": "cat"}, render_mode="fill")
-    layout = vf.project("ToolCover").settings()["annotation_style"]
-    kept = {k: v for k, v in layout["classes"]["cat"].items() if v is not None}
+    layout = vf.project("ToolCover").settings().annotation_style
+    kept = layout.classes["cat"].model_dump(exclude_none=True)
     assert kept == {"stroke_color": "#ff0000", "fill_opacity": 0.4, "render_mode": "fill"}
     tool(vf, "set_class_style", project="ToolCover", stroke_width=3)
-    assert vf.project("ToolCover").settings()["annotation_style"]["defaults"]["stroke_width"] == 3
+    assert vf.project("ToolCover").settings().annotation_style.defaults.stroke_width == 3
 
     vf.project("ToolCover").save_annotations("b.png", [_box("cat", 3, 3)])
     # An outline is drawn too (it used to crash the render).
@@ -261,7 +271,7 @@ def test_project_tools(vf, api, server, tmp_path):
     archive = api.get(exported["download_url"].removeprefix("/api/v1"))
     assert archive.status_code == 200 and zipfile.ZipFile(io.BytesIO(archive.content)).namelist()
     again = tool(vf, "export_dataset", project="ToolCover", format="YOLO")
-    assert api.get(exported["download_url"].removeprefix("/api/v1")).status_code == 404  # replaced
+    assert api.get(exported["download_url"].removeprefix("/api/v1")).status_code == 200  # still there
     assert api.get(again["download_url"].removeprefix("/api/v1")).status_code == 200
 
     vf.project("ToolCover").commit("one")
@@ -269,7 +279,7 @@ def test_project_tools(vf, api, server, tmp_path):
     assert tool(vf, "delete_tag", project="ToolCover", name="t1")["would_delete_tag"]["name"] == "t1"
     tool(vf, "delete_tag", project="ToolCover", name="t1", confirm=True)
     flag = vf.project("ToolCover").flag("b.png", "check")
-    assert tool(vf, "resolve_flag", project="ToolCover", flag_id=flag["id"])["resolved"]
+    assert tool(vf, "resolve_flag", project="ToolCover", flag_id=flag.id)["resolved"]
 
     job = _slow_job(server)
     assert any(j["id"] == job.id for j in tool(vf, "list_jobs")["jobs"])
@@ -290,7 +300,7 @@ def test_classification_tools(vf, tmp_path):
         name="KindCover",
         setup_type="Classification",
         classes=["cat", "dog"],
-        upload_id=upload["upload_id"],
+        upload_id=upload.upload_id,
     )
     out = tool(vf, "classify_images", project="KindCover", labels={"k0.png": "cat", "k1.png": "dog"})
     assert out["proposed"] == 2
@@ -315,7 +325,7 @@ def test_segment_turns_the_box_in_an_oriented_project(vf, tmp_path, monkeypatch)
         name="TurnCover",
         setup_type="Oriented Bounding Box",
         classes=["boat"],
-        upload_id=upload["upload_id"],
+        upload_id=upload.upload_id,
     )
     # A 60x20 boat turned by 30 degrees, centred at (80, 60).
     corners = cv2.boxPoints(((80, 60), (60, 20), 30)).astype(np.int32)
@@ -333,8 +343,8 @@ def test_segment_turns_the_box_in_an_oriented_project(vf, tmp_path, monkeypatch)
     x, y, w, h = out["bbox"]
     found = cv2.boxPoints(((x + w / 2, y + h / 2), (w, h), out["rotation"]))
     assert np.abs(np.sort(found, axis=0) - np.sort(corners, axis=0)).max() < 2.5
-    stored = vf.project("TurnCover").annotations("o0.png")["predictions"][0]
-    assert stored["rotation"] == pytest.approx(out["rotation"], abs=0.1)
+    stored = vf.project("TurnCover").annotations("o0.png").predictions[0]
+    assert stored.rotation == pytest.approx(out["rotation"], abs=0.1)
 
 
 def test_three_d_tools(vf, tmp_path, monkeypatch):
@@ -348,7 +358,7 @@ def test_three_d_tools(vf, tmp_path, monkeypatch):
         name="DeepCover",
         setup_type="3D Bounding Box",
         classes=["box"],
-        upload_id=upload["upload_id"],
+        upload_id=upload.upload_id,
     )
     mask = np.zeros((120, 160), dtype=bool)
     mask[20:60, 30:90] = True
@@ -363,8 +373,8 @@ def test_three_d_tools(vf, tmp_path, monkeypatch):
         vf, "lift_box3d", project="DeepCover", image="d0.png", bbox=[30, 20, 60, 40], save_as_prediction="box"
     )
     assert out["box3d"]["cz"] == 3.0 and out["saved_as_prediction"] == 1
-    stored = vf.project("DeepCover").annotations("d0.png")["predictions"][0]
-    assert stored["box3d"]["yaw"] == pytest.approx(0.3) and stored["bbox"] == [30, 20, 60, 40]
+    stored = vf.project("DeepCover").annotations("d0.png").predictions[0]
+    assert stored.box3d.yaw == pytest.approx(0.3) and stored.bbox == [30, 20, 60, 40]
     # A 3D box written directly, as an agent would after reading one back.
     tool(
         vf,
@@ -374,7 +384,7 @@ def test_three_d_tools(vf, tmp_path, monkeypatch):
         replace=True,
         predictions=[{"label": "box", "bbox": [1, 1, 20, 20], "box3d": out["box3d"], "confidence": 0.5}],
     )
-    assert vf.project("DeepCover").annotations("d0.png")["predictions"][0]["confidence"] == 0.5
+    assert vf.project("DeepCover").annotations("d0.png").predictions[0].confidence == 0.5
 
     class Record:
         model, min_depth, max_depth = "stub", 0.5, 9.0
@@ -400,9 +410,9 @@ def test_video_tools(vf, tmp_path, monkeypatch):
         name="ClipCover",
         setup_type="Video Segmentation",
         classes=["car"],
-        upload_id=upload["upload_id"],
+        upload_id=upload.upload_id,
     )
-    video_id = vf.project("ClipCover").videos()[0]["id"]
+    video_id = vf.project("ClipCover").videos()[0].id
 
     seen = tool(vf, "view_frame", project="ClipCover", video_id=video_id, frame=3)
     assert seen["frame"] == 3 and seen["annotations"] == []
@@ -507,7 +517,7 @@ def test_chat_creates_a_project_from_attached_files_and_works_on_it(vf, api, llm
                         "name": "ChatMade",
                         "setup_type": "Bounding Box",
                         "classes": ["car"],
-                        "upload_id": upload["upload_id"],
+                        "upload_id": upload.upload_id,
                     },
                 )
             ]
@@ -516,13 +526,13 @@ def test_chat_creates_a_project_from_attached_files_and_works_on_it(vf, api, llm
     ]
     sent = api.post(
         f"/agent/sessions/{session['id']}/messages",
-        json={"text": "Make a car project from these", "upload_id": upload["upload_id"]},
+        json={"text": "Make a car project from these", "upload_id": upload.upload_id},
     )
     assert sent.status_code == 202, sent.text
     _settle(api, session["id"])
     told = llm.requests[-2]["messages"][-1]["content"]
-    assert f"upload_id={upload['upload_id']}" in told and "2 images" in told and "s0.png" in told
-    assert vf.project("ChatMade").detail()["image_count"] == 2
+    assert f"upload_id={upload.upload_id}" in told and "2 images" in told and "s0.png" in told
+    assert vf.project("ChatMade").detail().image_count == 2
     stored = api.get(f"/agent/sessions/{session['id']}/messages").json()["messages"][0]["content"]
     assert stored["upload"]["files"] == 2 and stored["upload"]["images"] == 2
 
@@ -556,9 +566,7 @@ def test_chat_creates_a_project_from_attached_files_and_works_on_it(vf, api, llm
             {"text": "Cars are red now."},
         ],
     )
-    assert (
-        vf.project("ChatMade").settings()["annotation_style"]["classes"]["car"]["stroke_color"] == "#dc2626"
-    )
+    assert vf.project("ChatMade").settings().annotation_style.classes["car"].stroke_color == "#dc2626"
 
     vf.project("ChatMade").save_annotations("s0.png", [_box("car", 3, 3)])
     turn(

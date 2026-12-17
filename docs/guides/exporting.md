@@ -5,11 +5,19 @@ media as well as the labels, so what you download trains a model without
 needing the server afterwards.
 
 From the browser: *Export Annotations* in the project header (image projects)
-or *Export* above the timeline (video projects). From a script:
+or *Export* above the timeline (video projects). The export is built while
+the page stays usable: a card in the activity tray, bottom right, follows it
+and can cancel it, and when the file is ready it downloads and the card offers
+*Download* again. *Download* on a selection of images works the same way. From
+a script:
 
 ```
 POST /api/v1/projects/{name}/exports
 ```
+
+An export carries each image's final annotation. Where
+[several people annotated an image](multiple-annotators.md), their own passes
+stay out of it until a reviewer merges them into the final one.
 
 The response is the ZIP itself, named `{project}_{FORMAT}.zip`, or
 `{project}_{FORMAT}_video.zip` for a video project. The server writes it to its
@@ -23,7 +31,8 @@ a copy of data they can already see. See
 
 | Field | Default | Meaning |
 |---|---|---|
-| `format` | — | one of the formats below |
+| `format` | — | one of the formats below; with several tasks, one every task can use, or a unified format |
+| `tasks` | — | instead of `format`, a format per task key, e.g. `{"objects": "COCO", "weather": "CSV"}` |
 | `images` | every annotated image | absolute paths or filenames to include; matched by basename |
 | `videos` | every annotated video | absolute video paths; video projects only |
 | `split_choices` | `["train"]` | which splits to produce |
@@ -39,7 +48,9 @@ are skipped with a warning.
 
 ## Image formats
 
-Five writers, each producing a conventional on-disk layout.
+Each writer produces a conventional on-disk layout; the formats a task offers
+come from its annotation type's registry (so the API, the SDK and the format
+menus in the UI list them automatically).
 
 ### `COCO`
 
@@ -54,6 +65,12 @@ not know becomes category 0. A Bounding Box project writes `bbox` and the box
 area. Anything else writes `segmentation` as a single ring — the polygon's
 points, or an oriented box's four rotated corners — plus the axis-aligned
 `bbox` and area of that ring's extent.
+
+A **keypoints** task writes `keypoints` (`[x, y, v, ...]`), `num_keypoints`,
+`bbox` and `area`, and its classes list `keypoints` names and the 1-based
+`skeleton` edges. A **polyline** writes its points as `segmentation`; a
+**point** writes `keypoints: [x, y, 2]`. When a class has
+[attributes](attributes.md), each annotation carries `"attributes": {…}`.
 
 ### `YOLO`
 
@@ -70,6 +87,10 @@ the same over the four rotated corners — YOLO-OBB. An annotation whose label
 is not in the class list is skipped, which is why class **order** matters:
 `data.yaml` numbers classes by it, and so does every label file.
 
+A **keypoints** task writes YOLO-pose rows: `class cx cy w h x1 y1 v1 …`,
+with `kpt_shape: [N, 3]` and, when the skeleton has flip pairs, `flip_idx` in
+`data.yaml`.
+
 `data.yaml` carries `names`, `nc`, the `train` / `val` / `test` image
 directories (blank for splits you did not ask for) and a `VisioFirm` block of
 provenance.
@@ -83,7 +104,7 @@ VOC2007/ImageSets/Main/<split>.txt
 ```
 
 One XML per image with size, depth 3 and an `<object>` per annotation carrying
-`xmin/ymin/xmax/ymax`. Images keep their original name and extension, so a PNG
+`xmin/ymin/xmax/ymax`, and `<attributes>` when the class has [attributes](attributes.md). Images keep their original name and extension, so a PNG
 stays a PNG inside `JPEGImages` — the folder name is the VOC convention, not a
 conversion.
 
@@ -101,6 +122,12 @@ Columns depend on the geometry, which is why there is no single CSV schema:
 | Bounding Box, Segmentation | `image_id,image_name,class_name,x,y,width,height` |
 | Oriented Bounding Box | `image_id,image_name,class_name,xc,yc,dx,dy,angle` |
 | Classification | `image_id,image_name,class_name` |
+| Keypoints | `image_id,image_name,class_name,x,y,width,height,keypoints` |
+| Polyline | `image_id,image_name,class_name,x,y,width,height,points` |
+| Point | `image_id,image_name,class_name,x,y` |
+
+When a class defines attributes, one extra column per attribute key follows
+the geometry columns (a multi value joined with `|`).
 
 A polygon in a CSV export is written as its bounding extent — CSV has nowhere
 to put a ring.
@@ -128,16 +155,106 @@ index with its colour. `COCO` on such a project is COCO-Stuff's shape: one
 annotation per class per image, its `segmentation` an uncompressed RLE. See
 [Semantic segmentation](semantic-segmentation.md).
 
+### `CVAT_XML`
+
+```
+images/<split>/<file>
+annotations/annotations.xml
+```
+
+CVAT XML 1.1, one `<image>` per item with `<box>`, `<polygon>`, `<polyline>`,
+`<points>` or `<skeleton>` children (keypoints with one `<points>` joint per
+skeleton point, `outside="1"` for unlabelled and `occluded="1"` for occluded).
+Object attributes are `<attribute name="…">` children, declared with their
+input type in `<meta><task><labels>`; the class skeleton is declared as a
+skeleton label. Video projects write one XML per video with `<track>` elements
+— see [Video formats](#video-formats).
+
+### `LABEL_STUDIO`
+
+```
+images/<split>/<file>
+annotations/labelstudio_<split>.json
+```
+
+A list of Label Studio tasks. Regions are percentages of the image:
+`rectanglelabels` (with `rotation` for oriented boxes), `polygonlabels`,
+`polyline`, `keypointlabels` (single points) and `choices` (image
+classification). Object attributes ride in each region's
+`meta.attributes`. Human work goes in `annotations`; model proposals go in
+`predictions`, each with its confidence as `score`, so importing a file keeps
+predictions as predictions.
+
+### `LABELME`
+
+```
+images/<split>/<file>
+images/<split>/<stem>.json
+```
+
+LabelMe JSON beside each image: `rectangle` (boxes), `polygon`, `linestrip`
+(polylines) and `point` shapes in pixels. Object attributes are written to the
+shape's `attributes` object.
+
+### `DOTA`
+
+```
+images/<split>/<file>
+labelTxt/<stem>.txt
+```
+
+Oriented bounding boxes only: one row per object, the four rotated corners in
+pixels, the class name and the difficult mark:
+`x1 y1 x2 y2 x3 y3 x4 y4 <label> <0 or 1>`. The mark is 1 where the object's
+true/false attribute `difficult` is ticked, and 0 everywhere else.
+
 ## Which formats a project may use
+
+The formats belong to the annotation type of each [task](tasks.md); a preset
+project has one task, so its list is its setup type's:
 
 | Setup type | Allowed |
 |---|---|
-| Bounding Box | `COCO`, `YOLO`, `PASCAL_VOC`, `CSV`, `MASK` |
-| Oriented Bounding Box | `CSV`, `YOLO` |
-| Segmentation | `COCO`, `YOLO`, `MASK` |
+| Bounding Box | `COCO`, `YOLO`, `PASCAL_VOC`, `CSV`, `MASK`, `CVAT_XML`, `LABEL_STUDIO`, `LABELME` |
+| Oriented Bounding Box | `CSV`, `YOLO`, `DOTA`, `LABEL_STUDIO` |
+| Segmentation | `COCO`, `YOLO`, `MASK`, `CVAT_XML`, `LABEL_STUDIO`, `LABELME` |
 | Semantic Segmentation | `MASK` (label PNGs), `COCO` (RLE) |
-| Classification | `CSV` |
-| Video Detection / Video Segmentation | video formats only |
+| Text Recognition (OCR) | `COCO_TEXT`, `ICDAR_2013`, `ICDAR_2015`, `PAGE_XML`, `PADDLEOCR`, `TXT`, `CSV`, `JSONL` |
+| Classification | `CSV`, `LABEL_STUDIO` |
+| Keypoints | `COCO`, `YOLO` (pose), `CSV`, `CVAT_XML` |
+| Polyline | `COCO`, `CSV`, `CVAT_XML`, `LABEL_STUDIO`, `LABELME` |
+| Point | `COCO`, `CSV`, `CVAT_XML`, `LABEL_STUDIO`, `LABELME` |
+| 3D Bounding Box | `KITTI_3D`, `NUSCENES`, `CSV` |
+| 3D Scene | `KITTI_3D`, `NUSCENES` |
+| Video Detection | `COCO_VIDEO`, `MOT`, `CVAT_XML` |
+| Video Segmentation | `COCO_SEG_VIDEO`, `MASK_SEQUENCE`, `MASK_VIDEO`, `CVAT_XML` |
+| Video Keypoints | `COCO_VIDEO`, `CVAT_XML` |
+| Multi-task | the formats every task allows; `tasks` gives each its own |
+
+OCR projects add COCO-Text v2, ICDAR 2013/2015, PAGE-XML, PaddleOCR detection
+and recognition labels (with crops), plain TXT per image, and CSV/JSONL with
+the transcription, its metadata and reading order; illegible regions export
+as `###`. See [OCR projects](ocr.md#export).
+
+Every image project can also use the two unified formats:
+
+- `VISIOFIRM_JSONL`: `visiofirm.jsonl`, one line per image with its `split`,
+  `width`, `height` and `objects` (`task`, `type`, `label`, `geometry`,
+  `bbox`), and `tasks.json`, each task's key, name, type, options and classes.
+- `VISIOFIRM_PARQUET`: the same rows as `visiofirm.parquet`, the geometry as a
+  JSON string. It needs `pip install 'visiofirm[parquet]'`; without it the
+  export is refused with that hint. If optional nested values (`fields`,
+  `columns`, `meta`, `timeline`) differ in shape between rows, those columns
+  fall back to JSON strings so the table still writes.
+
+A versioned unified export (`ref` naming a commit or tag) covers only the
+images annotated at that ref; item responses, fields, columns and metadata are
+live project state and are not versioned. Versioned exports are refused for
+video projects. Unified video exports carry human annotations only; model
+predictions stay out, like the native video formats.
+
+A multi-task archive holds a folder per task, named by its key, each laid out
+as that format lays out a preset's archive.
 
 Anything else is refused with `400` and the list of formats that project does
 support. The reasoning behind each exclusion:
@@ -149,9 +266,8 @@ support. The reasoning behind each exclusion:
 - **Segmentation cannot be Pascal VOC**, for the same reason in reverse: VOC
   has only `bndbox`.
 - **Classification has no geometry**, so every geometry writer would emit empty
-  files. Its CSV goes through a different writer that pairs each image with its
-  label.
-- **Bounding Box is allowed every format**, `MASK` included, even though a
+  files. Its CSV and Label Studio files pair each image with its label.
+- **Bounding Box is allowed `MASK`**, even though a
   box-only project yields all-black masks. That is long-standing behaviour
   callers depend on, and it is left alone rather than being turned into an
   error.
@@ -202,14 +318,19 @@ frames/<video>_000137.jpg      (with extract_frames)
 COCO-shaped, with each frame as an image whose id is
 `<video>_<frame:06d>` and which carries `video_id` and `frame_index`.
 `file_name` is `null` unless frames were extracted — there is no file to name
-otherwise. There are **no track ids**: this is detection per frame, not
-tracking.
+otherwise.
+
+Each annotation carries its persistent `track_id` (when it has one) and its
+`attributes`: the track's per-track values merged with the frame's per-frame
+values. Keypoints are written per frame as `keypoints` (`[x, y, v, ...]`) and
+`num_keypoints`, and a keypoints task's `categories` name the skeleton's
+`keypoints` and 1-based `skeleton` edges, as in image COCO exports.
 
 Both names reach the same writer, and a Video Segmentation project asking for
 `COCO_VIDEO` is served `COCO_SEG_VIDEO` automatically, because a segmentation
 project asking for COCO means polygons. The geometry written follows the
 project, not the format name: polygons for Video Segmentation, boxes for Video
-Detection.
+Detection, and keypoints for Video Keypoints.
 
 ### `MOT`
 
@@ -225,8 +346,8 @@ One MOT-challenge text file per video:
 137, -1, 412.0, 233.5, 88.0, 141.0, 1.0, -1, -1, -1
 ```
 
-The identity column is `-1` throughout: VisioFirm stores per-frame shapes, not
-tracks, so there is no id to put there. Rotation is dropped — MOT boxes are
+The identity column is the annotation's persistent `track_id` when it has one,
+and `-1` for an untracked box. Rotation is dropped — MOT boxes are
 axis-aligned.
 
 **Only a Video Detection project may export MOT.** A Video Segmentation
@@ -270,18 +391,64 @@ smears intermediate greys, so class ids would not survive the encode. Use
 
 **Segmentation projects only**, as above.
 
+### `CVAT_XML` (tracks)
+
+```
+annotations/<video>.xml
+videos/<video>
+```
+
+CVAT XML 1.1 with one `<track>` per persistent track (`annotation.track_id`;
+untracked objects get a track of their own), holding one `<box>`, `<polygon>`
+or `<skeleton>` per annotated frame with `frame`, `keyframe="1"` and the
+frame's merged attributes: per-track values from the track and per-frame
+values from the frame, declared mutable in the task meta. Skeleton tracks
+carry one `<points>` child per joint (`outside="1"` when unlabelled,
+`occluded="1"` when occluded). One file per video so each imports back on its
+own.
+
+## Unified export: every task, field, column and metadata
+
+`VISIOFIRM_JSONL` and `VISIOFIRM_PARQUET` (the `[parquet]` extra) write one
+record per item with **every** task's objects and, when the project has them,
+its item `fields`, custom `columns`, item `meta` and (on video) `timeline`
+events and segments:
+
+```json
+{
+  "item": "pick_0412.mp4",
+  "split": "train",
+  "width": 64, "height": 48,
+  "objects": [{"task": "vehicles", "type": "box", "label": "car",
+               "geometry": {"bbox": [1, 2, 10, 8]}, "bbox": [1, 2, 10, 8]}],
+  "fields": {"pick_status": "P", "cases_placed": 3, "packs_on_screen": 7, "device": "TC52"},
+  "columns": {"cases_placed": {"num": 3, "text": "3"}, "device": {"num": null, "text": "TC52"}},
+  "timeline": [{"task": "case_placed", "type": "event", "label": "case_placed",
+                "frame": 31, "seconds": 1.24, "values": {"size": "M", "hand": "left"}}],
+  "meta": {"device": "TC52"}
+}
+```
+
+On video projects `objects` carry `frame` and `seconds` and the record has
+`duration`, `fps` and `frame_count`. The archive also carries `tasks.json`
+(each task with its type, options and classes) and, when the project has
+fields or columns, `project.json`. Native per-task formats stay the default
+for training; see [Fields, metadata and custom columns](fields-columns.md).
+
 ## Refused combinations, in one place
 
 | Request | Result |
 |---|---|
-| Image format on a video project, or vice versa | `400`, unknown format for this kind of project |
-| `PASCAL_VOC` or `COCO` on an Oriented Bounding Box project | `400`, supported: `CSV`, `YOLO` |
-| `PASCAL_VOC` or `CSV` on a Segmentation project | `400`, supported: `COCO`, `MASK`, `YOLO` |
-| Anything but `CSV` on a Classification project | `400` |
-| `MOT` on a Video Segmentation project | `400`, MOT export needs a video detection project |
-| `MASK_SEQUENCE` or `MASK_VIDEO` on a Video Detection project | `400`, mask exports need a video segmentation project |
+| Image format on a video project, or vice versa | `400`, "*setup type* projects cannot export as *format*", with the supported list |
+| A format outside the setup type's row [above](#which-formats-a-project-may-use), e.g. `COCO` on Oriented Bounding Box, `PASCAL_VOC` or `CSV` on Segmentation, anything but `CSV` and `LABEL_STUDIO` on Classification | `400`, with the supported list |
+| `MOT` on a Video Segmentation project | `400`, Video Segmentation projects cannot export as MOT |
+| `MASK_SEQUENCE` or `MASK_VIDEO` on a Video Detection project | `400`, Video Detection projects cannot export as it |
+| One `format` a task of a multi-task project cannot use | `400`, naming the task |
+| `tasks` with a unified format, which carries every task already | `400` |
+| `ref` on a video project | `400`, versioned exports are for image projects |
+| `VISIOFIRM_PARQUET` without the `parquet` extra | `400`, with the `pip install` to run |
 | `semantic: true` with `MASK_VIDEO` | `400`, export `MASK_SEQUENCE` instead |
-| A video project with no annotated videos | `400`, no annotated videos in this project |
+| A video project with no annotated videos (native formats) | `400`, no annotated videos in this project |
 | Splits whose ratios do not total 100 | `400` |
 | A project with annotations but none on disk | `400`, no annotated images to export |
 
@@ -329,4 +496,4 @@ print(path)  # /out/Forklifts_COCO.zip
 
 - [Concepts](../concepts.md#projects) — why the setup type fixes the format list
 - [Annotating](annotating.md#saving-and-the-reviewed-state) — what counts as annotated
-- [Video](video.md) · [REST API](../api/index.md) · [Python SDK](../python-sdk.md)
+- [Video](video.md) · [REST API](../api/index.md) · [Python SDK](python-sdk.md)

@@ -16,14 +16,14 @@
         <div id="providers-list"></div>
         <div id="providers-feedback"></div>
         <form id="provider-form" class="vf-form" autocomplete="off">
-            <label>Preset <select id="provider-preset" class="vf-input"></select></label>
+            <label>Preset <select id="provider-preset" class="vf-select"></select></label>
             <p id="provider-hint" class="vf-muted"></p>
             <div class="vf-form-grid">
                 <label>Name <input name="name" class="vf-input" required maxlength="120"></label>
                 <label>Model <input name="model" class="vf-input" required maxlength="255" placeholder="e.g. qwen2.5vl:7b"></label>
                 <label class="vf-span">Base URL <input name="base_url" class="vf-input vf-mono" required placeholder="http://localhost:11434/v1"></label>
                 <label class="vf-span" id="provider-key-row">API key <input name="api_key" type="password" class="vf-input" placeholder="Stored encrypted, never shown again"></label>
-                <label class="vf-check"><input type="checkbox" name="vision" checked> The model can see images</label>
+                <label class="vf-cb"><input type="checkbox" class="vf-check" name="vision" checked> The model can see images</label>
             </div>
             <button type="submit" class="vf-btn vf-btn--primary">Add and test</button>
         </form>
@@ -32,7 +32,7 @@
     <section class="vf-card" aria-labelledby="mcp-title">
         <div class="vf-card-head">
             <h2 id="mcp-title"><i class="fa-solid fa-plug"></i> MCP: use your own agent</h2>
-            <label class="vf-switch" title="Allow MCP clients to use VisioFirm as you">
+            <label class="vf-switch" data-tip="Allow MCP clients to use VisioFirm as you">
                 <input type="checkbox" id="mcp-toggle" disabled aria-label="Enable MCP">
                 <span></span>
             </label>

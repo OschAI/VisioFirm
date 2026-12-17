@@ -319,6 +319,12 @@ The same catalogue serves the assistant, MCP clients and
 `GET /api/v1/agent/tools`. Destructive tools (**D**) return a dry run unless
 called with `confirm: true`; the assistant asks you first.
 
+Prediction writes are recorded as runs: `list_runs` lists them, `evaluate_run`
+measures one against the Final annotations (with `baseline_run_id` for two
+runs side by side), `list_evaluations` and `get_evaluation` read saved results,
+and `uncertain_images` (or `next_task` with `order`) ranks images by
+uncertainty. See [Prediction runs and evaluation](evaluation.md).
+
 **Projects and images**
 
 | Tool | | |
@@ -326,38 +332,64 @@ called with `confirm: true`; the assistant asks you first.
 | `list_projects` | | Projects you can open, with type, classes and progress |
 | `get_project` | | Type, classes, labelling guide, progress, class distribution, versions |
 | `class_balance` | | Per class: annotations, images, share, sizes, whether it is short; imbalance ratio and suggested next steps ([below](#class-balance)) |
-| `create_project` | | A project of any type, importing an upload (`upload_id`) when given |
+| `create_project` | | A project of any type, importing an upload (`upload_id`) when given; `ocr_language` sets an OCR project's language |
 | `import_upload` | | Add an upload's images or videos, archives and annotation files to a project |
+| `inspect_upload` | | What an upload holds before it is imported: files by kind, files still arriving, and the classes its annotation files name |
+| `discard_upload` | D | Delete an upload that was not imported |
 | `list_images` | | List or sample images, filtered by status, class, confidence, box count, flags or origin |
 | `view_image` | | The image with its annotations and predictions drawn, each labelled `#id label confidence`; `crop` zooms |
 | `get_annotations` | | One image's annotations and predictions, as data; on a semantic segmentation project each mask's `pixels` and the image's `labelled_fraction` |
 | `delete_images` | D | Delete images with every annotation on them |
-| `export_dataset` | | Build an export (YOLO, COCO, PASCAL_VOC, CSV, MASK, KITTI_3D, NUSCENES; a tag with `ref`; splits) and return a download link |
+| `export_dataset` | | Build an export in a format of its type, a format per task (`tasks`), or `VISIOFIRM_JSONL` / `VISIOFIRM_PARQUET` with every task, field, timeline item, column and metadata; a tag with `ref`, splits; returns a download link, good for a day. Its earlier name `export` still works |
 
 **Detecting and labelling**
 
 | Tool | | |
 |---|---|---|
-| `detect` | | Run the open-vocabulary detector on one image with any prompt; saves nothing unless asked |
-| `segment` | | Segment the object at some points or inside a rough box; a tight box, a polygon in segmentation projects, a turned box with its `rotation` in oriented box projects, or the pixel count in semantic segmentation projects, where `save_as_prediction` paints the pixels with that class |
-| `run_preannotation` | | Start [pre-annotation](pre-annotation.md) over many images as a background job |
+| `detect` | | Run the open-vocabulary detector on one image with any prompt, or your own weights (`mode`, `model`), for one `task`; saves nothing unless asked |
+| `segment` | | Segment the object at some points or inside a rough box; a tight box, a polygon in segmentation projects, a turned box with its `rotation` in oriented box projects, or the pixel count in semantic segmentation projects, where `save_as_prediction` paints the pixels with that class. `mask` adds the mask as RLE, `box3d` a metric 3D box; `whole_object: false` takes the best-scored part |
+| `run_preannotation` | | Start [pre-annotation](pre-annotation.md) over many images as a background job, on a `device` and with a `segmenter` you choose |
 | `wait_job` | | Wait for a background job, up to 600 seconds per call |
-| `write_predictions` | | Store proposed annotations on an image; never overwrites human annotations |
-| `update_annotation` | | Relabel or move one annotation or prediction |
+| `write_predictions` | | Store proposed annotations on an image; never overwrites human annotations. Takes `keypoints: [[x, y, v], ...]`, `points` for polylines/points, and `attributes` for the class's attributes; `origin` says what proposed them, `run_id` adds them to a run |
+| `save_annotations` | D | Replace the final annotations (or label maps) of one or more images, as a person's save does, or their predictions; all images or none. For when you ask for final annotations: predictions otherwise wait for your review. `draft` keeps what you give with a confidence as predictions and does not mark the images reviewed; `if_match` refuses a stale write; `ref` writes to a branch |
+| `update_annotation` | | Relabel or move one annotation or prediction, or change its `keypoints`, `points` or `attributes` |
 | `delete_annotation` | D | Delete one annotation or prediction |
-| `delete_annotations` | D | Delete a set: some ids, some classes on some images, one origin |
+| `delete_annotations` | D | Delete a set: some ids, some classes on some images, some frames of a video, one origin or run |
 | `relabel_annotations` | D | Give a set another (existing) class |
-| `accept_predictions` | D | Turn predictions into annotations |
-| `discard_predictions` | D | Delete predictions: some images, ids, classes, an origin, or below a confidence |
+| `accept_predictions` | D | Turn predictions into annotations: all of them, or some images, ids, classes, an origin, a `run_id` or a video |
+| `discard_predictions` | D | Delete predictions: some images, ids, classes, an origin, a `run_id`, or below a confidence |
 | `classify_images` | | Classification projects: propose one class per image (`{"img.jpg": "cat"}`); `detect` there runs CLIP |
-| `estimate_depth` | | 3D projects: an image's depth map (range in metres, camera) |
-| `lift_box3d` | | 3D projects: a metric 3D box standing in a 2D box, fitted to the object inside it; saved as a prediction if asked |
+| `estimate_depth` | | 3D projects: an image's depth map (range in metres, camera), as a picture too with `preview`; `hfov` gives the lens's field of view; `all_images` estimates the whole project as a background job |
+| `lift_box3d` | | 3D projects: a metric 3D box standing in a 2D box, fitted to the object inside it, or to its outline (`polygon`); saved as a prediction if asked |
 | `view_scene` | | 3D Scene projects: the scene from above, coloured by height, with its boxes and the pixel-to-metre transform |
+| `convert_scene` | | 3D Scene projects: convert a scene's file again, when its conversion failed |
+| `set_scene_up` | | 3D Scene projects: level a scene's view on another up axis, or flip it; boxes keep their coordinates |
 | `scene_box` | | 3D Scene projects: one click at `[x, y, z]` or `[x, z]`; the box round the object there, saved as a prediction if asked |
 | `fit_scene_box` | | 3D Scene projects: a box shrunk or grown to the points inside it |
 
+**Runs, evaluation and uncertainty**
+
+| Tool | | |
+|---|---|---|
+| `list_runs` | | A project's prediction runs, newest first: model, version, parameters, who, when and counts |
+| `get_run` | | One prediction run by id, with its parameters and counts |
+| `evaluate_run` | | Evaluate a run against the Final set per task: per-class precision, recall, F1, AP, mAP@.5 and mAP@.5:.95, confusion matrix, per-image FP/FN, OCR detection F1, CER, WER and per-language accuracy; `baseline_run_id` compares two runs |
+| `list_evaluations` | | Stored evaluations, newest first |
+| `get_evaluation` | | One stored evaluation by id, with its run and optional baseline |
+| `uncertain_images` | | Images to label next by uncertainty: `least_confident`, `margin`, or `no_predictions_above` a confidence `threshold` |
+
 `write_predictions` takes `box3d` (`cx, cy, cz, length, width, height, yaw`, metres) in a 3D project,
 `segmentation` polygons in a segmentation project, and just `label` in a classification project.
+On an OCR task, a prediction also takes `text`, `reading_order` and `text_meta`.
+
+**OCR**
+
+| Tool | | |
+|---|---|---|
+| `read_text` | | OCR an image with a local engine: every text region in reading order; nothing is stored |
+| `ocr_region` | | OCR one region of an image, a box or a polygon in pixels; nothing is stored |
+| `search_text` | | Find every annotation and prediction in a project whose transcription contains some text |
+| `set_reading_order` | | Set an image's text regions' reading order, 1..n, from their ids in order |
 
 **Videos and tracking**
 
@@ -369,9 +401,13 @@ called with `confirm: true`; the assistant asks you first.
 | `view_frame` | | One frame with its boxes and masks drawn |
 | `detect_frame` | | The detector on one frame; nothing is saved |
 | `segment_frame` | | The object at points or in a box on one frame, as a polygon mask; nothing is saved |
-| `list_tracking_methods` | | `interpolate`, `cv2` with the OpenCV trackers available, `sam2` with its models |
-| `track_video` | | Track from the saved keyframes over a frame range, as a background job; results are predictions |
-| `set_frame_annotations` | D | Replace one frame's boxes or masks (it becomes a keyframe) and drop its predictions |
+| `list_tracking_methods` | | `interpolate`, `flow`, `cv2` with the OpenCV trackers available, `sam2` with its models, `pose` with Ultralytics |
+| `track_video` | | Track from the saved keyframes over a frame range, as a background job (boxes or, with `kind: keypoints`, skeleton joints); `output_type` and `bbox_padding_px` as in the editor; results are predictions |
+| `set_frame_annotations` | D | Replace one frame's boxes, masks or keypoints (it becomes a keyframe) and drop its predictions; in a `draft`, what you give with a confidence stays a prediction |
+| `list_tracks` | | A video's persistent tracks: id, label, per-track attributes, frame spans |
+| `create_track` | | Start a track on a video for one class, with optional per-track attributes |
+| `update_track` | | Change a track's label and/or per-track attributes |
+| `set_track_attribute` | | Set one attribute on a track: the whole track, one frame, until the next change or to the end |
 
 To follow an object: `detect_frame` (or `segment_frame` in a video segmentation project) on its first
 frame, `set_frame_annotations` to keep it as a keyframe, then `track_video` with `sam2` or a `cv2` tracker.
@@ -384,18 +420,81 @@ In a video segmentation project the tracker writes masks.
 | `flag_for_review` | | Ask a person to look at an image or one annotation, with a reason |
 | `list_flags` | | Open review flags in a project |
 | `resolve_flag` | | Close a flag once its question is answered |
+| `list_annotation_sets` | | Who annotated an image on their own, each pass's state and objects (blind mode hides the others until you submit) |
+| `compare_annotations` | | Match the submitted passes of an image object by object, with the agreement; `include_ai` adds the predictions, `run_id` one run's |
+| `save_annotation_set` | D | Your own pass of an image: start it, replace its annotations, and `submit` it |
+| `delete_annotation_set` | D | Delete your pass, or as a reviewer anyone's |
+| `list_comments` | | Comments on an image, or across the project: `unresolved`, `mentions_me`, `issues` |
+| `add_comment` | | Comment on an image or reply in a thread; `@username` asks a member; `issue` files it as an issue under a category, `x` and `y` pin it |
 
-**Classes and the labelling guide**
+**Team workflow** ([Teams and review](teams-and-review.md))
 
 | Tool | | |
 |---|---|---|
+| `assign_images` | | Give images to people to annotate or review, or back to the pool; `split` shares them evenly |
+| `next_task` | | Claim the next image of your queue (assigned first, then rework, then the pool); `peek` only counts; `order` picks it by uncertainty (`least_confident`, `margin`, `no_predictions_above`) |
+| `claim_image` | | Say you are working on an image, or `release` it; a claim never blocks a save |
+| `skip_image` | | Leave an image of your queue, with a reason |
+| `review_image` | | Accept a submitted image, or reject it with a comment that becomes an issue |
+
+**Tasks, classes and the labelling guide**
+
+| Tool | | |
+|---|---|---|
+| `list_annotation_types` | | What a task can be: each annotation type's media, scope, geometry, options and export formats |
+| `list_tasks` | | A project's [tasks](tasks.md), in order, each with its type and classes; other tools take a task's key as `task` |
+| `add_task` | | Add a task (boxes, rotated boxes, polygons, image classification) to an image project |
+| `update_task` | | Rename a task, change its options or its place, or bring an archived one back |
+| `delete_task` | D | Delete an empty task; with `archive`, archive one that holds annotations |
 | `add_classes` | | Add classes |
 | `rename_class` | D | Rename a class and everything carrying it |
 | `merge_classes` | D | Fold some classes into one across all annotations |
 | `delete_class` | D | Delete a class, and with `delete_annotations` its annotations |
 | `reorder_classes` | | Put the classes in a new order (it numbers a YOLO export) |
-| `set_class_style` | | How one class, or every class by default, is drawn: colours, line width, fill opacity, outline or fill |
+| `set_class_style` | | How one class, or every class by default, is drawn: colours, line width, fill opacity, outline or fill; and one class's key in the editor (`hotkey`) |
+| `get_attributes` | | Each class's attribute schema and keypoint skeleton, or one class's |
+| `set_attributes` | | Set a class's [attributes](attributes.md) schema and/or keypoint [skeleton](keypoints.md) template (a JSON template, the preset `coco17`, or null) |
 | `set_labeling_guide` | | Replace the project's labelling guide |
+
+**Fields, metadata, columns and templates** ([Fields, metadata and custom columns](fields-columns.md), [Templates](templates.md))
+
+| Tool | | |
+|---|---|---|
+| `get_schema` | | The project's `project.json`: tasks with classes and object attributes, item fields, custom columns and field weights; optionally a past version |
+| `set_schema` | | Replace `project.json`; `dry_run: true` drafts a schema for review without saving. Destructive changes return an impact preview until `confirm: true` with `strategy` `archive` or `map` |
+| `add_field` | | Add or replace one item field (number, count, text, choice, multi, boolean, rating, date, datetime) |
+| `delete_field` | D | Remove an item field; the dry run says how many answers it holds |
+| `add_column` | | Add a custom grid column (at most 10): field, metadata, count, agreement, aggregate or prediction stat |
+| `update_column` | | Change a custom column's name, source, format, place or where it shows |
+| `delete_column` | D | Delete a custom column and its values |
+| `get_response` | | One item's answers: item field values and, on video, timeline events and segments |
+| `write_response` | | Write an item's answers (validated; ETag-checked); `validate_only: true` only validates |
+| `set_meta` | | Set read-only item metadata on one item or many by filename |
+| `query_items` | | Query items with custom column filters and sorting, e.g. `where={"col.pedestrians__gte": 2}` |
+| `list_templates` | | The built-in templates and saved custom ones; `key` for one template |
+| `save_template` | | Save a template from a project's schema or a `project.json` document |
+| `delete_template` | D | Delete a saved custom template |
+| `create_project_from_template` | | Create a project from a template key with its tasks, item fields and columns |
+
+**Data manager and analytics** ([Analytics and time tracking](analytics.md))
+
+| Tool | | |
+|---|---|---|
+| `query_images` | | Query images with a structured filter tree (classes, attributes, tags, annotators, reviewers, status, stage, confidence, agreement, comments, size, origin, updated range, similarity, item fields, metadata, columns, AND/OR/NOT groups) and sorts (updated, confidence, agreement, uncertainty, objects, comments, columns) |
+| `bulk_images` | D | Start a background job on selected images or all matching a filter: assign, status, accept_predictions, discard_predictions, split, tag, flag, export or delete; destructive actions return a dry run unless `confirm: true` |
+| `log_time` | | Report active seconds spent on one image visit (idle gaps above a minute are left out) |
+| `project_analytics` | | Per person: images, objects, active time per image, accept/reject rates, agreement and accuracy; per day: throughput, active time and prediction decisions; `format: csv` for the tables |
+
+**Webhooks** ([Webhooks](webhooks.md))
+
+| Tool | | |
+|---|---|---|
+| `list_webhooks` | | The webhook subscriptions of a `project` or an `org`, and the documented event names |
+| `list_webhook_deliveries` | | The delivery log of a `project`'s or an `org`'s webhooks: event, status, attempts, response, error, latency |
+| `create_webhook` | D | Subscribe an address to a project's or an organisation's events |
+| `update_webhook` | D | Change a webhook's address, events or name, or turn it off and on |
+| `delete_webhook` | D | Delete a webhook and its delivery log |
+| `send_webhook` | D | Send a test event now, or with `delivery_id` a past delivery again |
 
 **Similarity**
 
@@ -408,21 +507,33 @@ In a video segmentation project the tracker writes masks.
 
 | Tool | | |
 |---|---|---|
-| `get_preferences`, `set_preferences` | | Your [display preferences](settings.md#display-preferences) |
+| `get_preferences`, `set_preferences` | | Your [display preferences](settings.md#display-preferences); `reset` puts them back to their defaults |
 | `get_project_settings`, `update_project_settings` | | A project's [settings](settings.md#project-settings) |
 | `archive_project` | D | Archive or unarchive (owners) |
 | `set_project_visibility` | D | `organisation` or `private` (owners) |
 | `transfer_project` | D | To an organisation you own, or a person's workspace (owners) |
 | `delete_project` | D | Delete a project with its images, annotations and versions (owners) |
 
+**Organisations and the server** ([Teams and review](teams-and-review.md))
+
+| Tool | | |
+|---|---|---|
+| `list_orgs` | | The organisations you belong to; with `org`, its members and, for its owners, pending invitations |
+| `create_org` | | Create an organisation; you own it |
+| `set_member` | D | Add an existing account, or change a member's role (owners) |
+| `remove_member` | D | Remove a member (owners) |
+| `invite_member` | D | Invite one email address: an account is added at once, anyone else is put on the list of invitations (owners). Refused for a member: `set_member` changes a role. The answer never holds the link: to get one to pass on, a person invites the address under **Settings > Organisations** |
+| `cancel_invitation` | D | Cancel a pending invitation (owners) |
+| `get_server_info` | | The server's version, device and models, depth models included, and the account the agent acts as |
+
 **Versions and undo**
 
 | Tool | | |
 |---|---|---|
 | `commit` | | Snapshot the annotations as a [dataset version](versions.md) |
-| `list_commits` | | History, branches and tags |
+| `list_commits` | | History, branches and tags, and how many images changed since the last version |
 | `diff_versions` | | What changed between two versions (default: last commit against now) |
-| `create_tag` | | Name a version so it can be exported reproducibly |
+| `create_tag` | | Name a version so it can be exported reproducibly; `protected` where the server has protected tags |
 | `delete_tag` | D | Delete a tag (the commit stays) |
 | `undo_my_session` | D | Restore every image this agent session changed in a project |
 
@@ -442,12 +553,45 @@ anyway, each answers with the reason it is refused.
 
 | Tool | | |
 |---|---|---|
-| `admin_overview` | | Accounts, projects, storage, work per day, live jobs, what needs attention |
+| `admin_overview` | | Accounts, projects, storage, work per day (of one organisation with `org`), live jobs, what needs attention |
 | `admin_users` | | Every account, its state, two-step sign-in and last sign-in |
 | `admin_orgs`, `admin_projects`, `admin_storage` | | Organisations, projects (names and sizes, not data), disk use |
 | `admin_audit` | | The audit trail, by channel, period or text |
 | `admin_set_signup` | | Open, invite-only or closed sign-up; whether two-step sign-in is required |
 | `admin_user_action` | D | Disable or enable an account, reset its two-step sign-in, change administrators, sign it out |
+| `list_incidents`, `get_incident` | | Unexpected errors, grouped; one with its traceback, latest event and breadcrumbs. See [Errors and incidents](../deployment/errors-and-incidents.md) |
+| `set_incident_status` | | Resolve, ignore or reopen an incident |
+
+### What agents are not given
+
+An agent acts with your own permissions, within its token's scopes and
+projects, and some things are deliberately not tools. They stay in the app,
+the REST API, the SDK and the command line:
+
+- **credentials**: passwords, two-step sign-in, passkeys, sessions, access
+  tokens, API keys, and the assistant's own model keys and MCP setup. A
+  language model that could make or read one could take over the account;
+- **webhook signing secrets**: `create_webhook` never shows one. To check
+  signatures, a person runs `visiofirm webhooks secret <id>`, which replaces
+  the secret and prints the new one;
+- **invitation links**, which let whoever holds one into the organisation:
+  `invite_member` names one address and answers without the link. Inviting that
+  address under **Settings > Organisations** shows a link to copy;
+- **webhook addresses in full**: tools show `?***` in place of a query string,
+  which often carries a receiver's own token;
+- **the install's settings**, beyond what an administrator allows below;
+- **files**: an agent has no disk on the server, so it works on uploads made
+  in the chat, by the SDK or by the command line (`upload_id`).
+
+A token limited to some projects is told of nothing else, whatever its scopes:
+`list_projects`, `list_orgs`, `list_jobs` and `wait_job` leave out every other
+project, its organisation and its jobs. It cannot manage an organisation, read
+its members or administer the server.
+
+An argument that is true or false takes a JSON boolean. `confirm: "false"`, or
+any other text or number, is refused, so nothing is deleted by a misread word.
+A dry run makes the same checks as the confirmed call: what it promises, the
+call does, unless something changed in between.
 
 ### Class balance
 
@@ -467,11 +611,9 @@ balanced?"* with numbers:
   search for similar ones with `find_similar`), relabel or merge a tiny class,
   pre-annotate the unlabelled images, review pending predictions.
 
-Projects have no stored train/validation split (splits are chosen at
-export), so the balance is for the whole project.
-
-Passwords, passkeys, two-step sign-in, sessions and tokens have no tool and
-need a signed-in browser.
+The balance is for the whole project. An image keeps the split
+`bulk_images` gave it (`action: split`) and an export honours it; the ratios
+of `export_dataset` divide only the images without one.
 
 ## Check it works
 

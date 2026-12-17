@@ -5,6 +5,7 @@ export const globals = {
     selectedAnnotation: null,
     annotations: [],
     undoStack: [],
+    redoStack: [],
     annotationMap: [],
     dirty: new Set(),
     currentAnnotation: null,
@@ -30,7 +31,38 @@ export const globals = {
     timelineZoom: 1,
     timelineOffset: 0,
     animationInterval: null,
+    tasks: [],
+    tracks: [],
+    frameEditScope: 'next',
+    actions: {},
+    ghostTrail: [],
     canvas: null,
     tlCanvas: null,
 };
+const selectionListeners = [];
+/** Listen for the selected object changing (the side panel does). */
+export function onVideoSelection(listener) {
+    selectionListeners.push(listener);
+}
+/** Change the selected object and tell the listeners. */
+export function selectAnnotation(value) {
+    globals.selectedAnnotation = value;
+    for (const listener of selectionListeners)
+        listener(value);
+}
+/** The class schema of a video annotation: the active task's (the video editor shows one task). */
+export function videoSchema(label) {
+    for (const task of globals.tasks) {
+        const found = task.class_schemas?.[label];
+        if (found)
+            return found;
+    }
+    return undefined;
+}
+/** A track by id, when it is loaded. */
+export function trackById(trackId) {
+    if (trackId == null)
+        return undefined;
+    return globals.tracks.find(track => track.id === trackId);
+}
 //# sourceMappingURL=video_globals.js.map

@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { byId } from './dom.js';
-import type { SetupType } from './types.js';
+import type { ModelTask } from './annotypes/registry.js';
 
 /**
  * Fills the pre-annotation model menus from `/api/v1/models`.
@@ -14,23 +14,6 @@ import type { SetupType } from './types.js';
  * fixed-class models for the project's task, grouped by the dataset they
  * were trained on. A custom weight is typed as a path, not picked.
  */
-
-/** Which task's weights suit a project: a segmentation project wants -seg. */
-function taskFor(setupType: SetupType | undefined): string {
-    switch (setupType) {
-        case 'Segmentation':
-        case 'Video Segmentation':
-            return 'segment';
-        case 'Oriented Bounding Box':
-            return 'obb';
-        case 'Classification':
-            return 'classify';
-        case 'Semantic Segmentation':
-            return 'semantic';
-        default:
-            return 'detect';
-    }
-}
 
 /** What a weight's suffix means, where the suffix alone would mislead. */
 const VARIANTS: Record<string, string> = {
@@ -75,6 +58,7 @@ function dataset(weight: string, task: string): string {
     if (weight.endsWith('-text.pt')) return 'Text regions · 1 class';
     if (task === 'obb') return 'DOTA aerial · 15 classes';
     if (task === 'classify') return 'ImageNet · 1000 classes';
+    if (task === 'pose') return 'COCO · 17 keypoints';
     if (task === 'semantic') {
         return weight.endsWith('-sem.pt') ? 'Cityscapes streets · 19 classes' : 'ADE20K scenes · 150 classes';
     }
@@ -136,9 +120,8 @@ export function describeOpenVocabulary(weight: string): string {
     return '';
 }
 
-export function describePretrained(weight: string, setupType?: SetupType): string {
+export function describePretrained(weight: string, task: ModelTask): string {
     if (!weight) return '';
-    const task = taskFor(setupType);
     if (weight.endsWith('-text.pt')) {
         return 'Finds regions of written text as rotated boxes, under the class name "text".';
     }
@@ -155,10 +138,10 @@ export function describePretrained(weight: string, setupType?: SetupType): strin
 }
 
 /** The headline for the pretrained card, which depends on what the project's task offers. */
-export function pretrainedTitle(setupType?: SetupType): string {
-    const task = taskFor(setupType);
+export function pretrainedTitle(task: ModelTask): string {
     if (task === 'obb') return 'Pretrained (DOTA)';
     if (task === 'classify') return 'Pretrained (ImageNet)';
+    if (task === 'pose') return 'Pretrained (COCO pose)';
     if (task === 'semantic') return 'Pretrained (scenes)';
     return 'Pretrained (COCO)';
 }
@@ -178,14 +161,13 @@ function preferred(weights: string[], pattern: RegExp): string {
     return weights.find((w) => pattern.test(w)) ?? weights[0] ?? '';
 }
 
-export async function populateModelMenus(setupType?: SetupType): Promise<void> {
+export async function populateModelMenus(task: ModelTask): Promise<void> {
     const pretrained = byId<HTMLSelectElement>('custom-model-select');
     const open = byId<HTMLSelectElement>('dino-model');
     if (!pretrained && !open) return;
 
     try {
         const catalog = await api.models();
-        const task = taskFor(setupType);
 
         if (pretrained) {
             const weights = catalog.detectors[task] ?? [];

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>VisioFirm components</title>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <style>
+        body { margin: 0; padding: 28px; background: var(--vf-surface-2); font-family: var(--vf-font, system-ui, sans-serif); color: var(--vf-ink); }
+        main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; max-width: 1180px; }
+        section { padding: 16px 18px; background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-lg); }
+        h1 { margin: 0 0 18px; font-size: 20px; }
+        h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--vf-ink-3); }
+        .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+        label.field { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--vf-ink-2); }
+        output { font-size: 12px; color: var(--vf-ink-3); }
+    </style>
+</head>
+<body>
+<h1>VisioFirm components</h1>
+<main>
+    <section aria-labelledby="h-select">
+        <h2 id="h-select">Select</h2>
+        <label class="field" for="kit-model">Model</label>
+        <select id="kit-model" class="vf-select">
+            <optgroup label="Open vocabulary">
+                <option value="tiny" data-desc="172 M · cached">Grounding DINO Tiny</option>
+                <option value="base" data-desc="233 M">Grounding DINO Base</option>
+            </optgroup>
+            <optgroup label="Pretrained">
+                <option value="rtdetr-v2-r18">RT-DETRv2 R18</option>
+                <option value="rtdetr-v2-r50" disabled data-reason="needs CUDA">RT-DETRv2 R50</option>
+                <option value="yolo11n">YOLO11n</option>
+                <option value="yolo11s">YOLO11s</option>
+                <option value="yolo11m">YOLO11m</option>
+                <option value="yolo11l">YOLO11l</option>
+                <option value="yolo11x">YOLO11x</option>
+            </optgroup>
+        </select>
+        <output id="kit-model-out"></output>
+        <label class="field" for="kit-classes" style="margin-top: 12px">Classes</label>
+        <select id="kit-classes" class="vf-select" multiple data-placeholder="Add a class…">
+            <option value="car" selected>car</option>
+            <option value="person" selected>person</option>
+            <option value="bicycle">bicycle</option>
+            <option value="truck">truck</option>
+        </select>
+    </section>
+
+    <section aria-labelledby="h-checks">
+        <h2 id="h-checks">Checkbox and radio</h2>
+        <label class="vf-cb"><input type="checkbox" class="vf-check" id="kit-all"> Every class</label>
+        <div class="row">
+            <label class="vf-cb"><input type="checkbox" class="vf-check" id="kit-car" checked> car</label>
+            <label class="vf-cb"><input type="checkbox" class="vf-check" id="kit-person"> person</label>
+            <label class="vf-cb"><input type="checkbox" class="vf-check" disabled> locked</label>
+        </div>
+        <div class="row" role="radiogroup" aria-label="Device">
+            <label class="vf-cb"><input type="radio" class="vf-check" name="kit-device" value="cuda" checked> GPU</label>
+            <label class="vf-cb"><input type="radio" class="vf-check" name="kit-device" value="cpu"> CPU</label>
+        </div>
+    </section>
+
+    <section aria-labelledby="h-tip">
+        <h2 id="h-tip">Tooltip</h2>
+        <div class="row">
+            <button type="button" class="vf-btn" id="kit-tip" data-tip="Rectangle" data-tip-kbd="R">Rectangle</button>
+            <button type="button" class="vf-btn" id="kit-tip-rich" data-tip-title="Agreement 62%"
+                    data-tip="Ada and Ben disagree on 2 of 7 objects">Agreement</button>
+        </div>
+    </section>
+
+    <section aria-labelledby="h-step">
+        <h2 id="h-step">Stepper</h2>
+        <label class="field" for="kit-step">Batch size</label>
+        <input type="text" id="kit-step" data-stepper min="1" max="64" step="1" value="8">
+        <div class="row">
+            <label for="kit-step-sm">Length</label>
+            <input type="text" id="kit-step-sm" data-stepper="sm" min="0.05" step="0.05" value="1.5">
+        </div>
+    </section>
+
+    <section aria-labelledby="h-date">
+        <h2 id="h-date">Date range</h2>
+        <div id="kit-date"></div>
+        <output id="kit-date-out"></output>
+    </section>
+
+    <section aria-labelledby="h-colour">
+        <h2 id="h-colour">Colour</h2>
+        <div id="kit-colour"></div>
+        <div class="row"><span>In a table cell:</span> <span id="kit-colour-button"></span></div>
+        <output id="kit-colour-out"></output>
+    </section>
+
+    <section aria-labelledby="h-drop">
+        <h2 id="h-drop">File drop</h2>
+        <div class="vf-import">
+            <div class="drop-zone" id="kit-drop">
+                <i class="fa-solid fa-cloud-arrow-up drop-icon" aria-hidden="true"></i>
+                <p class="drop-zone__title">Drop images or a folder here</p>
+                <p class="drop-zone__hint">or <button type="button" class="drop-zone__link" id="kit-pick-files">choose files</button> &middot;
+                    <button type="button" class="drop-zone__link" data-pick-folder>choose a folder</button></p>
+            </div>
+            <input type="file" id="kit-files" multiple hidden>
+            <input type="file" id="kit-folder" webkitdirectory hidden>
+        </div>
+        <output id="kit-drop-out"></output>
+    </section>
+
+    <section aria-labelledby="h-dialog">
+        <h2 id="h-dialog">Dialogs</h2>
+        <div class="row">
+            <button type="button" class="vf-btn" id="kit-confirm">Delete 3 images…</button>
+            <button type="button" class="vf-btn" id="kit-prompt">Rename…</button>
+            <button type="button" class="vf-btn" id="kit-alert">Alert</button>
+        </div>
+        <output id="kit-dialog-out"></output>
+    </section>
+
+    <section aria-labelledby="h-tray">
+        <h2 id="h-tray">Tray and save chip</h2>
+        <div class="row">
+            <button type="button" class="vf-btn" id="kit-note">Success</button>
+            <button type="button" class="vf-btn" id="kit-error">Error</button>
+            <button type="button" class="vf-btn" id="kit-task">Task</button>
+        </div>
+        <div class="row" id="kit-chip"></div>
+    </section>
+</main>
+<script type="module">
+    import { initSelects } from '/static/js/ui/select.js';
+    import { initSteppers } from '/static/js/ui/stepper.js';
+    import '/static/js/ui/tooltip.js';
+    import { dateRange, describeSpan } from '/static/js/ui/daterange.js';
+    import { colourButton, colourPicker } from '/static/js/ui/colour.js';
+    import { bindFileDrop } from '/static/js/ui/filedrop.js';
+    import { vfAlert, vfConfirm, vfPrompt } from '/static/js/ui/dialog.js';
+    import { notify, notifyError, runTask } from '/static/js/ui/tray.js';
+    import { mountSaveChip } from '/static/js/ui/saveChip.js';
+    import { ApiError } from '/static/js/api.js';
+
+    const out = (id, text) => { document.getElementById(id).textContent = text; };
+    initSelects();
+    initSteppers();
+    document.getElementById('kit-model').addEventListener('change', (e) => out('kit-model-out', e.target.value));
+
+    // The parent box of the two classes: checked, clear, or partly.
+    const all = document.getElementById('kit-all');
+    const kids = [document.getElementById('kit-car'), document.getElementById('kit-person')];
+    const sync = () => {
+        const on = kids.filter((k) => k.checked).length;
+        all.checked = on === kids.length;
+        all.indeterminate = on > 0 && on < kids.length;
+    };
+    kids.forEach((k) => k.addEventListener('change', sync));
+    all.addEventListener('change', () => { kids.forEach((k) => { k.checked = all.checked; }); sync(); });
+    sync();
+
+    document.getElementById('kit-date').append(dateRange({
+        label: 'Activity between',
+        onChange: (span) => out('kit-date-out', describeSpan(span)),
+    }));
+    document.getElementById('kit-colour').append(colourPicker({
+        label: 'Class colour', value: '#2563eb', onChange: (hex) => out('kit-colour-out', hex),
+    }));
+    document.getElementById('kit-colour-button').append(colourButton({
+        label: 'Colour of car', value: '#16a34a', onChange: (hex) => out('kit-colour-out', hex),
+    }));
+    const zone = document.getElementById('kit-drop');
+    bindFileDrop(zone, {
+        files: document.getElementById('kit-files'),
+        folder: { input: document.getElementById('kit-folder'), opener: zone.querySelector('[data-pick-folder]') },
+        onFiles: (files) => out('kit-drop-out', files.map((f) => f.name).join(', ')),
+    });
+
+    document.getElementById('kit-confirm').addEventListener('click', async () => {
+        const yes = await vfConfirm({
+            title: 'Delete 3 images?', body: 'Their annotations go too.',
+            items: ['street0.png', 'street1.png', 'street2.png'], confirm: 'Delete 3 images', danger: true,
+        });
+        out('kit-dialog-out', yes ? 'confirmed' : 'cancelled');
+    });
+    document.getElementById('kit-prompt').addEventListener('click', async () => {
+        const name = await vfPrompt({
+            title: 'Rename the tag', label: 'Name', value: 'v1',
+            validate: (v) => (v.trim() ? null : 'A tag needs a name.'),
+        });
+        out('kit-dialog-out', name === null ? 'cancelled' : `renamed ${name}`);
+    });
+    document.getElementById('kit-alert').addEventListener('click', async () => {
+        await vfAlert({ title: 'Nothing to export', body: 'Annotate an image first.' });
+        out('kit-dialog-out', 'alerted');
+    });
+
+    document.getElementById('kit-note').addEventListener('click', () => notify({
+        tone: 'ok', title: 'Exported COCO · 48 images', body: 'PlaywrightDemo_coco.zip · 2.1 MB',
+    }));
+    document.getElementById('kit-error').addEventListener('click', () => notifyError('Not saved: street0.png',
+        new ApiError('An unexpected error occurred.', 500, 'internal_error', 'f3b9c0de11aa', 'a41f2c19d03e', {}),
+        { retry: () => out('kit-dialog-out', 'retried') }));
+    document.getElementById('kit-task').addEventListener('click', () => void runTask('Exporting COCO · 48 images',
+        (signal) => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => resolve(48), 30000);
+            signal.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('cancelled', 'AbortError')); });
+        }), { noun: 'Export', done: (n) => ({ title: `Exported ${n} images` }) }));
+
+    window.kitChip = mountSaveChip(document.getElementById('kit-chip'), {
+        retry: () => out('kit-dialog-out', 'chip retried'),
+        log: () => [{ at: Date.now() - 4000, what: 'Approved, 14 objects', draft: false, ok: true }],
+    });
+</script>
+</body>
+</html>

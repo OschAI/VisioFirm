@@ -60,11 +60,11 @@
 .auth-submit:hover { background: var(--vf-accent-hover); }
 .auth-alt { background: #fff; color: var(--vf-ink); border: 1px solid var(--vf-line-strong); margin-top: 8px; }
 .auth-alt:hover { background: var(--vf-surface-3); }
-.auth-or { display: flex; align-items: center; gap: 10px; color: var(--vf-ink-4); font-size: 13px; margin: 16px 0 8px; }
+.auth-or { display: flex; align-items: center; gap: 10px; color: var(--vf-ink-3); font-size: 13px; margin: 16px 0 8px; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--vf-line); }
 .auth-error { color: var(--vf-danger); font-size: 13px; text-align: center; margin-top: 8px; }
 .auth-note { font-size: 14px; line-height: 1.5; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--vf-accent-soft); border: 1px solid var(--vf-accent-border); }
 .auth-links { text-align: center; font-size: 14px; color: var(--vf-ink-2); margin-top: 16px; }
 .auth-links p { margin: 6px 0; }
-.auth-links a { color: var(--vf-accent); text-decoration: none; }
-.auth-links a:hover { text-decoration: underline; }
+.auth-links a { color: var(--vf-accent); text-decoration: underline; }
+.auth-links a:hover { color: var(--vf-accent-hover); }

@@ -40,7 +40,9 @@ function step(name, ok, detail = '') {
 }
 
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
+// 340 px wider than the scene needs, for the image details panel beside it:
+// the points below were picked on a scene 1,268 px wide.
+const page = await (await browser.newContext({ viewport: { width: 1840, height: 950 } })).newPage();
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 page.on('pageerror', (e) => pageErrors.push(
     `${e.message}\n      ${(e.stack ?? '').split('\n').slice(1, 4).join('\n      ')}`));
@@ -545,7 +547,7 @@ await page.setInputFiles('#import-images-zone [data-files]',
     [{ name: 'hand.ply', mimeType: 'application/octet-stream', buffer: Buffer.from(header + rows.join('\n') + '\n') }]);
 await page.waitForFunction(() => !document.querySelector('#import-images-form button[type="submit"]').disabled, null, { timeout: 60000 });
 await page.click('#import-images-form button[type="submit"]');
-const imported = page.locator('#image-grid .vb-cell[title="hand.ply"]');
+const imported = page.locator('#image-grid .vb-cell[data-tip="hand.ply"]');
 await imported.waitFor({ timeout: 60000 });
 await imported.click();
 await waitLoaded('hand.ply');

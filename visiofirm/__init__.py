@@ -52,9 +52,16 @@ _LAZY_EXPORTS = {
     "VFImageDownloader": "visiofirm.imagedownloader",
     "VFImageRemover": "visiofirm.imageremover",
     "VFImagePlot": "visiofirm.imageplot",
-    "Client": "visiofirm.client",
-    "Project": "visiofirm.client",
-    "Job": "visiofirm.client",
+    "Client": "visiofirm.sdk",
+    "AsyncClient": "visiofirm.sdk",
+    "Project": "visiofirm.sdk",
+    "Job": "visiofirm.sdk",
+    "Box": "visiofirm.sdk",
+    "Polygon": "visiofirm.sdk",
+    "Keypoints": "visiofirm.sdk",
+    "Polyline": "visiofirm.sdk",
+    "Point": "visiofirm.sdk",
+    "TextRegion": "visiofirm.sdk",
     "Settings": "visiofirm.config",
     "get_settings": "visiofirm.config",
 }
@@ -62,7 +69,6 @@ _LAZY_EXPORTS = {
 if TYPE_CHECKING:  # pragma: no cover - import-time typing only
     from visiofirm.auth_client import login
     from visiofirm.blindtrust import VFBlindTrust
-    from visiofirm.client import Client, Job, Project
     from visiofirm.config import Settings, get_settings
     from visiofirm.create_app import create_app
     from visiofirm.exporter import VFExporter
@@ -76,6 +82,18 @@ if TYPE_CHECKING:  # pragma: no cover - import-time typing only
         extract_archive,
         generate_unique_project_name,
         process_local_data_path,
+    )
+    from visiofirm.sdk import (
+        AsyncClient,
+        Box,
+        Client,
+        Job,
+        Keypoints,
+        Point,
+        Polygon,
+        Polyline,
+        Project,
+        TextRegion,
     )
 
 __all__ = ["__version__", *sorted(_LAZY_EXPORTS)]

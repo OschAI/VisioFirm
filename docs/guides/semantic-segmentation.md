@@ -91,4 +91,4 @@ project.set_label_map("street.jpg", "street.png")  # one class index per pixel
 
 The REST API has the same pair, `GET` and `PUT
 /api/v1/projects/{name}/images/{filename}/mask`; see the
-[Python SDK](../python-sdk.md) and the [MCP guide](mcp.md) for the rest.
+[Python SDK](python-sdk.md) and the [MCP guide](mcp.md) for the rest.

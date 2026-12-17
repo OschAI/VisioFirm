@@ -54,6 +54,17 @@ configured empty key used to break every sign-in.
 | `VISIOFIRM_JOB_HISTORY` | `100` | Finished jobs kept in memory. |
 | `VISIOFIRM_JOB_HISTORY_SECONDS` | `3600` | How long Redis keeps a finished job. |
 
+## Errors and tracing
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VISIOFIRM_LOG_LEVEL` | `INFO` | Level of `<cache>/logs/visiofirm.jsonl` and of the console. |
+| `VISIOFIRM_SENTRY_DSN` | unset | Also send errors to Sentry, redacted; needs `pip install 'visiofirm[sentry]'`. |
+| `VISIOFIRM_TRACE_URL` | unset | A link to a trace, with `{trace_id}` in it; the Incidents page links each event to it. |
+
+Tracing itself is on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and the `otel`
+extra is installed. See [Errors and incidents](deployment/errors-and-incidents.md).
+
 ## Inference
 
 | Variable | Default | Meaning |
@@ -75,9 +86,9 @@ These are read directly from the environment, not through `visiofirm config`.
 | Variable | Read by | Meaning |
 |---|---|---|
 | `VISIOFIRM_CREDENTIALS` | `visiofirm login` and the commands that use it | The credentials file, instead of `~/.config/visiofirm/credentials.json`. |
-| `VISIOFIRM_TOKEN` | the same | An access token to use instead of the stored one, e.g. in CI. |
+| `VISIOFIRM_TOKEN` | the same, and the Python SDK's `Client.from_env()` | An access token to use instead of the stored one, e.g. in CI; `VISIOFIRM_API_KEY` wins when both are set. |
 | `VISIOFIRM_PLUGINS` | the server and the CLI | Extra plugins to load, as comma-separated `module:function` entries, besides installed ones. |
-| `VISIOFIRM_URL`, `VISIOFIRM_API_KEY`, `VISIOFIRM_PROJECT` | `visiofirm-mcp` | The server, the token and a default project; see [MCP](guides/mcp.md). |
+| `VISIOFIRM_URL`, `VISIOFIRM_API_KEY`, `VISIOFIRM_PROJECT` | `visiofirm-mcp`; the URL and key also the CLI and `Client.from_env()` | The server, the token and a default project; see [MCP](guides/mcp.md) and the [Python SDK](guides/python-sdk.md#clientfrom_env). |
 | `HF_HUB_OFFLINE` | the Hugging Face libraries | `1` never contacts the Hub; models must already be cached. See the [FAQ](faq.md#can-it-run-without-internet-access). |
 | `HF_HOME` | the Hugging Face libraries | Where Hugging Face models are cached (default `~/.cache/huggingface`). |
 

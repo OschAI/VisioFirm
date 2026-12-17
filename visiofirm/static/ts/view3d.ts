@@ -227,8 +227,8 @@ export interface View3DOptions {
     onChange: (boxes: Annotation[]) => void;
     /** Called when the selection changes, and on every edit of the selected box, so a panel can follow it. */
     onSelect: (index: number, annotation: Annotation | null) => void;
-    /** Called once before each edit, so it can be undone. */
-    beforeEdit: () => void;
+    /** Called once before each edit, so it can be undone; false when the boxes may not be changed. */
+    beforeEdit: () => boolean;
     /** Called when a drag in the box views that changed the box is let go: a finished edit. */
     afterEdit: () => void;
     /** The class a newly placed box is labelled with. */
@@ -294,6 +294,8 @@ export class View3D {
     private selected = -1;
     /** Each box's drawing, by box. */
     private drawn: Object3D[] = [];
+    /** What the boxes looked like when they were drawn. */
+    private looks = '';
     /** The boxes' faces, by box: what a click is tested against. */
     private targets: Mesh[] = [];
     /** Where a button went down, to tell a click from a drag of the camera. */
@@ -646,14 +648,14 @@ export class View3D {
         disposeParts(this.drawn[index]);
         this.boxLayer.remove(this.drawn[index]);
         this.drawn[index] = this.drawBox(index);
+        this.looks = '';
         // The panel follows the drag.
         this.options.onSelect(index, current);
         this.changed();
     }
 
     removeSelected(): void {
-        if (this.selected < 0) return;
-        this.options.beforeEdit();
+        if (this.selected < 0 || !this.options.beforeEdit()) return;
         this.boxes.splice(this.selected, 1);
         this.selected = -1;
         this.redrawBoxes();
@@ -764,8 +766,7 @@ export class View3D {
     /** Add a box in the current class, selected. */
     private add(box: Box3D): void {
         const label = this.options.currentLabel();
-        if (!label) return;
-        this.options.beforeEdit();
+        if (!label || !this.options.beforeEdit()) return;
         this.boxes = [...this.boxes, { label, type: 'box3d', rotation: 0, isPreannotation: false, box3d: box }];
         // Reported before it is selected: selecting a different box is what
         // saves, and placing one is a finished piece of drawing.
@@ -870,7 +871,12 @@ export class View3D {
         this.stand(centre.clone().addScaledVector(look, -distance).addScaledVector(up, -distance * 0.01), centre);
     }
 
+    /** Draw the boxes again if one looks different: the editor shows them with every frame of its canvas. */
     private redrawBoxes(): void {
+        const looks = JSON.stringify([this.selected, this.boxes.map(({ box3d, label, isPreannotation }) =>
+            [box3d, isPreannotation, getResolvedClassStyle(label)])]);
+        if (looks === this.looks) return;
+        this.looks = looks;
         for (const drawn of this.drawn) disposeParts(drawn);
         this.boxLayer.clear();
         this.targets = [];

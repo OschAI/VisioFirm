@@ -2,8 +2,9 @@
 
 Every route answers 403 ``admin_required`` to anyone but an install
 administrator, with ``context.reason`` saying why: ``not_admin``,
-``token_scope`` (a token without the admin scope) or ``agents_off`` (an agent
-while agents may not administer). The console page, the SDK's
+``token_scope`` (a token without the admin scope), ``token_projects`` (one
+limited to some projects) or ``agents_off`` (an agent while agents may not
+administer). The console page, the SDK's
 ``client.admin``, the CLI's ``visiofirm admin`` and the agent tools all call
 these routes or the functions behind them.
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query, status
 
 from visiofirm import admin, events, settings_store
-from visiofirm.admin import SignupPolicy, admins, require_admin, set_admins
+from visiofirm.admin import admins, require_admin, set_admins
 from visiofirm.agent.switch import KEY, install_enabled
 from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs
 from visiofirm.errors import ValidationFailed
@@ -29,6 +30,7 @@ from visiofirm.schemas import (
     Overview,
     Schema,
     SignupIn,
+    SignupSettings,
     Storage,
     TokenCreated,
     Usage,
@@ -37,12 +39,12 @@ from visiofirm.schemas import (
 from visiofirm.services import administration
 
 
-def _admin(user: CurrentUser) -> None:
+def admin_only(user: CurrentUser) -> None:
     require_admin(user.id)
 
 
 # Every route here is the administrators', checked once for all of them.
-router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(_admin)])
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(admin_only)])
 
 Days = Query(default=30, ge=1, le=365, description="How many days back, ending today.")
 
@@ -69,7 +71,7 @@ def _settings() -> AdminSettings:
         agents_enabled=install_enabled(),
         agents_may_administer=admin.agents_may_administer(),
         install_admins=admins(),
-        signup=SignupIn(mode=policy.mode, require_two_factor=policy.require_two_factor),
+        signup=SignupSettings(mode=policy.mode, require_two_factor=policy.require_two_factor),
     )
 
 
@@ -113,7 +115,7 @@ def put_admins(body: Admins) -> AdminList:
     summary="Who may sign up, and whether two-step sign-in is required",
 )
 def put_signup(body: SignupIn) -> AdminSettings:
-    admin.set_signup_policy(SignupPolicy(body.mode, body.require_two_factor))
+    admin.set_signup_policy(body.mode, body.require_two_factor)
     return _settings()
 
 

@@ -79,8 +79,8 @@ export function emblemSvg(slug, personal) {
 export function emblem(slug, options = {}) {
     const holder = document.createElement('span');
     holder.className = `vf-emblem${options.personal ? ' vf-emblem--personal' : ''}`;
-    if (options.title)
-        holder.title = options.title;
+    if (options.tip)
+        holder.dataset.tip = options.tip;
     if (options.logo) {
         const image = document.createElement('img');
         image.src = options.logo;
@@ -98,7 +98,7 @@ export function paintEmblems(root = document) {
         placeholder.replaceWith(emblem(placeholder.dataset.emblem ?? '', {
             personal: placeholder.dataset.personal !== undefined,
             logo: placeholder.dataset.logo || null,
-            title: placeholder.title,
+            tip: placeholder.dataset.tip,
         }));
     }
 }

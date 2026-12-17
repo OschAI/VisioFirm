@@ -23,6 +23,7 @@ from pathlib import Path
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import ImageRecord
 from visiofirm.errors import ValidationFailed
+from visiofirm.services.image_deletion import delete_images
 
 logger = logging.getLogger(__name__)
 
@@ -92,17 +93,7 @@ class VFImageRemover:
             logger.warning("Image not found: id=%s name=%s", self.image_id, self.image_name)
             return False
 
-        removed = self._repo.delete_image(image_id)
+        removed = bool(delete_images(self._repo, [image_id]))
         if removed:
-            try:
-                Path(path).unlink(missing_ok=True)
-                from visiofirm.storage import removed
-
-                removed(path)
-            except OSError as exc:
-                # The row is gone whatever the filesystem says, so the removal
-                # succeeded; a file left behind is a storage problem to chase
-                # in the logs rather than a failure to report to the caller.
-                logger.error("Deleted image %s but could not unlink %s: %s", image_id, path, exc)
             logger.info("Deleted image %s from project %s", image_id, self.project.name)
         return removed

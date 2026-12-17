@@ -145,20 +145,6 @@
     padding: 24px;
 }
 
-/* Save Modal Styles */
-#save-modal {
-    display: none; 
-    position: fixed;
-    top: 20px; 
-    left: 50%; 
-    transform: translateX(-50%);
-    width: 40vh;
-    height: auto;
-    background: none; 
-    pointer-events: none; 
-    z-index: 1000; 
-}
-
 .modal-content {
     background: #fff;
     border-radius: 12px;
@@ -172,70 +158,6 @@
     transition: transform 0.3s ease, opacity 0.3s ease;
 }
 
-#save-modal .modal-content {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    background: linear-gradient(135deg, #ffffff 0%, #e8f5e9 100%);
-    border-radius: 12px;
-    padding: 15px 25px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-    border: 1px solid #4CAF50;
-    animation: slideInFadeOut 3s ease forwards;
-    pointer-events: auto;
-    width: fit-content;
-    min-width: 250px;
-    max-width: 90vw;
-    word-wrap: break-word;
-    overflow-wrap: break-word;
-    white-space: normal;
-    height: auto;
-}
-
-#save-modal .modal-content.blue-theme {
-    background: linear-gradient(135deg, #ffffff 0%, #e3f2fd 100%);
-    border: 1px solid #2196F3;
-}
-
-#save-modal .modal-content.blue-theme .checkmark-circle,
-#save-modal .modal-content.blue-theme .checkmark-check {
-    stroke: #2196F3;
-}
-
-#save-modal .modal-content.blue-theme .save-message {
-    color: #1565C0; 
-}
-
-.save-icon {
-    width: 24px;
-    height: 24px;
-}
-
-.save-message {
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: #2e7d32;
-    max-width: 100%;
-    line-height: 1.4;
-}
-
-.checkmark-circle {
-    stroke: var(--success-color);
-    stroke-width: 2;
-    stroke-linecap: round;
-    opacity: 0;
-    animation: fillCircle 0.4s ease-in-out 0.4s forwards;
-}
-  
-.checkmark-check {
-    stroke: var(--success-color);
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-dasharray: 48;
-    stroke-dashoffset: 48;
-    animation: strokeCheck 0.5s ease-in-out 0.8s forwards;
-}
-  
 /* View Transitions */
 .view-container {
     opacity: 0;
@@ -259,52 +181,6 @@
     pointer-events: none;
 }
 
-/* Animations */
-@keyframes slideInFadeOut {
-    0% {
-        opacity: 0;
-        transform: translateY(-20px) translateX(-50%);
-    }
-
-    20% {
-        opacity: 1;
-        transform: translateY(0) translateX(-50%);
-    }
-
-    80% {
-        opacity: 1;
-        transform: translateY(0) translateX(-50%);
-    }
-
-    100% {
-        opacity: 0;
-        transform: translateY(-20px) translateX(-50%);
-    }
-}
-
-@keyframes fillCircle {
-    0% {
-        stroke-dasharray: 166;
-        stroke-dashoffset: 166;
-        opacity: 0;
-    }
-
-    100% {
-        stroke-dasharray: 166;
-        stroke-dashoffset: 0;
-        opacity: 1;
-    }
-}
-
-@keyframes strokeCheck {
-    0% {
-        stroke-dashoffset: 48;
-    }
-
-    100% {
-        stroke-dashoffset: 0;
-    }
-}
 
 /* Responsive Adjustments */
 @media (max-width: 1024px) {

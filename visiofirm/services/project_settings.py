@@ -16,18 +16,29 @@ from visiofirm.db.accounts import Organisation, ProjectRecord, Role, Visibility,
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.errors import AuthorizationFailed, Conflict, NotFound, ValidationFailed
 from visiofirm.schemas import (
+    AnnotationStyleConfig,
+    AnnotatorSettings,
     PreannotationDefaults,
     ProjectSettings,
     ProjectSettingsUpdate,
     ProjectTransfer,
+    changed,
 )
+from visiofirm.services import guide, workflow
 
 PREANNOTATION_KEY = "preannotation_defaults"
+ANNOTATORS_KEY = "annotators"
 
 
 def preannotation_defaults(repo: ProjectRepository) -> PreannotationDefaults:
     stored = settings_store.get("project", repo.project_id, PREANNOTATION_KEY)
     return PreannotationDefaults.model_validate(stored) if stored else PreannotationDefaults()
+
+
+def annotator_settings(repo: ProjectRepository) -> AnnotatorSettings:
+    return AnnotatorSettings.model_validate(
+        settings_store.get("project", repo.project_id, ANNOTATORS_KEY, {})
+    )
 
 
 def read(repo: ProjectRepository, user_id: int) -> ProjectSettings:
@@ -41,9 +52,12 @@ def read(repo: ProjectRepository, user_id: int) -> ProjectSettings:
         description=info.description,
         labeling_guide=repo.labeling_guide(),
         setup_type=info.setup_type,
+        media=info.setup_type.media,
         classes=repo.classes(),
         annotation_style=info.annotation_style,
         preannotation=preannotation_defaults(repo),
+        annotators=annotator_settings(repo),
+        workflow=workflow.settings(repo),
         org=org.slug,
         org_name=org.name,
         personal=org.personal,
@@ -56,23 +70,36 @@ def read(repo: ProjectRepository, user_id: int) -> ProjectSettings:
 def update(repo: ProjectRepository, user_id: int, changes: ProjectSettingsUpdate) -> None:
     """Apply what ``changes`` sets. ``repo`` was opened for writing."""
     if changes.labeling_guide is not None:
-        set_guide(repo, user_id, changes.labeling_guide)
+        guide.write(repo, user_id, changes.labeling_guide)
     if changes.name is not None or changes.description is not None:
         name = changes.name.strip() if changes.name is not None else None
         if name == "":
             raise ValidationFailed("A project needs a name")
         repo.set_details(name=name, description=changes.description)
     if changes.annotation_style is not None:
-        repo.set_annotation_style(changes.annotation_style.model_dump(exclude_none=True))
+        set_style(repo, changes.annotation_style)
     if changes.preannotation is not None:
-        settings_store.put("project", repo.project_id, PREANNOTATION_KEY, changes.preannotation.model_dump())
+        preannotation = changed(preannotation_defaults(repo), changes.preannotation)
+        settings_store.put("project", repo.project_id, PREANNOTATION_KEY, preannotation.model_dump())
+    if changes.annotators is not None:
+        annotators = changed(annotator_settings(repo), changes.annotators)
+        settings_store.put("project", repo.project_id, ANNOTATORS_KEY, annotators.model_dump())
+    if changes.workflow is not None:
+        # Imported here: annotation sets read the annotator settings from this module.
+        from visiofirm.services.annotation_sets import supported_by
+
+        rules = changed(workflow.settings(repo), changes.workflow)
+        if rules.overlap > 1 and not supported_by(repo):
+            raise ValidationFailed(
+                "This kind of project keeps one annotation per image", setup_type=str(repo.setup_type)
+            )
+        settings_store.put("project", repo.project_id, workflow.WORKFLOW_KEY, rules.model_dump())
 
 
-def set_guide(repo: ProjectRepository, user_id: int, text: str) -> None:
-    # The guide is the project's rulebook: the same permission as a class edit.
-    authorise_project(repo.folder, user_id, write=True, action="admin")
-    repo.set_labeling_guide(text)
-    events.emit("guide.updated", project_id=repo.project_id, length=len(text), body=text)
+def set_style(repo: ProjectRepository, changes: AnnotationStyleConfig) -> None:
+    """Change the parts of the annotation layout that ``changes`` carries, each as a whole."""
+    current = AnnotationStyleConfig.model_validate(repo.info().annotation_style or {})
+    repo.set_annotation_style(changed(current, changes).model_dump(exclude_none=True))
 
 
 def require_owner(name: str, user_id: int) -> ProjectRecord:
@@ -87,18 +114,38 @@ def require_owner(name: str, user_id: int) -> ProjectRecord:
     return record
 
 
+def _project_id(name: str) -> int | None:
+    try:
+        return ProjectRepository.open(project_root(name)).project_id
+    except Exception:  # noqa: BLE001 - the event still goes out without a project id
+        return None
+
+
 def set_archived(name: str, user_id: int, archived: bool) -> None:
     record = require_owner(name, user_id)
+    project_id = _project_id(record.name)
     get_account_store().set_archived(record.name, archived)
     events.emit(
-        "project.archived" if archived else "project.unarchived", org_id=record.org_id, target=record.name
+        "project.archived" if archived else "project.unarchived",
+        org_id=record.org_id,
+        project_id=project_id,
+        target=record.name,
+        project_folder=record.name,
     )
 
 
 def set_visibility(name: str, user_id: int, visibility: Visibility) -> None:
     record = require_owner(name, user_id)
+    project_id = _project_id(record.name)
     get_account_store().set_visibility(record.name, visibility)
-    events.emit("project.visibility", org_id=record.org_id, target=record.name, visibility=visibility)
+    events.emit(
+        "project.visibility",
+        org_id=record.org_id,
+        project_id=project_id,
+        target=record.name,
+        project_folder=record.name,
+        visibility=visibility,
+    )
 
 
 def transfer(name: str, user_id: int, target: ProjectTransfer) -> Organisation:
@@ -119,8 +166,16 @@ def transfer(name: str, user_id: int, target: ProjectTransfer) -> Organisation:
         org = accounts.personal_organisation(account.id, account.username)
     if org.org_id == record.org_id:
         raise ValidationFailed("The project already belongs there", org=org.slug)
+    project_id = _project_id(record.name)
     accounts.transfer_project(record.name, org.org_id)
-    events.emit("project.transferred", org_id=record.org_id, target=record.name, to=org.slug)
+    events.emit(
+        "project.transferred",
+        org_id=record.org_id,
+        project_id=project_id,
+        target=record.name,
+        project_folder=record.name,
+        to=org.slug,
+    )
     return org
 
 
@@ -128,8 +183,16 @@ def delete(name: str, user_id: int) -> None:
     """Remove the project, its media and every annotation, for good."""
     record = require_owner(name, user_id)
     root = project_root(record.name)
-    ProjectRepository.open(root).delete()
+    repo = ProjectRepository.open(root)
+    project_id = repo.project_id
+    repo.delete()
     shutil.rmtree(root, ignore_errors=True)
     if root.exists():
         raise Conflict("Project folder is still in use", project=record.name)
-    events.emit("project.deleted", org_id=record.org_id, target=record.name)
+    events.emit(
+        "project.deleted",
+        org_id=record.org_id,
+        project_id=project_id,
+        target=record.name,
+        project_folder=record.name,
+    )

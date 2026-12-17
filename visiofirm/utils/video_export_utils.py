@@ -23,7 +23,7 @@ import logging
 import os
 import tempfile
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
@@ -34,8 +34,9 @@ import numpy as np
 from PIL import Image
 
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Annotation, FrameRecord, SetupType, VideoRecord
+from visiofirm.domain import Annotation, AnnotationKind, FrameRecord, VideoRecord
 from visiofirm.errors import ValidationFailed
+from visiofirm.fields import load_values
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,8 @@ class ExportOptions:
 
     extract_frames: bool = False
     semantic: bool = False
+    # A polygon task's objects as outlines; a box task's as boxes.
+    polygons: bool = False
 
 
 def _annotations(repo: ProjectRepository, exports: Sequence[VideoExport]) -> dict[int, list[Annotation]]:
@@ -71,6 +74,20 @@ def _annotations(repo: ProjectRepository, exports: Sequence[VideoExport]) -> dic
     pooled connection and a round trip for each of its annotated frames.
     """
     return repo.annotations_by_image([frame.image_id for export in exports for frame in export.frames])
+
+
+def _track_attributes(repo: ProjectRepository, video_id: int) -> dict[int, dict[str, Any]]:
+    """Per-track attribute values of a video, by track id."""
+    return {track.track_id: load_values(track.attributes) for track in repo.tracks(video_id)}
+
+
+def _merged_attributes(annotation: Annotation, track_values: Mapping[int, dict[str, Any]]) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    if annotation.track_id is not None:
+        values.update(track_values.get(annotation.track_id, {}))
+    if annotation.attributes:
+        values.update(load_values(annotation.attributes))
+    return values
 
 
 def get_videos_and_frames(
@@ -155,15 +172,29 @@ def _maybe_extract(zip_file: zipfile.ZipFile, export: VideoExport, frame_number:
     return True
 
 
+def _video_categories(repo: ProjectRepository, category_ids: Mapping[str, int]) -> list[dict[str, Any]]:
+    shape = repo.task.type_key
+    schemas = repo.class_schemas()
+    out: list[dict[str, Any]] = []
+    for name, category_id in category_ids.items():
+        category: dict[str, Any] = {"id": category_id, "name": name}
+        schema = schemas.get(name)
+        skeleton = schema.skeleton if schema is not None else None
+        if shape == "keypoints" and skeleton is not None:
+            category["keypoints"] = [point.name for point in skeleton.points]
+            category["skeleton"] = [[left + 1, right + 1] for left, right in skeleton.edges]
+        out.append(category)
+    return out
+
+
 def generate_coco_video_export(
     repo: ProjectRepository,
     exports: Sequence[VideoExport],
     options: ExportOptions,
 ) -> BytesIO:
-    """COCO-style JSON across all annotated frames (no track ids)."""
+    """COCO-style JSON across all annotated frames, with track ids, attributes and keypoints."""
     categories = repo.classes()
     category_ids = {name: index + 1 for index, name in enumerate(categories)}
-    kind = repo.setup_type
     info = repo.info()
     annotations = _annotations(repo, exports)
     extract_frames = options.extract_frames
@@ -173,6 +204,7 @@ def generate_coco_video_export(
         images_list, annotations_list, annotation_id = [], [], 1
 
         for export in exports:
+            track_values = _track_attributes(repo, export.video.video_id)
             for frame in export.frames:
                 image_id = f"{export.name}_{frame.frame_number:06d}"
                 file_name = f"{image_id}.jpg" if extract_frames else None
@@ -200,7 +232,16 @@ def generate_coco_video_export(
                         "iscrowd": 0,
                         "area": 0,
                     }
-                    if kind is SetupType.VIDEO_SEGMENTATION and annotation.polygon is not None:
+                    if annotation.kind is AnnotationKind.KEYPOINTS:
+                        from visiofirm.annotypes.keypoints import points_of
+
+                        points = points_of(annotation)
+                        entry["keypoints"] = [value for point in points for value in point]
+                        entry["num_keypoints"] = sum(1 for _, _, v in points if v > 0)
+                        if annotation.box is not None:
+                            entry["bbox"] = list(annotation.box.xywh)
+                            entry["area"] = annotation.box.area
+                    elif options.polygons and annotation.polygon is not None:
                         outline = list(annotation.polygon.points)
                         entry["segmentation"] = [outline]
                         xs, ys = outline[0::2], outline[1::2]
@@ -209,6 +250,11 @@ def generate_coco_video_export(
                     elif annotation.box is not None:
                         entry["bbox"] = list(annotation.box.xywh)
                         entry["area"] = annotation.box.area
+                    if annotation.track_id is not None:
+                        entry["track_id"] = annotation.track_id
+                    attributes = _merged_attributes(annotation, track_values)
+                    if attributes:
+                        entry["attributes"] = attributes
                     annotations_list.append(entry)
                     annotation_id += 1
 
@@ -227,7 +273,7 @@ def generate_coco_video_export(
             ],
             "images": images_list,
             "annotations": annotations_list,
-            "categories": [{"id": index, "name": name} for name, index in category_ids.items()],
+            "categories": _video_categories(repo, category_ids),
         }
         zip_file.writestr("annotations/coco_video.json", json.dumps(coco, indent=2))
         _add_videos_to_zip(zip_file, exports)
@@ -242,10 +288,6 @@ def generate_mot_export(
     options: ExportOptions,
 ) -> BytesIO:
     """MOT challenge TXT per video. Rotation is dropped: MOT is axis-aligned."""
-    kind = repo.setup_type
-    if kind not in (SetupType.VIDEO_DETECTION, SetupType.BOUNDING_BOX, SetupType.ORIENTED_BOUNDING_BOX):
-        raise ValidationFailed("MOT export needs a detection project", setup_type=str(kind))
-
     annotations = _annotations(repo, exports)
 
     buffer = BytesIO()
@@ -264,8 +306,9 @@ def generate_mot_export(
                     box = annotation.box
                     if box is None:
                         continue
+                    track_id = annotation.track_id if annotation.track_id is not None else -1
                     lines.append(
-                        f"{frame.frame_number}, -1, {box.x:.1f}, {box.y:.1f}, "
+                        f"{frame.frame_number}, {track_id}, {box.x:.1f}, {box.y:.1f}, "
                         f"{box.width:.1f}, {box.height:.1f}, 1.0, -1, -1, -1"
                     )
             zip_file.writestr(f"annotations/{export.name}.txt", "\n".join(lines))
@@ -286,9 +329,6 @@ def generate_mask_sequence_export(
     instance id within the video.
     """
     import cv2
-
-    if repo.setup_type not in (SetupType.VIDEO_SEGMENTATION, SetupType.SEGMENTATION):
-        raise ValidationFailed("Mask sequence export needs a segmentation project")
 
     class_ids = {name: index + 1 for index, name in enumerate(repo.classes())}
     annotations = _annotations(repo, exports)
@@ -340,8 +380,6 @@ def generate_mask_video_export(
     """
     import cv2
 
-    if repo.setup_type not in (SetupType.VIDEO_SEGMENTATION, SetupType.SEGMENTATION):
-        raise ValidationFailed("Mask video export needs a segmentation project")
     if options.semantic:
         raise ValidationFailed(
             "Semantic masks cannot be written to video; export MASK_SEQUENCE instead",
@@ -410,26 +448,10 @@ def generate_mask_video_export(
     return buffer
 
 
-_WRITERS: dict[str, Callable[[ProjectRepository, Sequence[VideoExport], ExportOptions], BytesIO]] = {
+# The writers, by format; a polygon or box task picks its own (``visiofirm.annotypes.builtin``).
+WRITERS: dict[str, Callable[[ProjectRepository, Sequence[VideoExport], ExportOptions], BytesIO]] = {
     "COCO_VIDEO": generate_coco_video_export,
-    "COCO_SEG_VIDEO": generate_coco_video_export,
     "MOT": generate_mot_export,
     "MASK_SEQUENCE": generate_mask_sequence_export,
     "MASK_VIDEO": generate_mask_video_export,
 }
-
-
-def generate_video_export(
-    repo: ProjectRepository,
-    exports: Sequence[VideoExport],
-    format: str,
-    extract_frames: bool = False,
-    semantic: bool = False,
-) -> BytesIO:
-    """Dispatch to the writer for ``format``."""
-    if format not in _WRITERS:
-        raise ValidationFailed("Unsupported video export format", format=format, known=sorted(_WRITERS))
-    # A segmentation project asked for plain COCO means polygons, not boxes.
-    if repo.setup_type is SetupType.VIDEO_SEGMENTATION and format == "COCO_VIDEO":
-        format = "COCO_SEG_VIDEO"
-    return _WRITERS[format](repo, exports, ExportOptions(extract_frames, semantic))

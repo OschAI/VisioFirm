@@ -1,14 +1,20 @@
+import { api } from './api.js';
 import { drawImage } from './annotationDrawing.js';
 import { byId, initPopover, plural, requireId } from './dom.js';
 import { asDecimal, bindSlider } from './slider.js';
-import { annotations, classColors, passesPredictionFilter, predictionFilter, predictionSource, } from './globals.js';
+import { annotations, classColors, passesPredictionFilter, predictionFilter, predictionSource, projectName, } from './globals.js';
+import { refreshSelect } from './ui/select.js';
 import { refreshBoxFilters } from './viewModes.js';
 /**
- * The predictions filter: by confidence, by class and by source, with the
+ * The predictions filter: by run, confidence, class and source, with the
  * counts on this image. It lives in the editor's header as one button whose
- * label says how many predictions are shown.
+ * label says how many predictions are shown. With reveal-on-demand the
+ * predictions start hidden until the annotator draws a first region or asks
+ * for them, so they do not anchor the work.
  */
 const SOURCE_LABEL = { model: 'Model', agent: 'Assistant' };
+/** The project's runs, fetched once so the picker can name them. */
+let projectRuns = [];
 function applied() {
     updateAnnotationSummary();
     drawImage();
@@ -46,6 +52,50 @@ function toggle(set, item, shown) {
         set.add(item);
     applied();
 }
+function runName(id) {
+    const run = projectRuns.find((candidate) => candidate.id === id);
+    if (!run)
+        return `Run ${id.slice(0, 6)}`;
+    return run.model || run.kind;
+}
+function runDescription(id) {
+    const run = projectRuns.find((candidate) => candidate.id === id);
+    if (!run)
+        return '';
+    return `${new Date(run.created_at).toLocaleString()} · ${run.kind}`;
+}
+/** Fill the run picker with the runs that have predictions on this image. */
+function updateRunPicker(predictions) {
+    const section = document.getElementById('pf-runs-section');
+    const select = byId('pf-run');
+    if (!section || !select)
+        return;
+    const counts = new Map();
+    for (const anno of predictions) {
+        if (anno.run_id)
+            counts.set(anno.run_id, (counts.get(anno.run_id) ?? 0) + 1);
+    }
+    if (predictionFilter.runId && !counts.has(predictionFilter.runId)) {
+        counts.set(predictionFilter.runId, 0);
+    }
+    section.hidden = counts.size === 0;
+    if (counts.size === 0) {
+        predictionFilter.runId = null;
+        return;
+    }
+    const previous = predictionFilter.runId ?? '';
+    const order = new Map(projectRuns.map((run, index) => [run.id, index]));
+    const ids = [...counts.keys()].sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
+    select.replaceChildren(new Option('All runs', ''), ...ids.map((id) => {
+        const node = new Option(`${runName(id)} · ${plural(counts.get(id) ?? 0, 'prediction')}`, id);
+        const desc = runDescription(id);
+        if (desc)
+            node.dataset.desc = desc;
+        return node;
+    }));
+    select.value = previous;
+    refreshSelect(select);
+}
 /** Bring the button's label and the panel's counts up to date with the current image. */
 export function updateAnnotationSummary() {
     const summary = byId('annotation-summary');
@@ -53,9 +103,14 @@ export function updateAnnotationSummary() {
         return;
     const predictions = annotations.filter((anno) => anno.isPreannotation);
     const shown = predictions.filter(passesPredictionFilter).length;
+    const hidden = predictionFilter.revealOnDemand && !predictionFilter.revealed && predictions.length > 0;
     summary.textContent = predictions.length
-        ? `${shown} of ${plural(predictions.length, 'prediction')}`
+        ? (hidden ? `${predictions.length} hidden` : `${shown} of ${plural(predictions.length, 'prediction')}`)
         : 'No predictions';
+    const reveal = byId('reveal-predictions-btn');
+    if (reveal)
+        reveal.hidden = !hidden;
+    updateRunPicker(predictions);
     const classes = tally(predictions.map((anno) => anno.label));
     const classList = requireId('pf-classes');
     classList.replaceChildren(...[...classes].sort(([a], [b]) => a.localeCompare(b)).map(([label, count]) => option(label, count, !predictionFilter.hiddenClasses.has(label), (on) => toggle(predictionFilter.hiddenClasses, label, on), classColors[label])));
@@ -64,6 +119,17 @@ export function updateAnnotationSummary() {
     const sources = tally(predictions.map(predictionSource));
     requireId('pf-sources').replaceChildren(...[...sources].map(([source, count]) => option(SOURCE_LABEL[source], count, !predictionFilter.hiddenOrigins.has(source), (on) => toggle(predictionFilter.hiddenOrigins, source, on))));
     requireId('pf-sources-section').hidden = sources.size < 2;
+}
+/** Show this image's predictions when reveal-on-demand kept them hidden. */
+export function revealPredictions() {
+    if (!predictionFilter.revealOnDemand || predictionFilter.revealed)
+        return;
+    predictionFilter.revealed = true;
+    applied();
+}
+/** A new image starts hidden under reveal-on-demand. */
+export function resetReveal() {
+    predictionFilter.revealed = !predictionFilter.revealOnDemand;
 }
 export function initPredictionFilter() {
     const root = byId('prediction-filter');
@@ -84,5 +150,17 @@ export function initPredictionFilter() {
         predictionFilter.minConfidence = Number(slider.value);
         applied();
     });
+    const run = byId('pf-run');
+    run?.addEventListener('change', () => {
+        predictionFilter.runId = run.value || null;
+        applied();
+    });
+    byId('reveal-predictions-btn')?.addEventListener('click', () => revealPredictions());
+    // Run names load once; the picker fills as soon as they arrive.
+    void api.runs.list(projectName, { limit: 200 }).then((found) => {
+        projectRuns = found;
+        if (document.getElementById('annotation-summary'))
+            updateAnnotationSummary();
+    }).catch(() => { });
 }
 //# sourceMappingURL=predictionFilter.js.map

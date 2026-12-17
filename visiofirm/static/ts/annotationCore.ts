@@ -1,8 +1,11 @@
-import { viewport, currentImage, currentImageKey, undoStack, annotations, gridEnabled, gridSize,
-         selectedAnnotation, setAnnotations, setSelectedAnnotation, setupType } from './globals.js';
+import { viewport, currentImage, currentEditKey, annotations, gridEnabled, gridSize,
+         readOnly, selectedAnnotation, setAnnotations, setSelectedAnnotation, activeType } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { deleteConfirmed } from './preferences.js';
+import { editState, enterState, noteEdit, type EditState } from './editorSaves.js';
 import { axisDirection } from './camera3d.js';
+import { updateKeypointsBox } from './annotypes/keypoints.js';
+import { updatePolylineBox } from './annotypes/polyline.js';
 import type { Obb } from './obbHandles.js';
 import type { Annotation, Point } from './types.js';
 
@@ -76,8 +79,25 @@ function shiftInto(min: number, max: number, limit: number): number {
 /** Keep an annotation on the image: a box by its (rotated) corners, a polygon point by point. */
 export function clampAnnotationToBounds(annotation: Annotation): void {
     if (!currentImage) return;
-    if (annotation.type === 'polygon') {
-        annotation.points = annotation.points.map(clampToImageBounds);
+    if (annotation.type === 'polygon' || annotation.type === 'polyline') {
+        if (annotation.points) annotation.points = annotation.points.map(clampToImageBounds);
+        if (annotation.type === 'polyline') updatePolylineBox(annotation);
+        return;
+    }
+    if (annotation.type === 'point' && annotation.points?.[0]) {
+        const point = clampToImageBounds(annotation.points[0]);
+        annotation.points = [point];
+        annotation.x = point.x;
+        annotation.y = point.y;
+        return;
+    }
+    if (annotation.type === 'keypoints' && annotation.keypoints) {
+        annotation.keypoints = annotation.keypoints.map(([x, y, v]) => {
+            if (v === 0) return [x, y, v] as [number, number, 0 | 1 | 2];
+            const point = clampToImageBounds({ x, y });
+            return [point.x, point.y, v] as [number, number, 0 | 1 | 2];
+        });
+        updateKeypointsBox(annotation);
         return;
     }
     const corners = getRotatedCorners(annotation);
@@ -87,61 +107,92 @@ export function clampAnnotationToBounds(annotation: Annotation): void {
     annotation.y += shiftInto(Math.min(...ys), Math.max(...ys), currentImage.height);
 }
 
-/** What undo took back, per image, for redo; any new edit clears it. */
+/** The states before the one shown, per image and tab, oldest first. */
+const undoStack: Record<string, Annotation[][]> = {};
+/** What undo took back, for redo; any new edit clears it. */
 const redoStack: Record<string, Annotation[][]> = {};
-let historyListener: (() => void) | null = null;
+/** Which state of the edits each snapshot is, so going back to it is known for what it is. */
+const stateOf = new WeakMap<Annotation[], EditState>();
+const historyListeners: Array<() => void> = [];
 
-/** Told after an undo or a redo replaced the annotations. */
+/** Told after an undo, a redo or a jump in the history replaced the annotations. */
 export function onHistoryChange(listener: () => void): void {
-    historyListener = listener;
+    historyListeners.push(listener);
 }
 
-const snapshot = (): Annotation[] => JSON.parse(JSON.stringify(annotations));
+function snapshot(): Annotation[] {
+    const copy = structuredClone(annotations);
+    stateOf.set(copy, editState(currentEditKey));
+    return copy;
+}
 
-export function pushToUndoStack() {
-    if (!currentImageKey) return;
-    if (!undoStack[currentImageKey]) undoStack[currentImageKey] = [];
-    const stack = undoStack[currentImageKey];
+/**
+ * Begin an edit: the annotation as it stands goes on the undo stack. False
+ * when the one in view is not the person's to change (someone else's pass, a
+ * comparison): the caller then changes nothing. Every edit starts here.
+ */
+export function pushToUndoStack(): boolean {
+    if (!currentEditKey || readOnly) return false;
+    const stack = undoStack[currentEditKey] ??= [];
     if (stack.length >= 50) stack.shift();
     stack.push(snapshot());
-    delete redoStack[currentImageKey];
+    delete redoStack[currentEditKey];
+    noteEdit(currentEditKey);
+    return true;
 }
 
 function restore(state: Annotation[]): void {
     setAnnotations(state);
     // The last shape, to show its handles; a label map has none.
-    const shapes = setupType !== 'Semantic Segmentation';
+    const shapes = !activeType.paints;
     setSelectedAnnotation(shapes && state.length > 0 ? state[state.length - 1] : null);
     drawImage();
-    historyListener?.();
+    for (const listener of historyListeners) listener();
+}
+
+/** The states of the image in view, oldest first, and which one is shown. */
+export function historyStates(): { states: Annotation[][]; at: number } {
+    const before = undoStack[currentEditKey] ?? [];
+    const after = redoStack[currentEditKey] ?? [];
+    return { states: [...before, annotations, ...[...after].reverse()], at: before.length };
+}
+
+/** Go `steps` forward (or back, when negative) in the history; steps past either end are not taken. */
+export function travel(steps: number): void {
+    const key = currentEditKey;
+    const before = undoStack[key] ??= [];
+    const after = redoStack[key] ??= [];
+    const [from, to] = steps < 0 ? [before, after] : [after, before];
+    const count = Math.min(Math.abs(steps), from.length);
+    if (!count) return;
+    let state = snapshot();
+    for (let step = 0; step < count; step++) {
+        to.push(state);
+        state = from.pop();
+    }
+    const reached = stateOf.get(state);
+    if (reached) enterState(key, reached);
+    restore(state);
 }
 
 /** The editor's undo, redo, delete and duplicate, shared by the toolbar and the keyboard. */
-export function undo(): void {
-    const state = undoStack[currentImageKey]?.pop();
-    if (!state) return;
-    (redoStack[currentImageKey] ??= []).push(snapshot());
-    restore(state);
-}
+export const undo = (): void => travel(-1);
+export const redo = (): void => travel(1);
+export const undoable = (): boolean => (undoStack[currentEditKey]?.length ?? 0) > 0;
+export const redoable = (): boolean => (redoStack[currentEditKey]?.length ?? 0) > 0;
 
-export function redo(): void {
-    const state = redoStack[currentImageKey]?.pop();
-    if (!state) return;
-    undoStack[currentImageKey].push(snapshot());
-    restore(state);
-}
-
-export function deleteSelected(): void {
-    if (!selectedAnnotation || !deleteConfirmed(selectedAnnotation.label)) return;
-    pushToUndoStack();
-    setAnnotations(annotations.filter(a => a !== selectedAnnotation));
-    setSelectedAnnotation(null);
+export async function deleteSelected(): Promise<void> {
+    const target = selectedAnnotation;
+    if (!target || !(await deleteConfirmed(target.label))) return;
+    // Another image may be in view by now.
+    if (!annotations.includes(target) || !pushToUndoStack()) return;
+    setAnnotations(annotations.filter(a => a !== target));
+    if (selectedAnnotation === target) setSelectedAnnotation(null);
     drawImage();
 }
 
 export function duplicateSelected(): void {
-    if (!selectedAnnotation) return;
-    pushToUndoStack();
+    if (!selectedAnnotation || !pushToUndoStack()) return;
     const duplicate = duplicateAnnotation(selectedAnnotation);
     setAnnotations([...annotations, duplicate]);
     setSelectedAnnotation(duplicate);
@@ -159,8 +210,17 @@ export function scaleAnnotation(annotation: Annotation, from: { width: number; h
         scaled.y *= sy;
         scaled.width *= sx;
         scaled.height *= sy;
-    } else if (scaled.type === 'polygon') {
+    } else if (scaled.points) {
         scaled.points = scaled.points.map(p => ({ x: p.x * sx, y: p.y * sy }));
+        if (scaled.type === 'polyline') updatePolylineBox(scaled);
+    }
+    if (scaled.type === 'keypoints' && scaled.keypoints) {
+        scaled.keypoints = scaled.keypoints.map(([x, y, v]) => [x * sx, y * sy, v] as [number, number, 0 | 1 | 2]);
+        updateKeypointsBox(scaled);
+    }
+    if (scaled.type === 'point') {
+        scaled.x = (scaled.x ?? 0) * sx;
+        scaled.y = (scaled.y ?? 0) * sy;
     }
     return scaled;
 }
@@ -171,8 +231,20 @@ export function duplicateAnnotation(annotation: Annotation): Annotation {
     if (duplicate.type === 'rect' || duplicate.type === 'obbox') {
         duplicate.x = Math.max(0, Math.min(1.3 * duplicate.x, currentImage.width - duplicate.width));
         duplicate.y = Math.max(0, Math.min(1.3 * duplicate.y, currentImage.height - duplicate.height));
-    } else if (duplicate.type === 'polygon') {
-        duplicate.points = duplicate.points.map(clampToImageBounds);
+    } else if (duplicate.type === 'polygon' || duplicate.type === 'polyline' || duplicate.type === 'point') {
+        if (duplicate.points) duplicate.points = duplicate.points.map(clampToImageBounds);
+        if (duplicate.type === 'polyline') updatePolylineBox(duplicate);
+        if (duplicate.type === 'point' && duplicate.points?.[0]) {
+            duplicate.x = duplicate.points[0].x;
+            duplicate.y = duplicate.points[0].y;
+        }
+    } else if (duplicate.type === 'keypoints' && duplicate.keypoints) {
+        duplicate.keypoints = duplicate.keypoints.map(([x, y, v]) => {
+            if (v === 0) return [x, y, v] as [number, number, 0 | 1 | 2];
+            const point = clampToImageBounds({ x, y });
+            return [point.x, point.y, v] as [number, number, 0 | 1 | 2];
+        });
+        updateKeypointsBox(duplicate);
     } else if (duplicate.box3d) {
         // Beside the original, along its width: the next chair in a row.
         const box = duplicate.box3d;

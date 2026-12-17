@@ -47,8 +47,19 @@ async function newPage() {
   page.on('response', (res) => {
     if (res.status() >= 500) consoleErrors.push({ url: res.url(), text: `HTTP ${res.status()}` });
   });
-  page.on('dialog', (dialog) => dialog.accept());
+  // The page asks with VisioFirm's dialogs; a browser dialog is a regression.
+  page.on('dialog', (dialog) => {
+    consoleErrors.push({ url: page.url(), text: `native ${dialog.type()}: ${dialog.message()}` });
+    void dialog.dismiss();
+  });
   return page;
+}
+
+/** Answer VisioFirm's open confirm dialog with its main button. */
+async function confirmDialog(page) {
+  const dialog = page.locator('dialog.vf-dialog[open]');
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.waitFor({ state: 'detached' });
 }
 
 async function signIn(page, code) {
@@ -92,7 +103,11 @@ try {
   await page.fill('#token-form input[name="name"]', 'e2e read-only');
   await page.selectOption('#token-form select[name="access"]', 'read');
   await page.selectOption('#token-form select[name="scope"]', 'some');
-  await page.locator('#token-projects input[value="KeyOpen"]').check();
+  await page.locator('#token-projects .vf-chipsel input').fill('KeyO');
+  await page.getByRole('option', { name: 'KeyOpen' }).click();
+  await page.keyboard.press('Escape');
+  step('the project picker is a filterable list of chips',
+       (await page.locator('#token-projects .vf-chipsel__chip').innerText()).startsWith('KeyOpen'));
   await page.click('#token-form button[type="submit"]');
   const created = page.locator('#token-created input');
   await created.waitFor();
@@ -113,12 +128,14 @@ try {
   const row = page.locator('#tokens-list .vf-row', { hasText: 'e2e read-only' });
   step('listed with its access and project', /read only/.test(await row.innerText()) && /KeyOpen/.test(await row.innerText()));
   await row.locator('button', { hasText: 'Revoke' }).click();
+  await confirmDialog(page);
   await row.waitFor({ state: 'detached' });
   const revoked = await fetch(`${BASE}/api/v1/me`, { headers: bearer });
   step('revoking it locks it out', revoked.status === 401);
 
   // ------------------------------------------------------------------ API key
   await page.click('#api-key-rotate');
+  await confirmDialog(page);
   const key = await page.locator('#api-key-feedback input').inputValue();
   const keyWorks = await fetch(`${BASE}/api/v1/me`, { headers: { Authorization: `Bearer ${key}` } });
   step('a new API key is shown once and works', key.length > 20 && keyWorks.status === 200);
@@ -158,8 +175,15 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   const used = page.locator('#passkeys-list .vf-row', { hasText: 'Virtual key' });
   step('the passkey shows when it was last used', /last used/.test(await used.innerText()));
-  await used.locator('button', { hasText: 'Remove' }).click();
-  await used.waitFor({ state: 'detached' });
+  await used.locator('button', { hasText: 'Rename' }).click();
+  await page.locator('dialog.vf-dialog[open] input').fill('Desk key');
+  await confirmDialog(page);
+  const renamed = page.locator('#passkeys-list .vf-row', { hasText: 'Desk key' });
+  await renamed.waitFor();
+  step('renames the passkey', true);
+  await renamed.locator('button', { hasText: 'Remove' }).click();
+  await confirmDialog(page);
+  await renamed.waitFor({ state: 'detached' });
   step('removes the passkey', (await page.locator('#passkeys-list').innerText()).includes('No passkey'));
 
   // --------------------------------------------------------- two-step sign-in

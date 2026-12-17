@@ -13,6 +13,8 @@
 
 import { assistant, type McpClient, type McpStatus, type Provider } from './assistantApi.js';
 import { errorText, flash, h, requireId } from './dom.js';
+import { vfConfirm } from './ui/dialog.js';
+import { initSelects } from './ui/select.js';
 
 const PRESETS: Array<{ label: string; base_url: string; model: string; key: boolean; hint: string }> = [
     { label: 'Ollama (this machine)', base_url: 'http://localhost:11434/v1', model: 'qwen2.5vl:7b', key: false,
@@ -68,7 +70,10 @@ function providerRow(p: Provider, feedback: HTMLElement): HTMLElement {
             }, 'Test'),
             own ? h('button', {
                 class: 'vf-btn vf-btn--ghost', type: 'button', onclick: async () => {
-                    if (!window.confirm(`Remove ${p.name}?`)) return;
+                    const sure = await vfConfirm({
+                        title: `Remove ${p.name}?`, body: 'The chat stops using this endpoint.', confirm: 'Remove', danger: true,
+                    });
+                    if (!sure) return;
                     await assistant.removeProvider(p.id).catch(error => flash(feedback, errorText(error), 'error'));
                     await renderProviders();
                 },
@@ -81,6 +86,7 @@ function wireProviderForm(): void {
     const hint = requireId('provider-hint');
     const feedback = requireId('providers-feedback');
     preset.replaceChildren(...PRESETS.map((p, i) => h('option', { value: String(i) }, p.label)));
+    initSelects(form);
     const apply = () => {
         const chosen = PRESETS[Number(preset.value)];
         (form.elements.namedItem('name') as HTMLInputElement).value = chosen.label.replace(/ \(.*\)/, '');
@@ -151,7 +157,7 @@ async function renderMcp(): Promise<void> {
 
 function serverStep(status: McpStatus): HTMLElement {
     if (status.installed) {
-        return h('div', { class: 'vf-step done' }, h('span', { class: 'vf-step-n' }, '1'),
+        return h('div', { class: 'vf-mcp-step done' }, h('span', { class: 'vf-mcp-step-n' }, '1'),
             h('div', {}, h('strong', {}, 'MCP server installed'), ` ${status.version ?? ''}`));
     }
     const feedback = h('div');
@@ -171,7 +177,7 @@ function serverStep(status: McpStatus): HTMLElement {
             }
         },
     }, 'Install the MCP server');
-    return h('div', { class: 'vf-step' }, h('span', { class: 'vf-step-n' }, '1'),
+    return h('div', { class: 'vf-mcp-step' }, h('span', { class: 'vf-mcp-step-n' }, '1'),
         h('div', {},
             h('strong', {}, 'Install the MCP server'),
             h('p', { class: 'vf-muted' }, 'visiofirm-mcp is a small separate package. ',
@@ -194,7 +200,7 @@ function clientsStep(status: McpStatus): HTMLElement {
             await connect(detected.map(c => c.id), project.value, feedback);
         },
     }, `Connect all ${detected.length} found here`) : null;
-    return h('div', { class: 'vf-step' }, h('span', { class: 'vf-step-n' }, '2'),
+    return h('div', { class: 'vf-mcp-step' }, h('span', { class: 'vf-mcp-step-n' }, '2'),
         h('div', { class: 'vf-grow' },
             h('strong', {}, 'Connect your agents'),
             h('p', { class: 'vf-muted' }, 'Each agent gets its own access token, so you can disconnect one without touching the others.'),
@@ -257,7 +263,7 @@ function snippetsStep(status: McpStatus): HTMLElement {
             }
         },
     }, 'Show configuration snippets');
-    return h('div', { class: 'vf-step' }, h('span', { class: 'vf-step-n' }, status.can_configure_clients ? '3' : '2'),
+    return h('div', { class: 'vf-mcp-step' }, h('span', { class: 'vf-mcp-step-n' }, status.can_configure_clients ? '3' : '2'),
         h('div', { class: 'vf-grow' },
             h('strong', {}, status.can_configure_clients ? 'Or set an agent up by hand' : 'Set your agents up'),
             h('p', { class: 'vf-muted' }, `Server: ${status.server_url}. For ChatGPT, run visiofirm-mcp serve --http behind HTTPS and enter its URL here.`),
@@ -265,7 +271,7 @@ function snippetsStep(status: McpStatus): HTMLElement {
 }
 
 function connectedStep(status: McpStatus): HTMLElement {
-    return h('div', { class: 'vf-step done' }, h('span', { class: 'vf-step-n' }, h('i', { class: 'fa-solid fa-check' })),
+    return h('div', { class: 'vf-mcp-step done' }, h('span', { class: 'vf-mcp-step-n' }, h('i', { class: 'fa-solid fa-check' })),
         h('div', {}, h('strong', {}, 'Connected agents'),
             h('ul', {}, ...status.connected.map(t => h('li', {}, t.name,
                 h('span', { class: 'vf-muted' }, t.last_used_at ? ` · last used ${new Date(t.last_used_at).toLocaleString()}` : ' · not used yet'))))));

@@ -214,8 +214,11 @@ export class BoxViews {
         if (drag.pressed) {
             if (Math.hypot(at.x - drag.start.x, at.y - drag.start.y) < CLICK_PIXELS)
                 return;
+            if (!this.host.begin()) {
+                this.drag = null;
+                return;
+            }
             drag.pressed = false;
-            this.host.begin();
         }
         const next = this.dragged(drag, drag.grip, at);
         this.host.edit(() => next);

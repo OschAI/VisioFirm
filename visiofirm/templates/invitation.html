@@ -3,7 +3,7 @@
 {% block heading %}Join {{ invited.org.name }}{% endblock %}
 {% block card %}
     <p class="auth-note" id="invite-note">
-        <span data-emblem="{{ invited.org.slug }}" title="{{ invited.org.name }}"></span>
+        <span data-emblem="{{ invited.org.slug }}" data-tip="{{ invited.org.name }}"></span>
         {% if inviter %}<strong>{{ inviter }}</strong> invites you{% else %}You are invited{% endif %}
         to <strong>{{ invited.org.name }}</strong> as <strong>{{ invited.role }}</strong>.
     </p>

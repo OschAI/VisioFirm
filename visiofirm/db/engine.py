@@ -14,17 +14,42 @@ turns "database is locked" crashes into a short wait.
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Iterator
-from contextlib import contextmanager
+import sqlite3
+import threading
+from collections.abc import Callable, Collection, Iterator
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import TypeVar
 
-from sqlalchemy import Connection, Engine, create_engine, event
+from sqlalchemy import (
+    ARRAY,
+    ColumnElement,
+    Connection,
+    Engine,
+    ExceptionContext,
+    Table,
+    any_,
+    create_engine,
+    event,
+    func,
+    literal,
+    select,
+)
 from sqlalchemy.engine import make_url
+from sqlalchemy.sql.dml import Insert
+
+from visiofirm.errors import Conflict, ValidationFailed
+from visiofirm.fields import instant_or_none
 
 logger = logging.getLogger(__name__)
 
-_engine: Engine | None = None
-_engine_url: str | None = None
+T = TypeVar("T", int, str)
+
+_lock = threading.Lock()
+_current: tuple[str, Engine] | None = None  # the engine, and the URL it is for
 
 
 def _configure_sqlite(engine: Engine) -> None:
@@ -38,6 +63,33 @@ def _configure_sqlite(engine: Engine) -> None:
             cursor.execute("PRAGMA busy_timeout = 10000")
         finally:
             cursor.close()
+        # SQLite's own date functions miss some ISO 8601 spellings and round to
+        # milliseconds; PostgreSQL has timestamps for this.
+        dbapi_connection.create_function("vf_instant", 1, instant_or_none, deterministic=True)
+
+
+def _configure_postgresql(engine: Engine) -> None:
+    @event.listens_for(engine, "connect")
+    def _utc(dbapi_connection, _record) -> None:  # noqa: ANN001 - DBAPI handle
+        # A day, as ``date()`` counts them, starts at midnight UTC as on SQLite,
+        # whatever time zone the server is set to.
+        with dbapi_connection.cursor() as cursor:
+            cursor.execute("SET TIME ZONE 'UTC'")
+        dbapi_connection.commit()
+
+
+def _configure_conflicts(engine: Engine) -> None:
+    @event.listens_for(engine, "handle_error")
+    def _conflict(context: ExceptionContext) -> Conflict | None:
+        """Having to give way to another writer is an answer for the caller, not a fault of the server."""
+        error = context.original_exception
+        # PostgreSQL's deadlock and serialization failure; SQLite's lock still held after the wait.
+        gave_way = getattr(error, "sqlstate", None) in ("40P01", "40001") or (
+            getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY
+        )
+        if not gave_way:
+            return None
+        return Conflict("Someone else was changing the same data, so nothing was stored: try again")
 
 
 def create(url: str) -> Engine:
@@ -56,45 +108,174 @@ def create(url: str) -> Engine:
         # pool_pre_ping survives a database restart or an idle connection
         # reaped by a proxy, which is the common failure in a container setup.
         engine = create_engine(url, future=True, pool_pre_ping=True, pool_size=10, max_overflow=20)
+        _configure_postgresql(engine)
+    _configure_conflicts(engine)
     return engine
 
 
 def get_engine() -> Engine:
     """The process-wide engine, rebuilt if the configured URL changes."""
-    global _engine, _engine_url
+    global _current
     from visiofirm.config import get_settings
 
     url = get_settings().database_url
-    if _engine is None or _engine_url != url:
-        if _engine is not None:
-            _engine.dispose()
-        _engine = create(url)
-        _engine_url = url
-        logger.debug("Database engine for %s", make_url(url).render_as_string(hide_password=True))
-    return _engine
+    found = _current
+    if found is not None and found[0] == url:
+        return found[1]
+    with _lock:  # the first requests come together, and share one
+        if _current is None or _current[0] != url:
+            if _current is not None:
+                _current[1].dispose()
+            _current = (url, create(url))
+            logger.debug("Database engine for %s", make_url(url).render_as_string(hide_password=True))
+        return _current[1]
 
 
 def dispose() -> None:
     """Close pooled connections; used by tests and at shutdown."""
-    global _engine, _engine_url
-    if _engine is not None:
-        _engine.dispose()
-    _engine, _engine_url = None, None
+    global _current
+    with _lock:
+        if _current is not None:
+            _current[1].dispose()
+        _current = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Unit:
+    """The open :func:`atomic` block of this context."""
+
+    conn: Connection
+    after_commit: list[Callable[[], None]] = field(default_factory=list)
+
+
+_unit: ContextVar[_Unit | None] = ContextVar("visiofirm_unit_of_work", default=None)
 
 
 @contextmanager
 def connection() -> Iterator[Connection]:
-    """A connection for reads, returned to the pool on exit."""
+    """A connection for reads, returned to the pool on exit; inside :func:`atomic`, that block's own."""
+    unit = _unit.get()
+    if unit is not None:
+        yield unit.conn
+        return
     with get_engine().connect() as conn:
         yield conn
 
 
 @contextmanager
 def transaction() -> Iterator[Connection]:
-    """A connection wrapped in one atomic transaction."""
+    """A connection wrapped in one atomic transaction; inside :func:`atomic`, a savepoint of it."""
+    unit = _unit.get()
+    if unit is not None:
+        with unit.conn.begin_nested():
+            yield unit.conn
+        return
     with get_engine().begin() as conn:
         yield conn
 
 
+@contextmanager
+def atomic() -> Iterator[None]:
+    """Everything this thread writes inside the block is stored together, or not at all.
+
+    The services each open their own :func:`transaction`; a request that calls
+    several of them wraps the calls in this one. What they read in between sees
+    what they wrote. Nested blocks join the outer one.
+    """
+    if _unit.get() is not None:
+        yield
+        return
+    with get_engine().connect() as conn, conn.begin():
+        if is_sqlite(conn):
+            # The driver would begin at the first write, after the reads: a
+            # savepoint would then commit by itself, and another writer in
+            # between would fail this one at once instead of making it wait.
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        unit = _Unit(conn)
+        token = _unit.set(unit)
+        try:
+            yield
+        finally:
+            _unit.reset(token)
+    for action in unit.after_commit:
+        _attempt(action)
+
+
+class _Rehearsed(Exception):
+    """Ends a rehearsal, taking back what it stored."""
+
+
+def rehearse(action: Callable[[], object]) -> None:
+    """Run ``action`` and take back everything it stored, so it is refused here as it would be for real.
+
+    For actions whose whole effect is in the database, or waits for the
+    commit (events, removing files): a rehearsal never commits.
+    """
+    with suppress(_Rehearsed), atomic(), transaction():
+        action()
+        raise _Rehearsed
+
+
+def after_commit(action: Callable[[], None]) -> None:
+    """Run ``action`` once the enclosing :func:`atomic` block is stored (never if it fails), or now.
+
+    One that fails is logged: what it follows is stored, and the caller is told so.
+    """
+    unit = _unit.get()
+    if unit is None:
+        _attempt(action)
+    else:
+        unit.after_commit.append(action)
+
+
+def _attempt(action: Callable[[], None]) -> None:
+    try:
+        action()
+    except Exception:  # noqa: BLE001 - whatever it is, it is too late to refuse
+        logger.exception("%r failed after its commit", action)
+
+
+def lock_rows(conn: Connection, key: ColumnElement[T], values: Collection[T]) -> None:
+    """Take the rows with these keys, in the keys' order, until the transaction ends.
+
+    Two writers that each change several of the same rows could otherwise hold
+    one apiece and wait for the other's. SQLite has one writer at a time.
+    """
+    wanted = set(values)
+    if wanted and not is_sqlite(conn):
+        conn.execute(select(key).where(among(key, wanted)).order_by(key).with_for_update(key_share=True))
+
+
+def among(column: ColumnElement[T], values: Collection[T]) -> ColumnElement[bool]:
+    """``column IN values`` for any number of them.
+
+    Each member of an ``IN`` is a parameter of its own, and a driver takes some
+    tens of thousands at most: fewer than a large project has images. A long
+    list goes as one parameter, a JSON array or a PostgreSQL one.
+    """
+    if len(values) <= 500:
+        return column.in_(values)
+    if get_engine().dialect.name == "sqlite":
+        return column.in_(select(func.json_each(json.dumps(list(values))).table_valued("value").c.value))
+    return column == any_(literal(list(values), ARRAY(column.type)))
+
+
 def is_sqlite(conn: Connection) -> bool:
     return conn.dialect.name == "sqlite"
+
+
+def insert_ignore(conn: Connection, table: Table) -> Insert:
+    """An INSERT that skips rows violating a unique constraint.
+
+    ``INSERT OR IGNORE`` and ``ON CONFLICT DO NOTHING`` mean the same thing but
+    are spelled per dialect, and SQLAlchemy only exposes the clause on the
+    dialect-specific insert construct.
+    """
+    name = conn.dialect.name
+    if name == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert as dialect_insert
+    elif name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as dialect_insert
+    else:  # pragma: no cover - no third dialect is supported
+        raise ValidationFailed("Unsupported database backend", dialect=name)
+    return dialect_insert(table).on_conflict_do_nothing()

@@ -10,14 +10,14 @@
  */
 import type { Annotation, Mask, Point } from './types.js';
 import {
-    annotations, classColors, currentImage, currentImageKey, isAnnotationLabelHidden, passesPredictionFilter,
-    projectName, selectedClass, setAnnotations, viewport,
+    annotations, classColors, currentEditKey, currentImage, isAnnotationLabelHidden, passesPredictionFilter,
+    selectedClass, setAnnotations, viewport,
 } from './globals.js';
 import { onHistoryChange, pushToUndoStack, toCanvasCoords } from './annotationCore.js';
 import { classColour, RENDER_MODES, type RenderMode } from './annotationStyles.js';
 import { hexToRgb } from './color.js';
 import { preferences } from './preferences.js';
-import { api } from './api.js';
+import { saveDraft } from './annotationTabs.js';
 import { byId } from './dom.js';
 import { asPercent, bindSlider, setSlider } from './slider.js';
 import {
@@ -68,9 +68,9 @@ let pulsed: string | null = null;
 let pulseFrom = 0;
 const PULSE_MS = 900;
 
-let stroke: { tool: PaintTool; last: Point; region: Region | null } | null = null;
+/** The stroke being painted, and the `item` it is painted on. */
+let stroke: { tool: PaintTool; last: Point; region: Region | null; item: string } | null = null;
 let pointer: Point | null = null;
-let saving: Promise<void> = Promise.resolve();
 
 /** The brush's radius, in image pixels, for the image being painted. */
 function brushRadius(): number {
@@ -268,19 +268,18 @@ function paintsOver(tool: PaintTool): number | null {
     return settings.onlyUnlabelled ? 0 : null;
 }
 
-/** Begin a stroke, or fill at `at`. False when there is nothing to paint with. */
+/** Begin a stroke, or fill at `at`. False when there is nothing to paint with, or what is in view may not be painted. */
 export function startStroke(tool: PaintTool, at: Point): boolean {
     sync();
     const value = activeValue(tool);
-    if (!human || value === null) return false;
-    pushToUndoStack();
+    if (!human || value === null || !pushToUndoStack()) return false;
     if (tool === 'fill') {
         const changed = floodFill(human, at.x, at.y, value, settings.onlyUnlabelled);
         if (changed) finish(changed);
         return true;
     }
     const region = brushLine(human, at, at, brushRadius(), value, paintsOver(tool));
-    stroke = { tool, last: at, region };
+    stroke = { tool, last: at, region, item: currentEditKey };
     render(region);
     return true;
 }
@@ -291,6 +290,11 @@ export function isStroking(): boolean {
 
 export function continueStroke(at: Point): void {
     if (!stroke || !human) return;
+    // The next image came in while the button was held: the stroke ended with the one before.
+    if (stroke.item !== currentEditKey) {
+        stroke = null;
+        return;
+    }
     const value = activeValue(stroke.tool);
     if (value === null) return;
     const region = brushLine(human, stroke.last, at, brushRadius(), value, paintsOver(stroke.tool));
@@ -302,9 +306,9 @@ export function continueStroke(at: Point): void {
 /** Release: the stroke becomes the image's masks, saved once. */
 export function endStroke(): void {
     if (!stroke) return;
-    const { region } = stroke;
+    const { region, item } = stroke;
     stroke = null;
-    finish(region, false);
+    if (item === currentEditKey) finish(region, false);
 }
 
 /** Fill a closed polygon (image pixels) with the active class. */
@@ -320,7 +324,7 @@ export function paintPolygon(points: Point[]): void {
     context.closePath();
     context.fill();
     const cover = context.getImageData(0, 0, raster.width, raster.height).data;
-    pushToUndoStack();
+    if (!pushToUndoStack()) return;
     const changed = paintCover(human, cover, indexOf(selectedClass), settings.onlyUnlabelled);
     if (changed) finish(changed);
 }
@@ -328,8 +332,7 @@ export function paintPolygon(points: Point[]): void {
 /** Fill what one SAM click found with the active class. */
 export function paintSegment(mask: Mask): void {
     sync();
-    if (!human || !selectedClass) return;
-    pushToUndoStack();
+    if (!human || !selectedClass || !pushToUndoStack()) return;
     const changed = paintMask(human, mask, indexOf(selectedClass), settings.onlyUnlabelled);
     if (changed) finish(changed);
 }
@@ -366,17 +369,10 @@ function finish(changed: Region, draw = true): void {
     const masks = [...kept, ...encoded].sort((a, b) => indexOf(a.label) - indexOf(b.label));
     setAnnotations([...masks, ...annotations.filter(a => a.isPreannotation)]);
     remember();
-    saveDraft();
+    keepMap();
 }
 
-/** Save the image's masks as a draft, one save at a time and in order. */
-function saveDraft(): void {
-    const filename = decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
-    if (!filename) return;
-    const snapshot = annotations.map(a => ({ ...a }));
-    saving = saving.then(() => api.images.saveAnnotations(projectName, filename, snapshot, { draft: true }))
-        .then((): void => undefined, (error: Error): void => console.error('Could not save the label map:', error));
-}
+const keepMap = (): void => void saveDraft('Draft, label map');
 
 /** Grow or shrink the brush by `step` of its 0 to 1 size: `[` and `]` take 0.05, a Ctrl+scroll notch 0.02. */
 export function resizeBrush(step: number): void {
@@ -400,9 +396,10 @@ export function initMaskEditor(): void {
         const chosen = RENDER_MODES.find(m => m === renderMode.value);
         if (chosen) settings.renderMode = chosen;
     });
-    // Let go of the control once it is set, so B, E, F and [ ] reach the editor again.
+    // Let go of the control once it is set, so B, E, F and [ ] reach the editor again
+    // (for the select, what has focus is its button, not the select).
     for (const control of [size, only, opacity, renderMode]) {
-        control.addEventListener('change', () => control.blur());
+        control.addEventListener('change', () => (document.activeElement as HTMLElement | null)?.blur());
     }
-    onHistoryChange(saveDraft);
+    onHistoryChange(keepMap);
 }

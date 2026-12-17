@@ -1,0 +1,159 @@
+/**
+ * What the keyboard sessions share: signing in, watching for problems, the
+ * API, screenshots, axe, and reading what an editor holds.
+ *
+ * Any console error, page error or request that fails without being asked to
+ * (`refused`) fails the run.
+ */
+import { chromium } from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
+
+export const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
+const SHOTS = process.env.VF_SHOTS;
+export const RUN = Date.now().toString(36);
+
+let passed = 0;
+let failed = 0;
+export const problems = [];
+/** Requests the test makes the server refuse: "METHOD path". */
+export const refused = new Set();
+
+export function step(name, ok, detail = '') {
+    console.log(`${ok ? '  PASS ' : '  FAIL '} ${name.padEnd(70)} ${ok ? '' : detail}`);
+    ok ? passed++ : failed++;
+}
+
+export const browser = await chromium.launch();
+
+export async function login(username) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+    const page = await context.newPage();
+    watch(page, username);
+    await page.goto(`${BASE}/auth/login`);
+    await page.fill('input[name="identifier"]', username);
+    await page.fill('input[name="password"]', 'pw-secret');
+    await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit"]')]);
+    return page;
+}
+
+export function watch(page, who) {
+    page.on('console', (m) => {
+        // The browser logs every refusal; the ones asked for are checked by request below.
+        if (m.type() === 'error' && !/status of 400/.test(m.text())) problems.push(`${who} console: ${m.text()}`);
+    });
+    page.on('pageerror', (e) => problems.push(`${who} page error: ${e.message}`));
+    page.on('dialog', (dialog) => {
+        problems.push(`${who} native ${dialog.type()}`);
+        // Leaving all the same, so one problem is not the end of every later step.
+        void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss());
+    });
+    page.on('requestfailed', (r) => {
+        // A page left while it loads gives up its requests.
+        if (r.failure()?.errorText !== 'net::ERR_ABORTED') problems.push(`${who} failed ${r.url()} ${r.failure()?.errorText}`);
+    });
+    page.on('response', (r) => {
+        const path = r.url().replace(BASE, '');
+        if (r.status() >= 400 && !refused.has(`${r.request().method()} ${path}`)) problems.push(`${who} ${r.status()} ${path}`);
+    });
+}
+
+export const call = (page, method, path, json) => page.evaluate(async ([m, p, body]) => {
+    const r = await fetch(`/api/v1${p}`, {
+        method: m, headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return r.status === 204 ? null : r.json();
+}, [method, path, json]);
+
+export async function snap(page, name) {
+    if (!SHOTS) return;
+    for (const [width, height] of [[1440, 900], [1280, 720]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(350);
+        await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` });
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        step(`no sideways scroll: ${name} at ${width}x${height}`, overflow <= 0, `${overflow}px`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(250);
+}
+
+export async function axe(page, name, include) {
+    await page.evaluate(() => Promise.all(document.getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
+    const { violations } = await new AxeBuilder({ page }).include(include)
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    const bad = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+    step(`axe: ${name}`, bad.length === 0, bad.map((v) =>
+        `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')} ${v.nodes[0]?.failureSummary ?? ''}`).join('; ').slice(0, 900));
+}
+
+export async function eventually(read, accept = Boolean) {
+    let value = await read();
+    for (let i = 0; i < 80 && !accept(value); i++) {
+        await new Promise((done) => setTimeout(done, 100));
+        value = await read();
+    }
+    return value;
+}
+
+/** A key press as another keyboard layout sends it. */
+export const layoutKey = (page, init) => page.evaluate((i) => {
+    (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...i }));
+}, init);
+
+export const press = async (page, ...keys) => { for (const key of keys) await page.keyboard.press(key); };
+/** Tab until the focus is on `selector`, as someone without a mouse does. */
+export async function tabTo(page, selector, key = 'Tab', most = 60) {
+    for (let i = 0; i < most; i++) {
+        if (await page.evaluate((s) => document.activeElement?.matches(s) ?? false, selector)) return true;
+        await page.keyboard.press(key);
+    }
+    return false;
+}
+
+/** What the image editor holds: its annotations, its selection, its tool and its view. */
+export const editor = (page) => page.evaluate(async () => {
+    const g = await import('/static/js/globals.js');
+    return {
+        mode: g.mode, selectedClass: g.selectedClass, task: g.activeTask?.key, index: g.currentImageIndex,
+        image: decodeURIComponent((g.currentImageKey ?? '').split('/').pop()),
+        zoom: g.viewport.zoom, x: g.viewport.x, y: g.viewport.y, fit: g.viewport.fitZoom, grid: g.gridEnabled,
+        selected: g.selectedAnnotation ? { label: g.selectedAnnotation.label, x: g.selectedAnnotation.x,
+                                           attributes: g.selectedAnnotation.attributes ?? {} } : null,
+        labels: g.annotations.map((a) => a.label),
+    };
+});
+export const shownKey = (page, name) => page.locator(`.class-tag[data-class="${name}"] .vf-keys`).textContent();
+
+export async function openEditor(page, project) {
+    await page.goto(`${BASE}/annotation/${project}`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#image-grid .vb-cell, #grid-view img');
+    await page.locator('#viewport-btn-grid').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(async () => {
+        const g = await import('/static/js/globals.js');
+        return g.currentImage !== null && document.getElementById('annotation-view').classList.contains('show');
+    });
+    await page.waitForTimeout(250);
+}
+
+export const clearFocus = (page) => page.evaluate(() => { document.activeElement instanceof HTMLElement && document.activeElement.blur(); });
+export const dialogOpen = (page, selector) => page.locator(`${selector}:modal`).count().then((n) => n > 0);
+
+/** A video project's editor, once its first video is in. */
+export async function openVideo(page, project) {
+    await page.goto(`${BASE}/annotation/${project}`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelector('#loading-overlay')?.hidden
+        && document.querySelector('#frame-total')?.textContent !== '0', null, { timeout: 25000 });
+}
+
+/** Close the browser, say how it went, and fail the process when anything did. */
+export async function finish() {
+    await browser.close();
+    step('no console error, page error or failed request', problems.length === 0, [...new Set(problems)].join('\n        '));
+    console.log(`\n${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+}

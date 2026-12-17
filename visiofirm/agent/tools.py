@@ -22,20 +22,23 @@ import base64
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_args
 
 import numpy as np
 
-from visiofirm.domain import BBox, Box3D, SetupType, UpAxis
+from visiofirm.config import DevicePreference
+from visiofirm.db.engine import rehearse
+from visiofirm.domain import AnnotationKind, BBox, Box3D, SetupType, UpAxis
 from visiofirm.errors import NotFound, ValidationFailed, VisioFirmError
-from visiofirm.schemas import Preferences
+from visiofirm.schemas import IssueCategory, Preferences
 
 if TYPE_CHECKING:
     from visiofirm.db.repository import ProjectRepository
     from visiofirm.domain import Annotation, ImageRecord, Polygon
     from visiofirm.models.user import User
+    from visiofirm.services.click_segment import ClickResult
     from visiofirm.services.jobs import JobBackend, JobHandle
 
 logger = logging.getLogger(__name__)
@@ -82,7 +85,8 @@ class ToolContext:
         repo = open_project(str(name), self.user, write=write, action=action)
         record = get_account_store().project_record(repo.folder)
         require_enabled(record.org_id if record else None)
-        return repo
+        # A 'task' argument narrows every tool to that task's classes and annotations.
+        return repo.for_task(str(args["task"])) if args.get("task") else repo
 
     def require_jobs(self) -> JobBackend:
         if self.jobs is None:
@@ -105,6 +109,8 @@ class Tool:
     feature: str | None = None
     # Install administration: listed and run only for a caller require_admin accepts.
     admin: bool = False
+    # Earlier names that still call it; only ``name`` is listed.
+    aliases: tuple[str, ...] = ()
 
     def schema(self) -> JSON:
         params = json.loads(json.dumps(self.parameters))
@@ -130,6 +136,16 @@ class Tool:
 # ------------------------------------------------------------------ schema bits
 PROJECT = {"type": "string", "description": "Project name (folder), as list_projects returns it."}
 IMAGE = {"type": "string", "description": "Image filename within the project."}
+CLASS_HOTKEY = {
+    "type": ["string", "null"],
+    "description": "The key that picks the class in the editors: a letter or 1-9, alone or with Shift "
+    "('c', 'shift+3'); null for none. Refused when the editor already uses it.",
+}
+TASK = {
+    "type": "string",
+    "description": "Key of one of the project's tasks (list_tasks), to work on it only; "
+    "omit for every task when reading, the first task when writing.",
+}
 VIDEO = {"type": "integer", "description": "Video id, as list_videos returns it."}
 FRAME = {"type": "integer", "description": "Frame number, from 0."}
 UPLOAD = {"type": "string", "description": "The upload id the user's chat message carries."}
@@ -144,6 +160,48 @@ def _obj(required: list[str] | None = None, **props: JSON) -> JSON:
     return {"type": "object", "properties": props, "required": required or [], "additionalProperties": False}
 
 
+DEVICE = {
+    "type": "string",
+    "enum": list(get_args(DevicePreference)),
+    "default": "auto",
+    "description": "Where the model runs; 'cpu' when the GPU is out of memory.",
+}
+DETECT_THRESHOLD = 0.25
+# The detector's options, for detect and detect_frame.
+DETECTION: JSON = {
+    "prompt": {
+        "type": "string",
+        "description": "Phrases separated by commas or ' . ', e.g. 'red car, traffic cone'. Overrides classes; "
+        "each phrase is labelled with the project class it names ('red car' -> car).",
+    },
+    "classes": {"type": "array", "items": {"type": "string"}, "description": "Only these project classes."},
+    "prompt_map": {
+        "type": "object",
+        "additionalProperties": {"type": "string"},
+        "description": 'Phrase per class, e.g. {"worker": "person wearing a hard hat"}',
+    },
+    "mode": {
+        "type": "string",
+        "enum": ["zero-shot", "custom-model", "clip"],
+        "default": "zero-shot",
+        "description": "custom-model runs the weights or model named by model; clip classifies the image.",
+    },
+    "box_threshold": {"type": "number", "default": DETECT_THRESHOLD},
+    "model": {"type": "string", "default": "tiny"},
+    "device": DEVICE,
+}
+# What the click model is told, for segment and segment_frame.
+CLICK: JSON = {
+    "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+    "labels": {"type": "array", "items": {"type": "integer"}, "description": "1 include, 0 exclude"},
+    "box": {"type": "array", "items": {"type": "number"}},
+    "whole_object": {
+        "type": "boolean",
+        "default": True,
+        "description": "false takes the best-scored part instead: a jacket rather than its wearer.",
+    },
+}
+
 GEOMETRY = {
     "type": "object",
     "description": "One annotation: label plus bbox [x, y, width, height] in image pixels, "
@@ -151,6 +209,7 @@ GEOMETRY = {
     "(COCO RLE); paint them with segment(save_as_prediction=...) instead of writing RLE.",
     "properties": {
         "label": {"type": "string"},
+        "task": {"type": "string", "description": "Key of the task it answers, on a project of several."},
         "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
         "segmentation": {"type": "array", "items": {"type": "number"}},
         "rotation": {"type": "number"},
@@ -160,12 +219,42 @@ GEOMETRY = {
             "description": "Semantic Segmentation: the class's pixels as COCO's uncompressed RLE, "
             "{size: [height, width], counts: [...]}, down the columns, unlabelled run first.",
         },
+        "keypoints": {
+            "type": "array",
+            "description": "Keypoints tasks: [[x, y, v], ...] in the class skeleton's template order; "
+            "v is 0 not labelled, 1 occluded, 2 visible.",
+            "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        },
+        "points": {
+            "type": "array",
+            "description": "Polyline or point coordinates: [{x, y}, ...] in pixels.",
+            "items": {
+                "type": "object",
+                "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                "required": ["x", "y"],
+            },
+        },
+        "attributes": {
+            "type": "object",
+            "description": "Values for the class's attributes (see set_attributes), keyed by attribute key.",
+        },
+        "track_id": {
+            "type": "integer",
+            "description": "Video: the persistent track this object belongs to (see list_tracks).",
+        },
         "box3d": {
             "type": "object",
             "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres "
             "and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in "
             "a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than "
             "estimating it.",
+        },
+        "text": {"type": "string", "description": "OCR text regions: the transcription."},
+        "reading_order": {"type": "integer", "minimum": 1, "description": "OCR: 1..n in reading order."},
+        "text_meta": {
+            "type": "object",
+            "description": "OCR text metadata: language (BCP-47), script (printed|handwritten), "
+            "legibility (legible|partly|illegible), granularity (word|line|block).",
         },
     },
     "required": ["label"],
@@ -174,10 +263,9 @@ GEOMETRY = {
 
 # ----------------------------------------------------------------------- helpers
 def _image_id(repo: ProjectRepository, filename: str) -> int:
-    record = repo.image_by_path(str((repo.images_dir / Path(filename).name).resolve()))
-    if record is None:
-        raise NotFound("Image not found in project", image=filename)
-    return record.image_id
+    from visiofirm.api.v1.annotations import image_id_of
+
+    return image_id_of(repo, repo.folder, filename)
 
 
 def _photograph(repo: ProjectRepository, filename: str) -> ImageRecord:
@@ -203,12 +291,66 @@ def _brief(a: Annotation) -> JSON:
         out["confidence"] = round(a.confidence, 3)
     if a.origin and a.origin != "human":
         out["origin"] = a.origin
+    if a.geometry:
+        import json as _json
+
+        geometry = _json.loads(a.geometry)
+        out["geometry"] = geometry
+        if isinstance(geometry, dict) and a.kind is AnnotationKind.KEYPOINTS:
+            out["keypoints"] = geometry.get("points")
+        elif isinstance(geometry, dict) and a.kind is AnnotationKind.POLYLINE:
+            out["points"] = geometry.get("points")
+        elif isinstance(geometry, dict) and a.kind is AnnotationKind.POINT:
+            out["point"] = {"x": geometry.get("x"), "y": geometry.get("y")}
+    if a.attributes:
+        from visiofirm.fields import load_values
+
+        out["attributes"] = load_values(a.attributes)
+    if a.track_id is not None:
+        out["track_id"] = a.track_id
+    if a.text is not None:
+        out["text"] = a.text
+    if a.reading_order is not None:
+        out["reading_order"] = a.reading_order
+    if a.text_meta:
+        out["text_meta"] = a.meta
     return out
 
 
-def _confirm(args: JSON, preview: Callable[[], object], act: Callable[[], object], what: str) -> ToolResult:
-    if not args.get("confirm"):
+def check_flags(tool: Tool, args: JSON) -> None:
+    """Refuse anything but true or false for the arguments the tool declares as booleans.
+
+    A model may send the text "false", which Python counts as true: read as a
+    yes, it would delete what the caller asked to keep.
+    """
+    for key, declared in tool.schema()["properties"].items():
+        if declared.get("type") == "boolean" and key in args and not isinstance(args[key], bool):
+            raise ValidationFailed(f"{key} must be true or false", given=args[key])
+
+
+def confirmed(args: JSON) -> bool:
+    return args.get("confirm") is True
+
+
+def _confirm(
+    args: JSON,
+    preview: Callable[[], object],
+    act: Callable[[], object],
+    what: str,
+    *,
+    rehearsed: bool = True,
+) -> ToolResult:
+    """Do it once confirmed, and before that say what it would do.
+
+    The dry run rehearses ``act``, so what the real call would refuse is
+    refused at once. ``rehearsed`` is False where the act reaches beyond the
+    database, or where the preview is the service's own dry run of it; the
+    preview then makes the same checks itself.
+    """
+    if not confirmed(args):
         found = preview()
+        if rehearsed:
+            rehearse(act)
         return ToolResult(
             text=f"Dry run ({what}): {json.dumps(found, default=str)}. Nothing changed. "
             "Call again with confirm=true to do it.",
@@ -226,10 +368,11 @@ def _corners(box: list[float] | None) -> tuple[float, float, float, float] | Non
     return (x, y, x + w, y + h)
 
 
-def _annotation_in(items: list[JSON], setup_type: SetupType) -> list[Annotation]:
+def _annotation_in(repo: ProjectRepository, items: list[JSON]) -> list[Annotation]:
     from visiofirm.schemas import AnnotationIn
+    from visiofirm.services.annotating import parse
 
-    return [AnnotationIn.model_validate(item).to_domain(setup_type) for item in items]
+    return parse(repo, [AnnotationIn.model_validate(item) for item in items])
 
 
 # ------------------------------------------------------------------------- tools
@@ -242,7 +385,7 @@ def list_projects(ctx: ToolContext, args: JSON) -> ToolResult:
     for record in get_account_store().projects_visible_to(ctx.user.id):
         try:
             repo = ProjectRepository.open(project_root(record.name))
-            info, stats = repo.info(), repo.statistics()
+            info, totals = repo.info(), repo.totals()
         except VisioFirmError:
             continue
         out.append(
@@ -251,9 +394,9 @@ def list_projects(ctx: ToolContext, args: JSON) -> ToolResult:
                 "name": info.name,
                 "type": str(info.setup_type),
                 "classes": repo.classes(),
-                "images": stats.total_images,
-                "annotated": stats.annotated_images,
-                "reviewed": stats.reviewed_images,
+                "images": totals.images,
+                "annotated": totals.annotated,
+                "reviewed": totals.reviewed,
                 "archived": record.archived,
             }
         )
@@ -383,7 +526,7 @@ def get_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
         )
     annotations = repo.annotations(image_id, predictions=False)
     coverage: JSON = {}
-    if repo.setup_type.is_semantic:
+    if repo.task.type.kind is AnnotationKind.MASK:
         from visiofirm.services import semantic
 
         record = repo.require_image_by_id(image_id)
@@ -412,10 +555,9 @@ def detect(ctx: ToolContext, args: JSON) -> ToolResult:
     record = _photograph(repo, args["image"])
     image_id = record.image_id
     found = _detect_on(repo, local_path(record.path), args)
+    model_used = found[0].origin if found else None
     saved = 0
     if save:
-        from dataclasses import replace
-
         from visiofirm.actor import current as current_actor
 
         to_store = found
@@ -423,8 +565,21 @@ def detect(ctx: ToolContext, args: JSON) -> ToolResult:
             # The agent chose to keep them: credit its session, so its work can
             # be found, reviewed and undone together. The model is in the reply.
             to_store = [replace(a, origin=None) for a in found]
-        saved, _ = annotating.put_predictions(repo, image_id, to_store)
-    model_used = found[0].origin if found else None
+        saved, _ = annotating.put_predictions(
+            repo,
+            image_id,
+            to_store,
+            run_model=(model_used or "").split(":", 1)[-1] or None,
+            run_parameters={
+                "tool": "detect",
+                "prompt": args.get("prompt"),
+                "classes": args.get("classes"),
+                "prompt_map": args.get("prompt_map"),
+                "box_threshold": args.get("box_threshold"),
+                "mode": args.get("mode", "zero-shot"),
+                "model": args.get("model", "tiny"),
+            },
+        )
     return ToolResult(
         data={
             "image": args["image"],
@@ -436,31 +591,13 @@ def detect(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def run_preannotation(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm import actor
     from visiofirm.schemas import PreannotateRequest
-    from visiofirm.services.preannotate import run_preannotation as run
+    from visiofirm.services.preannotate import start_preannotation
 
     repo = ctx.project(args, write=True)
-    jobs = ctx.require_jobs()
-    request = PreannotateRequest(
-        model=args.get("model", "tiny"),
-        box_threshold=float(args.get("box_threshold", 0.25)),
-        images=args.get("images"),
-        classes=args.get("classes"),
-        prompt_map=args.get("prompt_map"),
-    )
-    who = actor.current()
-
-    def work(handle: JobHandle) -> object:
-        with actor.acting_as(who):
-            return run(repo, request, handle)
-
-    job = jobs.submit(
-        "preannotate",
-        f"preannotate:{repo.folder}",
-        work,
-        payload={"project": repo.folder, "request": request.model_dump(mode="json")},
-    )
+    given = {key: args[key] for key in PreannotateRequest.model_fields if key in args}
+    request = PreannotateRequest.model_validate({"box_threshold": DETECT_THRESHOLD, **given})
+    job = start_preannotation(ctx.require_jobs(), repo, request, ctx.user.id)
     return ToolResult(
         data={
             "job_id": job.id,
@@ -477,7 +614,7 @@ def wait_job(ctx: ToolContext, args: JSON) -> ToolResult:
 
     jobs = ctx.require_jobs()
     deadline = time.monotonic() + min(float(args.get("timeout", 60)), 600)
-    job = jobs.get(args["job_id"])
+    job = jobs.own(args["job_id"], ctx.user.id)
     while not JobState(job.state).is_final and time.monotonic() < deadline:
         time.sleep(0.5)
         job = jobs.get(args["job_id"])
@@ -489,24 +626,29 @@ def write_predictions(ctx: ToolContext, args: JSON) -> ToolResult:
 
     repo = ctx.project(args, write=True)
     image_id = _image_id(repo, args["image"])
-    items = _annotation_in(args.get("predictions", []), repo.setup_type)
+    items = _annotation_in(repo, args.get("predictions", []))
     saved, tag = annotating.put_predictions(
         repo,
         image_id,
         items,
         replace_existing=bool(args.get("replace", False)),
         if_match=args.get("if_match"),
+        origin=args.get("origin"),
+        run_id=args.get("run_id"),
+        run_parameters={"tool": "write_predictions", "replace": bool(args.get("replace", False))},
     )
     return ToolResult(data={"saved": saved, "etag": tag, "image": args["image"]})
 
 
 def update_annotation(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.schemas import AnnotationPatch
     from visiofirm.services import annotating
 
     repo = ctx.project(args, write=True)
-    changes = {k: args[k] for k in ("label", "bbox", "rotation", "segmentation") if k in args}
+    given = {key: args[key] for key in AnnotationPatch.model_fields if key in args}
+    changes = AnnotationPatch.model_validate(given).model_dump(exclude_unset=True)
     if not changes:
-        raise ValidationFailed("Give label and/or bbox to change")
+        raise ValidationFailed("Give label, geometry or attributes to change")
     result = annotating.patch_annotation(
         repo, int(args["annotation_id"]), changes, if_match=args.get("if_match")
     )
@@ -521,68 +663,83 @@ def delete_annotation(ctx: ToolContext, args: JSON) -> ToolResult:
     return _confirm(
         args,
         lambda: {"would_delete": _brief(repo.annotation_by_id(annotation_id))},
-        lambda: {"deleted": _brief(annotating.delete_annotation(repo, annotation_id))},
+        lambda: {
+            "deleted": _brief(
+                annotating.delete_annotation(repo, annotation_id, if_match=args.get("if_match"))
+            )
+        },
         "delete one annotation",
     )
 
 
-def segment(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm.domain import Annotation, AnnotationKind
-    from visiofirm.services import annotating
+def _clicked(ctx: ToolContext, path: str, args: JSON) -> ClickResult:
+    """What the click model finds at the points or in the box a tool was given."""
     from visiofirm.services.click_segment import SEGMENTER
+
+    points = [tuple(p) for p in args.get("points", [])]
+    labels = args.get("labels") or [1] * len(points)
+    if len(labels) != len(points):
+        raise ValidationFailed("Give one label per point", points=len(points), labels=len(labels))
+    return SEGMENTER.click(
+        path,
+        f"api-{ctx.user.id}",
+        points,
+        labels,
+        _corners(args.get("box")),
+        whole_object=bool(args.get("whole_object", True)),
+    )
+
+
+def segment(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.domain import Annotation
+    from visiofirm.schemas import MaskIn
+    from visiofirm.services import annotating, semantic
+    from visiofirm.services.depth import lift_object
     from visiofirm.services.preannotate import mask_to_polygon
     from visiofirm.storage import local_path
 
     save = args.get("save_as_prediction")
     repo = ctx.project(args, write=bool(save))
     record = _photograph(repo, args["image"])
-    image_id = record.image_id
-    points = [tuple(p) for p in args.get("points", [])]
-    labels = args.get("labels") or [1] * len(points)
-    found = SEGMENTER.click(
-        local_path(record.path),
-        f"api-{ctx.user.id}",
-        points,
-        labels,
-        _corners(args.get("box")),
-        whole_object=True,
-    )
-    if repo.setup_type.is_semantic:
-        from visiofirm.services import semantic
-
+    found = _clicked(ctx, local_path(record.path), args)
+    if not found.mask.any():
+        raise ValidationFailed("Nothing was found there")
+    kind = repo.task.type.kind
+    result: JSON = {"score": round(found.score, 3)}
+    if args.get("mask"):
+        result["mask"] = MaskIn.from_domain(semantic.encode(found.mask)).model_dump(mode="json")
+    box3d: Box3D | None = None
+    if args.get("box3d") or (save and kind is AnnotationKind.BOX3D):
+        box3d = lift_object(repo, record.path, found.mask, model=args.get("model"))
+        result["box3d"] = _box3d_out(box3d)
+    item: Annotation | None = None
+    if kind is AnnotationKind.MASK:
         # A label map takes the pixels themselves; the class is the agent's to name.
         painted = semantic.from_instances([found.mask], [save or ""], [found.score])
         if not painted:
             raise ValidationFailed("Nothing was found there")
-        painted_out: JSON = {
-            "bbox": list(painted[0].box.xywh),
-            "pixels": painted[0].mask.area,
-            "score": round(found.score, 3),
-        }
+        item = painted[0]
+        result |= {"bbox": list(item.box.xywh), "pixels": item.mask.area}
+    else:
+        polygon = mask_to_polygon(found.mask)
+        if polygon is None:
+            raise ValidationFailed("Nothing was found there")
+        rotated = kind is AnnotationKind.OBBOX
+        bounds, rotation = _turned_box(polygon) if rotated else (polygon.bbox, 0.0)
+        result["bbox"] = [round(v, 1) for v in bounds.xywh]
+        if rotated:
+            result["rotation"] = round(rotation, 1)
+        if kind is AnnotationKind.POLYGON:
+            result["polygon"] = [round(v, 1) for v in polygon.points]
+            shape: JSON = {"polygon": polygon}
+        else:
+            shape = {"box": bounds, "rotation": rotation, "box3d": box3d}
         if save:
-            painted_out["saved_as_prediction"], _ = annotating.put_predictions(
-                repo, image_id, painted, replace_existing=False
-            )
-        return ToolResult(data=painted_out)
-    polygon = mask_to_polygon(found.mask)
-    if polygon is None:
-        raise ValidationFailed("Nothing was found there")
-    bounds, rotation = _turned_box(polygon) if repo.setup_type.is_rotated else (polygon.bbox, 0.0)
-    kind = repo.setup_type.kind
-    is_polygon = kind is AnnotationKind.POLYGON
-    result: JSON = {"bbox": [round(v, 1) for v in bounds.xywh], "score": round(found.score, 3)}
-    if is_polygon:
-        result["polygon"] = [round(v, 1) for v in polygon.points]
-    if repo.setup_type.is_rotated:
-        result["rotation"] = round(rotation, 1)
-    if save:
-        item = (
-            Annotation(label=save, kind=kind, polygon=polygon, confidence=found.score)
-            if is_polygon
-            else Annotation(label=save, kind=kind, box=bounds, rotation=rotation, confidence=found.score)
+            item = Annotation(label=save, kind=kind, confidence=found.score, **shape)
+    if save and item is not None:
+        result["saved_as_prediction"], _ = annotating.put_predictions(
+            repo, record.image_id, [item], replace_existing=False
         )
-        saved, _ = annotating.put_predictions(repo, image_id, [item], replace_existing=False)
-        result["saved_as_prediction"] = saved
     return ToolResult(data=result)
 
 
@@ -599,10 +756,12 @@ def _turned_box(polygon: Polygon) -> tuple[BBox, float]:
 def _scope(repo: ProjectRepository, args: JSON) -> JSON:
     return {
         "min_confidence": float(args.get("min_confidence", 0.0)),
-        "image_ids": [_image_id(repo, f) for f in args["images"]] if args.get("images") else None,
+        # An empty list matches nothing, as everywhere else; only a missing one means every image.
+        "image_ids": None if args.get("images") is None else [_image_id(repo, f) for f in args["images"]],
         "annotation_ids": args.get("annotation_ids"),
         "origin": args.get("origin"),
         "labels": args.get("classes"),
+        "run_id": args.get("run_id"),
     }
 
 
@@ -622,14 +781,29 @@ def _set_scope(repo: ProjectRepository, args: JSON) -> JSON:
     return scope
 
 
+def _on_frames(repo: ProjectRepository, args: JSON, among: list[int] | None) -> list[int]:
+    """The ids of what a video holds between ``start_frame`` and ``end_frame``, or of those given, ``among``."""
+    video = repo.require_video(int(args["video_id"]))
+    first, last = int(args.get("start_frame", 0)), args.get("end_frame")
+    return [
+        a.annotation_id
+        for number, group in repo.video_annotations(video.video_id).items()
+        if number >= first and (last is None or number <= int(last))
+        for a in group
+        if among is None or a.annotation_id in among
+    ]
+
+
 def delete_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.services import annotating
 
     repo = ctx.project(args, write=True)
     scope = _set_scope(repo, args)
-    if not any(scope[k] for k in ("image_ids", "annotation_ids", "labels", "origin")):
+    if args.get("video_id") is not None:
+        scope["annotation_ids"] = _on_frames(repo, args, scope["annotation_ids"])
+    elif not any(scope[k] for k in ("image_ids", "annotation_ids", "labels", "origin", "run_id")):
         raise ValidationFailed(
-            "Name what to delete: images, annotation_ids, classes or origin "
+            "Name what to delete: images, video_id, annotation_ids, classes, origin or run_id "
             "(delete_class removes a class with all its annotations)"
         )
     return _confirm(
@@ -637,6 +811,7 @@ def delete_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
         lambda: annotating.delete_many(repo, dry_run=True, **scope),
         lambda: annotating.delete_many(repo, **scope),
         "delete a set of annotations",
+        rehearsed=False,
     )
 
 
@@ -650,6 +825,7 @@ def relabel_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
         lambda: annotating.relabel_many(repo, args["to"], dry_run=True, **scope),
         lambda: annotating.relabel_many(repo, args["to"], **scope),
         f"relabel a set of annotations as {args['to']!r}",
+        rehearsed=False,
     )
 
 
@@ -657,12 +833,13 @@ def accept_predictions(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.services import annotating
 
     repo = ctx.project(args, write=True, action="review")
-    scope = _scope(repo, args)
+    scope = {**_scope(repo, args), "video_id": args.get("video_id")}
     return _confirm(
         args,
         lambda: annotating.accept(repo, dry_run=True, **scope),
         lambda: annotating.accept(repo, **scope),
         "promote predictions to accepted annotations",
+        rehearsed=False,
     )
 
 
@@ -683,6 +860,7 @@ def discard_predictions(ctx: ToolContext, args: JSON) -> ToolResult:
         lambda: annotating.discard(repo, dry_run=True, **scope),
         lambda: annotating.discard(repo, **scope),
         "delete predictions",
+        rehearsed=False,
     )
 
 
@@ -698,7 +876,11 @@ def list_flags(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.services import annotating
 
     repo = ctx.project(args)
-    rows = annotating.flags(repo, open_only=not args.get("include_resolved"))
+    rows = annotating.flags(
+        repo,
+        open_only=not args.get("include_resolved"),
+        image_id=_image_id(repo, args["image"]) if args.get("image") else None,
+    )
     names = {r.image_id: Path(r.path).name for r in repo.images()}
     return ToolResult(
         data={
@@ -717,6 +899,108 @@ def list_flags(ctx: ToolContext, args: JSON) -> ToolResult:
     )
 
 
+def list_annotation_sets(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import annotation_sets
+
+    repo = ctx.project(args)
+    image_id = _image_id(repo, args["image"])
+    listed = annotation_sets.list_sets(repo, image_id, ctx.user.id)
+    return ToolResult(
+        data={
+            "blind": listed.blind,
+            "sets": [
+                {
+                    **s.model_dump(include={"id", "owner", "status", "objects", "hidden"}),
+                    "annotations": [] if s.hidden else [_brief(a) for a in repo.set_annotations(s.id)],
+                }
+                for s in listed.sets
+            ],
+        }
+    )
+
+
+def compare_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import annotation_sets
+
+    repo = ctx.project(args)
+    result = annotation_sets.comparison(
+        repo,
+        _image_id(repo, args["image"]),
+        ctx.user.id,
+        with_ai=bool(args.get("include_ai") or args.get("run_id")),
+        run_id=args.get("run_id"),
+    )
+    return ToolResult(
+        data={
+            "agreement": result.agreement,
+            "agreement_incl_ai": result.agreement_ai,
+            "participants": [p.name for p in result.participants],
+            "objects": [
+                {
+                    "state": o.state,
+                    "label": o.label,
+                    "iou": o.iou,
+                    "labels": {
+                        next(p.name for p in result.participants if p.key == key): m.label
+                        for key, m in o.members.items()
+                    },
+                }
+                for o in result.objects
+            ],
+        }
+    )
+
+
+def list_comments(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import comments
+
+    repo = ctx.project(args)
+    if args.get("image"):
+        found = comments.list_for_image(_image_id(repo, args["image"]), ctx.user.id)
+    else:
+        found = comments.list_for_project(
+            repo,
+            ctx.user.id,
+            unresolved=bool(args.get("unresolved")),
+            mentioning_me=bool(args.get("mentions_me")),
+            kind="issue" if args.get("issues") else None,
+        )
+    keep = {
+        "id",
+        "kind",
+        "category",
+        "image",
+        "parent_id",
+        "author",
+        "body",
+        "mentions",
+        "resolved",
+        "created_at",
+    }
+    return ToolResult(data={"comments": [c.model_dump(include=keep) for c in found]})
+
+
+def add_comment(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.schemas import CommentCreate
+    from visiofirm.services import comments
+
+    repo = ctx.project(args)
+    made = comments.create(
+        repo,
+        _image_id(repo, args["image"]),
+        ctx.user.id,
+        CommentCreate(
+            body=args["body"],
+            parent_id=args.get("parent_id"),
+            kind="issue" if args.get("issue") else "comment",
+            category=args.get("issue") or None,
+            x=args.get("x"),
+            y=args.get("y"),
+        ),
+    )
+    return ToolResult(data={"comment_id": made.id, "mentions": made.mentions})
+
+
 def add_classes(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.services.class_policy import check_class_change
 
@@ -732,37 +1016,40 @@ def rename_class(ctx: ToolContext, args: JSON) -> ToolResult:
     repo = ctx.project(args, write=True, action="admin")
     old, new = args["name"], args["new_name"]
 
+    def preview() -> JSON:
+        rehearse(lambda: repo.rename_class(old, new))
+        return {"would_relabel": sum(repo.class_usage(old).values())}
+
     def act() -> JSON:
         check_class_change(repo, "rename", {"from": old, "to": new})
         return {"relabelled": repo.rename_class(old, new), "classes": repo.classes()}
 
-    return _confirm(
-        args, lambda: {"would_relabel": sum(repo.class_usage(old).values())}, act, f"rename {old} -> {new}"
-    )
+    # The policy check stays out of the rehearsal: asking it may be how a change is requested.
+    return _confirm(args, preview, act, f"rename {old} -> {new}", rehearsed=False)
 
 
 def merge_classes(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import annotating
     from visiofirm.services.class_policy import check_class_change
 
     repo = ctx.project(args, write=True, action="admin")
 
     def act() -> JSON:
         check_class_change(repo, "merge", {"sources": args["sources"], "target": args["target"]})
-        return {"relabelled": repo.merge_classes(args["sources"], args["target"]), "classes": repo.classes()}
+        return {
+            "relabelled": annotating.merge_classes(repo, args["sources"], args["target"]),
+            "classes": repo.classes(),
+        }
 
-    return _confirm(
-        args,
-        lambda: {
-            "would_relabel": sum(
-                sum(repo.class_usage(s).values()) for s in args["sources"] if s in repo.classes()
-            )
-        },
-        act,
-        f"merge {args['sources']} into {args['target']}",
-    )
+    def preview() -> JSON:
+        rehearse(lambda: repo.merge_classes(args["sources"], args["target"]))
+        return {"would_relabel": sum(sum(repo.class_usage(s).values()) for s in args["sources"])}
+
+    return _confirm(args, preview, act, f"merge {args['sources']} into {args['target']}", rehearsed=False)
 
 
 def delete_class(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import annotating
     from visiofirm.services.class_policy import check_class_change
 
     repo = ctx.project(args, write=True, action="admin")
@@ -770,23 +1057,23 @@ def delete_class(ctx: ToolContext, args: JSON) -> ToolResult:
     def act() -> JSON:
         check_class_change(repo, "delete", {"name": args["name"]})
         return {
-            "deleted_annotations": repo.delete_class(
-                args["name"], delete_annotations=bool(args.get("delete_annotations"))
+            "deleted_annotations": annotating.delete_class(
+                repo, args["name"], delete_annotations=bool(args.get("delete_annotations"))
             ),
             "classes": repo.classes(),
         }
 
     def preview() -> JSON:
+        remove_too = bool(args.get("delete_annotations"))
+        rehearse(lambda: repo.delete_class(args["name"], delete_annotations=remove_too))
         usage = repo.class_usage(args["name"])
-        used = usage["annotations"] + usage["predictions"]
         found: JSON = {"usage": usage, "would_remove_class": args["name"]}
-        if args.get("delete_annotations"):
+        if remove_too:
+            used = usage["annotations"] + usage["predictions"]
             found |= {"would_delete": used, "by_class": {args["name"]: used}}
-        elif used:
-            found["blocked"] = f"still used by {used} annotations; delete_annotations=true removes them too"
         return found
 
-    return _confirm(args, preview, act, f"delete class {args['name']}")
+    return _confirm(args, preview, act, f"delete class {args['name']}", rehearsed=False)
 
 
 def find_similar(ctx: ToolContext, args: JSON) -> ToolResult:
@@ -807,18 +1094,20 @@ def build_similarity_index(ctx: ToolContext, args: JSON) -> ToolResult:
     if ctx.jobs is None:
         return ToolResult(data={"embedded": embed_project(repo)})
     job = ctx.jobs.submit(
-        "embed", f"embed:{repo.folder}", lambda h: {"embedded": embed_project(repo, progress=h.progress)}
+        "embed",
+        f"embed:{repo.folder}",
+        lambda h: {"embedded": embed_project(repo, progress=h.progress)},
+        project=repo.folder,
     )
     return ToolResult(data={"job_id": job.id, "hint": "Call wait_job with this id."})
 
 
 def set_labeling_guide(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm import events
+    from visiofirm.services import guide
 
     repo = ctx.project(args, write=True, action="admin")
-    repo.set_labeling_guide(args["guide"])
-    events.emit("guide.updated", project_id=repo.project_id, length=len(args["guide"]), body=args["guide"])
-    return ToolResult(data={"saved": True, "length": len(args["guide"])})
+    saved = guide.write(repo, ctx.user.id, args["guide"])
+    return ToolResult(data={"saved": True, "length": len(saved.guide), "version": saved.version})
 
 
 def get_preferences(ctx: ToolContext, args: JSON) -> ToolResult:
@@ -830,7 +1119,10 @@ def get_preferences(ctx: ToolContext, args: JSON) -> ToolResult:
 def set_preferences(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm import preferences
 
-    return ToolResult(data=preferences.update_preferences(ctx.user.id, args).model_dump())
+    changes = {k: v for k, v in args.items() if k != "reset"}
+    if args.get("reset"):  # one write, so a refused change leaves them as they were
+        changes = {**Preferences().model_dump(exclude={"shortcuts"}), **changes}
+    return ToolResult(data=preferences.update_preferences(ctx.user.id, changes).model_dump())
 
 
 def get_project_settings(ctx: ToolContext, args: JSON) -> ToolResult:
@@ -855,15 +1147,27 @@ def reorder_classes(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def _lifecycle(
-    ctx: ToolContext, args: JSON, what: str, preview: JSON, act: Callable[[str], JSON]
+    ctx: ToolContext,
+    args: JSON,
+    what: str,
+    preview: JSON,
+    act: Callable[[str], JSON],
+    *,
+    rehearsed: bool = True,
 ) -> ToolResult:
     """A dry run of a lifecycle change, or the change itself once confirmed (owners only)."""
     from visiofirm.services import project_settings
 
-    current = project_settings.read(ctx.project(args), ctx.user.id)
+    repo = ctx.project(args)
+    project_settings.require_owner(repo.folder, ctx.user.id)
+    current = project_settings.read(repo, ctx.user.id)
     summary = {"project": current.project, "org": current.org, "visibility": current.visibility}
     return _confirm(
-        args, lambda: {**summary, "archived": current.archived, **preview}, lambda: act(current.project), what
+        args,
+        lambda: {**summary, "archived": current.archived, **preview},
+        lambda: act(current.project),
+        what,
+        rehearsed=rehearsed,
     )
 
 
@@ -918,31 +1222,38 @@ def delete_project(ctx: ToolContext, args: JSON) -> ToolResult:
         "annotated_images": stats.annotated_images,
         "by_class": stats.class_distribution,
     }
-    return _lifecycle(ctx, args, "delete the project", preview, act)
+    # Not rehearsed: it removes the folder at once.
+    return _lifecycle(ctx, args, "delete the project", preview, act, rehearsed=False)
 
 
 def commit(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.services import versioning
+    from visiofirm.services.versioning_policy import require_commit
 
     repo = ctx.project(args, write=True)
     branch = args.get("branch", versioning.MAIN)
-    if branch != versioning.MAIN:
-        from visiofirm.services.versioning_policy import require_branch_write
-
-        require_branch_write(repo, branch)
-    return ToolResult(data=versioning.commit(repo, args["message"], branch=branch).as_dict())
+    require_commit(repo, branch, ctx.user.id)
+    made = versioning.commit(
+        repo, args["message"], branch=branch, allow_empty=bool(args.get("allow_empty", False))
+    )
+    return ToolResult(data=made.as_dict())
 
 
 def list_commits(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm.services import versioning
 
     repo = ctx.project(args)
+    refs = versioning.refs(repo)
+    ref = args.get("ref") or versioning.MAIN
+    branches = {versioning.MAIN, *(r.name for r in refs if r.kind == "branch")}
     return ToolResult(
         data={
             "commits": [
                 c.as_dict() for c in versioning.log(repo, args.get("ref"), limit=int(args.get("limit", 20)))
             ],
-            "refs": [r.as_dict() for r in versioning.refs(repo)],
+            "refs": [r.as_dict() for r in refs],
+            # A tag or a commit is settled; a branch may hold work no version has yet.
+            "uncommitted_images": versioning.uncommitted(repo, ref) if ref in branches else None,
         }
     )
 
@@ -958,10 +1269,13 @@ def diff_versions(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def create_tag(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm.services import versioning
+    from visiofirm.services import versioning_policy
 
     repo = ctx.project(args, write=True)
-    return ToolResult(data=versioning.create_tag(repo, args["name"], args.get("ref")).as_dict())
+    made = versioning_policy.create_tag(
+        repo, args["name"], args.get("ref"), protected=bool(args.get("protected", False))
+    )
+    return ToolResult(data=made.as_dict())
 
 
 def undo_my_session(ctx: ToolContext, args: JSON) -> ToolResult:
@@ -975,6 +1289,7 @@ def undo_my_session(ctx: ToolContext, args: JSON) -> ToolResult:
         lambda: undo_session(repo, ctx.session_id, dry_run=True),
         lambda: undo_session(repo, ctx.session_id),
         "undo everything this session changed",
+        rehearsed=False,
     )
 
 
@@ -1063,21 +1378,31 @@ def tracking_methods(ctx: ToolContext, args: JSON) -> ToolResult:
 
 def track_video(ctx: ToolContext, args: JSON) -> ToolResult:
     from visiofirm import actor
-    from visiofirm.domain import Annotation, AnnotationKind
+    from visiofirm.domain import Annotation
     from visiofirm.tracker import OPENCV_TRACKERS, TrackSettings, run_tracking
 
     repo = ctx.project(args, write=True)
     jobs = ctx.require_jobs()
     video = repo.require_video(int(args["video_id"]))
     start, end = int(args["start_frame"]), int(args["end_frame"])
+    kind = args.get("kind", "shape")
+    method = args.get("method", "flow" if kind == "keypoints" else "cv2")
     if end < start:
         raise ValidationFailed("end_frame must not precede start_frame", start_frame=start, end_frame=end)
+    if kind == "keypoints":
+        if method not in ("interpolate", "flow", "pose"):
+            raise ValidationFailed("Keypoints track with interpolate, flow or pose", method=method)
+    elif method in ("flow", "pose"):
+        raise ValidationFailed("flow and pose track keypoints, not shapes", method=method)
     settings = TrackSettings(
-        method=args.get("method", "cv2"),
+        method=method,
+        kind="keypoints" if kind == "keypoints" else "shape",
         tracker_type=args.get("tracker_type", "csrt"),
         use_keyframes=bool(args.get("use_keyframes", False)),
-        output_type="mask" if repo.setup_type is SetupType.VIDEO_SEGMENTATION else "bbox",
+        output_type=args.get("output_type")
+        or ("mask" if repo.task.type.kind is AnnotationKind.POLYGON else "bbox"),
         sam_model=args.get("sam_model", "facebook/sam2.1-hiera-tiny"),
+        pose_model=args.get("pose_model", "yolo26n-pose.pt"),
         device=args.get("device", "auto"),
     )
     if settings.method == "cv2" and settings.tracker_type not in OPENCV_TRACKERS:
@@ -1086,16 +1411,29 @@ def track_video(ctx: ToolContext, args: JSON) -> ToolResult:
             tracker_type=settings.tracker_type,
             options=list(OPENCV_TRACKERS),
         )
-    # Seeds are the boxes people saved on frames in the range: the agent never invents them.
-    keyframes = {
-        n: [
-            Annotation(label=a.label, kind=AnnotationKind.RECT, box=a.bounds)
-            for a in group
-            if not a.is_prediction and a.bounds
-        ]
-        for n, group in repo.video_annotations(video.video_id).items()
-        if start <= n <= end and any(not a.is_prediction for a in group)
-    }
+    # Seeds are the annotations people saved on frames in the range: the agent never invents them.
+    padding = int(args.get("bbox_padding_px", 0))
+    keyframes = {}
+    for n, group in repo.video_annotations(video.video_id).items():
+        if not start <= n <= end:
+            continue
+        human = [a for a in group if not a.is_prediction]
+        if kind == "keypoints":
+            seeds = [a for a in human if a.kind is AnnotationKind.KEYPOINTS]
+        else:
+            seeds = [
+                Annotation(
+                    label=a.label,
+                    kind=AnnotationKind.RECT,
+                    box=a.bounds.padded(padding, bounds=(video.width, video.height)) if padding else a.bounds,
+                    track_id=a.track_id,
+                    attributes=a.attributes,
+                )
+                for a in human
+                if a.bounds
+            ]
+        if seeds:
+            keyframes[n] = seeds
     if not keyframes:
         raise ValidationFailed(
             "No saved annotation in the range to track from", start_frame=start, end_frame=end
@@ -1107,7 +1445,7 @@ def track_video(ctx: ToolContext, args: JSON) -> ToolResult:
             outcome = run_tracking(repo, video, keyframes, end, settings, handle)
         return {"frames": outcome.frames, "stored": outcome.stored}
 
-    job = jobs.submit("track", f"track:{repo.folder}:{video.video_id}", work)
+    job = jobs.submit("track", f"track:{repo.folder}:{video.video_id}", work, project=repo.folder)
     return ToolResult(
         data={
             "job_id": job.id,
@@ -1119,18 +1457,25 @@ def track_video(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def set_frame_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import annotating
+
     repo = ctx.project(args, write=True)
-    video = repo.require_video(int(args["video_id"]))
-    frame_number = int(args["frame"])
-    items = _annotation_in(args.get("annotations", []), repo.setup_type)
-    current = repo.video_annotations(video.video_id).get(frame_number, [])
+    video_id, frame_number = int(args["video_id"]), int(args["frame"])
+    items = _annotation_in(repo, args.get("annotations", []))
+    draft = bool(args.get("draft", False))
+    current = repo.video_annotations(video_id).get(frame_number, [])
 
     def act() -> JSON:
-        image_id = repo.frame_image_id(video.video_id, frame_number)
-        return {
-            "frame": frame_number,
-            "saved": repo.replace_annotations(image_id, items, user_id=ctx.user.id),
-        }
+        saved = annotating.save_frame(
+            repo,
+            video_id,
+            frame_number,
+            items,
+            user_id=ctx.user.id,
+            mark_reviewed=bool(args.get("mark_reviewed", True)),
+            draft=draft,
+        )
+        return {"frame": frame_number, "saved": saved}
 
     return _confirm(
         args,
@@ -1140,7 +1485,7 @@ def set_frame_annotations(ctx: ToolContext, args: JSON) -> ToolResult:
             "with": [_brief(a) for a in items],
         },
         act,
-        "replace this frame's annotations and drop its predictions",
+        "replace this frame's annotations and predictions",
     )
 
 
@@ -1167,18 +1512,22 @@ def _frame_file(repo: ProjectRepository, video_id: int, frame_number: int) -> Pa
 
 def _detect_on(repo: ProjectRepository, path: str, args: JSON) -> list[Annotation]:
     """The detector on one picture, prompted as the ``detect`` tool documents."""
+    from visiofirm.schemas import DetectRequest
     from visiofirm.services.detect import detect as run_detect
     from visiofirm.services.detect import prompting
 
+    request = DetectRequest.model_validate({key: args[key] for key in DETECTION if key in args})
     plan = prompting(
-        repo.classes(), only=args.get("classes"), prompt_map=args.get("prompt_map"), prompt=args.get("prompt")
+        repo.classes(), only=request.classes, prompt_map=request.prompt_map, prompt=request.prompt
     )
     return run_detect(
         path,
-        repo.setup_type,
+        repo.task.type,
         plan,
-        box_threshold=float(args.get("box_threshold", 0.25)),
-        model=args.get("model", "tiny"),
+        mode=request.mode,
+        box_threshold=request.box_threshold,
+        model=request.model,
+        device=request.device,
     )
 
 
@@ -1188,13 +1537,13 @@ def class_balance(ctx: ToolContext, args: JSON) -> ToolResult:
     return ToolResult(data=compute(ctx.project(args)).model_dump(mode="json"))
 
 
-def upload_summary(upload_id: str) -> JSON:
+def upload_summary(upload_id: str, user_id: int) -> JSON:
     """What an upload holds, by kind: what the model is told instead of the files themselves."""
     from visiofirm.api.v1.uploads import UploadArea
     from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_SCENE_EXTENSIONS, VALID_VIDEO_EXTENSIONS
     from visiofirm.services.importing import ANNOTATION_SUFFIXES, ARCHIVE_SUFFIXES
 
-    files = UploadArea.open(upload_id).files()
+    files = UploadArea.open(upload_id, user_id).files()
     kinds = {
         "images": {e.lower() for e in VALID_IMAGE_EXTENSIONS},
         "videos": VALID_VIDEO_EXTENSIONS,
@@ -1223,6 +1572,7 @@ def import_upload(ctx: ToolContext, args: JSON) -> ToolResult:
     result = ingest(
         repo,
         args["upload_id"],
+        ctx.user.id,
         float(args.get("target_fps", 5.0)),
         up_axis=args.get("up_axis", "auto"),
         jobs=ctx.jobs,
@@ -1252,33 +1602,66 @@ def delete_images(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def classify_images(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm.domain import Annotation, AnnotationKind
+    from visiofirm.domain import Annotation
     from visiofirm.services import annotating
 
     repo = ctx.project(args, write=True)
-    if repo.setup_type is not SetupType.CLASSIFICATION:
-        raise ValidationFailed("Only a Classification project has one class per image")
+    if repo.task.type.kind is not AnnotationKind.CLASSIFICATION:
+        raise ValidationFailed("Only an image classification task has one class per image")
     classes = set(repo.classes())
     labels: dict[str, str] = args["labels"]
     unknown = sorted(set(labels.values()) - classes)
     if unknown:
         raise ValidationFailed("Add these classes first (add_classes)", unknown=unknown)
     confidence = float(args.get("confidence", 1.0))
+    from visiofirm.services import runs
+
+    run = runs.record_write(
+        repo,
+        [],
+        parameters={
+            "tool": "classify_images",
+            "classes": sorted(set(labels.values())),
+            "confidence": confidence,
+        },
+    )
     saved = 0
     for image, label in labels.items():
         item = Annotation(label=label, kind=AnnotationKind.CLASSIFICATION, confidence=confidence)
-        saved += annotating.put_predictions(repo, _image_id(repo, image), [item])[0]
+        saved += annotating.put_predictions(repo, _image_id(repo, image), [item], run_id=run.id)[0]
     return ToolResult(data={"proposed": saved, "hint": "accept_predictions makes them the images' labels."})
 
 
 def estimate_depth(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm.inference.depth import DEFAULT_MODEL
-    from visiofirm.services.depth import estimate_for_image, stored_intrinsics
+    from visiofirm.schemas import DepthRequest
+    from visiofirm.services import depth
 
+    if bool(args.get("image")) == bool(args.get("all_images")):
+        raise ValidationFailed("Give image, or all_images=true for the whole project")
+    request = DepthRequest.model_validate(
+        {key: args[key] for key in DepthRequest.model_fields if key in args}
+    )
+    if args.get("all_images"):
+        job = depth.estimate_project(
+            ctx.require_jobs(),
+            ctx.project(args, write=True),
+            model=request.model,
+            device=request.device,
+            refresh=request.refresh,
+        )
+        return ToolResult(
+            data={"job_id": job.id, "state": str(job.state), "hint": "Call wait_job with this id."}
+        )
     repo = ctx.project(args)
     image = repo.require_image(repo.image_path(args["image"]))
-    _, record = estimate_for_image(repo, image.path, model=args.get("model") or DEFAULT_MODEL)
-    camera = stored_intrinsics(record)
+    found, record = depth.estimate_for_image(
+        repo, image.path, model=request.model, device=request.device, refresh=request.refresh
+    )
+    camera = depth.stored_intrinsics(record)
+    if args.get("hfov") is not None:
+        camera = depth.intrinsics_for_image(
+            repo, image.image_id, image.width, image.height, hfov_degrees=float(args["hfov"])
+        )
     return ToolResult(
         data={
             "image": args["image"],
@@ -1287,31 +1670,35 @@ def estimate_depth(ctx: ToolContext, args: JSON) -> ToolResult:
             "camera": None
             if camera is None
             else {"fx": camera.fx, "fy": camera.fy, "cx": camera.cx, "cy": camera.cy},
-        }
+        },
+        images=[(depth.preview_png(found), "image/png")] if args.get("preview") else [],
     )
 
 
 def lift_box3d(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm.domain import Annotation, AnnotationKind
+    from visiofirm.domain import Annotation
     from visiofirm.services import annotating
     from visiofirm.services.click_segment import SEGMENTER
-    from visiofirm.services.depth import lift_object, lift_rect
+    from visiofirm.services.depth import lift_mask, lift_object, lift_rect
     from visiofirm.storage import local_path
 
     save = args.get("save_as_prediction")
     repo = ctx.project(args, write=bool(save))
-    if repo.setup_type is not SetupType.BOUNDING_BOX_3D:
+    if repo.task.type.kind is not AnnotationKind.BOX3D or repo.setup_type.media != "image":
         raise ValidationFailed("Lifting a box from a photograph needs a 3D Bounding Box project")
     image = repo.require_image(repo.image_path(args["image"]))
     rect = BBox.from_sequence(args["bbox"])
-    if args.get("fit_to_object", True):
+    how: JSON = {"model": args.get("model"), "device": args.get("device", "auto")}
+    if args.get("polygon"):
+        box3d = lift_mask(repo, image.path, [(float(x), float(y)) for x, y in args["polygon"]], **how)
+    elif args.get("fit_to_object", True):
         # The object's own pixels, not the rectangle's corners, decide its depth and heading.
         x1, y1, x2, y2 = rect.xyxy
         found = SEGMENTER.click(local_path(image.path), f"api-{ctx.user.id}", [], [], (x1, y1, x2, y2))
-        box3d = lift_object(repo, image.path, found.mask)
+        box3d = lift_object(repo, image.path, found.mask, **how)
     else:
-        box3d = lift_rect(repo, image.path, rect)
-    result: JSON = {"bbox": list(rect.xywh), "box3d": {k: round(v, 3) for k, v in box3d.as_values().items()}}
+        box3d = lift_rect(repo, image.path, rect, **how)
+    result: JSON = {"bbox": list(rect.xywh), "box3d": _box3d_out(box3d)}
     if save:
         item = Annotation(
             label=save,
@@ -1373,7 +1760,7 @@ def view_scene(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def _save_box(repo: ProjectRepository, image: ImageRecord, args: JSON, box: Box3D) -> JSON:
-    from visiofirm.domain import Annotation, AnnotationKind
+    from visiofirm.domain import Annotation
     from visiofirm.services import annotating
 
     result: JSON = {"box3d": _box3d_out(box)}
@@ -1459,20 +1846,10 @@ def detect_frame(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def segment_frame(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm.services.click_segment import SEGMENTER
     from visiofirm.services.preannotate import mask_to_polygon
 
     repo = ctx.project(args)
-    path = _frame_file(repo, int(args["video_id"]), int(args["frame"]))
-    points = [tuple(p) for p in args.get("points", [])]
-    found = SEGMENTER.click(
-        str(path),
-        f"api-{ctx.user.id}",
-        points,
-        args.get("labels") or [1] * len(points),
-        _corners(args.get("box")),
-        whole_object=True,
-    )
+    found = _clicked(ctx, str(_frame_file(repo, int(args["video_id"]), int(args["frame"]))), args)
     polygon = mask_to_polygon(found.mask)
     if polygon is None:
         raise ValidationFailed("Nothing was found there")
@@ -1486,7 +1863,8 @@ def segment_frame(ctx: ToolContext, args: JSON) -> ToolResult:
 
 
 def set_class_style(ctx: ToolContext, args: JSON) -> ToolResult:
-    from visiofirm.schemas import AnnotationStyleConfig, ClassStyle
+    from visiofirm.schemas import AnnotationStyleConfig, ClassSchemaIn, ClassStyle
+    from visiofirm.services.class_schema import set_class_schema
 
     repo = ctx.project(args, write=True)
     style = AnnotationStyleConfig.model_validate(repo.info().annotation_style or {})
@@ -1500,6 +1878,13 @@ def set_class_style(ctx: ToolContext, args: JSON) -> ToolResult:
     name = args.get("class")
     if name is not None and name not in repo.classes():
         raise NotFound("No such class", name=name, classes=repo.classes())
+    data: JSON = {"class": name or "defaults"}
+    if "hotkey" in args:
+        if name is None:
+            raise ValidationFailed("A hotkey picks one class: name it")
+        # Part of the schema rather than the layout, so it takes the permission a class edit does.
+        repo = ctx.project(args, write=True, action="admin")
+        data["hotkey"] = set_class_schema(repo, name, ClassSchemaIn(hotkey=args["hotkey"])).hotkey
     current = style.classes.get(name, ClassStyle()) if name else style.defaults
     merged = current.model_copy(update=changes.model_dump(exclude_none=True))
     if name:
@@ -1507,44 +1892,52 @@ def set_class_style(ctx: ToolContext, args: JSON) -> ToolResult:
     else:
         style.defaults = merged
     repo.set_annotation_style(style.model_dump(exclude_none=True))
-    return ToolResult(data={"class": name or "defaults", "style": merged.model_dump(exclude_none=True)})
+    return ToolResult(data={**data, "style": merged.model_dump(exclude_none=True)})
+
+
+def convert_scene(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import scenes
+
+    repo = ctx.project(args, write=True)
+    image = scenes.require_scene(repo, args["image"])
+    job = scenes.schedule(ctx.require_jobs(), repo, image.image_id, args.get("up_axis", "auto"))
+    return ToolResult(data={"job_id": job.id, "state": str(job.state), "hint": "Call wait_job with this id."})
+
+
+def set_scene_up(ctx: ToolContext, args: JSON) -> ToolResult:
+    from visiofirm.services import scenes
+
+    repo = ctx.project(args, write=True)
+    header = scenes.set_up(repo, scenes.require_scene(repo, args["image"]).image_id, args["up"])
+    return ToolResult(data={"image": args["image"], "up_axis": header.up_axis})
 
 
 def export_dataset(ctx: ToolContext, args: JSON) -> ToolResult:
-    import shutil
-    import uuid
-    from urllib.parse import quote
-
-    from visiofirm.api.v1.projects import build_export, kept_exports
+    from visiofirm.api.v1.projects import build_export
     from visiofirm.schemas import ExportRequest
+    from visiofirm.services import kept_exports
 
     repo = ctx.project(args)
     body = ExportRequest.model_validate({k: v for k, v in args.items() if k != "project"})
-    # One kept export per project: a new one replaces the last, so they never pile up.
-    shutil.rmtree(kept_exports() / repo.folder, ignore_errors=True)
-    token = uuid.uuid4().hex
-    directory = kept_exports() / repo.folder / token
-    directory.mkdir(parents=True)
-    archive = build_export(repo, body, directory)
+    kept = kept_exports.keep(repo, lambda folder: build_export(repo, body, folder))
     return ToolResult(
         data={
             "format": body.format,
             "ref": body.ref or "main",
-            "size_bytes": archive.stat().st_size,
-            "download_url": f"/api/v1/projects/{quote(repo.folder)}/exports/{token}/{quote(archive.name)}",
+            "size_bytes": kept.archive.stat().st_size,
+            "download_url": kept.url,
         }
     )
 
 
 def list_jobs(ctx: ToolContext, args: JSON) -> ToolResult:
     jobs = ctx.require_jobs()
-    return ToolResult(data={"jobs": [j.snapshot() for j in jobs.active() if j.owner_id == ctx.user.id]})
+    return ToolResult(data={"jobs": [job.snapshot() for job in jobs.active_for(ctx.user.id)]})
 
 
 def cancel_job(ctx: ToolContext, args: JSON) -> ToolResult:
     jobs = ctx.require_jobs()
-    if jobs.get(args["job_id"]).owner_id != ctx.user.id:
-        raise NotFound("Job not found", job_id=args["job_id"])
+    jobs.own(args["job_id"], ctx.user.id)
     jobs.cancel(args["job_id"])
     return ToolResult(data=jobs.get(args["job_id"]).snapshot())
 
@@ -1595,7 +1988,7 @@ ANNOTATION_STYLE = {
     "description": "The project's annotation layout. defaults: {render_mode: outline|fill|outline_fill, "
     "stroke_width, fill_opacity}; selected: {stroke_color, stroke_width}; preannotation: {fill_opacity}; "
     "classes: {<class>: {stroke_color '#rrggbb', fill_color, stroke_width, fill_opacity, render_mode}}. "
-    "Send the whole layout: it replaces the saved one.",
+    "Each of the four is replaced as a whole; one left out stays.",
 }
 
 SCOPE = {
@@ -1603,7 +1996,9 @@ SCOPE = {
     "images": {"type": "array", "items": {"type": "string"}, "description": "Only these images."},
     "annotation_ids": {"type": "array", "items": {"type": "integer"}},
     "classes": {"type": "array", "items": {"type": "string"}, "description": "Only these classes."},
-    "origin": {"type": "string"},
+    "origin": {"type": "string", "description": "Only this origin; * is a wildcard, e.g. model:*."},
+    "run_id": {"type": "string", "description": "Only what this prediction run wrote (see list_runs)."},
+    "task": TASK,
 }
 KIND = {
     "type": "string",
@@ -1653,7 +2048,7 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "get_annotations",
         "The annotations and predictions of one image, as data (ids, labels, boxes, confidence).",
-        _obj(["project", "image"], project=PROJECT, image=IMAGE, ref={"type": "string"}),
+        _obj(["project", "image"], project=PROJECT, image=IMAGE, ref={"type": "string"}, task=TASK),
         get_annotations,
     ),
     Tool(
@@ -1665,19 +2060,8 @@ CORE_TOOLS: list[Tool] = [
             ["project", "image"],
             project=PROJECT,
             image=IMAGE,
-            prompt={
-                "type": "string",
-                "description": "Phrases separated by commas or ' . ', e.g. 'red car, traffic cone'. Overrides classes; "
-                "each phrase is labelled with the project class it names ('red car' -> car).",
-            },
-            classes={"type": "array", "items": {"type": "string"}},
-            prompt_map={
-                "type": "object",
-                "additionalProperties": {"type": "string"},
-                "description": 'Phrase per class, e.g. {"worker": "person wearing a hard hat"}',
-            },
-            box_threshold={"type": "number", "default": 0.25},
-            model={"type": "string", "default": "tiny"},
+            **DETECTION,
+            task=TASK,
             save_as_predictions={"type": "boolean"},
         ),
         detect,
@@ -1692,7 +2076,32 @@ CORE_TOOLS: list[Tool] = [
             images={"type": "array", "items": {"type": "string"}},
             classes={"type": "array", "items": {"type": "string"}},
             prompt_map={"type": "object", "additionalProperties": {"type": "string"}},
-            box_threshold={"type": "number", "default": 0.25},
+            task=TASK,
+            mode={
+                "type": "string",
+                "enum": ["zero-shot", "custom-model", "clip", "ocr"],
+                "default": "zero-shot",
+                "description": "'ocr' reads text regions on a Text Recognition (OCR) task.",
+            },
+            engine={
+                "type": "string",
+                "default": "auto",
+                "description": "OCR mode: 'auto', 'rapidocr', 'doctr' or 'tesseract'.",
+            },
+            languages={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "OCR mode: BCP-47 codes.",
+            },
+            granularity={"type": "string", "enum": ["word", "line", "block"], "default": "line"},
+            box_threshold={"type": "number", "default": DETECT_THRESHOLD},
+            device=DEVICE,
+            segmenter={
+                "type": "string",
+                "default": "auto",
+                "description": "Segmentation projects: the model that outlines what the detector found, one of "
+                "get_server_info's models; auto is SAM 2.1 tiny.",
+            },
             model={
                 "type": "string",
                 "default": "tiny",
@@ -1705,7 +2114,9 @@ CORE_TOOLS: list[Tool] = [
     ),
     Tool(
         "wait_job",
-        "Wait for a background job to finish (up to timeout seconds) and return its status.",
+        "Wait for a background job to finish (up to timeout seconds) and return its status: state, "
+        "progress, counts (done of total images or frames), eta_s while it runs, and on failure an "
+        "error_code ('cuda_oom' means retry with device 'cpu') and an incident id to quote.",
         _obj(["job_id"], job_id={"type": "string"}, timeout={"type": "number", "default": 60}),
         wait_job,
     ),
@@ -1718,11 +2129,17 @@ CORE_TOOLS: list[Tool] = [
             project=PROJECT,
             image=IMAGE,
             predictions={"type": "array", "items": GEOMETRY},
+            task=TASK,
             replace={"type": "boolean", "description": "Drop this image's earlier predictions first."},
             if_match={
                 "type": "string",
                 "description": "The etag from get_annotations, to refuse stale writes.",
             },
+            origin={
+                "type": "string",
+                "description": "What proposed them, e.g. 'model:mine'; yourself by default.",
+            },
+            run_id={"type": "string", "description": "Add them to this prediction run (see list_runs)."},
         ),
         write_predictions,
         scope="write",
@@ -1738,7 +2155,25 @@ CORE_TOOLS: list[Tool] = [
             bbox={"type": "array", "items": {"type": "number"}},
             rotation={"type": "number"},
             segmentation={"type": "array", "items": {"type": "number"}},
+            keypoints={
+                "type": "array",
+                "description": "Keypoints: [[x, y, v], ...] in template order.",
+                "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+            },
+            points={
+                "type": "array",
+                "description": "Polyline or point coordinates: [{x, y}, ...].",
+                "items": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
+            },
+            attributes={"type": "object", "description": "Attribute values, keyed by attribute key."},
+            box3d=GEOMETRY["properties"]["box3d"],
+            confidence={"type": "number", "minimum": 0, "maximum": 1},
+            track_id=GEOMETRY["properties"]["track_id"],
+            text={"type": "string", "description": "OCR: the transcription."},
+            reading_order={"type": "integer", "minimum": 1, "description": "OCR: 1..n in reading order."},
+            text_meta={"type": "object", "description": "OCR: language, script, legibility, granularity."},
             if_match={"type": "string"},
+            task=TASK,
         ),
         update_annotation,
         scope="write",
@@ -1746,7 +2181,12 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "delete_annotation",
         "Delete one annotation or prediction by its id.",
-        _obj(["project", "annotation_id"], project=PROJECT, annotation_id={"type": "integer"}),
+        _obj(
+            ["project", "annotation_id"],
+            project=PROJECT,
+            annotation_id={"type": "integer"},
+            if_match={"type": "string", "description": "The etag from get_annotations."},
+        ),
         delete_annotation,
         scope="write",
         destructive=True,
@@ -1756,7 +2196,14 @@ CORE_TOOLS: list[Tool] = [
         "Delete a set of annotations and/or predictions in one step: several ids on one image, "
         "every box of some classes on some images, everything from one origin. Filters combine; "
         "at least one is required. Shows what would go, per class, before anything is deleted.",
-        _obj(["project"], **SCOPE, kind=KIND),
+        _obj(
+            ["project"],
+            **SCOPE,
+            kind=KIND,
+            video_id={**VIDEO, "description": "Only on this video, between start_frame and end_frame."},
+            start_frame=FRAME,
+            end_frame=FRAME,
+        ),
         delete_annotations,
         scope="write",
         destructive=True,
@@ -1783,9 +2230,10 @@ CORE_TOOLS: list[Tool] = [
             ["project", "image"],
             project=PROJECT,
             image=IMAGE,
-            points={"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
-            labels={"type": "array", "items": {"type": "integer"}, "description": "1 include, 0 exclude"},
-            box={"type": "array", "items": {"type": "number"}},
+            **CLICK,
+            mask={"type": "boolean", "description": "Also return the mask, as COCO's uncompressed RLE."},
+            box3d={"type": "boolean", "description": "Also fit a metric 3D box to it, from the depth map."},
+            model={"type": "string", "description": "box3d: the depth model; the cached map's by default."},
             save_as_prediction={"type": "string", "description": "Class label to store the result under."},
         ),
         segment,
@@ -1793,15 +2241,15 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "accept_predictions",
         "Promote predictions to accepted annotations (all above min_confidence, or only "
-        "some images / ids / classes / one origin). A review action: prefer leaving this to a person.",
-        _obj(["project"], **SCOPE, min_confidence={"type": "number", "default": 0.0}),
+        "some images / ids / classes / one origin, run or video). A review action: prefer leaving this to a person.",
+        _obj(["project"], **SCOPE, video_id=VIDEO, min_confidence={"type": "number", "default": 0.0}),
         accept_predictions,
         scope="write",
         destructive=True,
     ),
     Tool(
         "discard_predictions",
-        "Delete (reject) predictions: some images, ids, classes, an origin, or below a confidence.",
+        "Delete (reject) predictions: some images, ids, classes, an origin, a run, or below a confidence.",
         _obj(["project"], **SCOPE, max_confidence={"type": "number"}),
         discard_predictions,
         scope="write",
@@ -1824,13 +2272,72 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "list_flags",
         "Open review flags in a project.",
-        _obj(["project"], project=PROJECT, include_resolved={"type": "boolean"}),
+        _obj(["project"], project=PROJECT, image=IMAGE, include_resolved={"type": "boolean"}),
         list_flags,
     ),
     Tool(
+        "list_annotation_sets",
+        "The people who annotated an image on their own, each pass's state and objects. In blind "
+        "mode a pass stays hidden from you until you submit your own.",
+        _obj(["project", "image"], project=PROJECT, image=IMAGE),
+        list_annotation_sets,
+    ),
+    Tool(
+        "compare_annotations",
+        "Match the submitted passes of an image object by object (IoU >= 0.5): each object agreed, "
+        "a label conflict, or missing from someone's pass, with the image's agreement (mean pairwise F1).",
+        _obj(
+            ["project", "image"],
+            project=PROJECT,
+            image=IMAGE,
+            include_ai={"type": "boolean", "description": "Count the predictions as one more participant."},
+            run_id={
+                "type": "string",
+                "description": "Count only this prediction run as the model (see list_runs).",
+            },
+        ),
+        compare_annotations,
+    ),
+    Tool(
+        "list_comments",
+        "Comments on one image, or across the project: only unresolved ones, only those that "
+        "@mention you, or only the issues.",
+        _obj(
+            ["project"],
+            project=PROJECT,
+            image=IMAGE,
+            unresolved={"type": "boolean"},
+            mentions_me={"type": "boolean"},
+            issues={"type": "boolean"},
+        ),
+        list_comments,
+    ),
+    Tool(
+        "add_comment",
+        "Comment on an image, or reply in a thread with parent_id; @username asks a member. issue: "
+        "file it as an issue under that category; x and y pin it to a point, in pixels.",
+        _obj(
+            ["project", "image", "body"],
+            project=PROJECT,
+            image=IMAGE,
+            body={"type": "string"},
+            parent_id={"type": "integer"},
+            issue={"type": "string", "enum": list(get_args(IssueCategory))},
+            x={"type": "number"},
+            y={"type": "number"},
+        ),
+        add_comment,
+        scope="write",
+    ),
+    Tool(
         "add_classes",
-        "Add classes to a project.",
-        _obj(["project", "classes"], project=PROJECT, classes={"type": "array", "items": {"type": "string"}}),
+        "Add classes to a project (to its first task, or to 'task').",
+        _obj(
+            ["project", "classes"],
+            project=PROJECT,
+            classes={"type": "array", "items": {"type": "string"}},
+            task=TASK,
+        ),
         add_classes,
         scope="write",
     ),
@@ -1842,6 +2349,7 @@ CORE_TOOLS: list[Tool] = [
             project=PROJECT,
             name={"type": "string"},
             new_name={"type": "string"},
+            task=TASK,
         ),
         rename_class,
         scope="write",
@@ -1855,6 +2363,7 @@ CORE_TOOLS: list[Tool] = [
             project=PROJECT,
             sources={"type": "array", "items": {"type": "string"}},
             target={"type": "string"},
+            task=TASK,
         ),
         merge_classes,
         scope="write",
@@ -1868,6 +2377,7 @@ CORE_TOOLS: list[Tool] = [
             project=PROJECT,
             name={"type": "string"},
             delete_annotations={"type": "boolean"},
+            task=TASK,
         ),
         delete_class,
         scope="write",
@@ -1902,15 +2412,18 @@ CORE_TOOLS: list[Tool] = [
     ),
     Tool(
         "get_preferences",
-        "Your display preferences in the editor: opacity, line thickness, labels, handles, zoom, autosave.",
+        "Your preferences in the editor: opacity, line thickness, labels, handles, zoom, autosave, and your own "
+        "shortcuts by action id.",
         _obj(),
         get_preferences,
     ),
     Tool(
         "set_preferences",
-        "Change some of your display preferences; the others stay. Opacity and thickness scale each "
-        "project's annotation layout (1 = as the project sets it).",
-        _obj(**Preferences.model_json_schema()["properties"]),
+        "Change some of your preferences; the others stay. Opacity and thickness scale each "
+        "project's annotation layout (1 = as the project sets it). shortcuts replaces all of your own keys, so "
+        "send back the ones get_preferences shows with your change. reset puts every one except shortcuts back "
+        "to its default first.",
+        _obj(**Preferences.model_json_schema()["properties"], reset={"type": "boolean"}),
         set_preferences,
         scope="write",
     ),
@@ -1939,6 +2452,16 @@ CORE_TOOLS: list[Tool] = [
                 },
                 "additionalProperties": False,
             },
+            annotators={
+                "type": "object",
+                "description": "{blind}: whether annotators see others' sets before submitting their own.",
+            },
+            workflow={
+                "type": "object",
+                "description": "How work is handed out and reviewed: {overlap, review: off|all|sample, "
+                "review_sample, self_review, skip, skip_comment, reject, task_limit}; get_project_settings "
+                "has the current one, and what is left out stays.",
+            },
         ),
         update_project_settings,
         scope="write",
@@ -1946,7 +2469,12 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "reorder_classes",
         "Put a project's classes in a new order (every class, once); it numbers them in a YOLO export.",
-        _obj(["project", "classes"], project=PROJECT, classes={"type": "array", "items": {"type": "string"}}),
+        _obj(
+            ["project", "classes"],
+            project=PROJECT,
+            classes={"type": "array", "items": {"type": "string"}},
+            task=TASK,
+        ),
         reorder_classes,
         scope="write",
     ),
@@ -1992,13 +2520,19 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "commit",
         "Snapshot the current annotations as a dataset version.",
-        _obj(["project", "message"], project=PROJECT, message={"type": "string"}, branch={"type": "string"}),
+        _obj(
+            ["project", "message"],
+            project=PROJECT,
+            message={"type": "string"},
+            branch={"type": "string"},
+            allow_empty={"type": "boolean", "description": "Commit even when nothing changed."},
+        ),
         commit,
         scope="write",
     ),
     Tool(
         "list_commits",
-        "Dataset version history, branches and tags.",
+        "Dataset version history, branches and tags, and how many images changed since the last version.",
         _obj(["project"], project=PROJECT, ref={"type": "string"}, limit={"type": "integer"}),
         list_commits,
     ),
@@ -2017,7 +2551,16 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "create_tag",
         "Name a version (e.g. v3-train) so it can be exported reproducibly.",
-        _obj(["project", "name"], project=PROJECT, name={"type": "string"}, ref={"type": "string"}),
+        _obj(
+            ["project", "name"],
+            project=PROJECT,
+            name={"type": "string"},
+            ref={"type": "string"},
+            protected={
+                "type": "boolean",
+                "description": "Nobody can move or delete it; refused where the server has no protected tags.",
+            },
+        ),
         create_tag,
         scope="write",
     ),
@@ -2040,13 +2583,13 @@ CORE_TOOLS: list[Tool] = [
         "get_video_tracks",
         "A video's tracks at a glance: per class, the keyframe frame numbers, and the frame spans "
         "[first, last] holding tracked predictions with their origin (tracker:interpolate, tracker:csrt, tracker:sam2...).",
-        _obj(["project", "video_id"], project=PROJECT, video_id=VIDEO),
+        _obj(["project", "video_id"], project=PROJECT, video_id=VIDEO, task=TASK),
         get_video_tracks,
     ),
     Tool(
         "get_frame_annotations",
         "The boxes on one frame of a video: annotations (keyframes) and predictions (tracked), with ids.",
-        _obj(["project", "video_id", "frame"], project=PROJECT, video_id=VIDEO, frame=FRAME),
+        _obj(["project", "video_id", "frame"], project=PROJECT, video_id=VIDEO, frame=FRAME, task=TASK),
         get_frame_annotations,
     ),
     Tool(
@@ -2057,21 +2600,44 @@ CORE_TOOLS: list[Tool] = [
     ),
     Tool(
         "track_video",
-        "Track objects through a video from the boxes people saved (keyframes) between start_frame and end_frame. "
-        "method interpolate: linear boxes between consecutive keyframes (needs two). cv2: an OpenCV tracker "
-        "follows the first keyframe's boxes; use_keyframes restarts it on every later keyframe. sam2: SAM 2.1 "
-        "follows the objects from the earliest keyframe, prompted again on every keyframe. Results replace the tracked labels' predictions in the range; returns a job id for wait_job.",
+        "Track objects through a video from the annotations people saved (keyframes) between start_frame "
+        "and end_frame. kind shape: method interpolate blends boxes between keyframes; cv2 runs an OpenCV "
+        "tracker; sam2 follows masks with SAM 2.1. kind keypoints: interpolate blends joints per point; "
+        "flow follows each joint with Lucas-Kanade optical flow, snapping to keyframes; pose runs a YOLO-pose "
+        "model and associates detections by OKS. Results replace the tracked labels' predictions in the range; "
+        "returns a job id for wait_job.",
         _obj(
             ["project", "video_id", "start_frame", "end_frame"],
             project=PROJECT,
             video_id=VIDEO,
             start_frame=FRAME,
             end_frame=FRAME,
-            method={"type": "string", "enum": ["interpolate", "cv2", "sam2"], "default": "cv2"},
+            kind={
+                "type": "string",
+                "enum": ["shape", "keypoints"],
+                "default": "shape",
+                "description": "keypoints tracks skeleton joints instead of boxes.",
+            },
+            method={
+                "type": "string",
+                "enum": ["interpolate", "cv2", "sam2", "flow", "pose"],
+                "description": "shape: cv2, interpolate or sam2 (default cv2); keypoints: interpolate, flow or pose (default flow).",
+            },
             tracker_type={"type": "string", "default": "csrt", "description": "See list_tracking_methods."},
             use_keyframes={"type": "boolean", "default": False},
             sam_model={"type": "string", "default": "facebook/sam2.1-hiera-tiny"},
-            device={"type": "string", "enum": ["auto", "cuda", "cpu"], "default": "auto"},
+            pose_model={"type": "string", "default": "yolo26n-pose.pt"},
+            device=DEVICE,
+            output_type={
+                "type": "string",
+                "enum": ["bbox", "mask"],
+                "description": "Store boxes, or with sam2 outlines; the project's kind by default.",
+            },
+            bbox_padding_px={
+                "type": "integer",
+                "minimum": 0,
+                "description": "Grow each keyframe's box by this before tracking.",
+            },
         ),
         track_video,
         scope="write",
@@ -2086,6 +2652,13 @@ CORE_TOOLS: list[Tool] = [
             video_id=VIDEO,
             frame=FRAME,
             annotations={"type": "array", "items": GEOMETRY},
+            task=TASK,
+            mark_reviewed={"type": "boolean", "default": True},
+            draft={
+                "type": "boolean",
+                "description": "Work in progress: items with a confidence stay predictions, and the frame is "
+                "not marked reviewed. Predictions you leave out are dropped.",
+            },
         ),
         set_frame_annotations,
         scope="write",
@@ -2096,8 +2669,9 @@ CORE_TOOLS: list[Tool] = [
         "Is the dataset balanced? Per class: accepted annotations, images (frames for video) carrying it, "
         "pending predictions, share, size spread (COCO small/medium/large), and for video frames and tracks; "
         "then the imbalance ratio (largest/smallest class), the under-represented classes, objects per image, "
-        "unlabelled images, and suggested next steps. Use it to answer questions about the label distribution.",
-        _obj(["project"], project=PROJECT),
+        "unlabelled images, and suggested next steps. Use it to answer questions about the label distribution. "
+        "In a project of several tasks it is one task's: the first, or the one named.",
+        _obj(["project"], project=PROJECT, task=TASK),
         class_balance,
     ),
     Tool(
@@ -2106,15 +2680,28 @@ CORE_TOOLS: list[Tool] = [
         "zip archives and COCO/YOLO annotation files are imported. Video setup types take videos; 3D Scene "
         "takes point clouds and meshes (PLY, PCD, LAS/LAZ, OBJ, GLB, glTF, STL), converted in the background.",
         _obj(
-            ["setup_type", "classes"],
+            ["setup_type"],
             name={"type": "string", "description": "Project name; one is made up when omitted."},
-            setup_type={"type": "string", "enum": [str(t) for t in SetupType]},
+            setup_type={
+                "type": "string",
+                "enum": [str(t) for t in SetupType],
+                "description": "A preset, with classes; or Multi-task, with tasks.",
+            },
             classes={"type": "array", "items": {"type": "string"}, "minItems": 1},
+            tasks={
+                "type": "array",
+                "description": "Multi-task only: [{key, type, name, classes}], type from list_annotation_types.",
+                "items": {"type": "object"},
+            },
             description={"type": "string"},
             upload_id=UPLOAD,
             target_fps={"type": "number", "default": 5, "description": "Video: frames sampled per second."},
             up_axis=UP_AXIS,
             org={"type": "string", "description": "Organisation slug; your personal workspace by default."},
+            ocr_language={
+                "type": "string",
+                "description": "OCR projects: the default language of their text, BCP-47 (en, fr, ja).",
+            },
         ),
         create_project,
         scope="write",
@@ -2158,8 +2745,28 @@ CORE_TOOLS: list[Tool] = [
     Tool(
         "estimate_depth",
         "3D projects: estimate (or read the cached) depth map of an image: the depth range in metres and "
-        "the camera. lift_box3d needs it and computes it when missing; the first call loads the model.",
-        _obj(["project", "image"], project=PROJECT, image=IMAGE, model={"type": "string"}),
+        "the camera. lift_box3d needs it and computes it when missing; the first call loads the model. With "
+        "all_images instead of image, every image without a depth map is estimated in the background.",
+        _obj(
+            ["project"],
+            project=PROJECT,
+            image=IMAGE,
+            all_images={
+                "type": "boolean",
+                "description": "The whole project; returns a job id for wait_job.",
+            },
+            model={"type": "string", "description": "One of get_server_info's depth_models."},
+            refresh={"type": "boolean", "description": "Estimate again even where a depth map is cached."},
+            device=DEVICE,
+            hfov={
+                "type": "number",
+                "minimum": 10,
+                "maximum": 170,
+                "description": "The lens's horizontal field of view in degrees, when you know it: the camera "
+                "is worked out from it.",
+            },
+            preview={"type": "boolean", "description": "Also return the depth map as a picture."},
+        ),
         estimate_depth,
     ),
     Tool(
@@ -2173,6 +2780,14 @@ CORE_TOOLS: list[Tool] = [
             image=IMAGE,
             bbox={"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
             fit_to_object={"type": "boolean", "default": True},
+            polygon={
+                "type": "array",
+                "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "minItems": 3,
+                "description": "The object's outline [[x, y], ...], used instead of segmenting it.",
+            },
+            model={"type": "string", "description": "Depth model; the cached map's by default."},
+            device=DEVICE,
             save_as_prediction={"type": "string", "description": "Class label to store the box under."},
             confidence={"type": "number", "minimum": 0, "maximum": 1},
         ),
@@ -2190,6 +2805,36 @@ CORE_TOOLS: list[Tool] = [
             max_side={"type": "integer", "default": 1024},
         ),
         view_scene,
+    ),
+    Tool(
+        "convert_scene",
+        "3D Scene projects: convert a scene's file again, when its conversion failed or never ran. Boxes "
+        "stay: they are in the file's own frame. Returns a job id for wait_job.",
+        _obj(
+            ["project", "image"],
+            project=PROJECT,
+            image={"type": "string", "description": "Scene filename within the project."},
+            up_axis=UP_AXIS,
+        ),
+        convert_scene,
+        scope="write",
+    ),
+    Tool(
+        "set_scene_up",
+        "3D Scene projects: level a scene's view on another up, when it lies on its side or upside down. Only "
+        "the view turns: points and boxes keep their coordinates.",
+        _obj(
+            ["project", "image", "up"],
+            project=PROJECT,
+            image={"type": "string", "description": "Scene filename within the project."},
+            up={
+                "type": "string",
+                "enum": [*get_args(UpAxis), "flip"],
+                "description": "A file axis, auto to read it off the scan again, or flip to turn it over.",
+            },
+        ),
+        set_scene_up,
+        scope="write",
     ),
     Tool(
         "scene_box",
@@ -2243,11 +2888,8 @@ CORE_TOOLS: list[Tool] = [
             project=PROJECT,
             video_id=VIDEO,
             frame=FRAME,
-            prompt={"type": "string"},
-            classes={"type": "array", "items": {"type": "string"}},
-            prompt_map={"type": "object", "additionalProperties": {"type": "string"}},
-            box_threshold={"type": "number", "default": 0.25},
-            model={"type": "string", "default": "tiny"},
+            **DETECTION,
+            task=TASK,
         ),
         detect_frame,
     ),
@@ -2260,16 +2902,15 @@ CORE_TOOLS: list[Tool] = [
             project=PROJECT,
             video_id=VIDEO,
             frame=FRAME,
-            points={"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
-            labels={"type": "array", "items": {"type": "integer"}, "description": "1 include, 0 exclude"},
-            box={"type": "array", "items": {"type": "number"}},
+            **CLICK,
         ),
         segment_frame,
     ),
     Tool(
         "set_class_style",
         "Change how one class (or, without class, every class by default) is drawn in the editor: "
-        "stroke_color and fill_color '#rrggbb', stroke_width, fill_opacity 0-1, render_mode. Other settings stay.",
+        "stroke_color and fill_color '#rrggbb', stroke_width, fill_opacity 0-1, render_mode; and the hotkey that "
+        "picks a class. Other settings stay.",
         _obj(
             ["project"],
             project=PROJECT,
@@ -2279,32 +2920,45 @@ CORE_TOOLS: list[Tool] = [
             stroke_width={"type": "number", "minimum": 0},
             fill_opacity={"type": "number", "minimum": 0, "maximum": 1},
             render_mode={"type": "string", "enum": ["outline", "fill", "outline_fill"]},
+            hotkey=CLASS_HOTKEY,
         ),
         set_class_style,
         scope="write",
     ),
     Tool(
         "export_dataset",
-        "Export the dataset as a zip and return a download link: YOLO, COCO, PASCAL_VOC, CSV, MASK "
-        "(segmentation), KITTI_3D or NUSCENES (3D). ref exports a tag, branch or commit; split_ratios "
-        'e.g. {"train": 80, "val": 20} with split_choices ["train", "val"].',
+        "Export the dataset and return a download link: in a format of its type (YOLO, COCO, PASCAL_VOC, CSV, "
+        "MASK, KITTI_3D, NUSCENES...; list_annotation_types has each type's), in one format per task, or as "
+        "VISIOFIRM_JSONL or VISIOFIRM_PARQUET with every task, item field, event, column and metadata. "
+        'split_ratios e.g. {"train": 80, "val": 20} with split_choices ["train", "val"].',
         _obj(
-            ["project", "format"],
+            ["project"],
             project=PROJECT,
-            format={
-                "type": "string",
-                "enum": ["YOLO", "COCO", "PASCAL_VOC", "CSV", "MASK", "KITTI_3D", "NUSCENES"],
+            format={"type": "string", "description": "Every task's format; or give tasks."},
+            tasks={
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": "Task key to its format, to export only those tasks.",
             },
-            ref={"type": "string"},
+            ref={
+                "type": "string",
+                "description": "A tag, branch or commit; main's current state by default.",
+            },
             images={"type": "array", "items": {"type": "string"}},
+            videos={"type": "array", "items": {"type": "string"}, "description": "Only these videos."},
             split_choices={"type": "array", "items": {"type": "string"}},
             split_ratios={"type": "object", "additionalProperties": {"type": "number"}},
             extract_frames={
                 "type": "boolean",
                 "description": "Video: include the annotated frames as images.",
             },
+            semantic={
+                "type": "boolean",
+                "description": "MASK_SEQUENCE: pixels hold the class instead of the object.",
+            },
         ),
         export_dataset,
+        aliases=("export",),
     ),
     Tool("list_jobs", "Your background jobs still running or queued.", _obj(), list_jobs),
     Tool(
@@ -2339,9 +2993,38 @@ CORE_TOOLS: list[Tool] = [
 
 def _every_tool(ctx: ToolContext | None) -> list[Tool]:
     from visiofirm.agent.admin_tools import ADMIN_TOOLS
+    from visiofirm.agent.tools_analytics import ANALYTICS_TOOLS
+    from visiofirm.agent.tools_final import FINAL_TOOLS
+    from visiofirm.agent.tools_incidents import INCIDENT_TOOLS
+    from visiofirm.agent.tools_model import MODEL_TOOLS
+    from visiofirm.agent.tools_ocr import OCR_TOOLS
+    from visiofirm.agent.tools_orgs import ORG_TOOLS
+    from visiofirm.agent.tools_schema import SCHEMA_TOOLS
+    from visiofirm.agent.tools_server import SERVER_TOOLS
+    from visiofirm.agent.tools_tasks import TASK_TOOLS
+    from visiofirm.agent.tools_w5 import W5_TOOLS
+    from visiofirm.agent.tools_w5v import W5V_TOOLS
+    from visiofirm.agent.tools_webhooks import WEBHOOK_TOOLS
+    from visiofirm.agent.tools_workflow import WORKFLOW_TOOLS
     from visiofirm.plugins import feature_enabled, registry
 
-    tools = [*CORE_TOOLS, *ADMIN_TOOLS]
+    tools = [
+        *CORE_TOOLS,
+        *TASK_TOOLS,
+        *W5_TOOLS,
+        *OCR_TOOLS,
+        *W5V_TOOLS,
+        *SCHEMA_TOOLS,
+        *MODEL_TOOLS,
+        *WORKFLOW_TOOLS,
+        *ANALYTICS_TOOLS,
+        *ADMIN_TOOLS,
+        *INCIDENT_TOOLS,
+        *WEBHOOK_TOOLS,
+        *FINAL_TOOLS,
+        *ORG_TOOLS,
+        *SERVER_TOOLS,
+    ]
     for provider in registry.tool_providers:
         try:
             tools.extend(provider(ctx))
@@ -2364,7 +3047,7 @@ def catalogue(ctx: ToolContext | None = None) -> list[Tool]:
 def find(name: str, ctx: ToolContext | None = None) -> Tool:
     """A tool by name, listed or not: an unlisted admin tool is refused with its reason when called."""
     for tool in _every_tool(ctx):
-        if tool.name == name:
+        if name == tool.name or name in tool.aliases:
             return tool
     raise NotFound("No such tool", tool=name)
 
@@ -2378,6 +3061,13 @@ def policy_for(ctx: ToolContext, tool: Tool) -> str:
         if verdict:
             return verdict
     return "approve" if tool.destructive else "allow"
+
+
+def _file_incident(ctx: ToolContext, name: str, exc: Exception) -> str:
+    from visiofirm.observability.incidents import Where, record_exception
+
+    where = Where(user_id=ctx.user.id, context={"tool": name, "agent_session": ctx.session_id})
+    return record_exception("agent", exc, culprit=f"tool {name}", where=where)
 
 
 def call(ctx: ToolContext, name: str, args: JSON, *, approved: bool = False) -> ToolResult:
@@ -2398,6 +3088,7 @@ def call(ctx: ToolContext, name: str, args: JSON, *, approved: bool = False) -> 
     if policy_for(ctx, tool) == "deny":
         return ToolResult(text=f"Policy does not allow agents to use {name}.", is_error=True)
     try:
+        check_flags(tool, args)
         if tool.admin:
             from visiofirm.admin import require_admin
 
@@ -2410,10 +3101,18 @@ def call(ctx: ToolContext, name: str, args: JSON, *, approved: bool = False) -> 
         )
     except (KeyError, TypeError, ValueError) as exc:
         result = ToolResult(text=f"Bad arguments for {name}: {exc}", is_error=True)
+    except Exception as exc:  # noqa: BLE001 - filed as an incident; the agent gets its id
+        logger.exception("tool %s failed", name)
+        incident = _file_incident(ctx, name, exc)
+        result = ToolResult(
+            text=f"{name} failed on an unexpected error (incident {incident}). "
+            "The administrator can see it under Incidents.",
+            is_error=True,
+        )
     events.emit(
         "agent.tool_called",
         target=name,
-        arguments={k: v for k, v in args.items() if k != "predictions"},
+        arguments={k: v for k, v in args.items() if k not in ("annotations", "predictions")},
         is_error=result.is_error,
         session=ctx.session_id,
     )

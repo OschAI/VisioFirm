@@ -24,19 +24,39 @@ PostgreSQL, à partir du même code.
 ![VisioFirm en 25 secondes : tracer une boîte, les propositions de l'IA, la segmentation en un clic et une boîte 3D à partir d'une seule photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/overview.webp)
 
 > [!NOTE]
-> **Nouveautés de la 1.6**
-> * **Scènes 3D :** annotez des nuages de points et des maillages (PLY, PCD,
->   LAS/LAZ, STL, OBJ, GLB) avec des boîtes 3D, dans une visionneuse mise à
->   niveau, avec les vues de dessus, de côté et de face. Export KITTI et nuScenes.
-> * **Segmentation sémantique :** une classe pour chaque pixel, peinte au
->   pinceau, au remplissage ou d'un clic SAM, ou pré-annotée avec UperNet,
->   SegFormer ou YOLO26.
-> * **Une nouvelle page de création de projet**, avec un catalogue des types de
->   projets et une recherche.
-> * **Des espaces de travail**, avec un sélecteur dans la barre du haut et des
->   liens d'invitation.
-> * **Une console d'administration** pour les administrateurs de l'installation,
->   accessible aussi depuis l'API, le SDK, MCP et la ligne de commande.
+> **Nouveautés de la 2.0 bêta**
+> * **OCR sur images :** un préréglage *Text recognition (OCR)* et un type
+>   `text_region` : boîtes, boîtes orientées ou polygones portant une
+>   transcription, une langue, une lisibilité, une granularité et un ordre de
+>   lecture. Moteurs locaux (RapidOCR avec PP-OCRv5 ONNX par défaut, docTR,
+>   Tesseract), relecture en ligne avec filtres de confiance, recherche plein
+>   texte, exports et imports COCO-Text, ICDAR, PAGE-XML et PaddleOCR.
+> * **Projets multi-tâches et registre des types d'annotation**, équipes,
+>   relecture, plusieurs annotateurs par image, incidents, kit de composants et
+>   SDK Python v2 typé.
+> * **Interopérabilité et webhooks :** imports et exports CVAT XML 1.1 (images
+>   et pistes vidéo avec attributs et squelettes), Label Studio JSON (les
+>   prédictions restent des prédictions), LabelMe JSON et DOTA ; webhooks
+>   signés HMAC-SHA256 par projet ou organisation, avec tentatives, journal des
+>   livraisons et envoi de test.
+> * **Champs, métadonnées, événements de timeline et colonnes personnalisées**
+>   sur tous les projets : champs typés par élément, métadonnées en lecture
+>   seule depuis des fichiers CSV/JSON, événements et segments vidéo avec
+>   compteurs dérivés, jusqu'à 10 colonnes de grille triables et filtrables,
+>   schéma `project.json` versionné avec aperçu d'impact, et cinq modèles de
+>   projet dont l'exemple vidéo pack-picks.
+> * **Gestionnaire de données et analyses :** constructeur de filtres structuré
+>   avec groupes ET/OU enregistré dans l'URL et la vue, tris par date de mise à
+>   jour, confiance, accord, incertitude, objets et commentaires, actions en
+>   masse sur toutes les images correspondantes en tâches de fond, suivi du
+>   temps actif dans l'éditeur, et une page Analytique par projet (par personne
+>   et par jour, export CSV) avec temps et précision dans la console
+>   d'administration.
+> * **L'éditeur au clavier :** une touche pour n'importe quelle classe, des
+>   raccourcis modifiables, une palette de commandes
+>   (<kbd>Ctrl</kbd>+<kbd>K</kbd>), un mode attributs qui passe d'objet en
+>   objet, le guide d'annotation dans l'éditeur, et l'historique des
+>   modifications et des enregistrements de l'image.
 >
 > Tout le détail est dans le [journal des modifications](CHANGELOG.md) (en anglais).
 
@@ -79,6 +99,7 @@ par exemple `pip install -U 'visiofirm[all]'` ou `uv tool install 'visiofirm[all
 | `postgres` | psycopg | PostgreSQL au lieu du fichier SQLite par défaut |
 | `queue` | redis | répartir les tâches entre des processus `visiofirm worker` |
 | `plots` | matplotlib | les fonctions de tracé du SDK Python |
+| `parquet` | pyarrow | l'export VisioFirm Parquet, toutes les tâches dans une table |
 | `all` | tout sauf `ultralytics` | un poste de travail |
 
 Depuis un clone, pour le développement :
@@ -114,11 +135,26 @@ vous, ou pour utiliser PostgreSQL.
 
 - **Tous les types d'annotation courants** : boîtes englobantes, boîtes
   orientées, polygones, cartes de segmentation sémantique et classification,
-  sur des images et des vidéos, dans un seul éditeur.
+  sur des images et des vidéos, plus points clés avec squelettes sur images et
+  vidéo, et polylignes et points sur images, dans un seul éditeur.
+- **Attributs sur les objets** : champs typés sur toute classe (liste, choix
+  multiple, case à cocher, nombre, texte libre) avec valeurs par défaut,
+  champs obligatoires et raccourcis Alt+1–9 ; sur vidéo, valeurs par piste et
+  par image avec voies sur la timeline.
+- **Plusieurs tâches sur les mêmes images** : un projet multi-tâches demande
+  à la fois des boîtes, des boîtes orientées, des polygones et la classe de
+  l'image, chacune avec ses propres classes ; un sélecteur au-dessus de
+  l'image passe de l'une à l'autre. De nouveaux types d'annotation se
+  branchent par un registre.
 - **Pré-annotation par IA** : lancez un détecteur sur tout le projet et
   obtenez des propositions, pas un travail fini. Filtrez-les par confiance, par
-  classe et par source (modèle ou assistant) ; *Accept predictions*
-  valide d'un coup tout ce qui dépasse un seuil.
+  classe, par source (modèle ou assistant) et par passage de prédiction,
+  révélez-les au premier tracé si besoin, et *Accept predictions* valide d'un
+  coup tout ce qui dépasse un seuil. Chaque écriture d'un modèle, d'un agent ou
+  d'un import est un **passage de prédiction** ; évaluez-le face à l'ensemble
+  Final (précision, rappel, F1 par classe, mAP@0,5 et @0,5:0,95, matrice de
+  confusion, FP/FN par image, OKS pour les points clés, CER/WER OCR, deux
+  passages côte à côte) et étiquetez les images suivantes par incertitude.
 - **Grands projets** : les imports se font par lots, avec progression, reprise
   et annulation ; l'explorateur d'images charge le projet à la demande, si bien
   qu'un million d'images s'ouvre et défile comme dix.
@@ -129,14 +165,53 @@ vous, ou pour utiliser PostgreSQL.
 - **Nuages de points et maillages 3D** : PLY, PCD, LAS/LAZ, OBJ, glTF ou STL
   tels quels, avec des boîtes posées sur la surface et ajustées dans les vues
   de dessus, de côté et de face.
-- **Vidéo** : annotez une image et laissez un traqueur faire suivre les boîtes
-  dans le clip (traqueurs OpenCV, interpolation entre images clés, ou
-  propagation SAM 2).
+- **Vidéo** : pistes d'objets persistantes d'une image à l'autre ; annotez une
+  image et laissez un traqueur suivre les boîtes ou polygones (traqueurs
+  OpenCV, interpolation ou propagation SAM 2) ; points clés de squelette suivis
+  point par point (interpolation, flux optique de Lucas-Kanade ou modèle de
+  pose optionnel) ; attributs par piste et par image avec des voies
+  déplaçables sur la timeline.
 - **Exports** COCO, YOLO, Pascal VOC, CSV, masques, MOT, KITTI et nuScenes,
-  avec répartition entraînement / validation / test.
+  avec répartition entraînement / validation / test, ou toutes les tâches dans
+  un seul fichier VisioFirm JSONL ou Parquet.
 - **Pensé aussi pour les équipes** : espaces de travail avec les rôles
   propriétaire, éditeur et lecteur, SQLite ou PostgreSQL, et une file d'attente
   pour des processus de modèles séparés.
+- **Des erreurs qu'on retrouve** : chaque requête a un identifiant, les
+  journaux sont en lignes JSON, et les erreurs inattendues du serveur, des
+  tâches, des agents et des navigateurs sont regroupées en incidents expurgés
+  dans la console d'administration, avec `visiofirm support-bundle` pour les
+  rapports de bogue. Sentry et OpenTelemetry sont optionnels.
+- **Plusieurs annotateurs par image** : dans un projet partagé, chaque membre
+  peut annoter une image de son côté (à l'aveugle par défaut), puis un onglet
+  Comparer apparie leurs passes objet par objet, mesure leur accord avec et
+  sans les prédictions de l'IA, et fusionne le résultat dans l'annotation
+  finale. Les commentaires, avec @mentions, se trouvent dans un panneau
+  repliable à côté de l'image.
+- **Files d'attente et relecture en équipe** : attribuez des images ou
+  répartissez-les, avancez dans votre file avec « Soumettre et suivante »,
+  voyez qui d'autre a une image ouverte (une réservation souple qui ne bloque
+  jamais un enregistrement), passez une image en disant pourquoi, et laissez un
+  relecteur accepter ou renvoyer les images avec un problème signalé.
+  L'échantillonnage, le renvoi des images rejetées et une limite de tâches par
+  personne se règlent par projet.
+- **Un navigateur d'images à votre mesure** : choisissez, ordonnez et
+  enregistrez les colonnes de la liste -- statut, annotateurs, pré-annotateur,
+  accord, classes, commentaires et plus -- et les cartes montrent les mêmes
+  champs.
+- **Rien de perdu, rien de caché** : une pastille à côté d'*Approuver* indique
+  si l'image affichée est enregistrée, en cours d'enregistrement, en attente du
+  réseau ou refusée, et les enregistrements échoués sont gardés et relancés. La
+  pré-annotation, le suivi, les exports et les imports se déroulent dans un
+  panneau d'activité, avec progression, compteurs et temps restant, pendant que
+  vous continuez à travailler ; un échec dit pourquoi, avec *Réessayer*,
+  l'identifiant d'incident à transmettre et, quand la mémoire du GPU est
+  épuisée, *Reprendre sur CPU*.
+- **Rapide au clavier** : chaque action a un raccourci modifiable, ou se trouve
+  en quelques lettres dans la palette de commandes ; les classes ont leurs
+  propres touches ; le mode attributs remplit toute une image avec
+  <kbd>Tab</kbd> et les chiffres. Le guide d'annotation s'ouvre dans l'éditeur
+  à chaque changement, et l'historique revient à n'importe quelle étape.
 - **Des réglages qui ne gênent pas** : les classes, couleurs, épaisseurs de
   trait et le guide d'annotation d'un projet au même endroit, visibilité privée
   ou partagée, transfert, archivage (lecture seule) et suppression ; et des
@@ -156,6 +231,11 @@ vous, ou pour utiliser PostgreSQL.
   attend votre accord.
 - **Versions de jeux de données** : commit, tag, diff et export depuis un tag,
   depuis le navigateur, l'API ou une ligne de commande à la git.
+- **Formats ouverts et webhooks** : imports et exports CVAT XML 1.1 (images
+  et pistes vidéo avec attributs et squelettes), Label Studio JSON (les
+  prédictions restent des prédictions), LabelMe JSON et DOTA ; abonnements
+  webhooks par projet ou par organisation sur le catalogue d'événements, avec
+  signature HMAC-SHA256, tentatives, journal des livraisons et envoi de test.
 
 ## Le voir en action
 
@@ -206,7 +286,10 @@ votre premier compte. Puis il ouvre `http://localhost:8000`.
    segmentation sémantique, classification, vidéo, boîtes 3D à partir de photos
    ou scènes 3D) et ses classes.
 2. **Importez** des images, un dossier, une vidéo ou une archive. Les
-   annotations COCO ou YOLO d'une archive sont importées avec les images.
+   annotations COCO ou YOLO d'une archive sont importées avec les images ; les
+   fichiers d'annotations non pris en charge ou mal formés (comme les légendes
+   COCO ou une config YOLO sans noms) sont ignorés avec leur raison au lieu de
+   faire échouer l'import.
 3. **Pré-annotez** : choisissez un modèle à vocabulaire ouvert, pré-entraîné ou
    le vôtre, et lancez-le sur le projet.
 4. **Corrigez** dans l'éditeur. Appuyez sur <kbd>?</kbd> pour voir les raccourcis clavier.
@@ -221,6 +304,7 @@ visiofirm users list|add|passwd|sign-out|reset-2fa|api-key
 visiofirm workspaces ...          # les espaces de travail partagés et leurs membres
 visiofirm worker                  # exécuter les tâches de modèles dans un processus séparé
 visiofirm login <serveur>         # puis clone, push, commit, tag, diff, pull : les jeux de données comme git
+visiofirm create|preannotate|accept|evaluate|compare|bulk ...   # et le travail lui-même
 ```
 
 Les mots de passe sont stockés sous forme de hachages argon2id et ne peuvent
@@ -230,14 +314,21 @@ nouveau. Voir [docs/cli.md](docs/cli.md).
 ## SDK Python et API REST
 
 ```python
-from visiofirm import Client
+from visiofirm import Box, Client
 
-vf = Client("http://localhost:8000", api_key="vfp_...")  # un jeton depuis Settings > Security
+vf = Client.from_env()  # VISIOFIRM_URL et VISIOFIRM_API_KEY (un jeton depuis Settings > Security)
+cars = vf.project("Cars")
+for image in cars.images(where={"status": "pre_annotated"}):  # typées, paginées à la demande
+    print(image.filename, image.max_confidence)
+with cars.batch() as batch:  # plusieurs images par requête
+    batch.predict("a.jpg", Box("car", 10, 20, 120, 80, confidence=0.9))
+cars.export("coco", to="cars.zip")  # écrit sur le disque au fil de l'eau
 ```
 
-Le client couvre les projets, les imports, les annotations et les tâches de
-pré-annotation, et `VFExporter` écrit n'importe quel format d'export depuis un
-script ; voir [docs/python-sdk.md](docs/python-sdk.md). Chaque point d'accès
+Le client couvre chaque point d'accès et chaque option de l'API, avec des
+réponses typées, des nouvelles tentatives, des imports qui reprennent, des
+erreurs typées et un `AsyncClient` qui a les mêmes méthodes ; `VFExporter` écrit n'importe quel format d'export
+sur la machine qui détient les données ; voir [docs/guides/python-sdk.md](docs/guides/python-sdk.md). Chaque point d'accès
 figure dans le schéma OpenAPI, consultable sur `/api/v1/docs` d'un serveur en
 marche, et dans [docs/api/](docs/api/index.md).
 
@@ -246,7 +337,7 @@ marche, et dans [docs/api/](docs/api/index.md).
 [`visiofirm-mcp`](https://github.com/OschAI/visiofirm-mcp) ([PyPI](https://pypi.org/project/visiofirm-mcp/))
 relie Claude Code, Codex, Claude Desktop et d'autres clients MCP à un serveur
 VisioFirm : un agent peut lister des images, proposer des annotations,
-segmenter et exporter, en langage courant. C'est un petit paquet séparé ; la
+segmenter, réviser, gérer les projets et exporter, en langage courant. C'est un petit paquet séparé ; la
 machine de l'agent n'a besoin que de [uv](https://docs.astral.sh/uv/) :
 
 ```bash
@@ -283,18 +374,24 @@ La documentation est en anglais.
 |---|---|
 | Regarder plutôt que lire | [Tutoriels vidéo](docs/videos.md) |
 | Annoter quelque chose aujourd'hui | [Prise en main](docs/getting-started.md) |
+| Demander plusieurs sortes d'annotation à la fois | [Tâches et projets multi-tâches](docs/guides/tasks.md) · [Types d'annotation](docs/guides/annotation-types.md) |
+| Ajouter des attributs aux objets | [Attributs](docs/guides/attributes.md) |
+| Annoter des poses, polylignes ou points | [Points clés et squelettes](docs/guides/keypoints.md) |
 | Importer des données | [Import](docs/guides/importing.md) · [Explorateur d'images](docs/guides/image-browser.md) |
-| Laisser un modèle faire le premier passage | [Pré-annotation par IA](docs/guides/pre-annotation.md) · [Modèles](docs/guides/models.md) |
+| Laisser un modèle faire le premier passage | [Pré-annotation par IA](docs/guides/pre-annotation.md) · [Modèles](docs/guides/models.md) · [Passages et évaluation](docs/guides/evaluation.md) |
 | Annoter des vidéos | [Vidéo](docs/guides/video.md) |
 | Étiqueter chaque pixel | [Segmentation sémantique](docs/guides/semantic-segmentation.md) |
+| Transcrire le texte des images | [Projets OCR](docs/guides/ocr.md) |
 | Annoter en 3D | [Boîtes 3D à partir d'une photo](docs/guides/three-d.md) · [Nuages de points et maillages 3D](docs/guides/three-d-scenes.md) |
+| Annoter une image plusieurs fois, comparer, discuter | [Plusieurs annotateurs](docs/guides/multiple-annotators.md) |
+| Répartir le travail d'une équipe et le relire | [Équipes, files et relecture](docs/guides/teams-and-review.md) |
 | Exporter les données | [Export](docs/guides/exporting.md) |
 | Régler l'affichage, configurer un projet | [Réglages](docs/guides/settings.md) |
 | Sécuriser votre compte | [Sécurité du compte](docs/guides/account-security.md) |
 | Demander à un modèle ou à un agent d'annoter | [Assistant](docs/guides/assistant.md) · [MCP](docs/guides/mcp.md) |
 | Versionner un jeu de données | [Versions de jeux de données](docs/guides/versions.md) |
 | Chercher une information | [FAQ](docs/faq.md) · [Glossaire](docs/glossary.md) · [Ligne de commande](docs/cli.md) |
-| Le piloter depuis un script | [SDK Python](docs/python-sdk.md) · [API REST](docs/api/index.md) |
+| Le piloter depuis un script | [SDK Python](docs/guides/python-sdk.md) · [API REST](docs/api/index.md) |
 | Le faire tourner pour une équipe | [Déploiement](docs/deployment/index.md) · [Sécurité](docs/security.md) |
 | Modifier le code | [Architecture](docs/architecture.md) · [Contribuer](docs/contributing.md) |
 

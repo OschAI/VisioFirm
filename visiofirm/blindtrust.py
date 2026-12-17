@@ -53,14 +53,15 @@ class VFBlindTrust:
         confidence flip on the row, not a copy between two tables.
         """
         from visiofirm.db.repository import ProjectRepository
+        from visiofirm.services import annotating
 
         try:
             self.status = "running"
             self.progress = 0
 
             repo = ProjectRepository.of(self.project)
-            self.processed_count = repo.accept_predictions(
-                user_id=self.user_id, min_confidence=self.confidence_threshold
+            self.processed_count = annotating.trust(
+                repo, user_id=self.user_id, min_confidence=self.confidence_threshold
             )
             self.progress = 100
             self.status = "completed"

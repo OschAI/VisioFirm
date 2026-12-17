@@ -1,10 +1,15 @@
-import { isTypingTarget, plural, queryAll, requireId } from './dom.js';
+import { plural, queryAll, readConfig, requireId } from './dom.js';
 import { bindLabelSearch, filterLabels } from './labelSearch.js';
 import {
+    activeTask,
+    activeType,
+    annotations,
+    claim,
     classColors,
     currentImage,
-    currentImageIndex,
+    currentEditKey,
     currentImageKey,
+    filenameOf,
     initGlobals,
     projectName,
     isAnnotationLabelHidden,
@@ -16,44 +21,77 @@ import {
     setSelectedAnnotation,
     setSelectedClass,
     setSelectedLabel,
-    setupType,
+    media,
+    onSelectionChange,
+    ownTask,
+    tasks,
     toggleHiddenAnnotationLabel,
-    updateTagHighlights,
 } from './globals.js';
 import { switchToAnnotationView, switchToGridView } from './viewManagement.js';
 import { clearSelection, imageCounts, initImageBrowser, reloadImages, selectedImageUrls } from './imageBrowser.js';
-import { initToolControls } from './toolControls.js';
+import { initToolControls, showTaskTools } from './toolControls.js';
+import { showPicked } from './ui/overflow.js';
+import { initTaskSwitcher } from './editorTasks.js';
 import { initMaskEditor } from './maskEditor.js';
 import { initAnnotationInteraction } from './annotationInteraction.js';
-import { initKeyboardShortcuts } from './keyboardShortcuts.js';
-import { initShortcutsHelp } from './shortcutsHelp.js';
-import { initSaveHandling, showBanner } from './saveHandling.js';
-import { selectImage, resizeCanvas, observeCanvasContainer } from './imageHandling.js';
-import { initPredictionFilter, updateAnnotationSummary } from './predictionFilter.js';
-import { api, downloadResponse } from './api.js';
-import { initPreannotationDialog } from './preannotationDialog.js';
+import { initImageActions } from './imageActions.js';
+import { initImageAttributes } from './imageAttributes.js';
+import { initHistoryPanel } from './historyPanel.js';
+import { initGuide, offerGuide } from './guide.js';
+import { ClassKeys } from './classKeys.js';
+import { refreshShortcutsHelp } from './shortcutsHelp.js';
+import { initSaveHandling } from './saveHandling.js';
+import {
+    keepCurrentEdits, mergeServerCopy, observeCanvasContainer, reloadCurrentImage, resizeCanvas,
+} from './imageHandling.js';
+import { adoptEtag, initAnnotationTabs } from './annotationTabs.js';
+import { initSidePanel } from './sidePanel.js';
+import { initImageFieldPanel } from './fieldPanel.js';
+import { initObjectPanel } from './objectPanel.js';
+import { resetKeypointsPlacement, updateKeypointsHint } from './keypointsTool.js';
+import { initOcrPanel, refreshOcrPanel, showOcrPane } from './ocrPanel.js';
+import { initWorkflow } from './workflow.js';
+import { initPredictionFilter, revealPredictions, updateAnnotationSummary } from './predictionFilter.js';
+import { api } from './api.js';
+import { initPreannotationDialog, preannotationView, type ProposalsPage } from './preannotationDialog.js';
 import { drawImage } from './annotationDrawing.js';
 import { initViewModes, refreshBoxFilters, resetViewMode } from './viewModes.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { createImporter } from './importHandler.js';
-import { showLoadingOverlay, hideLoadingOverlay } from './spinnerLoader.js';
+import { downloadInTray } from './downloads.js';
+import { initEditorSaves, unsavedEdits } from './editorSaves.js';
+import type { AppConfig } from './types.js';
+import { vfConfirm } from './ui/dialog.js';
+import { initSelects } from './ui/select.js';
+import { initSteppers, setStepper } from './ui/stepper.js';
+import { keyCaps } from './ui/keyCaps.js';
+import { setTip } from './ui/tooltip.js';
+import { notify, notifyError, reattachJobs, type Note, type NoteAction } from './ui/tray.js';
 import { mountDisplayPopover } from './preferences.js';
 import { inkOn, normalizeHex } from './color.js';
 import { bindSlider, setSlider } from './slider.js';
+import { initTimeTracking } from './timeTracking.js';
+import { initBulkActions } from './bulkActions.js';
+
+/** What picks each class of the active task. */
+let classKeys = new ClassKeys([]);
 
 function generateClassTags() {
+    classKeys = new ClassKeys(Object.keys(classColors), activeTask?.class_schemas);
     const container = document.getElementById('class-tags-container');
     container.innerHTML = '';
 
-    // One compact button per label, filled with the label's colour so it can
-    // be matched to the boxes at a glance. 1-9 pick the first nine.
-    const classification = setupType === 'Classification';
-    Object.entries(classColors).forEach(([cls, color], index) => {
+    // One compact button per label of the active task, filled with the label's
+    // colour so it can be matched to the boxes at a glance, and its key beside it.
+    const classification = activeType.perItem;
+    const title = document.getElementById('class-bar-task');
+    if (title) title.textContent = tasks.length > 1 ? `${activeTask?.name ?? ''} classes` : '';
+    Object.entries(classColors).forEach(([cls, color]) => {
+        const combo = classKeys.keyFor(cls);
         const hidden = isAnnotationLabelHidden(cls);
         const tag = document.createElement('div');
         tag.className = 'class-tag';
         tag.classList.toggle('hidden-class-tag', hidden);
-        tag.classList.toggle('selected', cls === (classification ? selectedLabel : selectedClass));
         tag.dataset.class = cls;
         tag.style.setProperty('--class-colour', normalizeHex(color));
         tag.style.setProperty('--class-ink', inkOn(color));
@@ -62,20 +100,19 @@ function generateClassTags() {
         pick.type = 'button';
         pick.className = 'class-tag-label';
         pick.textContent = cls;
-        pick.title = index < 9 ? `${cls} (${index + 1})` : cls;
+        setTip(pick, cls, combo);
         pick.addEventListener('click', () => chooseClass(cls));
 
         const visibilityBtn = document.createElement('button');
         visibilityBtn.type = 'button';
         visibilityBtn.className = 'class-visibility-btn';
-        visibilityBtn.title = hidden ? `Show ${cls}` : `Hide ${cls}`;
-        visibilityBtn.setAttribute('aria-label', visibilityBtn.title);
+        visibilityBtn.setAttribute('aria-label', hidden ? `Show ${cls}` : `Hide ${cls}`);
+        setTip(visibilityBtn, visibilityBtn.getAttribute('aria-label'));
         visibilityBtn.innerHTML = `<i class="fas ${hidden ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i>`;
         visibilityBtn.addEventListener('click', () => {
             const isHidden = toggleHiddenAnnotationLabel(cls);
             if (isHidden && selectedAnnotation?.label === cls) {
                 setSelectedAnnotation(null);
-                updateTagHighlights();
             }
             generateClassTags();
             filterClassTags();
@@ -85,16 +122,12 @@ function generateClassTags() {
         });
 
         tag.append(pick);
-        if (index < 9) {
-            const key = document.createElement('kbd');
-            key.textContent = String(index + 1);
-            key.setAttribute('aria-hidden', 'true');
-            tag.append(key);
-        }
+        if (combo) tag.append(keyCaps(combo, { hidden: true }));
         // A classification has no shapes to hide.
         if (!classification) tag.append(visibilityBtn);
         container.appendChild(tag);
     });
+    updateClassTags();
 }
 
 /**
@@ -102,26 +135,30 @@ function generateClassTags() {
  * one is drawn with.
  */
 function chooseClass(cls: string): void {
-    if (setupType === 'Classification') {
-        // One label per image: picking it again takes it off.
-        pushToUndoStack();
+    if (activeType.perItem) {
+        // One label per image: picking it again takes it off. Other tasks keep theirs.
+        revealPredictions();
+        if (!pushToUndoStack()) return;
         const label = selectedLabel === cls ? null : cls;
         setSelectedLabel(label);
-        setAnnotations(label ? [{ type: 'classification', label, rotation: 0, isPreannotation: false }] : []);
+        const others = annotations.filter(a => !ownTask(a));
+        setAnnotations(label
+            ? [...others, claim({ type: activeType.shape, label, rotation: 0, isPreannotation: false })]
+            : others);
         updateClassTags();
         drawImage();
         return;
     }
     if (selectedAnnotation) {
-        pushToUndoStack();
+        if (selectedAnnotation.label === cls || !pushToUndoStack()) return;
         selectedAnnotation.label = cls;
         drawImage();
-        updateTagHighlights();
+        updateClassTags();
+        refreshOcrPanel();
         return;
     }
     setSelectedClass(cls);
-    document.querySelectorAll<HTMLElement>('#class-tags-container .class-tag')
-        .forEach(t => t.classList.toggle('selected', t.dataset.class === cls));
+    updateClassTags();
 }
 
 const classTags = () => queryAll('#class-tags-container .class-tag');
@@ -131,55 +168,60 @@ function filterClassTags(): void {
     filterLabels(requireId<HTMLInputElement>('class-search-input'), classTags());
 }
 
-/** The label search, and 1-9 to pick a label. */
-function initClassSearch(): void {
-    bindLabelSearch(requireId<HTMLInputElement>('class-search-input'), classTags, tag => chooseClass(tag.dataset.class));
-    // 1-9 pick a label while the editor has the keyboard.
-    document.addEventListener('keydown', (event) => {
-        if (isTypingTarget(event.target) || event.ctrlKey || event.altKey || event.metaKey) return;
-        if (!requireId('annotation-view').classList.contains('show') || !/^[1-9]$/.test(event.key)) return;
-        const cls = Object.keys(classColors)[Number(event.key) - 1];
-        if (cls) chooseClass(cls);
-    });
-}
-
 /**
  * The assistant panel changed annotations on the server. The open image keeps
  * its local copy (it may hold unsaved edits), so offer a reload rather than
  * overwrite it.
  */
 function watchAssistantChanges(): void {
-    let notice: HTMLElement | null = null;
+    let notice: Note | null = null;
     let pending: number | undefined;
     window.addEventListener('vf:annotations-changed', () => {
         // The browser shows each image's status: re-read it, once per burst
         // of changes (a run touches many images in a row).
         window.clearTimeout(pending);
         pending = window.setTimeout((): void => { void reloadImages(); }, 500);
-        if (!currentImageKey || notice) return;
-        notice = document.createElement('div');
-        notice.className = 'vf-flash vf-flash-note vf-assistant-notice';
-        notice.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:950;display:flex;gap:10px;align-items:center;box-shadow:var(--vf-shadow-md)';
-        notice.textContent = 'The assistant changed annotations. ';
-        const reload = document.createElement('button');
-        reload.className = 'vf-btn vf-btn--primary';
-        reload.textContent = 'Reload this image';
-        reload.addEventListener('click', () => {
-            void selectImage(currentImageKey, currentImageIndex, { fresh: true });
-            notice?.remove();
-            notice = null;
+        if (!currentImageKey || notice?.element.isConnected) return;
+        notice = notify({
+            tone: 'info',
+            title: 'The assistant changed annotations',
+            body: unsavedEdits(currentEditKey) ? 'Your copy of this image has unsaved edits.' : 'This image may be among them.',
+            actions: [
+                { label: 'Reload', primary: true, run: (): void => { void reloadCurrentImage(); } },
+                { label: 'Keep mine', run: (): void => undefined },
+            ],
         });
-        const dismiss = document.createElement('button');
-        dismiss.className = 'vf-btn vf-btn--ghost';
-        dismiss.textContent = 'Keep mine';
-        dismiss.addEventListener('click', () => { notice?.remove(); notice = null; });
-        notice.append(reload, dismiss);
-        document.body.append(notice);
     });
+}
+
+/**
+ * A save refused because someone saved the image since it was read: take
+ * their objects in beside the edits here (not for a label map, whose pixels
+ * do not merge object by object), or write over theirs.
+ */
+function settleConflict(key: string, retry: () => void): NoteAction[] {
+    const merge: NoteAction = {
+        label: 'Compare & merge',
+        primary: true,
+        run: () => void mergeServerCopy(key).then(
+            (added) => notify({
+                tone: 'info',
+                title: added ? `Added ${plural(added, 'object')} from their save` : 'Their save has nothing yours lacks',
+                body: 'Check the image, then save it again.',
+            }),
+            (error: unknown) => notifyError('Could not read their save', error),
+        ),
+    };
+    const overwrite: NoteAction = { label: 'Overwrite', run: () => { adoptEtag(filenameOf(key), null); retry(); } };
+    return activeType.paints ? [overwrite] : [merge, overwrite];
 }
 
 document.addEventListener('DOMContentLoaded', function() {
     initGlobals();
+    initSelects();
+    initSteppers();
+    initTimeTracking(projectName);
+    initEditorSaves(requireId('save-chip-host'), filenameOf, settleConflict);
     watchAssistantChanges();
     mountDisplayPopover();
     // The view switch only exists on a 3D project's page; on every other
@@ -190,13 +232,17 @@ document.addEventListener('DOMContentLoaded', function() {
         redraw: drawImage,
     });
     generateClassTags();
-    initClassSearch();
+    onSelectionChange(updateClassTags);
+    bindLabelSearch(requireId<HTMLInputElement>('class-search-input'), classTags, tag => chooseClass(tag.dataset.class));
     switchToGridView();
 
     const downloadBtn = requireId<HTMLButtonElement>('download-btn');
     const deleteBtn = requireId<HTMLButtonElement>('delete-images-btn');
+    if (document.getElementById('bulk-popover')) initBulkActions(projectName);
     initImageBrowser(projectName, switchToAnnotationView, (count) => {
         downloadBtn.disabled = deleteBtn.disabled = count === 0;
+        const assignBtn = document.getElementById('assign-btn');
+        if (assignBtn instanceof HTMLButtonElement) assignBtn.disabled = count === 0;
         const selectAll = requireId<HTMLInputElement>('select-all-btn');
         selectAll.checked = count > 0;
         requireId('selection-count').textContent = count ? `${count.toLocaleString()} selected` : 'Select all';
@@ -205,34 +251,62 @@ document.addEventListener('DOMContentLoaded', function() {
     requireId('viewport-btn-annotation').addEventListener('click', switchToGridView);
     requireId('image-strip').addEventListener('click', () => resetViewMode(drawImage));
 
-    deleteBtn.addEventListener('click', () => {
+    deleteBtn.addEventListener('click', async () => {
         const imageUrls = selectedImageUrls();
-        const deleteModal = requireId('delete-images-confirm-modal');
-        requireId('delete-images-message').textContent =
-            `Delete ${imageUrls.length.toLocaleString()} image${imageUrls.length > 1 ? 's' : ''} and their annotations? This cannot be undone.`;
-        deleteModal.style.display = 'flex';
-        requireId('confirm-delete-images').onclick = async () => {
-            try {
-                await api.images.remove(projectName, imageUrls);
-                deleteModal.style.display = 'none';
-                clearSelection();
-                await reloadImages();
-            } catch (error) {
-                alert(`Failed to delete images: ${error.message}`);
-            }
-        };
-        requireId('cancel-delete-images').onclick = () => { deleteModal.style.display = 'none'; };
-        requireId('cancel-delete-images-footer').onclick = () => { deleteModal.style.display = 'none'; };
+        const names = imageUrls.map(filenameOf);
+        const confirmed = await vfConfirm({
+            title: `Delete ${plural(names.length, 'image')}?`,
+            body: 'Their annotations and predictions go too. A version tag keeps a copy if you made one.',
+            items: names,
+            confirm: `Delete ${plural(names.length, 'image')}`,
+            danger: true,
+        });
+        if (!confirmed) return;
+        try {
+            await api.images.remove(projectName, imageUrls);
+            clearSelection();
+            await reloadImages();
+            notify({ tone: 'ok', title: `Deleted ${plural(names.length, 'image')}` });
+        } catch (error) {
+            notifyError('Could not delete the images', error);
+        }
     });
 
-    if (setupType !== 'Classification') {
-        initToolControls();
-    }
-    if (setupType === 'Semantic Segmentation') initMaskEditor();
+    initToolControls();
+    if (activeType.paints) initMaskEditor();
     initAnnotationInteraction();
-    initKeyboardShortcuts();
-    initShortcutsHelp();
+    initGuide({ project: projectName, writable: readConfig<AppConfig>().canWrite === true });
+    window.addEventListener('vf:image-details', () => void offerGuide());
+    initImageActions({
+        classFor: (combo) => classKeys.classFor(combo),
+        keyFor: (name) => classKeys.keyFor(name),
+        pick: chooseClass,
+    });
     initSaveHandling();
+    initAnnotationTabs(keepCurrentEdits, reloadCurrentImage);
+    initSidePanel();
+    initImageFieldPanel({ project: projectName, writable: readConfig<AppConfig>().canWrite !== false });
+    initObjectPanel();
+    initImageAttributes();
+    initHistoryPanel();
+    initOcrPanel();
+    initWorkflow();
+    initTaskSwitcher({
+        refresh: () => {
+            generateClassTags();
+            filterClassTags();
+            showTaskTools();
+            refreshShortcutsHelp();
+            resetKeypointsPlacement();
+            updateKeypointsHint();
+            refreshOcrPanel();
+            if (activeType.key === 'text_region') showOcrPane();
+        },
+        redraw: () => {
+            updateClassTags();
+            drawImage();
+        },
+    });
 
     const exportBtn = document.getElementById('export-btn');
     const exportModal = document.getElementById('export-modal');
@@ -255,8 +329,10 @@ document.addEventListener('DOMContentLoaded', function() {
     tabLinks.forEach(link => {
         link.addEventListener('click', () => {
             const tabId = link.getAttribute('data-tab');
-            tabLinks.forEach(l => l.classList.remove('active'));
-            link.classList.add('active');
+            tabLinks.forEach(l => {
+                l.classList.toggle('active', l === link);
+                l.setAttribute('aria-selected', String(l === link));
+            });
             tabContents.forEach(content => content.classList.remove('active'));
             document.getElementById(tabId).classList.add('active');
             showExportStep(tabId === 'split-tab');
@@ -285,7 +361,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // this threw on the confidence slider and on any other panel's inputs,
     // because they have no .ratio-control to read a split name from.
     document.querySelectorAll<HTMLInputElement>(
-        '.ratio-control input[type="range"], .ratio-control input[type="number"]',
+        '.ratio-control input[type="range"], .ratio-control input[data-stepper]',
     ).forEach(input => {
         input.addEventListener('input', () => {
             const control = input.closest<HTMLElement>('.ratio-control');
@@ -294,7 +370,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const value = parseInt(input.value);
 
             if (input.type === 'range') {
-                requireId<HTMLInputElement>(`${split}-ratio-value`).value = String(value);
+                setStepper(requireId<HTMLInputElement>(`${split}-ratio-value`), value);
             } else {
                 setSlider(requireId<HTMLInputElement>(`${split}-ratio`), value);
             }
@@ -356,7 +432,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function updateRatioInputs() {
         for (const split in ratios) {
             setSlider(requireId<HTMLInputElement>(`${split}-ratio`), ratios[split]);
-            requireId<HTMLInputElement>(`${split}-ratio-value`).value = String(ratios[split]);
+            setStepper(requireId<HTMLInputElement>(`${split}-ratio-value`), ratios[split]);
         }
     }
 
@@ -368,7 +444,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const importer = createImporter(requireId('import-images-zone'), (ready) => {
         importSubmitBtn.disabled = !ready;
     });
-    const scenes = setupType === '3D Scene';
+    const scenes = media === 'scene';
     if (scenes) importer.setMedia('scenes');
     const noun = scenes ? 'scene' : 'image';
     // Set once the server has imported and there is a summary left to read.
@@ -406,31 +482,29 @@ document.addEventListener('DOMContentLoaded', function() {
             await reloadImages();
             if (!result.rejected.length) {
                 importModalElement.style.display = 'none';
-                showBanner(`Imported ${plural(result.new_images, noun)}`, true);
+                notify({ tone: 'ok', title: `Imported ${plural(result.new_images, noun)}` });
                 return;
             }
             importer.showResult(result.new_images, noun, result.rejected);
             imported = true;
             importSubmitBtn.textContent = 'Done';
         } catch (error) {
-            alert(`Import failed: ${error.message}`);
+            notifyError('Import failed', error, { retry: () => importForm.requestSubmit() });
             importSubmitBtn.textContent = 'Import';
         } finally {
             importSubmitBtn.disabled = false;
         }
     });
 
-    downloadBtn.addEventListener('click', async () => {
-        const filenames = selectedImageUrls().map(url => decodeURIComponent(url.split('/').pop()));
-        showLoadingOverlay('Preparing the download\u2026');
-        try {
-            const response = await api.images.archive(projectName, filenames);
-            await downloadResponse(response, `${projectName}_images.zip`);
-        } catch (error) {
-            alert(`Failed to download images: ${error.message}`);
-        } finally {
-            hideLoadingOverlay();
-        }
+    downloadBtn.addEventListener('click', () => {
+        const filenames = selectedImageUrls().map(filenameOf);
+        void downloadInTray({
+            title: `Preparing ${plural(filenames.length, 'image')}`,
+            done: `${plural(filenames.length, 'image')} ready`,
+            noun: 'Download',
+            fallbackName: `${projectName}_images.zip`,
+            request: (signal) => api.images.archive(projectName, filenames, signal),
+        });
     });
 
     let selectedFormat: string | null = null;
@@ -490,10 +564,8 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
     confirmExportBtn.addEventListener('click', async () => {
-        if (!selectedFormat) {
-            alert('Please select an export format');
-            return;
-        }
+        // The button stays disabled until a format is picked.
+        if (!selectedFormat) return;
         // The selection, or every image when nothing is selected.
         const imagePaths = selectedImageUrls();
         const splitChoices: string[] = [];
@@ -512,24 +584,41 @@ document.addEventListener('DOMContentLoaded', function() {
             splitChoices.push('train');
             splitRatios.train = 100;
         }
-        showLoadingOverlay('Exporting...');
-        try {
-            const response = await api.projects.exportDataset(projectName, {
-                format: selectedFormat,
+        const format = selectedFormat;
+        const count = imagePaths.length ? plural(imagePaths.length, 'image') : 'all images';
+        const formatName = document.querySelector('.format-card.selected strong')?.textContent ?? format;
+        // The export runs in the tray: the page stays usable while it builds.
+        exportModal.style.display = 'none';
+        void downloadInTray({
+            title: `Exporting ${formatName} · ${count}`,
+            done: `Exported ${formatName} · ${count}`,
+            noun: 'Export',
+            fallbackName: `${projectName}_${format}.zip`,
+            request: (signal) => api.projects.exportDataset(projectName, {
+                format,
                 images: imagePaths.length ? imagePaths : undefined,
                 split_choices: splitChoices,
                 split_ratios: splitRatios,
-            });
-            await downloadResponse(response, `${projectName}_${selectedFormat}.zip`);
-            exportModal.style.display = 'none';
-        } catch (error) {
-            alert(`Export failed: ${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-            hideLoadingOverlay();
-        }
+            }, signal),
+        });
     });
 
-    initPreannotationDialog(projectName, setupType, Object.keys(classColors), (message) => showBanner(message, true));
+    const proposals: ProposalsPage = {
+        review: () => {
+            switchToGridView();
+            document.querySelector<HTMLButtonElement>('.vb-filters [data-status="pre_annotated"]')?.click();
+        },
+        refresh: () => {
+            void reloadImages();
+            // The image in view too, unless it holds edits of the annotator's.
+            if (currentImageKey && !unsavedEdits(currentEditKey)) void reloadCurrentImage();
+        },
+    };
+    updateKeypointsHint();
+    initPreannotationDialog(projectName, proposals);
+    // A run started before this page was opened (or reloaded) is still a job on the server.
+    void reattachJobs((job) => job.kind === 'preannotate' && job.target === `preannotate:${projectName}`
+        ? preannotationView(proposals, null, null, null) : null).catch((): void => undefined);
 
     const blindTrustModal = requireId('blind-trust-modal');
     const blindTrustForm = requireId<HTMLFormElement>('blind-trust-form');
@@ -547,10 +636,10 @@ document.addEventListener('DOMContentLoaded', function() {
             // One UPDATE server-side: there is no progress to poll for.
             const { accepted } = await api.predictions.accept(projectName, { min_confidence: minConfidence });
             blindTrustModal.style.display = 'none';
-            showBanner(`Accepted ${accepted.toLocaleString()} predictions`, true);
+            notify({ tone: 'ok', title: `Accepted ${plural(accepted, 'prediction')}` });
             await reloadImages();
         } catch (error) {
-            alert(`Could not accept predictions: ${error.message}`);
+            notifyError('Could not accept the predictions', error, { retry: () => blindTrustForm.requestSubmit() });
         } finally {
             applyButton.disabled = false;
             applyButton.textContent = 'Accept';
@@ -566,8 +655,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
 });
 
-/** Mark the label a classified image carries. */
+/** Mark the class in hand (a classified image's label) and the selected object's, and keep it in view. */
 export function updateClassTags(): void {
-    document.querySelectorAll<HTMLElement>('#class-tags-container .class-tag')
-        .forEach(t => t.classList.toggle('selected', t.dataset.class === selectedLabel));
+    const inHand = activeType.perItem ? selectedLabel : selectedClass;
+    for (const tag of classTags()) {
+        tag.classList.toggle('selected', tag.dataset.class === inHand);
+        tag.classList.toggle('highlighted', tag.dataset.class === selectedAnnotation?.label);
+    }
+    showPicked(requireId('class-tags-container'));
 }

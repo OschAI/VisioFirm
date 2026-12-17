@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Request, status
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -18,10 +18,19 @@ from visiofirm import __version__, audit
 from visiofirm.api.v1 import router as v1_router
 from visiofirm.config import PROJECTS_FOLDER, get_settings
 from visiofirm.db.accounts import get_account_store
-from visiofirm.errors import NotFound, TwoFactorRequired, VisioFirmError, install_error_handlers
-from visiofirm.errortracker import VFSessionTracker
+from visiofirm.errors import (
+    NotFound,
+    TwoFactorRequired,
+    VisioFirmError,
+    answer_unexpected,
+    error_response,
+    install_error_handlers,
+)
 from visiofirm.migrate import migrate_all
 from visiofirm.models.user import User
+from visiofirm.observability import exporters, incidents
+from visiofirm.observability.context import RequestIdMiddleware
+from visiofirm.observability.logs import configure_logging
 from visiofirm.routes.auth import router as auth_router
 from visiofirm.routes.pages import current_user_optional as get_current_user_optional
 from visiofirm.routes.pages import router as pages_router
@@ -48,6 +57,7 @@ async def lifespan(app: FastAPI):
     """Migrate storage, start the job registry, and tear it down cleanly."""
     settings = get_settings()
     settings.ensure_layout()
+    configure_logging(settings.logs_dir, settings.log_level)
     # Schema upgrade, layout move and the one-shot import of a pre-1.4 install.
     # All three no-op once an install is current.
     migrate_all(settings)
@@ -57,15 +67,13 @@ async def lifespan(app: FastAPI):
     # separate `visiofirm worker` processes instead.
     app.state.jobs = create_job_backend(settings)
 
-    # Routes reach for ``request.app.state.tracker``.  Only run.py used to set
-    # it, so serving through any other ASGI entrypoint -- uvicorn directly,
-    # gunicorn, a container -- turned every tracked route into an error.
-    app.state.owns_tracker = False
-    if getattr(app.state, "tracker", None) is None:
-        tracker = VFSessionTracker()
-        tracker.start_session()
-        app.state.tracker = tracker
-        app.state.owns_tracker = True
+    incidents.purge()
+
+    from visiofirm.services import kept_exports, webhooks
+
+    kept_exports.sweep()
+
+    webhooks.start()
 
     from visiofirm.plugins import registry
 
@@ -75,6 +83,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        webhooks.stop()
         for hook in registry.shutdown:
             try:
                 hook(app)
@@ -86,8 +95,6 @@ async def lifespan(app: FastAPI):
 
         SEGMENTER.shutdown()
         app.state.jobs.shutdown()
-        if app.state.owns_tracker:
-            app.state.tracker.end_session(print_path=False)
         from visiofirm.db.engine import dispose
 
         dispose()
@@ -125,13 +132,15 @@ def create_app() -> FastAPI:
         openapi_url="/api/v1/openapi.json",
     )
     install_error_handlers(app_instance)
+    app_instance.add_middleware(RequestIdMiddleware, on_error=answer_unexpected)
+    exporters.install(app_instance, get_settings())
     audit.install()
 
     @app_instance.exception_handler(TwoFactorRequired)
     async def two_factor_first(request: Request, exc: TwoFactorRequired) -> Response:
         """A page sends the browser to set up two-step sign-in; the API answers 403 as usual."""
         if request.url.path.startswith("/api/"):
-            return JSONResponse(status_code=exc.status_code, content=exc.as_payload())
+            return error_response(request, exc.status_code, exc.as_payload())
         return RedirectResponse(
             url=f"/settings/security?flash=error&message={quote(exc.detail)}",
             status_code=status.HTTP_303_SEE_OTHER,

@@ -1,85 +1,53 @@
-import { initPopover, query } from './dom.js';
-import { setupType } from './globals.js';
-const COMMON = [
-    [['Ctrl', 'S'], 'Approve and save'],
-    [['\u2190'], 'Previous image'],
-    [['\u2192'], 'Next image'],
-    [['1\u20139'], 'Pick a label'],
-    [['S'], 'Select tool'],
-    [['Ctrl', 'Z'], 'Undo'],
-    [['Ctrl', 'Y'], 'Redo'],
-    [['Delete'], 'Delete selected'],
-    [['Ctrl', 'D'], 'Duplicate selected'],
-    [['Ctrl', 'C'], 'Copy annotations'],
-    [['Ctrl', 'V'], 'Paste annotations'],
-    [['Ctrl', 'A'], 'Deselect'],
-    [['Ctrl', 'Arrow'], 'Nudge selected'],
-    [['Wheel'], 'Zoom'],
-    [['Alt', 'Wheel'], 'Fine zoom'],
-    [['Shift', 'Drag'], 'Pan'],
-    [['Space'], 'Reset the view'],
-    [['G'], 'Toggle the grid'],
-];
-/** A 3D box, on the photograph or in the 3D view, and the 3D view's camera. */
-const BOX_3D = [
-    [['Ctrl', 'Arrow'], 'Move the 3D box along its sides'],
-    [['Ctrl', 'Shift', '\u2191/\u2193'], 'Raise or lower the 3D box'],
-    [['Z', 'X'], 'Turn the 3D box by 1\u00b0 (Shift: 5\u00b0)'],
-    [['Drag'], 'Orbit the 3D view'],
-    [['Right', 'Drag'], 'Pan the 3D view'],
-];
-const BY_SETUP = {
-    '3D Bounding Box': BOX_3D,
-    '3D Scene': BOX_3D,
-    'Bounding Box': [
-        [['R'], 'Rectangle tool'],
-    ],
-    'Oriented Bounding Box': [
-        [['R'], 'Rectangle tool'],
-        [['R', 'Move'], 'Rotate the selected box'],
-    ],
-    'Segmentation': [
-        [['P'], 'Polygon tool'],
-        [['Ctrl', 'Click'], 'Add a point to the selected polygon'],
-        [['Esc'], 'Close the polygon'],
-    ],
-    'Semantic Segmentation': [
-        [['B'], 'Brush'],
-        [['E'], 'Eraser (the picked class only)'],
-        [['F'], 'Fill an area'],
-        [['P'], 'Polygon fill'],
-        [['[', ']'], 'Smaller or larger brush'],
-        [['Ctrl', 'Scroll'], 'Brush size, with the brush or eraser'],
-        [['Esc'], 'Close the polygon'],
-    ],
-};
-/** The shortcuts card: a popover in the editor's header, closed by default. */
-export function initShortcutsHelp() {
-    renderShortcuts([...COMMON, ...(BY_SETUP[setupType] ?? [])]);
+/** The shortcuts card: a popover in the editor's header, filled from the actions of the tasks in hand. */
+import { editorActions, onShortcutsChange, shortcuts } from './actions.js';
+import { h, initPopover, query } from './dom.js';
+import { keyCaps } from './ui/keyCaps.js';
+/** The actions of one group, those that share a text on one row. */
+function rowsOf(actions) {
+    const rows = new Map();
+    for (const action of actions) {
+        if (!action.keys.length && !action.gesture)
+            continue;
+        const text = action.help || action.label;
+        const row = rows.get(text) ?? { text, actions: [] };
+        row.actions.push(action);
+        rows.set(text, row);
+    }
+    return [...rows.values()];
 }
-/** Fill the header's shortcuts popover with these rows. */
-export function renderShortcuts(shortcuts) {
+function combos({ actions }) {
+    if (actions.length > 1)
+        return actions.map((action) => action.gesture || action.keys[0]);
+    const [action] = actions;
+    return action.gesture ? [action.gesture] : action.keys;
+}
+/** Refill the card: another task is in hand, or the keys changed. */
+export function refreshShortcutsHelp() {
+    const list = document.querySelector('.shortcuts-sidebar .shortcuts-list');
+    if (!list)
+        return;
+    const actions = editorActions();
+    list.replaceChildren(...shortcuts.groups.flatMap((group) => {
+        const rows = rowsOf(actions.filter((action) => action.group === group));
+        if (!rows.length)
+            return [];
+        return [
+            h('h3', { class: 'shortcuts-group' }, group),
+            ...rows.map((row) => h('div', { class: 'shortcut-item' }, h('span', {}, row.text), h('span', { class: 'shortcut-keys' }, ...combos(row).map((key) => keyCaps(key))))),
+        ];
+    }));
+}
+/** Fill the card, and make it open and close. */
+export function initShortcutsHelp() {
     const root = document.querySelector('.shortcuts-sidebar');
     if (!root)
         return;
-    const list = query('.shortcuts-list', root);
-    for (const [keys, action] of shortcuts) {
-        const row = document.createElement('div');
-        row.className = 'shortcut-item';
-        const combo = document.createElement('span');
-        combo.className = 'shortcut-keys';
-        keys.forEach((key, i) => {
-            if (i)
-                combo.append(' + ');
-            const kbd = document.createElement('kbd');
-            kbd.textContent = key;
-            combo.append(kbd);
-        });
-        const label = document.createElement('span');
-        label.textContent = action;
-        row.append(label, combo);
-        list.append(row);
-    }
+    refreshShortcutsHelp();
+    onShortcutsChange(refreshShortcutsHelp);
     initPopover(root);
+}
+/** Open or close the card. */
+export function toggleShortcutsHelp() {
+    query('.shortcuts-toggle').click();
 }
 //# sourceMappingURL=shortcutsHelp.js.map

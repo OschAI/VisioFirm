@@ -93,7 +93,8 @@ Everything lives in one cache directory:
 | Windows | `%LOCALAPPDATA%\visiofirm_cache` |
 
 It holds `visiofirm.db` (accounts, projects, annotations), `projects/<name>/`
-(the images and videos), `weights/`, `visiofirm.env` and `secret.key`.
+(the images and videos), `weights/`, `visiofirm.env`, `secret.key` and
+`logs/visiofirm.jsonl`.
 `VISIOFIRM_CACHE_DIR` moves it, for example to a larger disk or a Docker
 volume. `visiofirm db status` prints the paths in use. A backup is a copy of
 the whole directory, taken while the server is stopped; with PostgreSQL, a
@@ -129,6 +130,15 @@ visiofirm config set host=0.0.0.0 secure_cookies=true
 
 Then create accounts with `visiofirm users add`. See
 [Deployment](deployment/index.md).
+
+### Something went wrong: what do I send?
+
+An error message ending in *(incident 66f82c2f4b35)* names an incident an
+install administrator can open under **Admin console > Incidents**, with the
+traceback and what led to it. To report a bug, run `visiofirm support-bundle`
+on the server and attach the zip after a look: tokens, passwords, e-mail
+addresses and file names are already removed. See
+[Errors and incidents](deployment/errors-and-incidents.md).
 
 ## Labelling
 

@@ -1,4 +1,18 @@
-import { annotations, currentImageKey, selectedClass, setupType, updateTagHighlights, setSelectedAnnotation, projectName } from './globals.js';
+/**
+ * The one-click tool: click an object, get its annotation.
+ *
+ * The click is answered by the server's SAM 2.1 rather than by a model in
+ * the browser. In-browser SAM
+ * crashed on some GPUs' WebGPU and took seconds per image on the CPU
+ * fallback; the server has the GPU, already runs the depth model there, and
+ * answers a click in milliseconds once the image is encoded.
+ *
+ * The server keeps its model loaded only while an editor is open: this page
+ * sends a heartbeat while it lives and a release as it closes, and the
+ * server drops the model when the last editor has gone.
+ */
+import { notifyError } from './ui/tray.js';
+import { activeType, annotations, claim, currentEditKey, currentImageKey, filenameOf, media, projectName, selectedClass, setSelectedAnnotation } from './globals.js';
 import { drawImage } from './annotationDrawing.js';
 import { pushToUndoStack } from './annotationCore.js';
 import { placeBox3D } from './box3dLift.js';
@@ -13,7 +27,7 @@ const HEARTBEAT_MS = 30_000;
 let heartbeat = null;
 let preparedFor = null;
 function currentFilename() {
-    return decodeURIComponent((currentImageKey ?? '').split('/').pop() ?? '');
+    return filenameOf(currentImageKey);
 }
 /** Keep the server's model while this tab uses it; let it go when the tab closes. */
 function startHeartbeat() {
@@ -41,27 +55,16 @@ export function prepareSegmentor() {
         console.warn('One-click model could not be prepared:', error);
     });
 }
-function toAnnotation(result) {
-    if (setupType === 'Segmentation') {
-        if (result.polygon.length < 3)
-            return null;
-        return { type: 'polygon', points: result.polygon.map(([x, y]) => ({ x, y })), closed: true,
-            label: selectedClass };
-    }
-    return {
-        type: setupType === 'Oriented Bounding Box' ? 'obbox' : 'rect',
-        x: result.x, y: result.y, width: result.width, height: result.height,
-        rotation: 0, label: selectedClass,
-    };
-}
 /** Segment the object under ``point`` (image pixels) and add it as an annotation. */
 export async function segmentArea(point) {
     const filename = currentFilename();
     if (!filename)
         return null;
     startHeartbeat();
-    const threeD = setupType === '3D Bounding Box';
-    const semantic = setupType === 'Semantic Segmentation';
+    // A box lifted from the photograph; a 3D scene's one click is fitted to its points instead.
+    const threeD = activeType.shape === 'box3d' && media === 'image';
+    const semantic = activeType.paints;
+    const item = currentEditKey;
     const started = performance.now();
     try {
         const result = await api.segment.click(projectName, filename, {
@@ -76,26 +79,27 @@ export async function segmentArea(point) {
         });
         console.log(`One-click: ${result.backend} answered in ${Math.round(performance.now() - started)} ms,`
             + ` score ${result.score.toFixed(2)}`);
+        // The answer is about the image clicked: another may be in view by now.
+        if (currentEditKey !== item)
+            return null;
         if (threeD && result.box3d)
-            return await placeBox3D(result.box3d, selectedClass);
+            return await placeBox3D(result.box3d, selectedClass, item);
         if (semantic) {
             if (result.mask)
                 paintSegment(result.mask);
             drawImage();
             return null;
         }
-        const annotation = toAnnotation(result);
-        if (!annotation)
+        const annotation = activeType.fromOutline(result, selectedClass ?? '');
+        if (!annotation || !pushToUndoStack())
             return null;
-        pushToUndoStack();
-        annotations.push(annotation);
+        annotations.push(claim(annotation));
         setSelectedAnnotation(null);
-        updateTagHighlights();
         drawImage();
         return annotation;
     }
     catch (error) {
-        alert(`One-click annotation failed: ${error.message}`);
+        notifyError('One-click annotation failed', error);
         return null;
     }
 }

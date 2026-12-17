@@ -3,6 +3,7 @@ import { classPicker, parseClasses } from './classPicker.js';
 import { h, plural, query, queryAll, requireId } from './dom.js';
 import { createImporter } from './importHandler.js';
 import { hideLoadingOverlay, showLoadingOverlay } from './spinnerLoader.js';
+import { notifyError } from './ui/tray.js';
 function openModal(modal) {
     modal.style.display = 'flex';
 }
@@ -110,7 +111,7 @@ function initCardActions() {
             importSubmit.textContent = 'Done';
         }
         catch (error) {
-            alert(`Import failed: ${error.message}`);
+            notifyError('Import failed', error);
             importSubmit.textContent = 'Import';
         }
         finally {
@@ -132,7 +133,7 @@ function initCardActions() {
             closeModal(classesModal);
         }
         catch (error) {
-            alert(`Could not add the classes: ${error.message}`);
+            notifyError('Could not add the classes', error);
             classesSubmit.disabled = false;
         }
     });
@@ -190,7 +191,7 @@ function renderBalance(balance) {
     const head = ['Class', 'Annotations', video ? 'Frames' : 'Images', 'Share', 'Small / medium / large',
         ...(video ? ['Tracks'] : []), 'To review'];
     const rows = balance.classes.map((row) => h('tr', { class: row.under_represented ? 'is-short' : '' }, h('th', { scope: 'row' }, row.label, row.under_represented
-        ? h('span', { class: 'balance-flag', title: 'Under-represented' }, 'short') : null), h('td', {}, h('span', { class: 'balance-bar' }, h('span', { style: `width: ${(100 * row.instances) / largest}%` })), String(row.instances)), h('td', {}, String(row.images)), h('td', {}, `${Math.round(row.share * 100)}%`), h('td', {}, sizes(row)), video ? h('td', {}, String(row.tracks ?? 0)) : null, h('td', {}, row.predictions ? String(row.predictions) : '–')));
+        ? h('span', { class: 'balance-flag', 'data-tip': 'Under-represented' }, 'short') : null), h('td', {}, h('span', { class: 'balance-bar' }, h('span', { style: `width: ${(100 * row.instances) / largest}%` })), String(row.instances)), h('td', {}, String(row.images)), h('td', {}, `${Math.round(row.share * 100)}%`), h('td', {}, sizes(row)), video ? h('td', {}, String(row.tracks ?? 0)) : null, h('td', {}, row.predictions ? String(row.predictions) : '–')));
     const ratio = balance.imbalance_ratio === null ? '' : ` · imbalance ${balance.imbalance_ratio}:1`;
     requireId('class-balance').replaceChildren(h('h3', {}, 'Class balance'), h('p', { class: 'vf-hint' }, `${balance.labelled_images} of ${plural(balance.total_images, balance.unit)} labelled · `
         + `${balance.objects_per_image} per labelled ${balance.unit} (up to ${balance.max_objects_per_image})${ratio}`), balance.classes.length

@@ -41,6 +41,9 @@ video editor:
 |---|---|
 | Draw Rectangle | rectangle tool, Bounding Box and Oriented Bounding Box projects; in the latter the rectangles carry a rotation |
 | Draw Polygon | polygon tool, Segmentation projects |
+| Keypoints | keypoints tool, Keypoints tasks: click each joint in skeleton order ([guide](keypoints.md)) |
+| Draw Polyline | polyline tool: an open line of two or more points ([guide](keypoints.md)) |
+| Place Point | point tool: one click marks one location ([guide](keypoints.md)) |
 | One Click Annotation | Segmentation and 3D projects: click an object and a model outlines it — see [One-click annotation](#one-click-annotation) |
 | Select Labels | selection tool: click to select, drag to move or resize |
 | Undo Last Action | step back one state |
@@ -59,6 +62,9 @@ never offers geometry the project could not store:
 |---|---|
 | Bounding Box, Oriented Bounding Box | rectangle |
 | Segmentation | polygon, one-click |
+| Keypoints | keypoints |
+| Polyline | polyline |
+| Point | point |
 | 3D Bounding Box | 3D box, one-click 3D box |
 | Classification | none |
 
@@ -110,6 +116,11 @@ point-removal shortcut; undo is the way back.
 
 **Relabelling.** With an annotation selected, clicking a label (or pressing its
 number) changes that annotation's label instead of changing the drawing label.
+
+**Attributes.** Selecting an object opens its **Object** pane in the right
+panel: the class's attributes, and for a pose its joints. A checkbox with a
+hotkey toggles with <kbd>Alt</kbd>+its digit; a required attribute blocks
+**Approve** until filled. See [Attributes](attributes.md).
 
 ## Deleting and undo
 
@@ -270,50 +281,325 @@ would misreport how much of the project is done.
 The image's status in the browser switches to *Annotated* as soon as the save
 returns. An image with predictions but no save shows *To review*.
 
+### The save chip
+
+The chip beside *Approve* always says where the image in view stands:
+
+| The chip says | Meaning |
+|---|---|
+| *Saved* | nothing to save |
+| *3 unsaved edits* | edits since the last save; an undo takes one back |
+| *Saving…* | a save is on its way |
+| *Saved · 4 s ago* | the last save went through, a moment ago (*Draft saved* for a draft) |
+| *Offline · will retry · 2 queued* | the server could not be reached; the saves wait and are sent again, a little later each time and as soon as the browser is back online |
+| *Not saved · Retry* | the server refused the save; a click sends it again |
+
+A click on the chip lists the image's last saves in this session: when, what
+(*Approved, 14 objects*, *Draft, label map*) and whether it went through. A
+refused save also leaves a note in the activity tray, bottom right, with the
+server's reason, a *Retry* and the incident or request id to quote to your
+administrator. Nothing is lost while a save waits or fails: the edits stay in
+the page, and leaving it (closing the tab, or following a link in VisioFirm)
+asks first.
+
+If someone else saved the image after you opened it (a colleague, the
+assistant, a pre-annotation run), your save is refused rather than written
+over theirs: the editor reads the image with its `ETag` and saves with
+`If-Match`. The note offers **Compare & merge**, which adds the objects they
+added since you opened the image beside your edits (what you deleted or moved
+stays so), for you to check and save again, and **Overwrite**, which saves
+your copy as it is. A label map offers Overwrite only.
+
+Drafts go through the chip too: autosave when you move to another image, a 3D
+box you changed, and each brush stroke on a label map.
+
 ## Keyboard shortcuts
 
-These apply only while the editor view is open, and are suppressed while the
-focus is in a text field, so typing in the label search box never triggers a
-tool.
+Every tool, every move through the images and every edit has a key, or can be
+given one. They apply while the editor is open and stop while you type in a
+field, so a comment or a label search never picks a tool.
+
+- **<kbd>?</kbd>** opens the *Shortcuts* card, with what works on this
+  project's tasks.
+- **<kbd>Ctrl</kbd>+<kbd>K</kbd>** (<kbd>Cmd</kbd>+<kbd>K</kbd> on a Mac) opens
+  the [command palette](#command-palette), which finds an action or a class by
+  name, with or without a key.
+- The tools' tooltips, the card and the palette show your own keys once you
+  [change them](settings.md#keyboard-shortcuts).
+
+On a Mac, <kbd>Cmd</kbd> does what <kbd>Ctrl</kbd> does here.
+
+### Classes
+
+<kbd>1</kbd>–<kbd>9</kbd> pick the first nine classes of the task, by their
+place in the list. A class can have a key of its own as well, a letter or
+<kbd>1</kbd>–<kbd>9</kbd>, alone or with <kbd>Shift</kbd>: set it under
+[Tasks & fields](fields-columns.md#class-keys), and everyone on the project
+gets it. The key is written on the class in the label bar. With an object
+selected, picking a class relabels it.
+
+### Other keyboard layouts
+
+Letters and symbols are matched by the character you type, so
+<kbd>Z</kbd> is where your own layout has it. Digits are matched by the key
+itself: on AZERTY, where they need <kbd>Shift</kbd>, the <kbd>1</kbd> key still
+picks the first class, and <kbd>Shift</kbd> with it is still
+<kbd>Shift</kbd>+<kbd>1</kbd>. On a layout without Latin letters (Cyrillic,
+Greek), a letter is the key that carries it on a QWERTY keyboard.
+<kbd>AltGr</kbd> types its character and is never taken for
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>.
+
+A symbol that shares a key with a digit is therefore out of reach, because that
+key always means the digit:
+
+| Layout | Out of reach | What it did |
+|---|---|---|
+| French AZERTY | <kbd>-</kbd>, on the <kbd>6</kbd> key | zoom out |
+| German, Spanish, Italian, Nordic | <kbd>/</kbd>, <kbd>Shift</kbd>+<kbd>7</kbd> | search the classes |
+
+Give the action another key under
+[Settings > Keyboard shortcuts](settings.md#keyboard-shortcuts), or run it from
+the command palette.
+
+### Command palette
+
+<kbd>Ctrl</kbd>+<kbd>K</kbd> lists every action of the editor and every class.
+Type a few letters of the name, in order (`trlg` finds *traffic light*), move
+with the arrows, press <kbd>Enter</kbd>. Each line shows its key, and an action
+that cannot run now says why. An action whose key is held down, such as
+marking a video segment, lasts until you press <kbd>Enter</kbd>.
+
+### Attribute mode
+
+<kbd>A</kbd> starts it: the view goes to the first object, and a bar over the
+canvas lists its attributes, each with a digit.
 
 | Keys | Does |
 |---|---|
-| <kbd>R</kbd> | rectangle tool (Bounding Box and Oriented Bounding Box projects) |
-| <kbd>P</kbd> | polygon tool (Segmentation projects) |
-| <kbd>S</kbd> | selection tool |
-| <kbd>1</kbd>–<kbd>9</kbd> | pick a label |
-| <kbd>R</kbd> held, with a box selected | Oriented Bounding Box projects: rotate the box with the mouse |
-| <kbd>G</kbd> | grid snap on/off |
-| <kbd>Space</kbd> | reset the view |
-| <kbd>Delete</kbd> | delete the selected annotation |
-| <kbd>Escape</kbd> | close the polygon being drawn |
-| <kbd>Ctrl</kbd>+<kbd>A</kbd> | deselect |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> | copy the selection to the clipboard |
-| <kbd>Ctrl</kbd>+<kbd>V</kbd> | paste, rescaled to this image |
-| <kbd>Ctrl</kbd>+<kbd>D</kbd> | duplicate the selection |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | undo |
-| <kbd>Ctrl</kbd>+<kbd>S</kbd> | approve and save |
-| <kbd>←</kbd> / <kbd>→</kbd> | previous / next image |
-| <kbd>Ctrl</kbd>+arrow | nudge the selection by one screen pixel |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | next / previous object |
+| <kbd>1</kbd>–<kbd>9</kbd> | set the attribute with that digit |
+| <kbd>Esc</kbd> | end the shape being drawn, then back from a choice, then out of the mode |
+
+A yes or no turns at once. A choice, several choices or a rating then asks for
+the digit of the value. A text, a number or a date moves the focus to the form:
+type it, and <kbd>Enter</kbd> comes back. An attribute's digit is its own
+`hotkey` when it has one, and the next free digit otherwise.
+
+The mode stays on from image to image. In the video editor it stays on the
+same track from frame to frame. Leaving it puts the view back. It goes through
+the objects you can edit: proposals are skipped until they are accepted, and it
+is not available on another person's annotation.
+
+### History
+
+<kbd>Shift</kbd>+<kbd>H</kbd>, or the clock in the side panel, opens the
+**History** pane of the image.
+
+- **Edits** are the undo steps since you opened the image, newest first, up to
+  the last 50. Click one to go to that state. What you undid stays in the list,
+  and a click does it again, until a new edit takes its place.
+- **Saves** are every draft, submission, approval and send-back of the image,
+  and every change made to it from elsewhere: predictions accepted in bulk or
+  by an assistant, objects edited, relabelled or deleted through the API, a
+  class merged or deleted, an import, a merged branch, an assistant's session
+  undone. Each says who and when. Where
+  [several people](multiple-annotators.md) annotate the image, a click opens
+  that annotation in its tab. In blind mode a pass you may not see yet is
+  listed without its content. New predictions are not a save, and a change of
+  the schema (a class renamed, an attribute removed) is in the
+  [schema versions](fields-columns.md#editing-the-schema-on-settings-tasks-fields). Saves made before 2.0 were
+  not recorded.
+
+The video editor has undo and redo per frame, and no list of saves.
+
+### The labelling guide
+
+**Guide** in the header, or <kbd>Shift</kbd>+<kbd>G</kbd>, opens the project's
+labelling guide. It opens by itself the first time you open an image of the
+project, and again each time the guide changes, until you press *I have read
+it*. *Later*, or <kbd>Esc</kbd>, puts it off to the next visit; a dot on the
+button says it is still unread. Headings (`#`), lists (`-`), `**bold**` and
+`` `code` `` are formatted.
+
+### All shortcuts
+
+These are the defaults. *None* means the action is in the palette and can be
+given a key.
+
+#### General
+
+| Action | Keys | Where |
+|---|---|---|
+| Command palette | `Ctrl+K` | images, video |
+| Keyboard shortcuts | `?` | images, video |
+| Labelling guide | `Shift+G` | images, video |
+| Approve and save | `Ctrl+S` | images |
+| Save | `Ctrl+S` | video |
+| Search the classes | `/` | images, video |
+| Pick a class | `1–9` | images, video |
+| Switch task | `Alt+1–9` | images |
+
+#### Navigate
+
+| Action | Keys | Where |
+|---|---|---|
+| Previous image | `Left` | images |
+| Next image | `Right` | images |
+| Back to the image grid | none | images |
+| Play / pause | `Space` | video |
+| Previous frame | `Left` | video |
+| Next frame | `Right` | video |
+| Previous keyframe | `Shift+Left` | video |
+| Next keyframe | `Shift+Right` | video |
+| First frame | `Home` | video |
+| Last frame | `End` | video |
+| Loop | `L` | video |
+| Previous video | none | video |
+| Next video | none | video |
+
+#### Keypoints
+
+| Action | Keys | Where |
+|---|---|---|
+| Place the next point as occluded | `O` | images, video: keypoints |
+| Skip the next point (not labelled) | `N` | images, video: keypoints |
+| Next point | `Tab` | images, video: keypoints |
+| Finish the pose | `Esc` | images, video: keypoints |
+
+#### Timeline
+
+| Action | Keys | Where |
+|---|---|---|
+| Mark a segment: hold from start to end | `S` | video: segment |
+| Mark an event at this frame | `M` | video: event |
+| Previous event or segment | `[` | video: event, segment |
+| Next event or segment | `]` | video: event, segment |
+| Range starts here | `I` | video |
+| Range ends here | `O` | video |
+| Clear the range | none | video |
+| Select a range on the timeline | `Shift+Drag` | video |
+| Track through the range | `T` | video |
+| Make the selected tracked object a keyframe | `K` | video |
+| Zoom the timeline in | `+`, `=` | video |
+| Zoom the timeline out | `-` | video |
+| Zoom the timeline | `Ctrl+Scroll` | video |
+
+#### Edit
+
+| Action | Keys | Where |
+|---|---|---|
+| Undo | `Ctrl+Z` | images, video |
+| Redo | `Ctrl+Y`, `Ctrl+Shift+Z` | images, video |
+| History of this image | `Shift+H` | images |
+| Delete selected | `Delete`, `Backspace` | images, video |
+| Duplicate selected | `Ctrl+D` | images, video |
+| Copy selected | `Ctrl+C` | images, video |
+| Paste | `Ctrl+V` | images, video |
+| Deselect | `Ctrl+A` | images, video |
+| Attribute mode: Tab through objects, digits set values | `A` | images, video |
+| Set an attribute of the selected object | `Alt+1–9` | images, video |
+| Set an item field | `Shift+1–9` | images, video |
+| Nudge left | `Ctrl+Left` | images |
+| Nudge right | `Ctrl+Right` | images |
+| Nudge up | `Ctrl+Up` | images |
+| Nudge down | `Ctrl+Down` | images |
+| Rotate the selected box: hold and move | `R` | images: rotated box, text region |
+| Add a point to the selected shape | `Ctrl+Click` | images: polygon, polyline, text region |
+| Close the polygon | `Esc` | images, video: polygon, semantic mask, text region |
+| Finish the polyline | `Enter` | images: polyline |
+
+#### Tools
+
+| Action | Keys | Where |
+|---|---|---|
+| Select | `S` | images, video |
+| Rectangle | `R` | images, video: box, rotated box |
+| Text box | `T`, `R` | images: text region |
+| Polygon | `P` | images, video: polygon, semantic mask, text region |
+| One-click (SAM) | `M` | images: polygon, semantic mask, 3d box |
+| Keypoints | `K` | images: keypoints |
+| Keypoints | none | video: keypoints |
+| Polyline | `L` | images: polyline |
+| Point | `T` | images: point |
+| Reading order | `O` | images: text region |
+| Brush | `B` | images: semantic mask |
+| Eraser (the picked class only) | `E` | images: semantic mask |
+| Fill an area | `F` | images: semantic mask |
+| Smaller brush | `[` | images: semantic mask |
+| Larger brush | `]` | images: semantic mask |
+| Brush size | `Ctrl+Scroll` | images: semantic mask |
+| 3D box | `B` | images: 3d box |
+
+#### Text
+
+| Action | Keys | Where |
+|---|---|---|
+| Read the selected line earlier | `Alt+Up` | images: text region |
+| Read the selected line later | `Alt+Down` | images: text region |
+| Next line, in the text list | `Enter` | images: text region |
+
+#### 3D
+
+| Action | Keys | Where |
+|---|---|---|
+| Raise the 3D box | `Ctrl+Shift+Up` | images: 3d box |
+| Lower the 3D box | `Ctrl+Shift+Down` | images: 3d box |
+| Turn the 3D box left by 1° | `Z` | images: 3d box |
+| Turn the 3D box right by 1° | `X` | images: 3d box |
+| Turn the 3D box left by 5° | `Shift+Z` | images: 3d box |
+| Turn the 3D box right by 5° | `Shift+X` | images: 3d box |
+| Orbit the 3D view | `Drag` | images: 3d box |
+| Pan the 3D view | `Right+Drag` | images: 3d box |
+
+#### View
+
+| Action | Keys | Where |
+|---|---|---|
+| Reset the view | `Space` | images |
+| Fit the frame | `F` | video |
+| Toggle the grid | `G` | images, video |
+| Zoom in | `+`, `=` | images |
+| Zoom out | `-` | images |
+| Zoom the frame in | none | video |
+| Zoom the frame out | none | video |
+| Fold or open the side panel | `]` | images |
+| Object panel | none | images |
+| Info panel | none | images |
+| Item fields panel | none | images |
+| Comments panel | none | images |
+| Text lines panel | none | images: text region |
+| Zoom | `Scroll` | images, video |
+| Fine zoom | `Alt+Scroll` | images |
+| Pan | `Shift+Drag` | images, video |
 
 A nudge moves by `1 / zoom` image pixels, so it is always one pixel on screen:
-zoomed in to 8×, four nudges move the box half an image pixel.
+zoomed in to 8×, eight nudges move the box one image pixel.
 
-Mouse:
+<kbd>Alt</kbd>+drag also rotates the selected box in an Oriented Bounding Box
+project. The right mouse button does nothing on the canvas of an image; every
+action is on the left button, a key, or the tool rail.
 
-| Action | Does |
-|---|---|
-| <kbd>Shift</kbd>+drag | pan |
-| Wheel | zoom 10% about the pointer |
-| <kbd>Alt</kbd>+wheel | zoom 1% about the pointer |
-| <kbd>Ctrl</kbd>+click | with a polygon selected: insert a point into the nearest edge |
-| <kbd>Alt</kbd>+drag | Oriented Bounding Box projects: rotate the selected box |
+## Item fields, tags and validation
 
-The right mouse button does nothing on the canvas; every action is on the left
-button, a key, or the tool rail.
+When the project has item fields or columns shown in the editor, the right
+panel has a **Fields** rail button. Its **Columns shown in the editor**
+section shows the columns marked *Show in editor*: field-backed columns are
+editable there, and metadata and computed columns update live as objects are
+drawn. The **Fields** section groups item fields by their `group` and shows a
+widget per type: number/count steppers, choice and multi selects, a checkbox,
+a 1–5 rating and date/date-time fields. A field with `show_if` stays hidden
+until its condition matches; a field with `default_from` shows its
+`from meta.<key>` badge. Item metadata is listed as read-only chips.
 
-*Shortcuts* in the header above the canvas lists the same map inside the app,
-with the entries for the project's setup type.
+Choice and multi-choice fields in the group **Tags** appear as chips in the
+bottom bar; click a chip to set or toggle it. A field with a hotkey can also
+be toggled or cycled with <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd>. Field
+edits are saved as drafts as you work and saved for real with **Approve**
+(<kbd>Ctrl</kbd>+<kbd>S</kbd>). Inline errors and warnings appear under the
+field, and the summary chip beside the save chip says whether all required
+fields are set or how many issues remain; clicking it opens the fields pane
+on the first issue. A blocking issue stops **Approve** with a note naming the
+field. See [Fields, metadata and custom columns](fields-columns.md).
 
 ## Related
 

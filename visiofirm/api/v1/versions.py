@@ -7,17 +7,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query, status
 
-from visiofirm.api.deps import CurrentUser, Projects, authorise_project
-from visiofirm.plugins import require_feature
+from visiofirm.api.deps import CurrentUser, Projects
 from visiofirm.schemas import CommitIn, CommitOut, Deleted, RefOut, TagIn, VersionStatus
-from visiofirm.services import versioning
-from visiofirm.services.versioning_policy import require_branch_write, require_tag_change
+from visiofirm.services import versioning, versioning_policy
+from visiofirm.services.versioning_policy import require_commit, require_tag_change
 
 router = APIRouter(prefix="/projects/{name}/versions", tags=["versions"])
 
 
 @router.get("", response_model=VersionStatus, summary="Versioning status of a branch")
-async def status_of(
+def status_of(
     name: str, user: CurrentUser, repo: Projects, branch: str = Query(default="main")
 ) -> VersionStatus:
     totals = versioning.counts(repo)
@@ -32,18 +31,13 @@ async def status_of(
 @router.post("/commits", response_model=CommitOut, status_code=status.HTTP_201_CREATED, summary="Commit")
 async def create_commit(name: str, body: CommitIn, user: CurrentUser, repo: Projects) -> CommitOut:
     """Snapshot the branch's annotations (``main``: the live annotations)."""
-    if body.branch != versioning.MAIN:
-        require_branch_write(repo, body.branch)
-    else:
-        ref = versioning.get_ref(repo, versioning.MAIN, "branch")
-        if ref is not None and ref.protected:
-            authorise_project(repo.folder, user.id, write=True, action="admin")
+    require_commit(repo, body.branch, user.id)
     found = versioning.commit(repo, body.message, branch=body.branch, allow_empty=body.allow_empty)
     return CommitOut(**found.as_dict())
 
 
 @router.get("/commits", response_model=list[CommitOut], summary="History")
-async def history(
+def history(
     name: str,
     user: CurrentUser,
     repo: Projects,
@@ -68,9 +62,9 @@ async def list_refs(
 @router.post("/tags", response_model=RefOut, status_code=status.HTTP_201_CREATED, summary="Tag a version")
 async def create_tag(name: str, body: TagIn, user: CurrentUser, repo: Projects) -> RefOut:
     """A tag names a commit forever; export from it for a reproducible dataset."""
-    if body.protected:
-        require_feature("protected_refs", "Protected tags")
-    return RefOut(**versioning.create_tag(repo, body.name, body.ref, protected=body.protected).as_dict())
+    return RefOut(
+        **versioning_policy.create_tag(repo, body.name, body.ref, protected=body.protected).as_dict()
+    )
 
 
 @router.delete("/tags/{tag:path}", response_model=Deleted, summary="Delete a tag")
@@ -81,7 +75,7 @@ async def delete_tag(name: str, tag: str, user: CurrentUser, repo: Projects) -> 
 
 
 @router.get("/diff", summary="What changed between two versions")
-async def diff(
+def diff(
     name: str,
     user: CurrentUser,
     repo: Projects,

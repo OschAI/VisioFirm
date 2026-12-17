@@ -1,0 +1,17 @@
+{# Both editors' Guide button and shortcuts card, and the actions they run: see actions.ts. #}
+<script id="vf-shortcuts" type="application/json">{{ vf_shortcuts(user).model_dump()|tojson }}</script>
+<button type="button" class="vf-btn vf-btn--sm vf-btn--ghost vf-guide-btn" id="guide-btn" data-action="guide.open"
+        aria-haspopup="dialog" data-tip="Labelling guide">
+    <i class="fas fa-book-open" aria-hidden="true"></i> <span class="editor-btn__text">Guide</span>
+</button>
+<div class="vf-popover shortcuts-sidebar">
+    <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost shortcuts-toggle" data-action="help.open"
+            data-tip="Keyboard shortcuts" aria-expanded="false" aria-controls="shortcuts-card">
+        <i class="fas fa-keyboard" aria-hidden="true"></i> <span class="editor-btn__text">Shortcuts</span>
+    </button>
+    <div class="vf-popover__panel shortcuts-content" id="shortcuts-card" hidden>
+        <p class="shortcuts-palette">Find anything by name <span class="vf-keys" data-action="palette.open"></span></p>
+        <div class="shortcuts-list" tabindex="0" role="region" aria-label="Shortcuts"></div>
+        <p class="shortcuts-foot"><a href="/settings/shortcuts">Change the shortcuts</a></p>
+    </div>
+</div>

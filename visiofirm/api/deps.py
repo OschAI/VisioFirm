@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Query, Request
 from sqlalchemy import select
 from werkzeug.utils import secure_filename
 
@@ -184,6 +184,15 @@ async def current_user(
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
+def writing_user(user: CurrentUser) -> User:
+    """The caller, unless their token is read-only: for a change no project's own check covers."""
+    require_scope("write")
+    return user
+
+
+WritingUser = Annotated[User, Depends(writing_user)]
+
+
 def browser_session(request: Request) -> tuple[User, Session]:
     """The account and session of a signed-in browser; tokens and keys are refused.
 
@@ -226,6 +235,24 @@ def authorise_project(folder: str, user_id: int, *, write: bool, action: str | N
     if True in verdicts:
         return
     get_account_store().authorise(folder, user_id, write=write)
+
+
+def may_work_on(folder: str, user_id: int, action: str) -> bool:
+    """Whether someone may change the project to do ``action``: their role and plugin policy.
+
+    For a person other than the caller, such as someone a task is given to,
+    so the caller's token plays no part.
+    """
+    verdicts = [authorizer(folder, user_id, True, action) for authorizer in registry.project_authorizers]
+    if False in verdicts:
+        return False
+    if True in verdicts:
+        return True
+    try:
+        get_account_store().authorise(folder, user_id, write=True)
+    except (NotFound, AuthorizationFailed):
+        return False
+    return True
 
 
 def open_project(name: str, user: User, *, write: bool, action: str | None = None) -> ProjectRepository:
@@ -271,7 +298,31 @@ def get_jobs(request: Request) -> JobBackend:
     return request.app.state.jobs
 
 
+_TASK = Query(
+    default=None,
+    max_length=64,
+    description="Only this task's annotations and classes (its key); omit for every task, "
+    "and for the first task's classes.",
+)
+
+
+def get_task_project(
+    repo: Annotated[ProjectRepository, Depends(get_project)], task: str | None = _TASK
+) -> ProjectRepository:
+    """The project, bound to the task the request names, when it names one."""
+    return repo.for_task(task) if task else repo
+
+
+def get_readable_task_project(
+    repo: Annotated[ProjectRepository, Depends(get_readable_project)], task: str | None = _TASK
+) -> ProjectRepository:
+    return repo.for_task(task) if task else repo
+
+
 Accounts = Annotated[AccountStore, Depends(get_account_store)]
 Projects = Annotated[ProjectRepository, Depends(get_project)]
 ReadableProject = Annotated[ProjectRepository, Depends(get_readable_project)]
+# The same, narrowed by an optional ``?task=``.
+TaskProject = Annotated[ProjectRepository, Depends(get_task_project)]
+ReadableTaskProject = Annotated[ProjectRepository, Depends(get_readable_task_project)]
 Jobs = Annotated[JobBackend, Depends(get_jobs)]

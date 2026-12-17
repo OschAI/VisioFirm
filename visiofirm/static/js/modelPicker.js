@@ -12,22 +12,6 @@ import { byId } from './dom.js';
  * fixed-class models for the project's task, grouped by the dataset they
  * were trained on. A custom weight is typed as a path, not picked.
  */
-/** Which task's weights suit a project: a segmentation project wants -seg. */
-function taskFor(setupType) {
-    switch (setupType) {
-        case 'Segmentation':
-        case 'Video Segmentation':
-            return 'segment';
-        case 'Oriented Bounding Box':
-            return 'obb';
-        case 'Classification':
-            return 'classify';
-        case 'Semantic Segmentation':
-            return 'semantic';
-        default:
-            return 'detect';
-    }
-}
 /** What a weight's suffix means, where the suffix alone would mislead. */
 const VARIANTS = {
     'text': 'text regions', // finds writing, as oriented boxes -- not text prompts
@@ -79,6 +63,8 @@ function dataset(weight, task) {
         return 'DOTA aerial · 15 classes';
     if (task === 'classify')
         return 'ImageNet · 1000 classes';
+    if (task === 'pose')
+        return 'COCO · 17 keypoints';
     if (task === 'semantic') {
         return weight.endsWith('-sem.pt') ? 'Cityscapes streets · 19 classes' : 'ADE20K scenes · 150 classes';
     }
@@ -144,10 +130,9 @@ export function describeOpenVocabulary(weight) {
     }
     return '';
 }
-export function describePretrained(weight, setupType) {
+export function describePretrained(weight, task) {
     if (!weight)
         return '';
-    const task = taskFor(setupType);
     if (weight.endsWith('-text.pt')) {
         return 'Finds regions of written text as rotated boxes, under the class name "text".';
     }
@@ -163,12 +148,13 @@ export function describePretrained(weight, setupType) {
         + '("person", "car") for them to be found.';
 }
 /** The headline for the pretrained card, which depends on what the project's task offers. */
-export function pretrainedTitle(setupType) {
-    const task = taskFor(setupType);
+export function pretrainedTitle(task) {
     if (task === 'obb')
         return 'Pretrained (DOTA)';
     if (task === 'classify')
         return 'Pretrained (ImageNet)';
+    if (task === 'pose')
+        return 'Pretrained (COCO pose)';
     if (task === 'semantic')
         return 'Pretrained (scenes)';
     return 'Pretrained (COCO)';
@@ -187,14 +173,13 @@ function advertise(id, weights) {
 function preferred(weights, pattern) {
     return weights.find((w) => pattern.test(w)) ?? weights[0] ?? '';
 }
-export async function populateModelMenus(setupType) {
+export async function populateModelMenus(task) {
     const pretrained = byId('custom-model-select');
     const open = byId('dino-model');
     if (!pretrained && !open)
         return;
     try {
         const catalog = await api.models();
-        const task = taskFor(setupType);
         if (pretrained) {
             const weights = catalog.detectors[task] ?? [];
             advertise('pa-pretrained-families', weights);

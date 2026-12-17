@@ -70,7 +70,7 @@ const settle = async () => {
 
 /** Open street0.png in the editor, once its annotations are in. */
 const openFirst = async () => {
-    await page.locator('#image-grid .vb-cell[title="street0.png"]').click();
+    await page.locator('#image-grid .vb-cell[data-tip="street0.png"]').click();
     await eventually(() => page.evaluate(async () => (await import('/static/js/globals.js')).currentImageKey),
                      (key) => key?.endsWith('street0.png'));
     await page.waitForLoadState('networkidle');

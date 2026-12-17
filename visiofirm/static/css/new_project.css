@@ -30,7 +30,7 @@
     color: var(--vf-ink-3);
 }
 .np-domain__name .np-badge { margin-left: auto; letter-spacing: 0; text-transform: none; }
-.np-group__name { margin: 0; padding: 8px 10px 4px 32px; font-size: 12px; color: var(--vf-ink-4); }
+.np-group__name { margin: 0; padding: 8px 10px 4px 32px; font-size: 12px; color: var(--vf-ink-3); }
 .np-row {
     display: flex;
     align-items: center;
@@ -55,14 +55,14 @@
 .np-thumb { flex: none; width: 40px; height: 28px; overflow: hidden; border-radius: var(--vf-r-sm); background: var(--vf-surface-3); }
 .np-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .np-badge { padding: 2px 8px; font-size: 11px; font-weight: 600; border-radius: var(--vf-r-pill); }
-.np-badge--new { background: var(--vf-success-soft); color: var(--vf-success); }
-.np-badge--soon { background: var(--vf-surface-3); color: var(--vf-ink-3); }
+.np-badge--new { background: var(--vf-success-soft); color: #166534; }
+.np-badge--soon { background: var(--vf-surface-3); color: var(--vf-ink-2); }
 .np-none { margin: 8px; }
 .np-none[hidden] { display: none; }
 
 /* ------------------------------------------------------- the chosen type */
 .np-stage { min-width: 0; padding: 20px 40px 60px; }
-.np-stage .vf-crumbs { margin: 0 0 14px; font-size: 13px; color: var(--vf-ink-3); }
+.np-stage .vf-crumbs { margin: 0 0 14px; font-size: 13px; color: var(--vf-ink-2); }
 .np-stage .vf-crumbs a { color: inherit; text-decoration: none; }
 .np-stage .vf-crumbs a:hover { color: var(--vf-accent); }
 .np-hero {
@@ -111,3 +111,7 @@
     .np-stage { padding: 16px; }
     .np-hero, .np-form { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* A Multi-task project's tasks: a type, a name and classes per row. */
+.np-tasks { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 8px; }
+.np-task { display: grid; grid-template-columns: 170px 1fr 2fr auto; gap: 8px; align-items: center; }

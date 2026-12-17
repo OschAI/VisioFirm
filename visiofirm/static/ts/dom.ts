@@ -7,6 +7,8 @@
  * documents what the markup is expected to contain.
  */
 
+import { ApiError } from './errorReporter.js';
+
 /** Look up by id, or `null` when absent. */
 export function byId<T extends HTMLElement = HTMLElement>(id: string): T | null {
     return document.getElementById(id) as T | null;
@@ -46,6 +48,8 @@ export function readConfig<T>(id = 'app-config'): T {
  * `EventTarget` that does not have it.
  */
 export function isTypingTarget(target: EventTarget | null): boolean {
+    // A modal dialog (a confirm, say) owns every key while it is open.
+    if (document.querySelector('dialog:modal')) return true;
     if (!(target instanceof HTMLElement)) return false;
     return target.tagName === 'INPUT'
         || target.tagName === 'TEXTAREA'
@@ -78,8 +82,11 @@ export function initPopover(root: HTMLElement): () => void {
     return () => setOpen(false);
 }
 
-/** What to show for a failed request: the server's own message when there is one. */
-export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** What to show for a failed request: the server's own message, and the incident to quote when there is one. */
+export function errorText(error: unknown): string {
+    if (error instanceof ApiError && error.incident) return `${error.message} (incident ${error.incident})`;
+    return error instanceof Error ? error.message : String(error);
+}
 
 /** Replace ``target``'s content with one coloured message. */
 export function flash(target: HTMLElement, text: string, kind: 'ok' | 'error' | 'note' = 'note'): void {

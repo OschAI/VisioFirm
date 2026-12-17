@@ -53,7 +53,7 @@ def server():
     api.post(
         "/projects/CliSet/images", files=[("files", (f"k{i}.png", _png(i), "image/png")) for i in range(3)]
     )
-    yield {"url": url, "api": api}
+    yield {"url": url, "api": api, "key": key}
     srv.should_exit = True
     thread.join(timeout=10)
 
@@ -176,6 +176,23 @@ def test_login_with_token_and_errors(server, cli, capsys):
     )
 
 
+def test_assign_and_queue(server, cli, capsys):
+    from visiofirm import tokens
+    from visiofirm.models.user import get_user_by_username
+
+    raw, _ = tokens.create(get_user_by_username("cliuser").id, "queue")
+    assert cli("login", server["url"], "--token", raw) == 0
+    assert cli("assign", "--project", "CliSet", "k2.png", "--to", "cliuser") == 0
+    assert "1 image(s) assigned to annotate" in capsys.readouterr().out
+    assert cli("queue", "--project", "CliSet") == 0
+    assert "1 assigned to you" in capsys.readouterr().out
+    assert cli("queue", "--project", "CliSet", "--next") == 0
+    assert "k2.png" in capsys.readouterr().out
+    assert cli("assign", "--project", "CliSet", "k2.png") == 0
+    assert "back in the pool" in capsys.readouterr().out
+    assert cli("assign", "--project", "CliSet", "nope.png", "--to", "cliuser") == 1
+
+
 def test_sdk_account_tokens_and_bulk_changes(server):
     """The Python SDK: account, tokens, sessions, scoped pre-annotation inputs,
     bulk delete, relabel, accept and discard, each with its dry run."""
@@ -186,10 +203,10 @@ def test_sdk_account_tokens_and_bulk_changes(server):
     user_id = get_user_by_username("cliuser").id
     raw, token = tokens.create(user_id, "sdk")
     vf = Client(server["url"], api_key=raw)
-    assert vf.me()["username"] == "cliuser"
-    assert any(t["name"] == "sdk" and t["last_used_at"] for t in vf.tokens())
+    assert vf.me().username == "cliuser"
+    assert any(t.name == "sdk" and t.last_used_at for t in vf.tokens())
     httpx.post(f"{server['url']}/auth/login", data={"identifier": "cliuser", "password": "cli-secret"})
-    assert any(s["method"] == "password" for s in vf.sessions())
+    assert any(s.method == "password" for s in vf.sessions())
 
     vf.create_project("SdkSet", setup_type="Bounding Box", classes=["van", "car", "person"])
     project = vf.project("SdkSet")
@@ -208,18 +225,18 @@ def test_sdk_account_tokens_and_bulk_changes(server):
                 ]
             },
         )
-    assert project.relabel("car", classes=["van"], dry_run=True)["would_change"] == 2
-    assert project.relabel("car", classes=["van"], kind="predictions")["changed"] == 2
-    assert project.discard_predictions(classes=["person"], dry_run=True)["deleted"] == 0
-    assert project.discard_predictions(classes=["person"])["deleted"] == 2
+    assert project.relabel("car", classes=["van"], dry_run=True).would_change == 2
+    assert project.relabel("car", classes=["van"], kind="predictions").changed == 2
+    assert project.discard_predictions(classes=["person"], dry_run=True).deleted == 0
+    assert project.discard_predictions(classes=["person"]).deleted == 2
     accepted = project.accept_predictions(classes=["car"], images=["s0.png"], min_confidence=0.5)
-    assert accepted["accepted"] == 1
+    assert accepted.accepted == 1
     gone = project.delete_annotations(images=["s0.png"], classes=["car"], kind="annotations")
-    assert gone["changed"] == 1
+    assert gone.changed == 1
     with pytest.raises(ValidationFailed):
         project.relabel("bicycle")  # not a class of the project
 
-    assert vf.revoke_token(token.id)["revoked"] is True
+    assert vf.revoke_token(token.id).revoked is True
     with pytest.raises(Exception, match="credentials"):
         vf.me()
 
@@ -279,6 +296,37 @@ def test_sdk_downloads_an_export(server):
     assert not any("k1" in name for name in names)
 
 
+def test_ocr_cli_reads_searches_and_preannotates(server, cli, monkeypatch, capsys):
+    import visiofirm.services.ocr as ocr_service
+    from visiofirm.inference.ocr import OcrEngine, TextBox
+
+    class FakeOcr(OcrEngine):
+        name = "rapidocr"
+
+        def _read(self, image, *, languages, granularity):
+            return [
+                TextBox("60606", 0.95, (2.0, 2.0, 40.0, 12.0), (2.0, 2.0, 42.0, 2.0, 42.0, 14.0, 2.0, 14.0))
+            ]
+
+    monkeypatch.setattr(ocr_service, "load_engine", lambda name="auto": FakeOcr())
+    api = server["api"]
+    made = api.post(
+        "/projects", json={"name": "CliOcr", "setup_type": "Text Recognition (OCR)", "classes": []}
+    )
+    assert made.status_code == 201, made.text
+    api.post("/projects/CliOcr/images", files=[("files", ("o0.png", _png(3), "image/png"))])
+    monkeypatch.setenv("VISIOFIRM_URL", server["url"])
+    monkeypatch.setenv("VISIOFIRM_API_KEY", server["key"])
+    capsys.readouterr()
+    assert cli("ocr", "--project", "CliOcr", "o0.png", "--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["text"] == "60606" and out["engine"] == "rapidocr"
+    assert cli("ocr", "--project", "CliOcr", "--preannotate") == 0
+    assert "1 text region" in capsys.readouterr().out
+    assert cli("ocr", "--project", "CliOcr", "--search", "60606") == 0
+    assert "o0.png" in capsys.readouterr().out
+
+
 def test_unreachable_server_is_an_error_not_a_traceback(cli, monkeypatch, capsys):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -286,3 +334,61 @@ def test_unreachable_server_is_an_error_not_a_traceback(cli, monkeypatch, capsys
     monkeypatch.setenv("VISIOFIRM_TOKEN", "vfp_unused")
     assert cli("whoami", "--server", f"http://127.0.0.1:{port}") == 1
     assert "Cannot reach" in capsys.readouterr().err
+
+
+def test_schema_command_reads_and_sets_class_schema(server, cli, tmp_path, capsys):
+    raw = server["api"].headers["Authorization"].split()[1]
+    assert cli("login", server["url"], "--token", raw) == 0
+    capsys.readouterr()
+    assert cli("schema", "cat", "--project", "CliSet") == 0
+    assert "No attributes" in capsys.readouterr().out
+    schema_file = tmp_path / "schema.json"
+    schema_file.write_text(
+        json.dumps({"attributes": [{"key": "note", "type": "text", "required": False}]}), encoding="utf-8"
+    )
+    assert cli("schema", "cat", "--project", "CliSet", "--set", str(schema_file)) == 0
+    out = capsys.readouterr().out
+    assert "note" in out and "text" in out
+    assert cli("schema", "cat", "--project", "CliSet", "--json") == 0
+    assert '"key": "note"' in capsys.readouterr().out
+
+
+def test_fields_columns_templates_and_response_commands(server, cli, tmp_path, capsys):
+    raw = server["api"].headers["Authorization"].split()[1]
+    assert cli("login", server["url"], "--token", raw) == 0
+    capsys.readouterr()
+    assert cli("templates", "--json") == 0
+    templates = json.loads(capsys.readouterr().out)
+    assert any(row["key"] == "count_video_events" for row in templates)
+    assert cli("templates", "--show", "driving_scenes") == 0
+    assert "Driving scenes" in capsys.readouterr().out
+
+    field_file = tmp_path / "field.json"
+    field_file.write_text(json.dumps({"key": "notes", "type": "text"}), encoding="utf-8")
+    assert cli("fields", "--project", "CliSet", "--add", str(field_file)) == 0
+    capsys.readouterr()
+    assert cli("fields", "--project", "CliSet", "--json") == 0
+    fields = json.loads(capsys.readouterr().out)
+    assert any(item["key"] == "notes" for item in fields)
+
+    column_file = tmp_path / "column.json"
+    column_file.write_text(
+        json.dumps({"name": "Notes", "source": {"type": "field", "field": "notes"}}), encoding="utf-8"
+    )
+    assert cli("columns", "--project", "CliSet", "--add", str(column_file)) == 0
+    capsys.readouterr()
+    assert cli("columns", "--project", "CliSet", "--json") == 0
+    columns = json.loads(capsys.readouterr().out)
+    assert any(item["key"] == "notes" for item in columns)
+
+    image_id = server["api"].get("/projects/CliSet/images").json()[0]["id"]
+    response_file = tmp_path / "response.json"
+    response_file.write_text(json.dumps({"values": {"notes": "from cli"}}), encoding="utf-8")
+    assert cli("response", str(image_id), "--project", "CliSet", "--write", str(response_file)) == 0
+    written = json.loads(capsys.readouterr().out)
+    assert written["values"]["notes"] == "from cli"
+    assert cli("response", str(image_id), "--project", "CliSet", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["values"]["notes"] == "from cli"
+    assert cli("columns", "--project", "CliSet", "--remove", "notes") == 0
+    capsys.readouterr()
+    assert cli("fields", "--project", "CliSet", "--remove", "notes", "--confirm") == 0

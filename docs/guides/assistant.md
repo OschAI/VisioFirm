@@ -49,7 +49,9 @@ button is on every page.
   private network address (where Ollama, LM Studio or vLLM usually run) can
   only be added by an install administrator; on a laptop install that is you,
   the first account. Others add public endpoints. Link-local addresses, such
-  as a cloud's metadata service, are refused for everyone.
+  as a cloud's metadata service, are refused for everyone. Both are checked
+  again at each request, on the address it connects to
+  ([how, and behind a proxy](webhooks.md#api)).
 
 ## Ask it to label
 
@@ -163,13 +165,16 @@ suggestions, is in each project's **Overview** on the dashboard.
 
 It also changes how classes are drawn (`set_class_style`: colour, line width,
 fill opacity, outline or fill), exports (`export_dataset` returns a download
-link), and manages tags, flags and background jobs.
+link), and manages tags, flags, organisations, webhooks and background jobs.
+The [whole list](mcp.md#tools) is the one MCP clients get, with
+[what they are not given](mcp.md#what-agents-are-not-given).
 
 ## Approve, reject, undo
 
 **Anything destructive waits for you.** Deleting annotations or images,
 accepting or discarding predictions, relabelling a set, renaming, merging or
-deleting classes, deleting a tag, and archiving, transferring or deleting a
+deleting classes, deleting a tag, saving final annotations, inviting or removing
+a member, changing a webhook, and archiving, transferring or deleting a
 project: before any of these runs, the panel shows **Approve *tool*?** with
 what the call would do in words (*Would delete 5 annotations on 3 images*,
 *Would remove the class "truck"*, *Would delete the project "Cars": 40

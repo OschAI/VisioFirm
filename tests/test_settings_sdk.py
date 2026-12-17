@@ -49,13 +49,13 @@ def test_sdk_preferences(server):
     from visiofirm.errors import ValidationFailed
 
     vf = Client(server["url"], api_key=server["keys"]["sdkowner"])
-    assert vf.preferences()["show_labels"] is False
+    assert vf.preferences().show_labels is False
     changed = vf.set_preferences(show_labels=True, prediction_outline="dotted")
-    assert changed["show_labels"] is True and changed["prediction_outline"] == "dotted"
+    assert changed.show_labels is True and changed.prediction_outline == "dotted"
     assert vf.preferences() == changed
     with pytest.raises(ValidationFailed):
         vf.set_preferences(annotation_thickness=100)
-    assert vf.reset_preferences()["show_labels"] is False
+    assert vf.reset_preferences().show_labels is False
 
 
 def test_sdk_project_settings_and_lifecycle(server):
@@ -64,24 +64,24 @@ def test_sdk_project_settings_and_lifecycle(server):
 
     vf = Client(server["url"], api_key=server["keys"]["sdkowner"])
     project = vf.create_project("SdkSettings", setup_type="Bounding Box", classes=["cat", "dog"])
-    assert project.settings()["classes"] == ["cat", "dog"]
+    assert project.settings().classes == ["cat", "dog"]
     updated = project.update_settings(
         name="Pets",
         labeling_guide="cat: felines",
         preannotation={"box_threshold": 0.4, "review_threshold": 0.5},
     )
-    assert updated["name"] == "Pets" and updated["preannotation"]["box_threshold"] == 0.4
+    assert updated.name == "Pets" and updated.preannotation.box_threshold == 0.4
     assert project.reorder_classes(["dog", "cat"]) == ["dog", "cat"]
 
-    assert project.set_visibility("private")["visibility"] == "private"
-    assert project.archive()["archived"] is True
+    assert project.set_visibility("private").visibility == "private"
+    assert project.archive().archived is True
     with pytest.raises(Conflict):
         project.add_classes(["bird"])
-    assert project.unarchive()["archived"] is False
+    assert project.unarchive().archived is False
     project.add_classes(["bird"])
 
     moved = project.transfer(user="sdkfriend")
-    assert moved["org_name"].startswith("sdkfriend")
+    assert moved.org_name.startswith("sdkfriend")
     with pytest.raises(NotFound):
         project.settings()
     friend = Client(server["url"], api_key=server["keys"]["sdkfriend"]).project("SdkSettings")
@@ -138,10 +138,10 @@ def test_sdk_discard_with_an_empty_filter_discards_nothing(server, tmp_path):
     project.upload(tmp_path / "one.png")
     box = {"label": "cat", "bbox": [2, 2, 10, 10], "confidence": 0.6}
     vf.request("PUT", "/projects/SdkDiscard/images/one.png/predictions", json={"predictions": [box]})
-    assert project.discard_predictions(images=[])["deleted"] == 0
-    assert project.discard_predictions(classes=[])["deleted"] == 0
-    assert len(project.annotations("one.png")["predictions"]) == 1
-    assert project.discard_predictions()["deleted"] == 1
+    assert project.discard_predictions(images=[]).deleted == 0
+    assert project.discard_predictions(classes=[]).deleted == 0
+    assert len(project.annotations("one.png").predictions) == 1
+    assert project.discard_predictions().deleted == 1
 
 
 def test_sdk_delete_annotations_keeps_the_1_4_keywords(server, tmp_path):
@@ -155,5 +155,5 @@ def test_sdk_delete_annotations_keeps_the_1_4_keywords(server, tmp_path):
     project.upload(tmp_path / "two.png")
     box = {"label": "cat", "bbox": [2, 2, 10, 10], "confidence": 0.6}
     vf.request("PUT", "/projects/SdkLegacyDelete/images/two.png/predictions", json={"predictions": [box]})
-    assert project.delete_annotations(image="two.png", predictions=True)["deleted"] == 1
-    assert not project.annotations("two.png")["predictions"]
+    assert project.delete_annotations(image="two.png", predictions=True).deleted == 1
+    assert not project.annotations("two.png").predictions

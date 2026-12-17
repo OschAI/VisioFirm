@@ -9,9 +9,33 @@ import { call } from './assistantApi.js';
 import { classColour, defaultClassColour, isRenderMode, normalizeStyleConfig, RENDER_MODES, setCurrentStyleConfig, } from './annotationStyles.js';
 import { errorText, flash, h, plural, query, readConfig, requireId } from './dom.js';
 import { asPercent, bindSlider } from './slider.js';
+import { initTaskSettings, reloadTaskSettings } from './projectTasks.js';
+import { initProjectSchema, refreshProjectSchema } from './projectSchema.js';
+import { colourButton } from './ui/colour.js';
+import { openClassSchemaEditor } from './classSchemaEditor.js';
+import { vfConfirm } from './ui/dialog.js';
+import { initSelects } from './ui/select.js';
+import { initSteppers } from './ui/stepper.js';
+import { mountWebhooks } from './webhooks.js';
 let settings = readConfig('project-settings');
 const base = `/projects/${encodeURIComponent(settings.project)}`;
 let style = normalizeStyleConfig(settings.annotation_style, settings.classes);
+/** The project's tasks; the classes card edits one at a time. */
+let tasks = [];
+/** Whose classes the card shows: none named means the first task's. */
+let classTask = null;
+/** A class route, for the task whose classes the card shows. */
+function classPath(path, query = {}) {
+    const params = new URLSearchParams(query);
+    if (classTask)
+        params.set('task', classTask);
+    const search = params.toString();
+    return `${base}${path}${search ? `?${search}` : ''}`;
+}
+/** Every task's classes, for their colours: a label keeps its colour in every task. */
+function allClasses() {
+    return tasks.length ? [...new Set(tasks.flatMap(task => task.classes))] : settings.classes;
+}
 const RENDER_LABEL = { outline: 'Outline', fill: 'Fill', outline_fill: 'Outline and fill' };
 function savedNote(target, text = 'Saved') {
     target.textContent = text;
@@ -31,7 +55,9 @@ general.addEventListener('submit', async (event) => {
     };
     try {
         settings = await call('PATCH', `${base}/settings`, changes);
-        query('.vf-settings-nav__title').textContent = settings.name;
+        const title = query('.vf-settings-nav__title');
+        title.textContent = settings.name;
+        title.dataset.tip = settings.name;
         savedNote(feedback);
     }
     catch (error) {
@@ -46,9 +72,12 @@ async function changeClasses(request, done) {
         const classes = Array.isArray(result) ? result : result.classes;
         const fresh = await call('GET', `${base}/settings`);
         settings = { ...settings, classes, annotation_style: fresh.annotation_style };
-        style = normalizeStyleConfig(fresh.annotation_style, classes);
+        tasks = tasks.map(task => (task.key === (classTask ?? tasks[0]?.key) ? { ...task, classes } : task));
+        style = normalizeStyleConfig(fresh.annotation_style, allClasses());
         renderClasses();
         renderLayout();
+        // And in the builder: it saves the whole schema, and with the old classes in hand would take this back.
+        void reloadTaskSettings();
         flash(feedback, done, 'ok');
     }
     catch (error) {
@@ -59,64 +88,103 @@ function moveClass(index, by) {
     const order = [...settings.classes];
     const [moved] = order.splice(index, 1);
     order.splice(index + by, 0, moved);
-    void changeClasses(call('PUT', `${base}/classes`, { classes: order }), 'Order saved.');
+    void changeClasses(call('PUT', classPath('/classes'), { classes: order }), 'Order saved.');
 }
-function renameClass(from, to) {
+async function renameClass(from, to) {
     const target = to.trim();
     if (!target || target === from)
         return;
-    const path = `${base}/classes/${encodeURIComponent(from)}`;
+    const path = `/classes/${encodeURIComponent(from)}`;
     if (settings.classes.includes(target)) {
-        if (!confirm(`"${target}" exists already. Merge "${from}" into it? Every "${from}" annotation becomes "${target}".`)) {
+        const merge = await vfConfirm({
+            title: `Merge “${from}” into “${target}”?`,
+            body: `“${target}” exists already. Every “${from}” annotation becomes “${target}”.`,
+            confirm: 'Merge',
+        });
+        if (!merge) {
             renderClasses();
             return;
         }
-        void changeClasses(call('POST', `${base}/classes/merge`, { sources: [from], target }), `Merged "${from}" into "${target}".`);
+        void changeClasses(call('POST', classPath('/classes/merge'), { sources: [from], target }), `Merged "${from}" into "${target}".`);
         return;
     }
-    void changeClasses(call('POST', `${path}/rename`, { new_name: target }), `Renamed to "${target}".`);
+    void changeClasses(call('POST', classPath(`${path}/rename`), { new_name: target }), `Renamed to "${target}".`);
 }
 async function deleteClass(name) {
-    const path = `${base}/classes/${encodeURIComponent(name)}`;
-    const usage = await call('DELETE', `${path}?dry_run=true`);
-    const message = usage.changed
-        ? `Delete "${name}" and the ${plural(usage.changed, 'annotation')} using it?`
-        : `Delete "${name}"? Nothing uses it yet.`;
-    if (!confirm(message))
+    const path = `/classes/${encodeURIComponent(name)}`;
+    const usage = await call('DELETE', classPath(path, { dry_run: 'true' }));
+    const sure = await vfConfirm({
+        title: `Delete “${name}”?`,
+        body: usage.changed ? `The ${plural(usage.changed, 'annotation')} using it go too.` : 'Nothing uses it yet.',
+        confirm: 'Delete', danger: true,
+    });
+    if (!sure)
         return;
-    void changeClasses(call('DELETE', `${path}?delete_annotations=true`), `Deleted "${name}".`);
+    void changeClasses(call('DELETE', classPath(path, { delete_annotations: 'true' })), `Deleted "${name}".`);
 }
 function classRow(name, index) {
     const count = settings.classes.length;
     const input = h('input', { class: 'vf-input vf-class-list__name', value: name, 'aria-label': `Rename ${name}` });
-    input.addEventListener('change', () => renameClass(name, input.value));
+    input.addEventListener('change', () => void renameClass(name, input.value));
     input.addEventListener('keydown', (event) => { if (event.key === 'Enter')
         input.blur(); });
     const button = (icon, label, act, disabled = false) => h('button', {
-        type: 'button', class: 'vf-btn vf-btn--ghost vf-btn--sm', title: label, 'aria-label': label,
+        type: 'button', class: 'vf-btn vf-btn--ghost vf-btn--sm', 'data-tip': label, 'aria-label': label,
         disabled, onclick: act,
     }, h('i', { class: `fa-solid ${icon}`, 'aria-hidden': 'true' }));
     const swatch = h('span', { class: 'vf-swatch' });
     swatch.style.background = classColour(name);
-    return h('li', { 'data-class': name }, h('span', { class: 'vf-class-list__index' }, String(index + 1)), swatch, input, button('fa-arrow-up', `Move ${name} up`, () => moveClass(index, -1), index === 0), button('fa-arrow-down', `Move ${name} down`, () => moveClass(index, 1), index === count - 1), button('fa-trash', `Delete ${name}`, () => { void deleteClass(name); }));
+    const task = tasks.find(candidate => candidate.key === (classTask ?? tasks[0]?.key));
+    const schemaButton = button('fa-sliders', `Edit attributes and skeleton for ${name}`, () => {
+        if (!task)
+            return;
+        openClassSchemaEditor({
+            project: settings.project,
+            taskKey: task.key,
+            taskType: task.type,
+            media: settings.media,
+            className: name,
+            schema: task.class_schemas?.[name] ?? { name, attributes: [], skeleton: null },
+            onSaved: (saved) => {
+                task.class_schemas = { ...(task.class_schemas ?? {}), [name]: saved };
+                renderClasses();
+                savedNote(requireId('classes-feedback'));
+                void refreshProjectSchema();
+            },
+        });
+    });
+    return h('li', { 'data-class': name }, h('span', { class: 'vf-class-list__index' }, String(index + 1)), swatch, input, schemaButton, button('fa-arrow-up', `Move ${name} up`, () => moveClass(index, -1), index === 0), button('fa-arrow-down', `Move ${name} down`, () => moveClass(index, 1), index === count - 1), button('fa-trash', `Delete ${name}`, () => { void deleteClass(name); }));
 }
 function renderClasses() {
-    setCurrentStyleConfig(style, settings.classes);
+    setCurrentStyleConfig(style, allClasses());
     requireId('class-list').replaceChildren(...settings.classes.map(classRow));
+    // Several tasks: pick whose classes to edit.
+    const picker = requireId('class-task');
+    picker.hidden = tasks.length < 2;
+    const shown = classTask ?? tasks[0]?.key;
+    picker.replaceChildren(...(tasks.length < 2 ? [] : tasks.map(task => h('button', {
+        type: 'button', class: `view-switch-btn${task.key === shown ? ' active' : ''}`,
+        'aria-pressed': String(task.key === shown),
+        onclick: () => {
+            classTask = task.key;
+            settings = { ...settings, classes: task.classes };
+            renderClasses();
+        },
+    }, task.name))));
 }
 const addForm = requireId('class-add');
 addForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const field = query('input', addForm);
     const classes = field.value.split(',').map(c => c.trim()).filter(Boolean);
-    void changeClasses(call('POST', `${base}/classes`, { classes }), 'Classes added.').then(() => {
+    void changeClasses(call('POST', classPath('/classes'), { classes }), 'Classes added.').then(() => {
         field.value = '';
     });
 });
 // ---------------------------------------------------------------------- layout
 function numberField(label, value, min, max, step, placeholder, set) {
     const input = h('input', {
-        type: 'number', class: 'vf-input', min: String(min), max: String(max), step: String(step),
+        type: 'text', 'data-stepper': 'sm', min: String(min), max: String(max), step: String(step),
         placeholder, 'aria-label': label,
     });
     if (value !== undefined)
@@ -125,7 +193,7 @@ function numberField(label, value, min, max, step, placeholder, set) {
     return input;
 }
 function modeSelect(label, value, inherit, set) {
-    const select = h('select', { class: 'vf-input', 'aria-label': label });
+    const select = h('select', { class: 'vf-select', 'data-size': 'sm', 'aria-label': label });
     if (inherit !== null)
         select.append(h('option', { value: '' }, inherit));
     for (const mode of RENDER_MODES)
@@ -141,22 +209,30 @@ function renderLayout() {
     const d = style.defaults;
     requireId('layout-defaults').replaceChildren(labelled('Draw', modeSelect('Draw', d.render_mode, null, (v) => { if (v)
         d.render_mode = v; })), labelled('Line width', numberField('Line width', d.stroke_width, 1, 24, 0.5, '', (v) => { d.stroke_width = v ?? 2; })), labelled('Fill opacity', numberField('Fill opacity', d.fill_opacity, 0, 1, 0.05, '', (v) => { d.fill_opacity = v ?? 0.16; })), labelled('Selected line width', numberField('Selected line width', style.selected.stroke_width, 1, 24, 0.5, '', (v) => { style.selected.stroke_width = v ?? 3; })), labelled('Prediction fill opacity', numberField('Prediction fill opacity', style.preannotation.fill_opacity, 0, 1, 0.05, '', (v) => { style.preannotation.fill_opacity = v ?? 0.08; })));
-    requireId('layout-classes').replaceChildren(...settings.classes.map((name, index) => {
+    requireId('layout-classes').replaceChildren(...allClasses().map((name, index) => {
         const own = style.classes[name];
-        const colour = h('input', { type: 'color', value: own.stroke_color ?? defaultClassColour(index), 'aria-label': `${name} colour` });
-        colour.addEventListener('input', () => { own.stroke_color = colour.value; });
+        const colour = colourButton({
+            label: `${name} colour`, value: own.stroke_color ?? defaultClassColour(index),
+            onChange: (hex) => { own.stroke_color = hex; },
+        });
         const reset = h('button', {
-            type: 'button', class: 'vf-btn vf-btn--ghost vf-btn--sm', title: 'Back to the defaults',
+            type: 'button', class: 'vf-btn vf-btn--ghost vf-btn--sm', 'data-tip': 'Back to the defaults',
             onclick: () => { style.classes[name] = {}; renderLayout(); },
         }, 'Reset');
         return h('tr', { 'data-class': name }, h('td', {}, name), h('td', {}, colour), h('td', {}, numberField(`${name} line width`, own.stroke_width, 1, 24, 0.5, String(d.stroke_width), (v) => { own.stroke_width = v; })), h('td', {}, numberField(`${name} fill opacity`, own.fill_opacity, 0, 1, 0.05, String(d.fill_opacity), (v) => { own.fill_opacity = v; })), h('td', {}, modeSelect(`${name} draw`, own.render_mode, 'Default', (v) => { own.render_mode = v; })), h('td', {}, reset));
     }));
+    for (const id of ['layout-defaults', 'layout-classes']) {
+        initSelects(requireId(id));
+        initSteppers(requireId(id));
+    }
 }
 requireId('layout-save').addEventListener('click', async () => {
     const feedback = requireId('layout-feedback');
     try {
-        settings = await call('PATCH', `${base}/settings`, { annotation_style: style });
-        style = normalizeStyleConfig(settings.annotation_style, settings.classes);
+        const shownClasses = settings.classes;
+        settings = { ...await call('PATCH', `${base}/settings`, { annotation_style: style }),
+            classes: shownClasses };
+        style = normalizeStyleConfig(settings.annotation_style, allClasses());
         renderClasses();
         renderLayout();
         savedNote(feedback);
@@ -167,6 +243,7 @@ requireId('layout-save').addEventListener('click', async () => {
 });
 // --------------------------------------------------------------- pre-annotation
 const preannotation = requireId('preannotation-form');
+initSelects(preannotation);
 preannotation.querySelectorAll('.vf-slider').forEach((input) => {
     bindSlider(input, query('output', input.parentElement ?? preannotation), asPercent);
 });
@@ -179,6 +256,7 @@ preannotation.addEventListener('submit', async (event) => {
             preannotation: {
                 box_threshold: Number(form.get('box_threshold')),
                 review_threshold: Number(form.get('review_threshold')),
+                reveal: String(form.get('reveal') ?? 'always'),
             },
         });
         savedNote(feedback);
@@ -187,6 +265,72 @@ preannotation.addEventListener('submit', async (event) => {
         feedback.textContent = errorText(error);
     }
 });
+// ------------------------------------------------------------ several annotators
+// Only a shared project has the card: a personal one has a single annotator.
+const annotators = document.getElementById('annotators-form');
+annotators?.addEventListener('change', async (event) => {
+    const feedback = requireId('annotators-feedback');
+    try {
+        await call('PATCH', `${base}/settings`, { annotators: { blind: event.target.checked } });
+        savedNote(feedback);
+    }
+    catch (error) {
+        feedback.textContent = errorText(error);
+    }
+});
+// --------------------------------------------------------------- team workflow
+const workflowForm = document.getElementById('workflow-form');
+if (workflowForm instanceof HTMLFormElement) {
+    const choices = {
+        review: settings.workflow.review, skip: settings.workflow.skip, reject: settings.workflow.reject,
+    };
+    const showChoices = () => {
+        for (const group of workflowForm.querySelectorAll('[data-field]')) {
+            for (const button of group.querySelectorAll('[data-value]')) {
+                button.classList.toggle('is-active', button.dataset.value === choices[group.dataset.field ?? '']);
+            }
+        }
+        for (const row of workflowForm.querySelectorAll('[data-shown-when]')) {
+            const [field, value] = (row.dataset.shownWhen ?? '').split('=');
+            row.hidden = choices[field] !== value;
+        }
+    };
+    for (const group of workflowForm.querySelectorAll('[data-field]')) {
+        for (const button of group.querySelectorAll('[data-value]')) {
+            button.addEventListener('click', () => {
+                choices[group.dataset.field ?? ''] = button.dataset.value ?? '';
+                showChoices();
+            });
+        }
+    }
+    workflowForm.querySelectorAll('.vf-slider').forEach((input) => {
+        bindSlider(input, query('output', input.parentElement ?? workflowForm), input.name === 'review_sample' ? (value) => `${value}%` : String);
+    });
+    showChoices();
+    workflowForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const feedback = requireId('workflow-feedback');
+        const form = new FormData(workflowForm);
+        const limit = String(form.get('task_limit') ?? '').trim();
+        const workflow = {
+            overlap: Number(form.get('overlap') ?? 1),
+            review: choices.review,
+            review_sample: Number(form.get('review_sample')),
+            self_review: form.has('self_review'),
+            skip: choices.skip,
+            skip_comment: form.has('skip_comment'),
+            reject: choices.reject,
+            task_limit: limit ? Number(limit) : null,
+        };
+        try {
+            settings = await call('PATCH', `${base}/settings`, { workflow });
+            savedNote(feedback);
+        }
+        catch (error) {
+            feedback.textContent = errorText(error);
+        }
+    });
+}
 const reloadWith = (message) => `${location.pathname}?flash=success&message=${encodeURIComponent(message)}`;
 const ACTIONS = {
     visibility: settings.visibility === 'private'
@@ -217,7 +361,7 @@ const ACTIONS = {
         fields: async () => {
             const orgs = (await call('GET', '/orgs'))
                 .filter(org => org.role === 'owner' && org.slug !== settings.org);
-            const target = h('select', { name: 'target', class: 'vf-input', 'aria-label': 'Transfer to' }, ...orgs.map(org => h('option', { value: `org:${org.slug}` }, org.personal ? `${org.name} (your workspace)` : org.name)), h('option', { value: 'user' }, 'Another person…'));
+            const target = h('select', { name: 'target', class: 'vf-select', 'aria-label': 'Transfer to' }, ...orgs.map(org => h('option', { value: `org:${org.slug}` }, org.personal ? `${org.name} (your workspace)` : org.name)), h('option', { value: 'user' }, 'Another person…'));
             const person = h('input', { name: 'user', class: 'vf-input', placeholder: 'Their username or email', 'aria-label': 'Person' });
             const showPerson = () => { person.hidden = target.value !== 'user'; };
             target.addEventListener('change', showPerson);
@@ -276,6 +420,7 @@ async function openDanger(action) {
         fields.push(h('label', {}, h('span', {}, 'Type ', h('strong', {}, settings.project), ' to confirm'), typed));
     }
     requireId('danger-dialog-fields').replaceChildren(...fields);
+    initSelects(requireId('danger-dialog-fields'));
     requireId('danger-confirm').textContent = action.confirm;
     dialog.showModal();
 }
@@ -299,4 +444,32 @@ dangerForm.addEventListener('submit', async (event) => {
 });
 renderClasses();
 renderLayout();
+const writer = !requireId('task-list').closest('fieldset')?.disabled;
+void initTaskSettings({
+    project: settings.project,
+    media: settings.media,
+    writer,
+    askFirst: (action) => { void openDanger(action); },
+    changed: (live) => {
+        tasks = live;
+        if (!tasks.some(task => task.key === classTask))
+            classTask = null;
+        settings = { ...settings, classes: tasks.find(task => task.key === (classTask ?? tasks[0]?.key))?.classes ?? [] };
+        style = normalizeStyleConfig(settings.annotation_style, allClasses());
+        renderClasses();
+        renderLayout();
+        void refreshProjectSchema();
+    },
+});
+void initProjectSchema({
+    project: settings.project,
+    media: settings.media,
+    writer,
+    onSaved: () => { void reloadTaskSettings(); },
+});
+void mountWebhooks(requireId('webhooks-panel'), {
+    scope: 'project',
+    project: settings.project,
+    writer,
+});
 //# sourceMappingURL=projectSettings.js.map
