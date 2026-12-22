@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -135,6 +136,8 @@ def complete(
     except (KeyError, IndexError) as exc:
         raise InferenceFailed("Unexpected response from the language model", body=str(payload)[:500]) from exc
     calls = []
+    # Replies and approvals name a call by its id, and some endpoints give none or repeat them.
+    taken = {made["id"] for sent in messages for made in sent.get("tool_calls") or []}
     for call in message.get("tool_calls") or []:
         function = call.get("function", {})
         arguments = function.get("arguments") or "{}"
@@ -143,9 +146,13 @@ def complete(
                 arguments = json.loads(arguments) if arguments.strip() else {}
             except json.JSONDecodeError:
                 arguments = {"_unparsed": arguments}
+        call_id = call.get("id")
+        if not call_id or call_id in taken:
+            call_id = f"call_{uuid.uuid4().hex}"
+        taken.add(call_id)
         calls.append(
             {
-                "id": call.get("id") or f"call_{len(calls)}",
+                "id": call_id,
                 "name": function.get("name", ""),
                 "arguments": arguments,
             }

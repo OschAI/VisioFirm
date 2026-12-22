@@ -6,9 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import io
-import socket
-import threading
-import time
 import warnings
 import zipfile
 from pathlib import Path
@@ -16,6 +13,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 import pytest
+from live_server import serving
 from PIL import Image
 
 pytestmark = pytest.mark.slow
@@ -28,32 +26,14 @@ def _png(path: Path, shade: int, size: tuple[int, int] = (40, 50)) -> Path:
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Sdk", "Two", "sdktwo", "sdktwo@sdk.test", "pw-long-enough", "acme")
     key = generate_api_key(get_user_by_username("sdktwo").id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "key": key}
-    live.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "key": key}
 
 
 @pytest.fixture(scope="module")

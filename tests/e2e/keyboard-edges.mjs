@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import {
     axe, BASE, call, clearFocus, dialogOpen, editor, eventually, finish, layoutKey, login, openEditor, openVideo, press,
-    problems, refused, RUN, snap, step,
+    problems, refused, RUN, session, snap, step,
 } from './keyboard-lib.mjs';
 
 const owner = await login('pwuser');
@@ -65,20 +65,13 @@ async function leavingAsks(page) {
 
 const BOXES = [{ label: 'car', bbox: [120, 160, 160, 110] }, { label: 'van', bbox: [380, 220, 120, 90] }];
 
-/** One part of the run: what breaks it is a failure, and the next part still runs. */
-async function session(name, run) {
-    if (process.env.VF_ONLY && !name.includes(process.env.VF_ONLY)) return;
-    console.log(`\n== ${name}`);
-    // What an earlier part left unsaved must not hold this one back.
+/** A session that what an earlier one left unsaved does not hold back. */
+const fresh = (name, run) => session(name, async () => {
     const before = problems.length;
     for (const page of [owner, mate]) await page.goto(`${BASE}/dashboard/`);
     expected(before, /beforeunload/);
-    try {
-        await run();
-    } catch (error) {
-        step(`${name}: ran to its end`, false, error.stack);
-    }
-}
+    await run();
+});
 
 // ---------------------------------------------------------------- saves
 async function savedEdits() {
@@ -235,7 +228,7 @@ async function clickAt(page, selector, ...points) {
         await page.mouse.move(at.x + at.width / 2 + dx, at.y + at.height / 2 + dy, { steps: 2 });
         await page.mouse.down();
         await page.mouse.up();
-        await page.waitForTimeout(80);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
     }
 }
 const frameBoxes = async (page, name, id, frame = 0) => {
@@ -629,13 +622,13 @@ async function tryEveryEdit(page) {
 }
 
 /** Someone else's pass and the comparison are looked at: no way to edit sends anything, or changes what is shown. */
-async function nothingWritten() {
+async function nothingWritten(kinds) {
     const page = owner;
     const known = problems.length;
     const outline = { x: 150, y: 150, width: 80, height: 60, score: 0.9, backend: 'test', polygon: [[150, 150], [230, 150], [230, 210]], box3d: null, mask: null };
     const release = await meddle(page, '**/segment/click', 'POST', (route) => route.fulfill({ json: outline }));
-    // Label maps and 3D scenes keep one annotation per image: they have no such tabs.
-    for (const [kind, shape] of Object.entries(SHAPES)) {
+    for (const kind of kinds) {
+        const shape = SHAPES[kind];
         const name = await project(`Look${kind.replace(/\W/g, '').slice(0, 12)}`, /[A-Z]/.test(kind)
             ? { setup_type: kind, classes: ['car', 'van'] } : { setup_type: 'Multi-task', tasks: [task(kind, ['car', 'van'])] });
         if (kind === 'Bounding Box') {
@@ -961,9 +954,16 @@ const SHAPES = {
     point: { label: 'car', points: [[200, 200]] },
 };
 
-async function everyAction() {
-    const before = problems.length;
-    for (const [kind, shape] of Object.entries(SHAPES)) {
+/** The kinds of image project, a session's worth at a time. */
+const KINDS = {
+    'boxes and outlines': ['Bounding Box', 'Oriented Bounding Box', 'Segmentation'],
+    'classes, text and keypoints': ['Classification', 'Text Recognition (OCR)', 'keypoints'],
+    'lines and points': ['polyline', 'point'],
+};
+
+async function everyImageAction(kinds) {
+    for (const kind of kinds) {
+        const shape = SHAPES[kind];
         const preset = /[A-Z]/.test(kind);
         const name = await project(`Every${kind.replace(/\W/g, '').slice(0, 12)}`, preset
             ? { setup_type: kind, classes: ['car', 'van'] } : { setup_type: 'Multi-task', tasks: [task(kind, ['car', 'van'])] });
@@ -973,6 +973,9 @@ async function everyAction() {
         }
         await runAll(kind, () => openEditor(owner, name), kind !== 'Classification');
     }
+}
+
+async function every3DAction() {
     const mask = await project('EveryMask', { setup_type: 'Semantic Segmentation', classes: ['car', 'van'] });
     await runAll('Semantic Segmentation', () => openEditor(owner, mask), false);
     for (const name of ['Yard3D', 'Room3D']) {
@@ -986,6 +989,9 @@ async function everyAction() {
         }, true);
         await write(name, image, kept);
     }
+}
+
+async function everyVideoAction() {
     for (const [name, has] of [['VideoTracks', true], ['VideoPose', false], ['FieldsVideo', false]]) {
         const { id } = (await call(owner, 'GET', `/projects/${name}/videos`))[0];
         await runAll(name, async () => {
@@ -997,9 +1003,14 @@ async function everyAction() {
         await openVideo(owner, name);
         await call(owner, 'DELETE', `/projects/${name}/annotations?video_id=${id}`);
     }
-    // Each project is left with the edits its actions made.
-    expected(before, /beforeunload/);
 }
+
+/** Each project is left with the edits its actions made. */
+const leavingEdits = (run) => async () => {
+    const before = problems.length;
+    await run();
+    expected(before, /beforeunload/);
+};
 
 /** An editor whose items are scenes or photographs, opened on its first. */
 async function openImage(page, name) {
@@ -1358,20 +1369,23 @@ const scrollShown = (page, selector) => page.evaluate((wanted) => {
 }, selector);
 
 try {
-    await session('edits around a save', savedEdits);
-    await session('unsaved edits of each tab', tabEdits);
-    await session('a video around a save', videoEdits);
-    await session('video saves out of order', videoSaveOrder);
-    await session('image saves out of order', imageSaveOrder);
-    await session('other layouts', layouts);
-    await session('keys of a video with several tasks', videoTasks);
-    await session('read-only tabs', readOnlyTabs);
-    await session('nothing of a read-only tab is written', nothingWritten);
-    await session('attribute mode beside drawing and predictions', attributeModeEdges);
-    await session('OCR, keypoints and tasks', otherTools);
-    await session('every action in every project', everyAction);
-    await session('a 3D scene at rest', stillScene);
-    await session('a small window', smallWindow);
+    await fresh('edits around a save', savedEdits);
+    await fresh('unsaved edits of each tab', tabEdits);
+    await fresh('a video around a save', videoEdits);
+    await fresh('video saves out of order', videoSaveOrder);
+    await fresh('image saves out of order', imageSaveOrder);
+    await fresh('other layouts', layouts);
+    await fresh('keys of a video with several tasks', videoTasks);
+    await fresh('read-only tabs', readOnlyTabs);
+    // Label maps and 3D scenes keep one annotation per image: they have no such tabs.
+    for (const [some, kinds] of Object.entries(KINDS)) await fresh(`nothing written, ${some}`, () => nothingWritten(kinds));
+    await fresh('attribute mode beside drawing and predictions', attributeModeEdges);
+    await fresh('OCR, keypoints and tasks', otherTools);
+    for (const [some, kinds] of Object.entries(KINDS)) await fresh(`every action, ${some}`, leavingEdits(() => everyImageAction(kinds)));
+    await fresh('every action, label maps and 3D', leavingEdits(every3DAction));
+    await fresh('every action, videos', leavingEdits(everyVideoAction));
+    await fresh('a 3D scene at rest', stillScene);
+    await fresh('a small window', smallWindow);
 } finally {
     await call(owner, 'PATCH', '/me/preferences', { autosave: true }).catch(() => null);
 }

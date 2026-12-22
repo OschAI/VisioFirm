@@ -297,11 +297,11 @@ try {
     }
     step('a bulk tag on all matching images sets the item field',
         responses.every((r) => (r.values?.flags ?? []).includes('x')), JSON.stringify(responses.map((r) => r.values?.flags)));
-    await page.locator('.vf-note__x').first().click().catch(() => {});
+    await page.locator('.vf-note__x').first().click({ timeout: 1000 }).catch(() => {}); // it may be gone by itself
 
     // --------------------------------------------------------- time tracking
     await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
-    await eventually(() => page.locator('#image-grid .vb-cell').count(), (n) => n === 4);
+    await eventually(() => page.locator('#image-grid .vb-cell:not([hidden])').count(), (n) => n === 4);
     await page.locator('#image-grid .vb-cell', { hasText: 'a.png' }).click();
     await page.waitForSelector('#annotation-view:not(.hide)');
     const canvas = await page.locator('#labeling-canvas').boundingBox();
@@ -369,7 +369,7 @@ try {
 
     // ------------------------------------------------------- bulk delete
     await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
-    await eventually(() => page.locator('#image-grid .vb-cell').count(), (n) => n === 4);
+    await eventually(() => page.locator('#image-grid .vb-cell:not([hidden])').count(), (n) => n === 4);
     await page.locator('#image-grid .vb-cell', { hasText: 'd.png' }).locator('.vb-check').check();
     await page.click('#bulk-btn');
     await page.locator('#bulk-panel').waitFor({ state: 'visible' });

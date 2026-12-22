@@ -10,9 +10,7 @@ import asyncio
 import inspect
 import io
 import json
-import socket
 import subprocess
-import threading
 import time
 from pathlib import Path
 
@@ -21,6 +19,7 @@ import numpy as np
 import pyotp
 import pytest
 from fake_llm import FakeLLM
+from live_server import serving
 from PIL import Image
 
 import visiofirm
@@ -67,29 +66,11 @@ def account(prefix: str, kind: type) -> tuple[str, str, int]:
 
 @pytest.fixture(scope="module")
 def url():
-    import uvicorn
-
     from visiofirm.models.user import init_db
 
     init_db()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    address = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{address}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield address
-    live.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as address:
+        yield address
 
 
 def photos(folder: Path, count: int = 3) -> Path:

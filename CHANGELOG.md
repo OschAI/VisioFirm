@@ -537,6 +537,40 @@
 
 ### Fixed
 
+- **Names in exports**: a comma, quote or line break in a class or file name
+  stays in its CSV column, and `&` or `<` in a project, file or class name no
+  longer breaks Pascal VOC XML.
+- **Rows and XML whatever the names**: DOTA and KITTI write a name of several
+  words as one underscored field, so its objects are no longer lost on import,
+  and Pascal VOC, PAGE-XML and CVAT leave out the control characters that made
+  a file unreadable.
+- **COCO `area`** of a polygon or a rotated box, in image, video and COCO-Text
+  exports, is what the ring encloses, no longer that of the rectangle around
+  it, so objects fall in the right small, medium or large bucket.
+- **Messages to a busy assistant**: a message or an approval sent while a turn
+  is running is refused without staying in the conversation, and a turn that
+  cannot start no longer leaves its conversation stuck as running. An approval
+  is answered once, and *Stop* frees a conversation whose server was stopped
+  while it was working. A new message cancels the calls an earlier turn left
+  behind instead of running them, and tells the model that they may have run.
+  The panel gives back the text of a message that could not be sent, and an
+  approval that could not be sent can be given again.
+- **An approval is for one call**: with a model endpoint that repeats the ids of
+  its tool calls or gives none, approving one call no longer lets a later one
+  run without asking.
+- **Organisation names**: two that differ past 64 characters, in accents or in
+  punctuation, or are written in another script, are no longer refused as the
+  same one; only the same name, whatever its case, is.
+- **Model downloads**: a model that cannot be downloaded gives a clear error.
+- **Values PostgreSQL cannot store**, such as a NUL character in a
+  transcription, are refused with a 400 that says what to remove, no longer
+  reported as a server error. In an attribute, an item field or metadata such
+  a value was accepted, and then broke every filter on the project; it is now
+  refused on both databases, an import leaves it out and says so, and migration
+  `0025_readable_json` removes the characters from what was stored before.
+- **Forms no longer covered**: *Comment* and *Issue* stay in sight beside the
+  assistant's button, and only the page's own header sticks to the top, so an
+  organisation's header no longer hides the form under it.
 - **Class names**: RT-DETR, YOLO and imports know the names COCO and Pascal VOC
   give the same class (`motorbike`, `aeroplane`, `sofa`, `tvmonitor`), so
   detections of a project's `motorcycle`, `airplane`, `couch` or `tv` are no
@@ -620,8 +654,8 @@
 - **Accessibility of every page**: the menu, the project cards and their menus,
   and opening an image from the grid work from the keyboard; dialogs keep the
   focus inside, close on Esc and give it back; every switch says which choice
-  is on; secondary text is darker. `npm run e2e:a11y` opens each page and main
-  dialog, checks it with axe and for cut, covered or native controls, and goes
+  is on; secondary text is darker. `npm run e2e -- a11y` opens each page and
+  main dialog, checks it with axe and for cut, covered or native controls, and goes
   through the main flows without a mouse.
 - **Layout at 1280x720**: the 3D box panel and the attribute bar keep clear of the
   tool rail, the task switcher and Compare's *Approve* are whole, the image

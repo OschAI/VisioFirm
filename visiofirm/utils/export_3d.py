@@ -35,6 +35,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, Box3D, ImageRecord
 from visiofirm.errors import ValidationFailed
+from visiofirm.utils.export_text import one_token
 
 if TYPE_CHECKING:
     from visiofirm.utils.export_utils import _Export
@@ -53,7 +54,7 @@ def kitti_line(annotation: Annotation) -> str:
     return " ".join(
         str(value)
         for value in (
-            annotation.label.replace(" ", "_"),
+            one_token(annotation.label),
             0.0,  # truncated
             0,  # occluded
             round(UNSET, 2),  # alpha: the observation angle, which we do not compute

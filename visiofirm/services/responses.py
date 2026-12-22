@@ -38,6 +38,7 @@ from visiofirm.fields import (
     clean_value,
     dump_values,
     is_missing,
+    json_fault,
     load_values,
 )
 from visiofirm.schema.document import ProjectSchemaDocument
@@ -826,21 +827,25 @@ def save_response(
     return _out_response(repo, kind, item_id, set_id, doc, fps, meta, draft=draft)
 
 
+def _changed_meta(current: Mapping[str, JsonValue], changes: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """``current`` with ``changes`` made; a null value removes its key."""
+    for key, value in changes.items():
+        if not key or len(key) > 64:
+            raise ValidationFailed("Metadata keys are 1 to 64 characters", key=key[:80])
+        if value is not None and (fault := json_fault([key, value])):
+            raise ValidationFailed(f"Metadata {key!r} {fault}")
+    merged = {**current, **changes}
+    removed = {key for key, value in changes.items() if value is None}
+    return _checked_meta({key: value for key, value in merged.items() if key not in removed})
+
+
 def patch_meta(
     repo: ProjectRepository,
     item_id: int,
     body: ItemMetaPatch,
 ) -> ItemMetaOut:
     kind, item_id, filename, current, _fps = item_ref(repo, item_id)
-    meta = {} if body.replace else dict(current)
-    for key, value in body.meta.items():
-        if not key or len(key) > 64:
-            raise ValidationFailed("Metadata keys are 1 to 64 characters", key=key[:80])
-        if value is None:
-            meta.pop(key, None)
-        else:
-            meta[key] = value
-    meta = _checked_meta(meta)
+    meta = _changed_meta({} if body.replace else current, body.meta)
     with transaction() as conn:
         table = video if kind == "video" else image
         conn.execute(update(table).where(table.c.id == item_id).values(meta=dump_meta(meta)))
@@ -889,15 +894,7 @@ def bulk_meta(repo: ProjectRepository, body: ItemsMetaIn) -> MetaApplied:
             table = video if kind == "video" else image
             raw = conn.execute(select(table.c.meta).where(table.c.id == item_id)).scalar_one()
             current = load_meta(raw)
-            meta = dict(current) if body.merge else {}
-            for key, value in entry.meta.items():
-                if not key or len(key) > 64:
-                    raise ValidationFailed("Metadata keys are 1 to 64 characters", key=key[:80])
-                if value is None:
-                    meta.pop(key, None)
-                else:
-                    meta[key] = value
-            meta = _checked_meta(meta)
+            meta = _changed_meta(current if body.merge else {}, entry.meta)
             conn.execute(update(table).where(table.c.id == item_id).values(meta=dump_meta(meta)))
             if kind == "image":
                 conn.execute(update(image).where(image.c.id == item_id).values(updated_at=_now()))

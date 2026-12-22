@@ -40,6 +40,7 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DataError
 from sqlalchemy.sql.dml import Insert
 
 from visiofirm.errors import Conflict, DatabaseBusy, ValidationFailed, VisioFirmError
@@ -82,16 +83,29 @@ def _configure_postgresql(engine: Engine) -> None:
         dbapi_connection.commit()
 
 
-def _configure_conflicts(engine: Engine) -> None:
+def _configure_errors(engine: Engine) -> None:
     @event.listens_for(engine, "handle_error")
-    def _conflict(context: ExceptionContext) -> VisioFirmError | None:
-        """Having to give way to another writer is an answer for the caller, not a fault of the server."""
+    def _answer(context: ExceptionContext) -> VisioFirmError | None:
+        """Giving way to another writer, or a value that cannot be stored, is no fault of the server.
+
+        Any other ``DataError``, such as a bad cast, is a fault in our own SQL and stays one.
+        """
         error = context.original_exception
+        state = getattr(error, "sqlstate", None)
         if getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY:
             return DatabaseBusy("The database is busy with another change. Try again in a moment")
         # A deadlock or a serialization failure.
-        if getattr(error, "sqlstate", None) in ("40P01", "40001"):
+        if state in ("40P01", "40001"):
             return Conflict("Someone else was changing the same data, so nothing was stored: try again")
+        if isinstance(context.sqlalchemy_exception, DataError):
+            if state is None and "NUL" in str(error):  # psycopg refuses it before the server sees it
+                return ValidationFailed("The database cannot store NUL characters: remove them from the text")
+            if state == "22021":
+                return ValidationFailed(
+                    "The text contains a character that the database's encoding does not have"
+                )
+            if state == "22003":
+                return ValidationFailed("One of the numbers is outside the range that the database can store")
         return None
 
 
@@ -112,7 +126,7 @@ def create(url: str) -> Engine:
         # reaped by a proxy, which is the common failure in a container setup.
         engine = create_engine(url, future=True, pool_pre_ping=True, pool_size=10, max_overflow=20)
         _configure_postgresql(engine)
-    _configure_conflicts(engine)
+    _configure_errors(engine)
     return engine
 
 

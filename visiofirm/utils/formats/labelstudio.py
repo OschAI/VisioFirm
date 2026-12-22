@@ -314,6 +314,7 @@ def _results_of(
     matcher: Any,
     schemas: Mapping[str, ClassSchema],
     counts: dict[str, int],
+    left_out: dict[str, int],
     *,
     prediction: bool,
 ) -> list[Annotation]:
@@ -355,7 +356,7 @@ def _results_of(
                 continue
             meta = region.get("meta")
             raw_attributes = meta.get("attributes") if isinstance(meta, Mapping) else None
-            annotation = apply_attributes(annotation, raw_attributes, schemas.get(label))
+            annotation = apply_attributes(annotation, raw_attributes, schemas.get(label), left_out)
             if prediction:
                 raw_score = region.get("score", entry_score)
                 try:
@@ -380,7 +381,7 @@ def import_label_studio_files(
     rejected: list[Any] | None = None,
 ) -> dict[int, list[Annotation]]:
     """Read Label Studio JSON files; annotations stay human, predictions stay predictions."""
-    from visiofirm.services.importing import _bump, _ignore_file, _report_skips
+    from visiofirm.services.importing import _bump, _ignore_file, _report_left_out, _report_skips
     from visiofirm.utils.file_utils import MALFORMED, NO_MATCHING_IMAGE, load_json
 
     type_key = repo.task.type_key
@@ -395,6 +396,7 @@ def import_label_studio_files(
             continue
         tasks = document if isinstance(document, list) else [document]
         counts: dict[str, int] = {}
+        left_out: dict[str, int] = {}
         imported = 0
         labels = matcher.among(_label_names(tasks))
         for task in tasks:
@@ -417,13 +419,14 @@ def import_label_studio_files(
                 continue
             for key, prediction in (("annotations", False), ("predictions", True)):
                 found = _results_of(
-                    type_key, task.get(key), record, labels, schemas, counts, prediction=prediction
+                    type_key, task.get(key), record, labels, schemas, counts, left_out, prediction=prediction
                 )
                 if found:
                     pending.setdefault(record.image_id, []).extend(found)
                     imported += len(found)
         total = imported + sum(counts.values())
         _report_skips(rejected, filename, total, counts, imported=imported)
+        _report_left_out(rejected, filename, left_out)
     return pending
 
 

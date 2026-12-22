@@ -7,12 +7,11 @@ import io
 import json
 import os
 import socket
-import threading
-import time
 
 import httpx
 import numpy as np
 import pytest
+from live_server import serving
 from PIL import Image
 
 
@@ -25,37 +24,22 @@ def _png(seed: int) -> bytes:
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Cli", "User", "cliuser", "cli@test.local", "cli-secret", "acme")
     key = generate_api_key(get_user_by_username("cliuser").id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    api = httpx.Client(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=60)
-    api.post("/projects", json={"name": "CliSet", "setup_type": "Bounding Box", "classes": ["cat", "dog"]})
-    api.post(
-        "/projects/CliSet/images", files=[("files", (f"k{i}.png", _png(i), "image/png")) for i in range(3)]
-    )
-    yield {"url": url, "api": api, "key": key}
-    srv.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        api = httpx.Client(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=60)
+        api.post(
+            "/projects", json={"name": "CliSet", "setup_type": "Bounding Box", "classes": ["cat", "dog"]}
+        )
+        api.post(
+            "/projects/CliSet/images",
+            files=[("files", (f"k{i}.png", _png(i), "image/png")) for i in range(3)],
+        )
+        yield {"url": url, "api": api, "key": key}
 
 
 @pytest.fixture

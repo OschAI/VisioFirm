@@ -26,6 +26,7 @@ from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord
 from visiofirm.errors import ValidationFailed
 from visiofirm.fields import ClassSchema, load_values
 from visiofirm.schemas import RejectedFile
+from visiofirm.utils.export_text import one_token
 from visiofirm.utils.export_utils import _add_image, _context, rotated_corners
 from visiofirm.utils.formats import obb_from_corners
 
@@ -45,7 +46,7 @@ def _dota_line(annotation: Annotation) -> str | None:
         return None
     coordinates = " ".join(repr(float(value)) for value in corners)
     difficult = load_values(annotation.attributes).get(DIFFICULT) is True
-    return f"{coordinates} {annotation.label} {int(difficult)}"
+    return f"{coordinates} {one_token(annotation.label)} {int(difficult)}"
 
 
 def generate_dota_export(repo: ProjectRepository, splits: dict[str, list[ImageRecord]]) -> BytesIO:

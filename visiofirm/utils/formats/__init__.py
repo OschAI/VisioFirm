@@ -174,16 +174,29 @@ def parse_attributes(element: Any, schema: ClassSchema | None) -> dict[str, obje
     return values
 
 
-def apply_attributes(annotation: Annotation, raw: object, schema: ClassSchema | None) -> Annotation:
-    """Attach the attribute values a file carries, keeping valid ones and filling defaults."""
+def apply_attributes(
+    annotation: Annotation,
+    raw: object,
+    schema: ClassSchema | None,
+    left_out: dict[str, int] | None = None,
+) -> Annotation:
+    """Attach the attribute values a file carries, keeping valid ones and filling defaults.
+
+    ``left_out`` counts the values that cannot be stored, for the person who imports.
+    """
     from dataclasses import replace
 
     from visiofirm.domain import AnnotationKind
-    from visiofirm.fields import dump_values, reconcile_values
+    from visiofirm.fields import dump_values, json_fault, reconcile_values
 
     defs = schema.attributes if schema is not None else ()
     raw_values = raw if isinstance(raw, Mapping) else {}
     values = reconcile_values(defs, raw_values)  # type: ignore[arg-type]
+    if left_out is not None:
+        for defn in defs:
+            if fault := json_fault(raw_values.get(defn.key)):
+                reason = f"attribute {defn.key!r} {fault}"
+                left_out[reason] = left_out.get(reason, 0) + 1
     updated = replace(annotation, attributes=dump_values(values))
     if updated.kind is AnnotationKind.KEYPOINTS:
         from visiofirm.annotypes.keypoints import validate_skeleton

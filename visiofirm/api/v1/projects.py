@@ -11,6 +11,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, status
 from fastapi.responses import FileResponse
+from pydantic import JsonValue
 
 from visiofirm.actor import require_every_project, require_scope
 from visiofirm.api.deps import (
@@ -36,6 +37,7 @@ from visiofirm.db.accounts import Role, get_account_store
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import AnnotationKind, SetupType, UpAxis, VideoRecord
 from visiofirm.errors import AuthorizationFailed, Conflict, ValidationFailed
+from visiofirm.fields import json_fault
 from visiofirm.models.user import User
 from visiofirm.schemas import (
     AnnotationStyle,
@@ -157,7 +159,7 @@ def ingest(
 
     from visiofirm.services import responses as responses_service
 
-    metadata: dict[str, dict[str, object]] = {}
+    metadata: dict[str, dict[str, JsonValue]] = {}
     moved: list[Path] = []
     entries: list[tuple[Path, Path]] = []
     for item in sorted(area.path.rglob("*")):
@@ -169,7 +171,13 @@ def ingest(
     # Parse every sidecar before moving any media, so a malformed sidecar
     # rejects the upload without leaving files moved but unrecorded.
     for meta_file in meta_files:
-        metadata.update(responses_service.parse_metadata_file(meta_file))
+        for name, meta in responses_service.parse_metadata_file(meta_file).items():
+            faults = {key: fault for key, value in meta.items() if (fault := json_fault([key, value]))}
+            metadata[name] = {key: value for key, value in meta.items() if key not in faults}
+            rejected.extend(
+                RejectedFile(filename=meta_file.name, reason=f"left out {key!r} of {name!r}: it {fault}")
+                for key, fault in faults.items()
+            )
     for meta_file in meta_files:
         meta_file.unlink(missing_ok=True)
     for item, relative in entries:

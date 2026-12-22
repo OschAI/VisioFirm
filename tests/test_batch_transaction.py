@@ -484,3 +484,31 @@ def test_one_failing_action_after_a_commit_stops_neither_the_rest_nor_the_caller
         after_commit(fail)
         after_commit(lambda: ran.append("next"))
     assert ran == ["next"]
+
+
+def test_a_value_the_database_cannot_hold_is_refused(client: TestClient) -> None:
+    body = {
+        "name": f"Scan{uuid.uuid4().hex[:6]}",
+        "setup_type": "Text Recognition (OCR)",
+        "classes": ["word"],
+    }
+    name = client.post("/projects", json=body).json()["name"]
+    files = [("files", ("page.png", _png(1), "image/png"))]
+    assert client.post(f"/projects/{name}/images", files=files).status_code == 201
+    url = f"/projects/{name}/images/page.png/annotations"
+    word = {"label": "word", "bbox": [1, 1, 5, 5]}
+
+    def texts() -> list[str | None]:
+        return [found["text"] for found in client.get(url).json()["annotations"]]
+
+    text = "a\x00b"
+    saved = client.put(url, json={"annotations": [word | {"text": text}]})
+
+    if get_engine().dialect.name == "sqlite":
+        assert saved.status_code == 200 and texts() == [text]
+        return
+    assert saved.status_code == 400, saved.text
+    assert saved.json()["error"] == "invalid_request" and text not in saved.json()["detail"]
+    assert texts() == [], "nothing of the refused save may stay"
+    assert client.put(url, json={"annotations": [word | {"text": "ab"}]}).status_code == 200
+    assert texts() == ["ab"]

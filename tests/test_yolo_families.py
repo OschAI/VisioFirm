@@ -190,9 +190,14 @@ def test_open_vocabulary_prompt_keeps_the_encoder_out_of_the_working_directory(t
 
     fetched: list[str] = []
     monkeypatch.setitem(ultralytics.utils.SETTINGS, "weights_dir", str(tmp_path / "weights"))
-    monkeypatch.setattr(
-        ultralytics.utils.downloads, "attempt_download_asset", lambda path: fetched.append(str(path))
-    )
+
+    def download(path) -> str:
+        fetched.append(str(path))
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"encoder")
+        return str(path)
+
+    monkeypatch.setattr(ultralytics.utils.downloads, "attempt_download_asset", download)
 
     def set_classes(labels: list[str]) -> None:
         warnings.warn(

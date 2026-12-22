@@ -1,7 +1,8 @@
 """A scripted OpenAI-compatible endpoint, for testing the chat loop without a model.
 
 Each ``/v1/chat/completions`` call pops the next scripted reply: either text
-(``{"text": "..."}``) or tool calls (``{"tools": [(name, arguments), ...]}``).
+(``{"text": "..."}``) or tool calls (``{"tools": [(name, arguments), ...]}``),
+whose ids ``"ids"`` can set, as some endpoints repeat them or give none.
 Every request body is kept in ``requests`` so tests can check what the agent
 loop sent (system prompt, tool schemas, image messages).
 """
@@ -64,13 +65,16 @@ class FakeLLM:
                     return
                 message: dict[str, Any] = {"role": "assistant", "content": reply.get("text")}
                 if reply.get("tools"):
+                    ids = reply.get("ids") or [
+                        f"call_{len(owner.requests)}_{i}" for i in range(len(reply["tools"]))
+                    ]
                     message["tool_calls"] = [
                         {
-                            "id": f"call_{len(owner.requests)}_{i}",
+                            "id": call_id,
                             "type": "function",
                             "function": {"name": name, "arguments": json.dumps(arguments)},
                         }
-                        for i, (name, arguments) in enumerate(reply["tools"])
+                        for call_id, (name, arguments) in zip(ids, reply["tools"], strict=True)
                     ]
                 self._json(
                     200,

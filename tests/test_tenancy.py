@@ -263,3 +263,112 @@ def test_pre_tenancy_install_is_imported(api, tmp_path):
     # The original file is moved aside, so a second run is a no-op.
     assert (folder / "config.db.imported").is_file()
     assert not import_legacy_install(get_settings().projects_dir, get_settings().users_db).projects
+
+
+def _create(api, name: str):
+    client, keys = api
+    return client.post("orgs", json={"name": name}, headers=_client(keys["alice"]))
+
+
+def test_long_names_that_start_alike_are_both_created(api):
+    start = "The Institute for the Very Long Names of Organisations, Department"
+    first, second = (_create(api, f"{start} {end}") for end in ("North", "South"))
+    assert (first.status_code, second.status_code) == (201, 201), second.text
+    slugs = [first.json()["slug"], second.json()["slug"]]
+    assert len(set(slugs)) == 2 and all(len(slug) <= 64 for slug in slugs)
+
+
+@pytest.mark.parametrize(
+    ("name", "other"),
+    [("R+D", "R & D"), ("Müller Lab", "Mäller Lab"), ("研究室", "実験室")],
+)
+def test_names_that_differ_only_in_what_a_slug_drops_are_both_created(api, name, other):
+    first, second = _create(api, name), _create(api, other)
+    assert (first.status_code, second.status_code) == (201, 201), second.text
+    assert first.json()["slug"] != second.json()["slug"]
+
+
+@pytest.mark.parametrize(
+    ("name", "again"),
+    [("Twice Lab", "Twice Lab"), ("Équipe Vision", "  équipe vision "), ("Цех", "ЦЕХ")],
+)
+def test_a_taken_name_is_refused_whatever_its_case(api, name, again):
+    assert _create(api, name).status_code == 201
+    refused = _create(api, again)
+    assert refused.status_code == 409, refused.text
+
+
+def test_a_name_of_punctuation_alone_is_refused(api):
+    assert _create(api, "?!").status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("name", "rival", "status"),
+    [("Same Moment", "same moment", 409), ("Close-Call", "Close Call", 201)],
+)
+def test_a_slug_taken_at_the_same_moment_is_no_server_error(api, name, rival, status):
+    from sqlalchemy import event
+
+    from visiofirm.db.accounts import get_account_store
+    from visiofirm.db.engine import get_engine
+    from visiofirm.models.user import get_user_by_username
+
+    owner = get_user_by_username("bob").id
+    rivals = [rival]
+
+    def get_there_first(conn, cursor, statement, parameters, context, executemany) -> None:
+        """Another request stores its organisation between this one's check and its insert."""
+        if statement.startswith("INSERT INTO organisation") and rivals:
+            get_account_store().create_organisation(rivals.pop(), owner_id=owner)
+
+    event.listen(get_engine(), "before_cursor_execute", get_there_first)
+    try:
+        answered = _create(api, name)
+    finally:
+        event.remove(get_engine(), "before_cursor_execute", get_there_first)
+    assert not rivals
+    assert answered.status_code == status, answered.text
+
+
+@pytest.mark.parametrize(
+    ("username", "before"),
+    [("dana", "INSERT INTO organisation "), ("erin", "SELECT organisation.name, organisation.slug")],
+)
+def test_two_first_requests_make_one_personal_workspace(api, username, before):
+    from sqlalchemy import event
+
+    from visiofirm.db.accounts import get_account_store
+    from visiofirm.db.engine import get_engine
+    from visiofirm.models.user import create_user, get_user_by_username
+
+    create_user(username, "Tester", username, f"{username}@tenancy.local", "pw", "acme")
+    store, user_id = get_account_store(), get_user_by_username(username).id
+    theirs = []
+
+    def get_there_first(conn, cursor, statement, parameters, context, executemany) -> None:
+        if statement.startswith(before) and not theirs:
+            theirs.append(None)
+            theirs[0] = store.personal_organisation(user_id, username)
+
+    event.listen(get_engine(), "before_cursor_execute", get_there_first)
+    try:
+        ours = store.personal_organisation(user_id, username)
+    finally:
+        event.remove(get_engine(), "before_cursor_execute", get_there_first)
+    assert theirs == [ours]
+    assert [org for org, _role in store.organisations_for(user_id)] == [ours]
+
+
+def test_an_owner_who_does_not_exist_is_not_taken_for_a_slug_clash(api):
+    from sqlalchemy.exc import IntegrityError
+
+    from visiofirm.db.accounts import get_account_store
+
+    with pytest.raises(IntegrityError, match="(?i)foreign key"):
+        get_account_store().create_organisation("Nobody's", owner_id=999_999)
+
+
+def test_a_slug_folds_case_as_names_are_compared():
+    from visiofirm.db.accounts import slugify
+
+    assert slugify("Straße") == slugify("STRASSE") == "strasse"

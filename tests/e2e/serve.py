@@ -556,7 +556,7 @@ try:
     up = c.post("/uploads").json()["upload_id"]
     for i in range(2):
         # The second as a depth camera tilted down at it saves it: no axis of the file is up.
-        points, colours = room(seed=i)
+        points, colours = room(200_000, seed=i)
         data = ply_bytes(camera_scan(points) if i else points, colours)
         c.put(
             f"/uploads/{up}/chunks",

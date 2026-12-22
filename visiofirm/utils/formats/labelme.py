@@ -175,7 +175,7 @@ def import_labelme_files(
     rejected: list[Any] | None = None,
 ) -> dict[int, list[Annotation]]:
     """Read LabelMe JSON files into pending annotations keyed by image id."""
-    from visiofirm.services.importing import _bump, _ignore_file, _report_skips
+    from visiofirm.services.importing import _bump, _ignore_file, _report_left_out, _report_skips
     from visiofirm.utils.file_utils import (
         BAD_GEOMETRY,
         MALFORMED,
@@ -207,6 +207,7 @@ def import_labelme_files(
         if record is None:
             record = by_stem.get(path.stem.lower())
         counts: dict[str, int] = {}
+        left_out: dict[str, int] = {}
         shapes = document["shapes"]
         imported = 0
         found: list[Annotation] = []
@@ -232,11 +233,12 @@ def import_labelme_files(
             raw_attrs = shape.get("attributes")
             if raw_attrs is None:
                 raw_attrs = shape.get("flags")
-            found.append(apply_attributes(annotation, raw_attrs, schemas.get(label)))
+            found.append(apply_attributes(annotation, raw_attrs, schemas.get(label), left_out))
             imported += 1
         if found and record is not None:
             pending.setdefault(record.image_id, []).extend(found)
         _report_skips(rejected, filename, len(shapes), counts, imported=imported)
+        _report_left_out(rejected, filename, left_out)
     return pending
 
 

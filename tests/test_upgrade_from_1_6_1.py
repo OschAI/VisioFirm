@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+import yaml
 from alembic import command
 from alembic.script import ScriptDirectory
-from v161.observe import JSON
+from v161.observe import JSON, _digest
 
 from visiofirm.db.engine import create, get_engine
 from visiofirm.db.schema import _config
@@ -162,6 +163,8 @@ INTENDED = {
     # The install's token was made just before the project it names. One older than its project may
     # have been for a deleted one of that name, so the upgrade takes the project off it.
     r"/tokens/0/projects": 1,
+    # COCO's area is what a polygon encloses; 1.6.1 wrote that of the rectangle around it.
+    r"/projects/Segm/exports/COCO@\w+/annotations/instances_train\.json": 2,
 }
 # Images that differ from the last version, after 1.6.1's own count of them: every annotated one,
 # as 1.6.1 committed none of its pixels or tracks.
@@ -203,3 +206,13 @@ def test_the_upgraded_database_is_whole(answers: dict[str, JSON], database_url: 
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
             assert conn.exec_driver_sql("PRAGMA integrity_check").scalar_one() == "ok"
     upgraded.dispose()
+
+
+def test_the_day_an_export_was_made_is_no_difference() -> None:
+    def digest(label: str, year: int, day: str) -> str:
+        manifest = {"names": [label], "VisioFirm": {"year": year, "date_created": day}}
+        return _digest("data.yaml", yaml.dump(manifest, default_flow_style=False).encode())
+
+    recorded = digest("cat", 2026, "2026-12-17")
+    assert digest("cat", 2027, "2027-03-01") == recorded
+    assert digest("dog", 2026, "2026-12-17") != recorded

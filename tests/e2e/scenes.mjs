@@ -24,6 +24,7 @@
 
 import { inflateRawSync } from 'node:zlib';
 import { chromium } from 'playwright';
+import { changed, coloured, lit } from './pixels.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = process.env.VF_SCENE_PROJECT ?? 'Room3D';
@@ -60,9 +61,9 @@ await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit
 
 const sceneProject = await page.evaluate(async (p) => (await fetch(`/api/v1/projects/${p}`)).status, PROJECT);
 if (sceneProject !== 200) {
-    console.log(`  SKIP  no ${PROJECT} project: the scenes extra is not installed on the server`);
+    step(`the server has the ${PROJECT} project`, false, 'is the scenes extra installed?');
     await browser.close();
-    process.exit(0);
+    process.exit(1);
 }
 
 const api = (path, init) => page.evaluate(async ([p, i]) => {
@@ -99,8 +100,14 @@ await page.evaluate(() => {
         });
     }).observe(document.getElementById('scene-loader'), { attributes: true, subtree: true, childList: true, characterData: true });
 });
+// At the speed of a real network: on this machine the whole file can arrive before the preview is drawn.
+const network = await page.context().newCDPSession(page);
+const speed = (bytesPerSecond) => network.send('Network.emulateNetworkConditions',
+    { offline: false, latency: 0, downloadThroughput: bytesPerSecond, uploadThroughput: -1 });
+await speed(4_000_000);
 await page.locator('#image-grid .vb-cell').first().click();
 await page.waitForFunction(() => document.getElementById('view3d-stage').dataset.geometries, null, { timeout: 60000 });
+await speed(-1);
 const log = await page.evaluate(() => window.loaderLog);
 const shown = log.filter((entry) => !entry.hidden);
 step('the VisioFirm loader shows in the view', await page.locator('#scene-loader .vf-loader').count() === 1
@@ -112,32 +119,8 @@ step('and the loader is gone once all of it is in', await page.locator('#scene-l
 
 const canvas = await page.locator('#view3d-stage > canvas').boundingBox();
 const shot = async () => (await page.screenshot({ clip: canvas })).toString('base64');
-const pixels = (b64s) => page.evaluate(async (all) => Promise.all(all.map(async (data) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${data}`;
-    await img.decode();
-    const c = new OffscreenCanvas(img.width, img.height);
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0);
-    return Array.from(g.getImageData(0, 0, img.width, img.height).data);
-})), b64s);
-const lit = async (b64) => {
-    const [px] = await pixels([b64]);
-    let bright = 0;
-    for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 300) bright++;
-    return bright / (px.length / 4);
-};
-// The share of pixels that differ between two shots: a camera move is a large share.
-const changed = async (a, b) => {
-    const [x, y] = await pixels([a, b]);
-    let differ = 0;
-    for (let i = 0; i < x.length; i += 4) {
-        if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 30) differ++;
-    }
-    return differ / (x.length / 4);
-};
 const settle = () => page.waitForTimeout(900);
-const points = await lit(await shot());
+const points = await lit(page, await shot());
 step('the points are drawn', points > 0.02, `${(points * 100).toFixed(1)}% of the view lit`);
 await snap('1-scene');
 const cameraUp = () => page.evaluate(() => JSON.parse(document.getElementById('view3d-stage').dataset.up));
@@ -212,21 +195,21 @@ const dragFromCrate = async (button) => {
 };
 await dragFromCrate('left');
 const orbited = await shot();
-step('a drag that starts on the box orbits the camera', await changed(atRest, orbited) > 0.05);
+step('a drag that starts on the box orbits the camera', await changed(page, atRest, orbited) > 0.05);
 step('and leaves the box alone', boxesBefore === await storedBoxes() && await boxCount() === 1);
 await dragFromCrate('right');
-step('a right-drag on it pans the camera', await changed(orbited, await shot()) > 0.05);
+step('a right-drag on it pans the camera', await changed(page, orbited, await shot()) > 0.05);
 step('and does not move it either', boxesBefore === await storedBoxes());
 const menus = await page.evaluate(() => ['#view3d-stage > canvas', '#box-view-top'].map((selector) =>
     document.querySelector(selector).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))));
 step('right-click shows no menu over the scene or its box views', menus.every((shown) => !shown), JSON.stringify(menus));
 await page.keyboard.press('Space');
 await settle();
-step('Space puts the camera back', await changed(atRest, await shot()) < 0.05);
+step('Space puts the camera back', await changed(page, atRest, await shot()) < 0.05);
 await page.click('#zoom-in-btn');
 await page.click('#zoom-in-btn');
 await settle();
-step('the zoom buttons move the camera', await changed(atRest, await shot()) > 0.05);
+step('the zoom buttons move the camera', await changed(page, atRest, await shot()) > 0.05);
 await page.click('#reset-view');
 await settle();
 
@@ -236,7 +219,7 @@ const beforeLook = await shot();
 await page.mouse.click(top.x + top.width / 2, top.y + 10);
 await settle();
 const looked = await shot();
-step('clicking the top view looks down on the box', await changed(beforeLook, looked) > 0.05);
+step('clicking the top view looks down on the box', await changed(page, beforeLook, looked) > 0.05);
 step('without changing it', boxBefore === JSON.stringify(await size()) + await field('box3d-cx'));
 await snap('3-top-view');
 await page.click('#reset-view');
@@ -258,13 +241,8 @@ const face = await page.evaluate(([w, len, rect]) => {
 }, [widthBefore, lengthBefore, top]);
 const handles = await page.evaluate(() => document.querySelectorAll('#box-view-top canvas.box-view-handles').length);
 // The oriented box's own colours: red dots on the corners and edges, the blue rotate button.
-const [topPixels] = await pixels([(await page.screenshot({ clip: top })).toString('base64')]);
-let [red, blue] = [0, 0];
-for (let i = 0; i < topPixels.length; i += 4) {
-    const [r, g, b] = [topPixels[i], topPixels[i + 1], topPixels[i + 2]];
-    if (r > 220 && g < 40 && b < 40) red++;
-    if (b > 220 && r < 40 && g < 40) blue++;
-}
+const topShot = (await page.screenshot({ clip: top })).toString('base64');
+const [red, blue] = [await coloured(page, 'red', topShot), await coloured(page, 'blue', topShot)];
 step('the top view draws the oriented-box handles: red dots, the blue rotate button', handles === 1
     && red > 100 && blue > 40, `${red} red, ${blue} blue pixels`);
 await page.mouse.move(face.right, face.middle);

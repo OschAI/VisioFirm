@@ -246,7 +246,7 @@ def generate_coco_video_export(
                         entry["segmentation"] = [outline]
                         xs, ys = outline[0::2], outline[1::2]
                         entry["bbox"] = [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]
-                        entry["area"] = (max(xs) - min(xs)) * (max(ys) - min(ys))
+                        entry["area"] = annotation.polygon.area
                     elif annotation.box is not None:
                         entry["bbox"] = list(annotation.box.xywh)
                         entry["area"] = annotation.box.area

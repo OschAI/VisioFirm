@@ -11,6 +11,7 @@ maths lives in one place instead of being copy-pasted into four writers.
 
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import math
@@ -20,17 +21,19 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from io import BytesIO
+from io import BytesIO, StringIO
 from typing import Any
+from xml.sax.saxutils import escape
 
 import yaml
 from PIL import Image, ImageDraw
 
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Annotation, ImageRecord
+from visiofirm.domain import Annotation, ImageRecord, Polygon
 from visiofirm.errors import ValidationFailed
 from visiofirm.fields import ClassSchema, load_values
 from visiofirm.services import semantic
+from visiofirm.utils.export_text import xml_text
 
 logger = logging.getLogger(__name__)
 
@@ -197,11 +200,12 @@ def _context(repo: ProjectRepository, splits: Splits, *, settle: bool = True) ->
     return _Export(shape, records, found, repo.class_schemas())
 
 
-def _csv_cell(text: str) -> str:
-    """One CSV cell, quoted when it holds a comma, quote or line break."""
-    if any(char in text for char in ',"\n\r'):
-        return '"' + text.replace('"', '""') + '"'
-    return text
+def _csv_row(*cells: object) -> str:
+    """One line of CSV, in which a comma, quote or line break in a name stays in its column."""
+    line = StringIO()
+    # The writer quotes a cell holding any character of its terminator, so it is given both breaks.
+    csv.writer(line, lineterminator="\r\n").writerow(cells)
+    return line.getvalue().removesuffix("\r\n")
 
 
 def _attr_text(value: object) -> str:
@@ -336,7 +340,7 @@ def generate_coco_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
                             entry["segmentation"] = [outline]
                             min_x, min_y, max_x, max_y = _bounds(outline)
                             entry["bbox"] = [min_x, min_y, max_x - min_x, max_y - min_y]
-                            entry["area"] = (max_x - min_x) * (max_y - min_y)
+                            entry["area"] = Polygon.from_flat(outline).area
                         elif annotation.box is not None:
                             entry["bbox"] = list(annotation.box.xywh)
                             entry["area"] = annotation.box.area
@@ -373,8 +377,8 @@ def _yolo_pose_meta(context: _Export) -> dict[str, Any]:
             if not flip_pairs:
                 flip_pairs = list(schema.skeleton.flip)
     if not count:
-        for annotations in context.annotations.values():
-            for annotation in annotations:
+        for image_annotations in context.annotations.values():
+            for annotation in image_annotations:
                 from visiofirm.annotypes.keypoints import points_of
 
                 count = max(count, len(points_of(annotation)))
@@ -502,8 +506,8 @@ def generate_pascal_voc_export(repo: ProjectRepository, splits: Splits) -> Bytes
 
                 xml = [
                     "<annotation>",
-                    f"    <folder>{project_name}</folder>",
-                    f"    <filename>{basename}</filename>",
+                    f"    <folder>{escape(project_name)}</folder>",
+                    f"    <filename>{escape(basename)}</filename>",
                     "    <size>",
                     f"        <width>{record.width}</width>",
                     f"        <height>{record.height}</height>",
@@ -513,7 +517,7 @@ def generate_pascal_voc_export(repo: ProjectRepository, splits: Splits) -> Bytes
                 for label, x1, y1, x2, y2, attributes in objects:
                     xml += [
                         " <object>",
-                        f"        <name>{label}</name>",
+                        f"        <name>{escape(label)}</name>",
                         "        <bndbox>",
                         f"            <xmin>{x1}</xmin>",
                         f"            <ymin>{y1}</ymin>",
@@ -522,8 +526,6 @@ def generate_pascal_voc_export(repo: ProjectRepository, splits: Splits) -> Bytes
                         "        </bndbox>",
                     ]
                     if attributes:
-                        from xml.sax.saxutils import escape
-
                         xml.append("        <attributes>")
                         for key, value in attributes.items():
                             xml += [
@@ -535,7 +537,7 @@ def generate_pascal_voc_export(repo: ProjectRepository, splits: Splits) -> Bytes
                         xml.append("        </attributes>")
                     xml.append("    </object>")
                 xml.append("</annotation>")
-                zip_file.writestr(f"VOC2007/Annotations/{stem}.xml", "\n".join(xml))
+                zip_file.writestr(f"VOC2007/Annotations/{stem}.xml", xml_text("\n".join(xml)))
 
             zip_file.writestr(f"VOC2007/ImageSets/Main/{split_name}.txt", "\n".join(listed))
 
@@ -559,21 +561,17 @@ def generate_classification_labels(
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
         for split_name, records in context.splits.items():
             if output_format == "csv":
-                if attr_keys:
-                    lines = [",".join(["image_id", "image_name", "class_name", *attr_keys])]
-                    for record in records:
-                        found = context.of(record)
-                        first = found[0] if found else None
-                        cells = [
-                            str(record.image_id),
+                lines = [_csv_row("image_id", "image_name", "class_name", *attr_keys)]
+                for record in records:
+                    found = context.of(record)
+                    lines.append(
+                        _csv_row(
+                            record.image_id,
                             os.path.basename(record.path),
                             context.label(record),
-                            *_attr_cells(first, context, attr_keys),
-                        ]
-                        lines.append(",".join(_csv_cell(cell) for cell in cells))
-                else:
-                    lines = ["image_id,image_name,class_name"]
-                    lines += [f"{r.image_id},{os.path.basename(r.path)},{context.label(r)}" for r in records]
+                            *_attr_cells(found[0] if found else None, context, attr_keys),
+                        )
+                    )
                 zip_file.writestr(f"annotation/{split_name}.csv", "\n".join(lines))
             elif output_format == "json":
                 payload = []
@@ -623,86 +621,49 @@ def generate_csv_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
         for split_name, records in context.splits.items():
-            lines = [",".join(header)]
+            lines = [_csv_row(*header)]
 
             for record in records:
                 name = os.path.basename(record.path)
                 if shape == "classification":
                     found = context.of(record)
                     first = found[0] if found else None
-                    cells = [str(record.image_id), name, first.label if first else ""]
-                    if attr_keys:
-                        cells += _attr_cells(first, context, attr_keys)
-                    lines.append(",".join(_csv_cell(c) if attr_keys else c for c in cells))
+                    attributes = _attr_cells(first, context, attr_keys)
+                    lines.append(_csv_row(record.image_id, name, context.label(record), *attributes))
                     continue
 
                 for annotation in context.of(record):
-                    cells: list[str] | None = None
+                    geometry: tuple[object, ...]
                     if shape == "obb":
                         box = annotation.box
                         if box is None:
                             continue
-                        cells = [
-                            str(record.image_id),
-                            name,
-                            annotation.label,
-                            f"{box.x + box.width / 2}",
-                            f"{box.y + box.height / 2}",
-                            f"{box.width}",
-                            f"{box.height}",
-                            f"{annotation.rotation or 0}",
-                        ]
-                    elif shape == "keypoints":
-                        from visiofirm.annotypes.keypoints import points_of
+                        centre = (box.x + box.width / 2, box.y + box.height / 2)
+                        geometry = (*centre, box.width, box.height, annotation.rotation or 0)
+                    elif shape in ("keypoints", "polyline"):
+                        if shape == "keypoints":
+                            from visiofirm.annotypes.keypoints import points_of
+                        else:
+                            from visiofirm.annotypes.polyline import points_of
 
                         points = json.dumps(
                             [list(point) for point in points_of(annotation)], separators=(",", ":")
                         )
-                        extent = [f"{v}" for v in annotation.box.xywh] if annotation.box else ["", "", "", ""]
-                        cells = [str(record.image_id), name, annotation.label, *extent, points]
-                    elif shape == "polyline":
-                        from visiofirm.annotypes.polyline import points_of as line_points
-
-                        points = json.dumps(
-                            [list(point) for point in line_points(annotation)], separators=(",", ":")
-                        )
-                        extent = [f"{v}" for v in annotation.box.xywh] if annotation.box else ["", "", "", ""]
-                        cells = [str(record.image_id), name, annotation.label, *extent, points]
+                        extent = annotation.box.xywh if annotation.box else ("", "", "", "")
+                        geometry = (*extent, points)
                     elif shape == "point":
                         from visiofirm.annotypes.point import point_of
 
-                        x, y = point_of(annotation)
-                        cells = [str(record.image_id), name, annotation.label, f"{x}", f"{y}"]
+                        geometry = point_of(annotation)
                     elif annotation.box is not None:
-                        box = annotation.box
-                        cells = [
-                            str(record.image_id),
-                            name,
-                            annotation.label,
-                            f"{box.x}",
-                            f"{box.y}",
-                            f"{box.width}",
-                            f"{box.height}",
-                        ]
+                        geometry = annotation.box.xywh
                     elif annotation.polygon is not None:
                         min_x, min_y, max_x, max_y = _bounds(annotation.polygon.points)
-                        cells = [
-                            str(record.image_id),
-                            name,
-                            annotation.label,
-                            f"{min_x}",
-                            f"{min_y}",
-                            f"{max_x - min_x}",
-                            f"{max_y - min_y}",
-                        ]
-                    if cells is None:
-                        continue
-                    if attr_keys:
-                        cells += _attr_cells(annotation, context, attr_keys)
-                    if attr_keys or shape in ("keypoints", "polyline"):
-                        lines.append(",".join(_csv_cell(c) for c in cells))
+                        geometry = (min_x, min_y, max_x - min_x, max_y - min_y)
                     else:
-                        lines.append(",".join(cells))
+                        continue
+                    attributes = _attr_cells(annotation, context, attr_keys)
+                    lines.append(_csv_row(record.image_id, name, annotation.label, *geometry, *attributes))
 
             zip_file.writestr(f"annotation/{split_name}.csv", "\n".join(lines))
             for record in records:

@@ -353,9 +353,9 @@ def inspect_annotations(
             skip_counts: dict[str, int] = dict(parser.skip_counts)
             usable_annotations = 0
             labels = matcher.among(parser.categories.values())
-            for image_id, annotations in parser.annotations_by_image.items():
+            for image_id, image_annotations in parser.annotations_by_image.items():
                 usable = 0
-                for annotation in annotations:
+                for annotation in image_annotations:
                     problem = coco_geometry_problem(annotation)
                     if problem is not None:
                         skip_counts[problem] = skip_counts.get(problem, 0) + 1

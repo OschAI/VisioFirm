@@ -194,6 +194,14 @@ def test_the_preview_and_import_skip_a_coco_caption_file(
     assert warnings == ["captions.json: skipped 3 of 3 annotations (no category_id: 3)"]
 
 
+def test_the_preview_passes_over_a_coco_caption_file(client: TestClient) -> None:
+    captions = _coco_json("street.png", [{"id": 1, "caption": "A car in a street."}], categories=False)
+    upload_id = _upload(client, [("captions.json", captions)])
+    preview = client.get(f"/uploads/{upload_id}/annotations", params={"classes": "car,person"})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["class_mapping"] == {}
+
+
 def test_the_preview_reports_unrecognised_annotation_files(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:

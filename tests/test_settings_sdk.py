@@ -4,18 +4,13 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
-import time
 
-import httpx
 import pytest
+from live_server import serving
 
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
@@ -24,24 +19,8 @@ def server():
     for name in ("sdkowner", "sdkfriend"):
         create_user("Sdk", "User", name, f"{name}@test.local", "pw", "acme")
         keys[name] = generate_api_key(get_user_by_username(name).id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "keys": keys}
-    srv.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "keys": keys}
 
 
 def test_sdk_preferences(server):

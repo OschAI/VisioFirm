@@ -58,6 +58,16 @@ from visiofirm.exporter import VFExporter
 GOLDEN = Path(__file__).parent / "golden" / "exports.json"
 WIDTH, HEIGHT = 64, 48
 _ENCODED = (".mp4", ".avi")
+# Members written otherwise than by 1.6.1 on purpose, with their hash now. Each differs only in
+# COCO's ``area``: what the polygon encloses, where 1.6.1 wrote that of the rectangle around it.
+_VIDEO_AREA = "2bee3544e969b90ab8084ff4e5df7d2878503d9d3803f12eabf8f12fe9fd71e9"
+INTENDED = {
+    "Segmentation/COCO": {
+        "annotations/instances_train.json": "5d0716b20446bbe119e8b989f46898d132fc31dcf2f407096db83a805d14d47f"
+    },
+    "Video Segmentation/COCO_VIDEO": {"annotations/coco_video.json": _VIDEO_AREA},
+    "Video Segmentation/COCO_SEG_VIDEO": {"annotations/coco_video.json": _VIDEO_AREA},
+}
 
 
 class _FrozenClock(_datetime.datetime):
@@ -325,6 +335,7 @@ def test_export_matches_1_6_1(case: Case, projects, monkeypatch, tmp_path) -> No
         return
     expected = _load().get(case.key)
     assert expected is not None, f"no golden record for {case.key}: run with VF_UPDATE_GOLDEN=1"
+    expected["members"] |= INTENDED.get(case.key, {})
     assert list(found["members"]) == list(expected["members"]), "archive members or their order changed"
     if platform.machine().lower() in ("arm64", "aarch64"):
         # A video frame is decoded and saved as JPEG, both lossy: another processor rounds otherwise.

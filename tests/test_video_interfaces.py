@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import hashlib
 import io
-import socket
-import threading
 import time
 from pathlib import Path
 
 import httpx
 import numpy as np
 import pytest
+from live_server import serving
 
 cv2 = pytest.importorskip("cv2")
 
@@ -40,58 +39,45 @@ def _x(n: int) -> int:
 
 @pytest.fixture(scope="module")
 def server(cache_dir: Path):
-    import uvicorn
-
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Vid", "User", "viduser", "vid@test.local", "vid-secret", "acme")
     key = generate_api_key(get_user_by_username("viduser").id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    api = httpx.Client(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=60)
+    with serving(visiofirm.create_app()) as url:
+        api = httpx.Client(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=60)
 
-    path = cache_dir / "interfaces-clip.mp4"
-    _clip(path)
-    data = path.read_bytes()
-    upload = api.post("/uploads").json()["upload_id"]
-    api.put(
-        f"/uploads/{upload}/chunks",
-        files={"chunk": ("clip.mp4", data)},
-        data={"file_id": "v", "chunk_index": 0},
-    )
-    api.post(
-        f"/uploads/{upload}/files",
-        data={
-            "file_id": "v",
-            "filename": "clip.mp4",
-            "total_chunks": 1,
-            "checksum": hashlib.md5(data).hexdigest(),
-        },
-    )
-    created = api.post(
-        "/projects",
-        json={"name": "Moves", "setup_type": "Video Detection", "classes": ["square"], "upload_id": upload},
-    )
-    assert created.status_code == 201, created.text
-    video_id = api.get("/projects/Moves/videos").json()[0]["id"]
-    yield {"url": url, "api": api, "key": key, "video_id": video_id, "clip": str(path)}
-    srv.should_exit = True
-    thread.join(timeout=10)
+        path = cache_dir / "interfaces-clip.mp4"
+        _clip(path)
+        data = path.read_bytes()
+        upload = api.post("/uploads").json()["upload_id"]
+        api.put(
+            f"/uploads/{upload}/chunks",
+            files={"chunk": ("clip.mp4", data)},
+            data={"file_id": "v", "chunk_index": 0},
+        )
+        api.post(
+            f"/uploads/{upload}/files",
+            data={
+                "file_id": "v",
+                "filename": "clip.mp4",
+                "total_chunks": 1,
+                "checksum": hashlib.md5(data).hexdigest(),
+            },
+        )
+        created = api.post(
+            "/projects",
+            json={
+                "name": "Moves",
+                "setup_type": "Video Detection",
+                "classes": ["square"],
+                "upload_id": upload,
+            },
+        )
+        assert created.status_code == 201, created.text
+        video_id = api.get("/projects/Moves/videos").json()[0]["id"]
+        yield {"url": url, "api": api, "key": key, "video_id": video_id, "clip": str(path)}
 
 
 @pytest.fixture

@@ -291,12 +291,15 @@ async function submit(): Promise<void> {
         updateSession({ ...session, status: 'running' });
         void poll();
     } catch (error) {
+        input.value ||= text;  // to send again, unless something new was typed meanwhile
         note(errorText(error), 'error');
     }
 }
 
 async function stop(): Promise<void> {
-    if (state.session) await assistant.stop(state.session.id).catch((): undefined => undefined);
+    if (!state.session) return;
+    await assistant.stop(state.session.id).catch((): undefined => undefined);
+    void poll(); // a poll that failed, as when the server restarted, has left "Working…" on screen
 }
 
 async function poll(): Promise<void> {
@@ -446,13 +449,15 @@ function renderEvent(c: Record<string, any>): void {
             described ?? (c.preview ? h('div', { class: 'vf-approval-preview' }, c.preview) : null),
             h('details', {}, h('summary', {}, 'Arguments'), h('pre', {}, JSON.stringify(c.arguments, null, 2))));
         const decide = async (approve: boolean) => {
-            box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+            const buttons = box.querySelectorAll('button');
+            buttons.forEach(b => { b.disabled = true; });
             try {
                 await assistant.decide(state.session.id, c.tool_call_id, approve, state.provider.id);
                 box.classList.add(approve ? 'approved' : 'rejected');
                 updateSession({ ...state.session, status: 'running' });
                 void poll();
             } catch (error) {
+                buttons.forEach(b => { b.disabled = false; });
                 note(errorText(error), 'error');
             }
         };

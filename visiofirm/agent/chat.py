@@ -22,6 +22,7 @@ import logging
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -39,6 +40,10 @@ from visiofirm.observability.redact import redact
 from visiofirm.services import annotating
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from pydantic import JsonValue
+
     from visiofirm.models.user import User
     from visiofirm.services.jobs import JobBackend
 
@@ -291,7 +296,7 @@ def to_openai(history: list[dict[str, Any]], *, vision: bool) -> list[dict[str, 
 
     for message in history:
         role, content = message["role"], message["content"]
-        if role != "tool":
+        if role in ("user", "assistant"):  # an event is not sent, and may come between two replies
             flush()
         if role == "user":
             out.append({"role": "user", "content": content.get("text", "") + _attachment_note(content)})
@@ -342,22 +347,26 @@ def _attachment_note(content: dict[str, Any]) -> str:
 
 
 # -------------------------------------------------------------------------- run
+def _latest(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The last assistant message and all after it: an id may name another call further back."""
+    for index in reversed(range(len(history))):
+        if history[index]["role"] == "assistant":
+            return history[index:]
+    return []
+
+
 def pending_calls(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Tool calls of the last assistant message that have no result yet."""
-    last = None
-    for message in history:
-        if message["role"] == "assistant":
-            last = message
-    if last is None:
+    latest = _latest(history)
+    if not latest:
         return []
-    answered = {
-        m["content"].get("tool_call_id") for m in history if m["role"] == "tool" and m["seq"] > last["seq"]
-    }
-    return [c for c in last["content"].get("tool_calls") or [] if c["id"] not in answered]
+    answered = {m["content"].get("tool_call_id") for m in latest if m["role"] == "tool"}
+    return [c for c in latest[0]["content"].get("tool_calls") or [] if c["id"] not in answered]
 
 
 def decision_for(history: list[dict[str, Any]], call_id: str) -> str | None:
-    for message in reversed(history):
+    """What the user answered about a call of the last assistant message."""
+    for message in reversed(_latest(history)):
         content = message["content"]
         if (
             message["role"] == "event"
@@ -402,6 +411,16 @@ def _record_usage(session: dict[str, Any], provider: Provider, completion: llm.C
 
 def _tool_reply(session_id: str, call: dict[str, Any], text: str, **extra: object) -> None:
     append(session_id, "tool", {"tool_call_id": call["id"], "name": call["name"], "text": text, **extra})
+
+
+def _cancel_calls(session_id: str) -> None:
+    """Answer the calls an earlier turn left behind, however it ended, or the next one would run them."""
+    for call in pending_calls(messages(session_id)):
+        unknown = (
+            "No result was recorded for this call, and the user has sent a new message since. It may have run: "
+            "check what it changed before you try it again, and only do so if the user asks."
+        )
+        _tool_reply(session_id, call, unknown, is_error=True)
 
 
 def _ask_approval(session_id: str, ctx: tools.ToolContext, tool: tools.Tool, call: dict[str, Any]) -> None:
@@ -463,18 +482,17 @@ def _answer_calls(
 
 def run(session_id: str, user: User, provider: Provider, jobs: JobBackend, caller: actor.Actor) -> None:
     """Drive the conversation until the model answers in text, needs approval, or is stopped."""
-    from visiofirm.plugins import registry
+    try:
+        from visiofirm.plugins import registry
 
-    stop = _running[session_id]
-    session = get_session(session_id)
-    ctx = tools.ToolContext(
-        user=user, jobs=jobs, default_project=session.get("project"), session_id=session_id
-    )
-    # The turn keeps the limits (scopes, projects) of the token that started it.
-    who = replace(caller, user_id=user.id, kind="agent", session_id=session_id)
-    with actor.acting_as(who):
-        try:
-            _set_status(session_id, "running")
+        stop = _running[session_id]
+        # The turn keeps the limits (scopes, projects) of the token that started it.
+        who = replace(caller, user_id=user.id, kind="agent", session_id=session_id)
+        with actor.acting_as(who):
+            session = get_session(session_id)
+            ctx = tools.ToolContext(
+                user=user, jobs=jobs, default_project=session.get("project"), session_id=session_id
+            )
             schemas = [
                 {
                     "type": "function",
@@ -521,78 +539,138 @@ def run(session_id: str, user: User, provider: Provider, jobs: JobBackend, calle
                     return
             append(session_id, "event", {"type": "error", "text": f"Stopped after {MAX_STEPS} steps."})
             _set_status(session_id, "idle")
-        except VisioFirmError as exc:
-            append(session_id, "event", {"type": "error", "text": exc.detail, "context": exc.context})
-            _set_status(session_id, "idle")
-        except Exception as exc:  # noqa: BLE001 - surface to the user rather than dying silently
-            logger.exception("Agent run failed")
-            where = Where(user_id=user.id, context={"agent_session": session_id, "provider": provider.name})
-            incident = record_exception("agent", exc, culprit="assistant", where=where)
-            text = f"{type(exc).__name__}: {redact(str(exc))} (incident {incident})"
-            append(session_id, "event", {"type": "error", "text": text, "context": {"incident": incident}})
-            _set_status(session_id, "idle")
-        finally:
-            with _lock:
-                _running.pop(session_id, None)
-            _wake(session_id)
+    except VisioFirmError as exc:
+        append(session_id, "event", {"type": "error", "text": exc.detail, "context": exc.context})
+        _set_status(session_id, "idle")
+    except Exception as exc:  # noqa: BLE001 - surface to the user rather than dying silently
+        logger.exception("Agent run failed")
+        where = Where(user_id=user.id, context={"agent_session": session_id, "provider": provider.name})
+        incident = record_exception("agent", exc, culprit="assistant", where=where)
+        text = f"{type(exc).__name__}: {redact(str(exc))} (incident {incident})"
+        append(session_id, "event", {"type": "error", "text": text, "context": {"incident": incident}})
+        _set_status(session_id, "idle")
+    finally:
+        _release(session_id)
 
 
-def start(session_id: str, user: User, provider: Provider, jobs: JobBackend) -> None:
+def _release(session_id: str) -> None:
+    with _lock:
+        _running.pop(session_id, None)
+    _wake(session_id)
+
+
+@contextmanager
+def _claimed(session_id: str) -> Iterator[None]:
+    """Hold the session for the turn the block starts; a block that fails gives it back.
+
+    What the block reads stays true until its turn runs, as no other request gets in.
+    """
     with _lock:
         if session_id in _running:
             raise Conflict("This session is already running")
         _running[session_id] = threading.Event()
-    with transaction() as conn:
+    try:
+        yield
+    except BaseException:
+        _release(session_id)
+        raise
+
+
+def _start(
+    session_id: str,
+    user: User,
+    provider: Provider,
+    jobs: JobBackend,
+    role: str,
+    content: dict[str, JsonValue],
+) -> int:
+    """Store the message that opens a turn and run it, in a claimed session; returns the message's number."""
+    before = get_session(session_id)["status"]
+    with atomic(), transaction() as conn:
+        if role == "user":
+            _cancel_calls(session_id)
+        seq = annotating.append_entries(session_id, role, [content])
         conn.execute(
             update(agent_session)
             .where(agent_session.c.id == session_id)
-            .values(provider=provider.name, model=provider.model)
+            # "running" from here: a poll that comes before the worker must not see the old status.
+            .values(provider=provider.name, model=provider.model, status="running", updated_at=_now())
         )
-    _executor.submit(run, session_id, user, provider, jobs, actor.current())
+    _wake(session_id)
+    try:
+        _executor.submit(run, session_id, user, provider, jobs, actor.current())
+    except BaseException:
+        # A server that stopped mid-turn leaves "running" behind, which is not a status to go back to.
+        _set_status(session_id, "idle" if before == "running" else before)
+        raise
+    return seq
 
 
 def send(
     session_id: str, user: User, provider: Provider, jobs: JobBackend, text: str, upload_id: str | None = None
 ) -> int:
-    session = get_session(session_id, user.id)
-    if session["status"] == "waiting":
-        raise ValidationFailed("Answer the pending approval first")
-    message: dict[str, Any] = {"text": text}
-    if upload_id:
-        # Described by the server from what arrived, not by the browser.
-        message["upload"] = tools.upload_summary(upload_id, user.id)
-    seq = append(session_id, "user", message)
-    if not session["title"]:
-        with transaction() as conn:
-            conn.execute(
-                update(agent_session).where(agent_session.c.id == session_id).values(title=text[:80])
-            )
-    start(session_id, user, provider, jobs)
-    return seq
+    get_session(session_id, user.id)
+    with _claimed(session_id):
+        session = get_session(session_id)
+        if session["status"] == "waiting":
+            raise ValidationFailed("Answer the pending approval first")
+        message: dict[str, JsonValue] = {"text": text}
+        if upload_id:
+            # Described by the server from what arrived, not by the browser.
+            message["upload"] = tools.upload_summary(upload_id, user.id)
+        if not session["title"]:
+            with transaction() as conn:
+                conn.execute(
+                    update(agent_session).where(agent_session.c.id == session_id).values(title=text[:80])
+                )
+        return _start(session_id, user, provider, jobs, "user", message)
 
 
 def decide(
     session_id: str, user: User, provider: Provider, jobs: JobBackend, tool_call_id: str, approve: bool
 ) -> None:
     get_session(session_id, user.id)
-    history = messages(session_id)
-    if not any(
-        m["role"] == "event"
-        and m["content"].get("type") == "approval_required"
-        and m["content"].get("tool_call_id") == tool_call_id
-        for m in history
-    ):
-        raise NotFound("No approval is pending for that call", tool_call_id=tool_call_id)
-    append(session_id, "event", {"type": "approved" if approve else "rejected", "tool_call_id": tool_call_id})
+    with _claimed(session_id):
+        history = messages(session_id)
+        asked = [
+            m
+            for m in history
+            if m["role"] == "event"
+            and m["content"].get("type") == "approval_required"
+            and m["content"].get("tool_call_id") == tool_call_id
+        ]
+        if not asked:
+            raise NotFound("No approval is pending for that call", tool_call_id=tool_call_id)
+        pending = asked[-1] in _latest(history) and any(
+            call["id"] == tool_call_id for call in pending_calls(history)
+        )
+        # An answer whose turn could not start is stored, but the session still waits for it.
+        heard = decision_for(history, tool_call_id) and get_session(session_id)["status"] != "waiting"
+        if not pending or heard:
+            raise Conflict("That approval is already answered or cancelled", tool_call_id=tool_call_id)
+        answer: dict[str, JsonValue] = {
+            "type": "approved" if approve else "rejected",
+            "tool_call_id": tool_call_id,
+        }
+        _start(session_id, user, provider, jobs, "event", answer)
     events.emit("agent.approval", target=tool_call_id, approved=approve, session=session_id)
-    start(session_id, user, provider, jobs)
 
 
 def stop(session_id: str, user_id: int) -> bool:
-    get_session(session_id, user_id)
+    """Stop the session's turn, or free a session whose server was stopped mid-turn; False when it has neither."""
+    session = get_session(session_id, user_id)
     with _lock:
         flag = _running.get(session_id)
-    if flag is None:
-        return False
-    flag.set()
-    return True
+        if flag is not None:
+            flag.set()
+            return True
+        if session["status"] != "running":
+            return False
+        _running[session_id] = threading.Event()  # no turn starts while the session is freed
+    try:
+        if get_session(session_id)["status"] != "running":
+            return False  # its turn ended in between
+        _set_status(session_id, "idle")
+        return True
+    finally:
+        _release(session_id)

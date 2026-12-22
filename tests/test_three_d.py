@@ -244,6 +244,17 @@ def test_kitti_orders_dimensions_hwl_and_anchors_y_at_the_bottom_face() -> None:
     assert kitti_to_box(kitti_line(annotation)) == BOX
 
 
+@pytest.mark.parametrize(
+    ("name", "written"),
+    [("pickup truck", "pickup_truck"), ("big\tred\r\ncar", "big_red_car")],
+)
+def test_kitti_keeps_a_name_in_its_one_field(name: str, written: str) -> None:
+    fields = kitti_line(Annotation(label=name, kind=AnnotationKind.BOX3D, box3d=BOX))
+    assert len(fields.splitlines()) == 1
+    assert len(fields.split(" ")) == len(fields.split()) == 15
+    assert fields.split()[0] == written
+
+
 def test_nuscenes_uses_the_global_frame_wlh_and_a_real_first_quaternion() -> None:
     annotation = Annotation(label="car", kind=AnnotationKind.BOX3D, box3d=BOX)
     record = nuscenes_record(annotation, "scene")

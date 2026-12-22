@@ -150,7 +150,7 @@ The browser side vendors three.js under `static/js/jslib/`, matching Plotly:
 `pip install visiofirm` has to work without a network. Font Awesome, the Inter
 font and Swagger UI are under `static/vendor/`, each with its licence. No page
 loads anything from another host, which would also tell that host who visits:
-`tests/test_offline_pages.py` reads the sources for it, and `npm run e2e:a11y`
+`tests/test_offline_pages.py` reads the sources for it, and `npm run e2e -- a11y`
 checks every request of every page.
 
 ## Front-end
@@ -168,13 +168,13 @@ need).
 ## Testing
 
 ```
-pytest tests/ -q               111 tests; -m "not slow" skips the ones that boot a server
+pytest tests/ -q               every test; -m "not slow" skips the ones that boot a server
 VISIOFIRM_DATABASE_URL=… pytest tests/ -q     the same suite on PostgreSQL
 npm run check                  TypeScript; the build fails on any error
-npm run e2e                    a real browser session, failing on any console error
-npm run e2e:sharing            two accounts sharing a project, and an outsider refused
-npm run e2e:video              the video workspace, which nothing else loads
-npm run e2e:3d                 the depth map, the point cloud and a 3D box
+npm run e2e                    every browser suite, failing on any console error
+npm run e2e -- sharing         two accounts sharing a project, and an outsider refused
+npm run e2e -- video           the video workspace, which nothing else loads
+npm run e2e -- threed          the depth map, the point cloud and a 3D box
 ```
 
 `tests/test_functional_coverage.py` calls every endpoint the front-end calls,

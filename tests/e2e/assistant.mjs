@@ -268,7 +268,8 @@ try {
   const mcpText = await page.locator('#mcp-body').innerText();
   step('turning MCP on offers the setup', /MCP server installed|Install the MCP server/.test(mcpText),
        mcpText.split('\n')[0]);
-  if (mcpText.includes('Install the MCP server')) {
+  const installed = !mcpText.includes('Install the MCP server');
+  if (!installed) {
     // visiofirm-mcp is not installed here (CI): the offer is what matters.
     step('offers to install the MCP server', await page.locator('#mcp-body button, #mcp-body code').count() > 0);
   } else {
@@ -292,8 +293,10 @@ try {
 
   await page.locator('button', { hasText: 'Show configuration snippets' }).click();
   await page.locator('pre.vf-snippet').first().waitFor({ state: 'attached', timeout: 15000 });
-  const snippet = await page.locator('details', { hasText: 'Claude Code' }).locator('pre').textContent();
-  step('snippets carry a fresh token', /vfp_/.test(snippet) && snippet.includes('claude mcp add'), snippet.slice(0, 60));
+  // Without visiofirm-mcp VisioFirm knows no agent by name: it gives the one form they all read.
+  const [agent, form] = installed ? ['Claude Code', 'claude mcp add'] : ['Any MCP client', '"mcpServers"'];
+  const snippet = await page.locator('details', { hasText: agent }).locator('pre').textContent();
+  step('snippets carry a fresh token', /vfp_/.test(snippet) && snippet.includes(form), snippet.slice(0, 60));
 
   // ------------------------------------------------------------ admin switch
   allowedStatus.add(403);

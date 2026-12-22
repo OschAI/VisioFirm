@@ -319,8 +319,47 @@ def instant_or_none(value: object) -> float | None:
         return None
 
 
+# NUL, and the halves of surrogate pairs.
+_UNREADABLE = re.compile("[\0\ud800-\udfff]")
+
+
+def readable_text(text: str) -> str:
+    """``text`` without the characters that :func:`json_fault` refuses; "?" when it has no others."""
+    clean = _UNREADABLE.sub("", text)
+    return clean if clean.strip() or clean == text else "?"
+
+
+def json_fault(value: JsonValue) -> str | None:
+    """What PostgreSQL could not read back in ``value``, which would fail every filter that meets it."""
+    if isinstance(value, str):
+        if "\0" in value:
+            return "must not contain NUL characters"
+        if _UNREADABLE.search(value):
+            return "must not contain broken characters (half of a surrogate pair)"
+    elif isinstance(value, float) and not math.isfinite(value):
+        return "must not contain infinite numbers or NaN"
+    elif isinstance(value, dict):
+        return json_fault([*value, *value.values()])
+    elif isinstance(value, (list, tuple)):
+        return next((fault for item in value if (fault := json_fault(item))), None)
+    return None
+
+
+def readable_values(values: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """``values`` stored before :func:`json_fault` refused some, as migration 0025 cleans them."""
+
+    def clean(value: JsonValue) -> JsonValue:
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return readable_text(value) if isinstance(value, str) else value
+
+    return {key: clean(value) for key, value in values.items()}
+
+
 def clean_value(defn: AttributeDef, value: JsonValue) -> JsonValue:
     """Validate and normalise one value against its field; raise ``ValueError``."""
+    if defn.type in ("text", "select", "choice", "multi") and (fault := json_fault(value)):
+        raise ValueError(fault)
     if defn.type in ("bool", "boolean"):
         if not isinstance(value, bool):
             raise ValueError("must be true or false")

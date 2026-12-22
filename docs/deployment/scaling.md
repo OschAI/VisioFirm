@@ -138,6 +138,12 @@ that most constrains how far the current design spreads.
   warning and run on the submitting process — which, on a platform-only
   install, fails when it tries to import the tracker. If you track video, the
   process serving the API needs the model stack.
+- **An assistant's run belongs to one replica.** The process that took the
+  message runs it, and only that process can stop it. *Stop* sent to another
+  replica marks the conversation idle while the run goes on, and a new message
+  could then start a second run beside it. Keep one person's requests on one
+  replica (sticky sessions, by the `access_token` cookie or the client's
+  address).
 - **One uvicorn process per container.** Neither `visiofirm serve` nor the
   image's default command passes `--workers`. Scale by running more
   containers, not by threads inside one.

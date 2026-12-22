@@ -16,7 +16,7 @@ from visiofirm.inference.device import DevicePolicy
 from visiofirm.inference.hub import DEFAULT_SAM2, sam2_checkpoint
 from visiofirm.inference.registry import ULTRALYTICS_HINT, Segmenter, ultralytics_installed
 from visiofirm.utils.class_names import model_classes
-from visiofirm.utils.downloader import get_or_download_model
+from visiofirm.utils.downloader import fetch_asset, get_or_download_model
 
 os.makedirs(WEIGHTS_FOLDER, exist_ok=True)
 logger = logging.getLogger(__name__)
@@ -168,16 +168,12 @@ class ImageProcessor:
         directory the server happened to start in.
         """
         from ultralytics.utils import SETTINGS
-        from ultralytics.utils.downloads import attempt_download_asset
 
         family = str(getattr(self.yolo_model.model, "text_model", "")).split(":")[0]
         name = _TEXT_ENCODERS.get(family)
         if name is None:
             return
-        folder = Path(SETTINGS["weights_dir"])
-        if not (folder / name).exists():
-            folder.mkdir(parents=True, exist_ok=True)
-            attempt_download_asset(folder / name)
+        fetch_asset(Path(SETTINGS["weights_dir"]) / name)
 
     def _run_grounding_dino(self, image, class_list, box_threshold, text_threshold):
         """Open-vocabulary detection, returned in the shared result shape."""

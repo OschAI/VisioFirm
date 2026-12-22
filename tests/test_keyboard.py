@@ -6,9 +6,7 @@ import asyncio
 import io
 import json
 import re
-import socket
 import threading
-import time
 import zipfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from live_server import serving
 
 from tests.test_annotation_sets import BOX, _png
 from visiofirm import shortcuts
@@ -661,30 +660,13 @@ def test_history_has_imports_merges_and_undone_agents(api, tmp_path: Path) -> No
 # ----------------------------------------------------------------------- the SDK
 @pytest.fixture(scope="module")
 def server(cache_dir: Path) -> Iterator[dict[str, str]]:
-    import uvicorn
-
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Key", "Sdk", "keysdk", "keysdk@keys.local", "pw-long-enough", "acme")
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 20
-    while not live.started and time.monotonic() < deadline:
-        time.sleep(0.05)
-    yield {
-        "url": f"http://127.0.0.1:{port}",
-        "key": generate_api_key(get_user_by_username("keysdk").id),
-    }
-    live.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "key": generate_api_key(get_user_by_username("keysdk").id)}
 
 
 def test_sdk_keys_guide_and_history(server, tmp_path: Path, capsys, monkeypatch) -> None:

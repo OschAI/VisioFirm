@@ -13,27 +13,37 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Every other run has a group
+# of its own, so none on main or a release branch is cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+# Named explicitly, bash runs with pipefail: a failure before a pipe fails the step.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   lint:
     name: Lint and format
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUFF: ruff@0.17.8
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: { python-version: '3.12' }
-      - run: pip install "ruff==0.17.6"
+      - uses: astral-sh/setup-uv@v10.4.2
+        with: { enable-cache: false }
       - name: ruff check
-        run: ruff check --output-format=github .
+        run: uvx "$RUFF" check --output-format=github .
       - name: ruff format
-        run: ruff format --check --diff .
+        run: uvx "$RUFF" format --check --diff .
 
   frontend:
     name: Front-end types and build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -47,61 +57,95 @@ jobs:
         run: |
           # visiofirm/static/js is generated from static/ts and committed so a
           # plain `pip install visiofirm` ships a working UI without Node.
+          # --intent-to-add makes the diff show new files too.
+          git add --intent-to-add visiofirm/static/js
           git diff --exit-code -- visiofirm/static/js \
             || { echo "::error::static/js is stale; run 'npm run build' and commit"; exit 1; }
 
   docs:
     name: Documentation builds
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: { python-version: '3.12' }
-      - run: pip install mkdocs mkdocs-material
-      - run: mkdocs build --strict -d "${RUNNER_TEMP}/site"
+      - uses: astral-sh/setup-uv@v10.4.2
+        with: { python-version: '3.12', enable-cache: false }
+      - run: uvx --with mkdocs-material mkdocs build --strict -d "${RUNNER_TEMP}/site"
 
   tests:
-    name: Tests (Python ${{ matrix.python }}, model stack)
+    name: Tests (Python 3.12, model stack)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ['3.11', '3.12', '3.13']
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-inference
-        with: { python-version: '${{ matrix.python }}' }
       - name: pytest
-        run: pytest -q --cov=visiofirm --cov-report=term-missing:skip-covered --durations=10
+        run: pytest -q -rs -n auto --dist loadfile --cov=visiofirm --cov-report=term-missing:skip-covered --durations=10
       - name: Coverage summary
-        if: matrix.python == '3.12'
         run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+  # The other Python versions wait for the merge. They are jobs, not a matrix,
+  # because the branch rules require these names: a skipped job satisfies them,
+  # while a skipped matrix reports its name without the version.
+  tests-python-3-11:
+    name: Tests (Python 3.11, model stack)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-inference
+        with: { python-version: '3.11' }
+      - name: pytest
+        run: pytest -q -rs -n auto --dist loadfile --durations=10
+
+  tests-python-3-13:
+    name: Tests (Python 3.13, model stack)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-inference
+        with: { python-version: '3.13' }
+      - name: pytest
+        run: pytest -q -rs -n auto --dist loadfile --durations=10
 
   platform:
     # The install without the model stack is what most servers run, and the
     # only one cheap enough to test on every OS.
     name: Tests (${{ matrix.os }}, platform install)
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.12'
-          cache: pip
-          cache-dependency-path: setup.py
-      - run: pip install -e ".[dev]" pytest-github-actions-annotate-failures
+          activate-environment: true
+          cache-dependency-glob: setup.py
+          cache-suffix: platform
+          prune-cache: true
+      - run: uv pip install -e ".[dev]" pytest-github-actions-annotate-failures
       - name: The platform must import without torch or ultralytics
         run: python -c "import sys, visiofirm.create_app; assert 'torch' not in sys.modules and 'ultralytics' not in sys.modules"
+      - name: Give macOS the loopback addresses other systems have
+        # tests/test_checked_addresses.py listens on them, and is skipped without.
+        if: runner.os == 'macOS'
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2
+          sudo ifconfig lo0 alias 127.0.0.3
       - name: pytest
-        run: pytest -q
+        run: pytest -q -rs -n auto --dist loadfile
 
   postgres:
     name: Tests on PostgreSQL
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -113,33 +157,41 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U visiofirm"
           --health-interval 10s --health-timeout 5s --health-retries 5
+      # For the job queue's tests in tests/test_jobs.py, skipped without.
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-inference
       - name: The same suite, against a real PostgreSQL
         env:
           VISIOFIRM_DATABASE_URL: postgresql+psycopg://visiofirm:visiofirm@127.0.0.1:5432/visiofirm
-        run: pytest -q
+          VISIOFIRM_TEST_REDIS: redis://127.0.0.1:6379/0
+        run: pytest -q -rs -n auto --dist loadfile
 
   package:
     name: Package builds and installs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           # setuptools_scm reads the version from tags and history.
           fetch-depth: 0
-      - uses: actions/setup-python@v7
-        with: { python-version: '3.12' }
-      - run: pip install build twine
-      - run: python -m build
-      - run: twine check --strict dist/*
+      - uses: astral-sh/setup-uv@v10.4.2
+        with: { python-version: '3.12', enable-cache: false }
+      - run: uv build
+      - run: uvx twine check --strict dist/*
       - name: Ultralytics (AGPL) is only ever an opt-in extra
-        run: python tools/check_licences.py dist/*.whl
+        run: uv run --no-project tools/check_licences.py dist/*.whl
       - name: The wheel installs and runs with its UI
         run: |
-          python -m venv "${RUNNER_TEMP}/wheel"
-          "${RUNNER_TEMP}/wheel/bin/pip" install dist/*.whl
+          uv venv "${RUNNER_TEMP}/wheel"
+          uv pip install --python "${RUNNER_TEMP}/wheel" dist/*.whl
           "${RUNNER_TEMP}/wheel/bin/visiofirm" --version
           "${RUNNER_TEMP}/wheel/bin/python" -c "from importlib.resources import files; assert files('visiofirm').joinpath('static/js/annotationCore.js').is_file()"
       - uses: actions/upload-artifact@v7
@@ -150,6 +202,7 @@ jobs:
   docker:
     name: Image builds and the default stack serves
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Build the platform image
@@ -162,8 +215,9 @@ jobs:
           # VISIOFIRM_SECRET_KEY reaching the app as a configured empty key.
           curl -fsS -o /dev/null -X POST localhost:8000/auth/register \
             -d 'first_name=C&last_name=I&username=ci&email=ci@x.local&password=Secret12345&company=acme'
-          curl -fsS -D - -o /dev/null -X POST localhost:8000/auth/login \
-            -d 'identifier=ci&password=Secret12345' | grep -qi '^set-cookie: access_token'
+          curl -fsS -D "${RUNNER_TEMP}/headers" -o /dev/null -X POST localhost:8000/auth/login \
+            -d 'identifier=ci&password=Secret12345'
+          grep -i '^set-cookie: access_token' "${RUNNER_TEMP}/headers" >/dev/null
       - name: Compose overlays must be valid
         run: |
           docker compose -f docker-compose.yml -f docker-compose.postgres.yml config >/dev/null
@@ -175,40 +229,78 @@ jobs:
       - if: always()
         run: docker compose logs --tail=50 && docker compose down -v
 
-  browser:
-    name: Browser sessions
+  browser-shards:
+    name: Browser sessions (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-inference
       - uses: actions/setup-node@v7
         with: { node-version: '22', cache: npm }
-      - run: npm ci && npx playwright install --with-deps chromium
-      - name: Serve a seeded instance
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium and ffmpeg
         run: |
-          VISIOFIRM_CACHE_DIR="${RUNNER_TEMP}/visiofirm" python tests/e2e/serve.py &
-          for _ in $(seq 1 60); do
-            curl -fsS http://127.0.0.1:8940/api/v1/health >/dev/null && break || sleep 2
-          done
-      - name: Browser sessions (annotate, video, 3D, scenes, sharing)
-        # Every suite runs even after one fails; failing steps become annotations.
-        # The 3D suite uses SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
-        run: |
-          failed=""
-          for suite in e2e e2e:video e2e:3d e2e:scenes e2e:sharing e2e:assistant e2e:security e2e:ui e2e:settings e2e:workspaces e2e:semantic e2e:multiannot e2e:incidents e2e:feedback e2e:assignment e2e:tasks e2e:a11y; do
-            echo "::group::$suite"
-            npm run "$suite" 2>&1 | tee "$RUNNER_TEMP/$suite.log" || failed="$failed $suite"
-            echo "::endgroup::"
-          done
-          for suite in $failed; do
-            grep -E 'FAIL|rror' "$RUNNER_TEMP/$suite.log" | head -20 | sed "s/^/::error title=$suite::/"
-          done
-          [ -z "$failed" ]
+          npm ci
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      # Downloaded by one process before the suites, and saved before they can
+      # fail, so the cache never holds part of a model.
+      - name: Restore the models
+        id: models
+        uses: actions/cache/restore@v6
+        with: &models
+          path: |
+            ~/.cache/visiofirm-e2e/weights
+            ~/.cache/huggingface/hub
+          key: e2e-models-${{ hashFiles('tests/e2e/models.py', 'visiofirm/inference/hub.py', 'visiofirm/inference/depth.py', 'visiofirm/inference/moge/__init__.py') }}
+      - name: Download the models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: VISIOFIRM_CACHE_DIR=~/.cache/visiofirm-e2e python tests/e2e/models.py
+      - name: Save the models
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with: *models
+      - name: Browser suites
+        # The 3D suites use SwiftShader: the runner has no GPU, and the point cloud needs WebGL.
+        # Shorter than the job's limit, so that the logs of a run that hangs are kept.
+        timeout-minutes: 15
+        env:
+          VF_LANES: 2
+          TMPDIR: ${{ runner.temp }}
+        run: VF_WEIGHTS=~/.cache/visiofirm-e2e/weights npm run e2e -- --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-logs-${{ matrix.shard }}
+          path: ${{ runner.temp }}/visiofirm-e2e-*/**/*.log
+          retention-days: 7
+
+  browser:
+    # One result for all shards, under the name the branch rules require. It must
+    # run whatever they gave: a skipped job counts as a success.
+    name: Browser sessions
+    needs: browser-shards
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard must have passed
+        run: test "${{ needs.browser-shards.result }}" = success
 
   dependency-review:
     name: Dependency review
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/dependency-review-action@v5

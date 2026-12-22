@@ -365,47 +365,44 @@ step('the tracked box is on the frame after tracking', onFrame.length === 1 && o
 // after a box on the disc joins the square's on frame 12. Two boxes on one
 // frame used to fail with "maskmem_features ... cannot be empty".
 const methods = await page.evaluate(async () => (await (await import('/static/js/api.js')).api.videos.trackingOptions()).methods);
-if (methods.includes('sam2')) {
-    async function trackWithSam() {
-        await page.keyboard.press('t');
-        await page.locator('#tracker-modal.is-open').waitFor();
-        await page.click('.method-option[data-method="sam2"]');
-        await page.selectOption('#sam-device', 'cpu');
-        const failure = await runTracker(300000);
-        const tracks = await page.evaluate(async () => {
-            const { globals } = await import('/static/js/video_globals.js');
-            return globals.annotationMap.map(frame => frame.filter(a => a.isPreannotation)
-                .map(a => [a.label, a.x, a.y, a.width, a.height, a.origin]));
-        });
-        return { failure, tracks };
-    }
-    const iou = ([x, y, w, h], [tx, ty, tw, th]) => {
-        const ix = Math.max(0, Math.min(x + w, tx + tw) - Math.max(x, tx));
-        const iy = Math.max(0, Math.min(y + h, ty + th) - Math.max(y, ty));
-        return (ix * iy) / (w * h + tw * th - ix * iy);
-    };
-    const meanIou = (tracks, label, frames, truth) => frames.reduce((sum, n) => {
-        const a = tracks[n].find(t => t[0] === label);
-        return sum + (a ? iou(a.slice(1, 5), truth(n)) : 0);
-    }, 0) / frames.length;
-    const square = n => [40 + 5 * n, 60, 100, 100];
-    const disc = () => [249, 174, 52, 52];
-    const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i).filter(n => n !== 12);
-
-    const first = await trackWithSam();
-    step('SAM 2.1 tracks from the keyframes', !first.failure && meanIou(first.tracks, 'box', span(3, 19), square) > 0.7,
-        first.failure ?? `square IoU ${meanIou(first.tracks, 'box', span(3, 19), square).toFixed(2)}`);
-    await page.locator('.classes-bottom .class-tag[data-class="blob"] .class-tag-label').click();
-    await drawBox(12, [249, 174, 301, 226]);
-    const second = await trackWithSam();
-    step('SAM 2.1 tracks again after a box is added on a later frame', !second.failure
-        && meanIou(second.tracks, 'box', span(3, 19), square) > 0.7 && meanIou(second.tracks, 'blob', span(13, 19), disc) > 0.7
-        && second.tracks.every(frame => frame.every(a => a[5] === 'tracker:sam2')),
-        second.failure ?? `square IoU ${meanIou(second.tracks, 'box', span(3, 19), square).toFixed(2)}, `
-            + `disc IoU ${meanIou(second.tracks, 'blob', span(13, 19), disc).toFixed(2)}`);
-} else {
-    console.log('  SKIP  SAM 2.1 re-tracking: this server cannot run sam2');
+step('the server can run SAM 2.1', methods.includes('sam2'), methods.join(', '));
+async function trackWithSam() {
+    await page.keyboard.press('t');
+    await page.locator('#tracker-modal.is-open').waitFor();
+    await page.click('.method-option[data-method="sam2"]');
+    await page.selectOption('#sam-device', 'cpu');
+    const failure = await runTracker(300000);
+    const tracks = await page.evaluate(async () => {
+        const { globals } = await import('/static/js/video_globals.js');
+        return globals.annotationMap.map(frame => frame.filter(a => a.isPreannotation)
+            .map(a => [a.label, a.x, a.y, a.width, a.height, a.origin]));
+    });
+    return { failure, tracks };
 }
+const iou = ([x, y, w, h], [tx, ty, tw, th]) => {
+    const ix = Math.max(0, Math.min(x + w, tx + tw) - Math.max(x, tx));
+    const iy = Math.max(0, Math.min(y + h, ty + th) - Math.max(y, ty));
+    return (ix * iy) / (w * h + tw * th - ix * iy);
+};
+const meanIou = (tracks, label, frames, truth) => frames.reduce((sum, n) => {
+    const a = tracks[n].find(t => t[0] === label);
+    return sum + (a ? iou(a.slice(1, 5), truth(n)) : 0);
+}, 0) / frames.length;
+const square = n => [40 + 5 * n, 60, 100, 100];
+const disc = () => [249, 174, 52, 52];
+const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i).filter(n => n !== 12);
+
+const first = await trackWithSam();
+step('SAM 2.1 tracks from the keyframes', !first.failure && meanIou(first.tracks, 'box', span(3, 19), square) > 0.7,
+    first.failure ?? `square IoU ${meanIou(first.tracks, 'box', span(3, 19), square).toFixed(2)}`);
+await page.locator('.classes-bottom .class-tag[data-class="blob"] .class-tag-label').click();
+await drawBox(12, [249, 174, 301, 226]);
+const second = await trackWithSam();
+step('SAM 2.1 tracks again after a box is added on a later frame', !second.failure
+    && meanIou(second.tracks, 'box', span(3, 19), square) > 0.7 && meanIou(second.tracks, 'blob', span(13, 19), disc) > 0.7
+    && second.tracks.every(frame => frame.every(a => a[5] === 'tracker:sam2')),
+    second.failure ?? `square IoU ${meanIou(second.tracks, 'box', span(3, 19), square).toFixed(2)}, `
+        + `disc IoU ${meanIou(second.tracks, 'blob', span(13, 19), disc).toFixed(2)}`);
 
 // The sidebar: videos on top, labels at the bottom, each list scrolling on
 // its own in a short window, and a search over the labels.

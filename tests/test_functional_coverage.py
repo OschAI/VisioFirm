@@ -13,19 +13,15 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
-import os
-import threading
 import time
 from pathlib import Path
 
 import numpy as np
 import pytest
+from live_server import serving
 from PIL import Image
 
 pytestmark = pytest.mark.slow
-
-PORT = int(os.environ.get("VISIOFIRM_TEST_PORT", "8911"))
-BASE = f"http://127.0.0.1:{PORT}"
 
 
 def _png(seed: int, size: tuple[int, int] = (96, 128)) -> bytes:
@@ -39,7 +35,6 @@ def _png(seed: int, size: tuple[int, int] = (96, 128)) -> bytes:
 def server(cache_dir: Path):
     """A running app plus an API-key client and a cookie client."""
     import httpx
-    import uvicorn
 
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
@@ -48,29 +43,12 @@ def server(cache_dir: Path):
     create_user("Test", "User", "testuser", "test@local", "pw", "acme")
     key = generate_api_key(get_user_by_username("testuser").id)
 
-    app = visiofirm.create_app()
-    uvicorn_server = uvicorn.Server(uvicorn.Config(app=app, host="127.0.0.1", port=PORT, log_level="error"))
-    thread = threading.Thread(target=uvicorn_server.run, daemon=True)
-    thread.start()
-
-    api = httpx.Client(base_url=f"{BASE}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=180)
-    for _ in range(60):
-        try:
-            if api.get("/health").status_code == 200:
-                break
-        except Exception:  # noqa: BLE001
-            time.sleep(0.5)
-    else:
-        pytest.fail("server did not start")
-
-    pages = httpx.Client(base_url=BASE, timeout=180, follow_redirects=False)
-    token = pages.post("/auth/login", data={"identifier": "testuser", "password": "pw"})
-    pages.cookies.set("access_token", token.cookies.get("access_token"))
-
-    yield api, pages
-    uvicorn_server.should_exit = True
-    # Its shutdown closes the job pool of the one app, which the next module opens again.
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app(), log_level="error") as url:
+        api = httpx.Client(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=180)
+        pages = httpx.Client(base_url=url, timeout=180, follow_redirects=False)
+        token = pages.post("/auth/login", data={"identifier": "testuser", "password": "pw"})
+        pages.cookies.set("access_token", token.cookies.get("access_token"))
+        yield api, pages
 
 
 @pytest.fixture(scope="module")
@@ -175,10 +153,10 @@ def test_account(api):
     assert api.get("/me").json()["username"] == "testuser"
 
 
-def test_unauthenticated_is_rejected():
+def test_unauthenticated_is_rejected(api):
     import httpx
 
-    assert httpx.get(f"{BASE}/api/v1/projects").status_code == 401
+    assert httpx.get(f"{api.base_url}projects").status_code == 401
 
 
 # ------------------------------------------------------------------- uploads

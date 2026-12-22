@@ -15,6 +15,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from itertools import chain, count
 from typing import Literal
 
 from sqlalchemy import Connection, and_, delete, func, insert, or_, select, update
@@ -22,7 +23,7 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.sql import ColumnElement
 
 from visiofirm.actor import current
-from visiofirm.db.engine import among, atomic, connection, transaction
+from visiofirm.db.engine import among, atomic, connection, insert_ignore, transaction
 from visiofirm.db.tables import _now, membership, organisation, project, users
 from visiofirm.errors import AuthorizationFailed, Conflict, NotFound, ValidationFailed
 from visiofirm.passwords import hash_password
@@ -113,14 +114,33 @@ class RecentProject:
 
 
 def slugify(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
-    if not slug:
+    """The slug a name starts from; one already in use gets a number (see ``_add_organisation``)."""
+    if not any(char.isalnum() for char in value):
         raise ValidationFailed("Organisation name must contain a letter or digit", name=value[:80])
-    return slug[:64]
+    # A name in a script the slug drops entirely still needs one.
+    return re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")[:64] or "organisation"
+
+
+def _same_name(one: str, other: str) -> bool:
+    return one.strip().casefold() == other.strip().casefold()
 
 
 def _organisation(row: RowMapping) -> Organisation:
     return Organisation(row["id"], row["name"], row["slug"], bool(row["personal"]))
+
+
+def _personal_of(conn: Connection, user_id: int) -> Organisation | None:
+    row = (
+        conn.execute(
+            select(organisation)
+            .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
+            .where(membership.c.user_id == user_id, organisation.c.personal.is_(True))
+            .limit(1)
+        )
+        .mappings()
+        .first()
+    )
+    return None if row is None else _organisation(row)
 
 
 def _record(row: RowMapping) -> ProjectRecord:
@@ -175,52 +195,47 @@ class AccountStore:
     """Reads and writes for accounts, organisations and project ownership."""
 
     # ----------------------------------------------------------- organisations
-    def create_organisation(self, name: str, *, owner_id: int, personal: bool = False) -> Organisation:
-        slug = slugify(name)
-        with transaction() as conn:
-            if conn.execute(select(organisation.c.id).where(organisation.c.slug == slug)).first():
-                raise Conflict("An organisation with that name already exists", slug=slug)
-            org_id = conn.execute(
-                insert(organisation).values(name=name, slug=slug, personal=personal)
-            ).inserted_primary_key[0]
-            conn.execute(insert(membership).values(org_id=org_id, user_id=owner_id, role=str(Role.OWNER)))
-        return Organisation(org_id, name, slug, personal)
+    def create_organisation(self, name: str, *, owner_id: int) -> Organisation:
+        """A shared organisation. Its name is its own, whatever the case; its slug is the first free one."""
+        return self._add_organisation(name, slugify(name), owner_id, personal=False)
 
     def personal_organisation(self, user_id: int, username: str) -> Organisation:
         """The organisation a user's own projects go to, created on first use."""
         with connection() as conn:
-            row = (
-                conn.execute(
-                    select(organisation)
-                    .select_from(organisation.join(membership, membership.c.org_id == organisation.c.id))
-                    .where(membership.c.user_id == user_id, organisation.c.personal.is_(True))
-                    .limit(1)
-                )
-                .mappings()
-                .first()
-            )
-        if row is not None:
-            return _organisation(row)
-
+            found = _personal_of(conn, user_id)
+        if found is not None:
+            return found
         name = f"{username}'s workspace"
-        base = slugify(username)
-        for attempt in range(100):
-            try:
-                suffix = "" if attempt == 0 else f"-{attempt}"
-                return self._create_personal(name, f"{base}{suffix}"[:64], user_id)
-            except Conflict:
-                continue
-        raise Conflict("Could not allocate a personal organisation", user_id=user_id)
+        return self._add_organisation(name, slugify(username), user_id, personal=True)
 
-    def _create_personal(self, name: str, slug: str, user_id: int) -> Organisation:
-        with transaction() as conn:
-            if conn.execute(select(organisation.c.id).where(organisation.c.slug == slug)).first():
-                raise Conflict("slug taken", slug=slug)
-            org_id = conn.execute(
-                insert(organisation).values(name=name, slug=slug, personal=True)
-            ).inserted_primary_key[0]
-            conn.execute(insert(membership).values(org_id=org_id, user_id=user_id, role=str(Role.OWNER)))
-        return Organisation(org_id, name, slug, True)
+    def _add_organisation(self, name: str, base: str, owner_id: int, *, personal: bool) -> Organisation:
+        """Store an organisation under the first free slug made from ``base``."""
+        # Again when a request at the same moment takes the slug between the look and the insert.
+        for _ in range(10):
+            with transaction() as conn:
+                # Compared here: SQLite's lower() only knows ASCII.
+                rows = conn.execute(
+                    select(organisation.c.name, organisation.c.slug, organisation.c.personal)
+                ).all()
+                # After the slugs: a workspace whose slug they show as taken is then seen here too.
+                if personal and (made := _personal_of(conn, owner_id)):
+                    return made
+                if not personal and any(not row.personal and _same_name(row.name, name) for row in rows):
+                    raise Conflict("An organisation with that name already exists", name=name)
+                taken = {row.slug for row in rows}
+                ends = chain([""], (f"-{n}" for n in count(1)))
+                slug = next(s for end in ends if (s := base[: 64 - len(end)] + end) not in taken)
+                org_id = conn.execute(
+                    insert_ignore(conn, organisation)
+                    .values(name=name, slug=slug, personal=personal)
+                    .returning(organisation.c.id)
+                ).scalar_one_or_none()
+                if org_id is not None:
+                    conn.execute(
+                        insert(membership).values(org_id=org_id, user_id=owner_id, role=str(Role.OWNER))
+                    )
+                    return Organisation(org_id, name, slug, personal)
+        raise Conflict("Could not store the organisation: try again", name=name)
 
     def organisation(self, org_id: int) -> Organisation:
         with connection() as conn:

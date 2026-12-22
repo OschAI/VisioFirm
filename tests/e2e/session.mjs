@@ -149,11 +149,8 @@ try {
   step('dragging on the canvas creates an annotation', drawn > 0, `annotations=${drawn}`);
 
   // ----------------------------------------------------------- save to API
-  const saveBtn = page.locator('#approve-btn');
-  if (await saveBtn.count()) {
-    await saveBtn.click();
-    await page.waitForTimeout(1500);
-  }
+  await page.locator('#approve-btn').click();
+  await page.waitForTimeout(1500);
   const persisted = await page.evaluate(async (project) => {
     const r = await fetch(`/api/v1/projects/${project}/statistics`);
     return (await r.json()).annotated_images;
@@ -210,46 +207,43 @@ try {
   // ------------------------------------------- run YOLO26 from the browser
   await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
-  const aiAgain = page.locator('#ai-preannotator-btn');
-  if (await aiAgain.count()) {
-    await aiAgain.click();
-    await page.waitForTimeout(2000);
+  await page.locator('#ai-preannotator-btn').click();
+  await page.waitForTimeout(2000);
 
-    // Pick the custom-model mode and the smallest YOLO26 detector.
-    await page.evaluate(() => {
-      const modeBtn = document.querySelector('[data-mode="custom-model"], #mode-custom-model');
-      if (modeBtn) modeBtn.click();
-    }).catch(() => {});
-    await page.waitForTimeout(400);
-    const picked = await page.evaluate(() => {
-      const select = document.getElementById('custom-model-select');
-      if (!select) return null;
-      const option = Array.from(select.options).find((o) => o.value === 'yolo26n.pt');
-      if (!option) return null;
-      select.value = option.value;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      return select.value;
+  // Pick the custom-model mode and the smallest YOLO26 detector.
+  await page.evaluate(() => {
+    const modeBtn = document.querySelector('[data-mode="custom-model"], #mode-custom-model');
+    if (modeBtn) modeBtn.click();
+  }).catch(() => {});
+  await page.waitForTimeout(400);
+  const picked = await page.evaluate(() => {
+    const select = document.getElementById('custom-model-select');
+    if (!select) return null;
+    const option = Array.from(select.options).find((o) => o.value === 'yolo26n.pt');
+    if (!option) return null;
+    select.value = option.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return select.value;
+  });
+  step('YOLO26 selectable in the UI', picked === 'yolo26n.pt', String(picked));
+
+  // Drive the job through the API the page uses, then watch it finish.
+  const outcome = await page.evaluate(async (project) => {
+    const start = await fetch(`/api/v1/projects/${project}/predictions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'custom-model', model: 'yolo26n.pt', device: 'cpu', box_threshold: 0.25 }),
     });
-    step('YOLO26 selectable in the UI', picked === 'yolo26n.pt', String(picked));
-
-    // Drive the job through the API the page uses, then watch it finish.
-    const outcome = await page.evaluate(async (project) => {
-      const start = await fetch(`/api/v1/projects/${project}/predictions`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'custom-model', model: 'yolo26n.pt', device: 'cpu', box_threshold: 0.25 }),
-      });
-      if (!start.ok) return { error: (await start.json()).detail };
-      const job = await start.json();
-      for (let i = 0; i < 240; i++) {
-        const s = await (await fetch(`/api/v1/jobs/${job.id}`)).json();
-        if (['completed', 'failed', 'cancelled'].includes(s.state)) return s;
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-      return { state: 'timeout' };
-    }, PROJECT);
-    step('YOLO26 pre-annotation completes', outcome.state === 'completed',
-         `${outcome.state ?? outcome.error} ${JSON.stringify(outcome.result ?? '')}`);
-  }
+    if (!start.ok) return { error: (await start.json()).detail };
+    const job = await start.json();
+    for (let i = 0; i < 240; i++) {
+      const s = await (await fetch(`/api/v1/jobs/${job.id}`)).json();
+      if (['completed', 'failed', 'cancelled'].includes(s.state)) return s;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return { state: 'timeout' };
+  }, PROJECT);
+  step('YOLO26 pre-annotation completes', outcome.state === 'completed',
+       `${outcome.state ?? outcome.error} ${JSON.stringify(outcome.result ?? '')}`);
 
   // ------------------------------------------- drawing tools per project type
   // Each type offers the tools that make what it stores, and only those; the

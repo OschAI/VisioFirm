@@ -41,6 +41,7 @@ from visiofirm.fields import (
     load_values,
     missing_required,
     normalize_values,
+    readable_values,
     reconcile_values,
 )
 from visiofirm.schemas import AnnotationIn, RunKind
@@ -231,7 +232,11 @@ def undo_session(
         if not dry_run:
             if _accepted(data["rows"]) != _accepted(repo.image_rows(image_id)):
                 edited.append(image_id)
-            repo.restore_image_rows(image_id, data["rows"])
+            rows = [
+                row | {"attributes": dump_values(readable_values(load_values(row.get("attributes"))))}
+                for row in data["rows"]
+            ]
+            repo.restore_image_rows(image_id, rows)
             repo.set_reviewed(image_id, None, data.get("reviewed", False))
     if not dry_run:
         history.record_many(repo, edited, "restored")

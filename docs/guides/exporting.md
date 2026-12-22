@@ -64,11 +64,13 @@ One JSON per split, with `info`, `licenses`, `images`, `annotations` and
 not know becomes category 0. A Bounding Box project writes `bbox` and the box
 area. Anything else writes `segmentation` as a single ring — the polygon's
 points, or an oriented box's four rotated corners — plus the axis-aligned
-`bbox` and area of that ring's extent.
+`bbox` of that ring's extent and the `area` the ring encloses, which is what
+COCO's small, medium and large sizes go by.
 
 A **keypoints** task writes `keypoints` (`[x, y, v, ...]`), `num_keypoints`,
 `bbox` and `area`, and its classes list `keypoints` names and the 1-based
-`skeleton` edges. A **polyline** writes its points as `segmentation`; a
+`skeleton` edges. A **polyline** writes its points as `segmentation`,
+with `bbox` and `area` those of their extent, a line enclosing nothing; a
 **point** writes `keypoints: [x, y, 2]`. When a class has
 [attributes](attributes.md), each annotation carries `"attributes": {…}`.
 
@@ -206,7 +208,11 @@ labelTxt/<stem>.txt
 Oriented bounding boxes only: one row per object, the four rotated corners in
 pixels, the class name and the difficult mark:
 `x1 y1 x2 y2 x3 y3 x4 y4 <label> <0 or 1>`. The mark is 1 where the object's
-true/false attribute `difficult` is ticked, and 0 everywhere else.
+true/false attribute `difficult` is ticked, and 0 everywhere else. A row is
+split on spaces, so a name of several words is written with underscores
+(`small_vehicle`); importing matches it to `small vehicle` again, unless the
+project also has a class `small_vehicle`, which takes the rows of both. KITTI
+labels are written the same way.
 
 ## Which formats a project may use
 

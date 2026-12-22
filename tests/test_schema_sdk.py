@@ -6,15 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import socket
-import threading
 import time
 import uuid
 from pathlib import Path
 
-import httpx
 import numpy as np
 import pytest
+from live_server import serving
 from PIL import Image
 
 pytestmark = pytest.mark.slow
@@ -38,8 +36,6 @@ def _video(path: Path) -> Path:
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
@@ -47,24 +43,8 @@ def server():
     username = f"w14bsdk{uuid.uuid4().hex[:5]}"
     create_user("Sdk", "Schema", username, f"{username}@sdk.test", "pw-long-enough", "acme")
     key = generate_api_key(get_user_by_username(username).id)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "key": key}
-    live.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "key": key}
 
 
 def _wait(client, project: str) -> None:

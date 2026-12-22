@@ -4,9 +4,7 @@ the admin API over it, the SDK, the CLI, the agent tools, the support bundle and
 from __future__ import annotations
 
 import json
-import socket
 import sys
-import threading
 import time
 import types
 import zipfile
@@ -14,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from live_server import serving
 
 SECRET_TOKEN = "vfp_abcdefghijklmnopqrstuvwxyz"
 LEAKY = f"disk exploded for bob@example.com token={SECRET_TOKEN} on street_042.jpg"
@@ -22,8 +21,6 @@ LEAKY = f"disk exploded for bob@example.com token={SECRET_TOKEN} on street_042.j
 @pytest.fixture(scope="module")
 def install():
     """An administrator and a member, on a live server, so the SDK and the CLI are tested over HTTP."""
-    import uvicorn
-
     import visiofirm
     from visiofirm.admin import admins, set_admins
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
@@ -36,24 +33,8 @@ def install():
         keys[name] = generate_api_key(ids[name])
     before = admins()
     set_admins([*before, ids["triager"]])
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="critical")
-    )
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "keys": keys, "ids": ids}
-    server.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app(), log_level="critical") as url:
+        yield {"url": url, "keys": keys, "ids": ids}
     set_admins(before)
 
 

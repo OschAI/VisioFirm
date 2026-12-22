@@ -587,6 +587,21 @@ def test_dota_difficult_is_the_classes_own_attribute(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("name", ["small vehicle", "small\tvehicle", "small\nvehicle"])
+def test_dota_writes_a_name_as_one_token_and_reads_it_back(tmp_path, name):
+    """A row is ten space-separated tokens: a name of two words would lose its object."""
+    box = Annotation(label=name, kind=AnnotationKind.OBBOX, box=BBox(30, 40, 50, 20), rotation=30.0)
+    first = _project(tmp_path, SetupType.ORIENTED_BOUNDING_BOX, [name])
+    _seed(first, [box])
+    folder = _export(first, "DOTA", tmp_path)
+    (row,) = (folder / "labelTxt" / "im0.txt").read_text().splitlines()
+    assert row.split()[8:] == ["small_vehicle", "0"]
+
+    second = _project(tmp_path, SetupType.ORIENTED_BOUNDING_BOX, [name])
+    assert import_annotations(second, folder) == 1
+    assert [item.label for item in _only(second)] == [name]
+
+
 @pytest.mark.parametrize("rotation", [0.0, 30.0, -45.0])
 def test_label_studio_obb_round_trip(tmp_path, rotation):
     first = _project(tmp_path, SetupType.ORIENTED_BOUNDING_BOX, ["ship"])

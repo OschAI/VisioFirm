@@ -9,11 +9,13 @@ well-formed file full of wrong values, which no smoke test would catch.
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import uuid
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pytest
@@ -24,6 +26,8 @@ from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Polygon, SetupType, VideoRecord
 from visiofirm.errors import ValidationFailed
 from visiofirm.exporter import VFExporter
+from visiofirm.fields import AttributeDef, dump_values
+from visiofirm.utils.export_text import one_token, xml_text
 
 WIDTH, HEIGHT = 160, 120
 
@@ -112,6 +116,96 @@ def test_csv_header_and_rows(bbox_project, tmp_path):
     assert any(r.endswith("car,10.0,20.0,40.0,30.0") for r in rows)
 
 
+# Windows refuses a double quote in a file name, so only the class has one.
+AWKWARD_CLASS, AWKWARD_FILE = 'R&D <east>, 12" pipe', "cats & dogs, 1.png"
+
+
+def _awkward(root: Path, setup: SetupType, annotation: Annotation) -> ProjectRepository:
+    repo = _project(root / "fidelity-names", "Cats & dogs", setup, [annotation.label])
+    path = repo.images_dir / AWKWARD_FILE
+    _write_image(path, 2)
+    repo.add_images([(str(path.resolve()), WIDTH, HEIGHT)])
+    image = next(i for i in repo.images() if Path(i.path).name == AWKWARD_FILE)
+    repo.replace_annotations(image.image_id, [annotation], user_id=1)
+    return repo
+
+
+def test_pascal_voc_stays_xml_whatever_the_names(cache_dir, tmp_path):
+    box = Annotation(label=AWKWARD_CLASS, kind=AnnotationKind.RECT, box=BBox(10, 20, 40, 30))
+    entries = _entries(_awkward(cache_dir, SetupType.BOUNDING_BOX, box), "PASCAL_VOC", tmp_path)
+    root = ElementTree.fromstring(entries["VOC2007/Annotations/cats & dogs, 1.xml"].decode())
+    assert root.findtext("folder") == "Cats & dogs"
+    assert root.findtext("filename") == AWKWARD_FILE
+    assert root.findtext("object/name") == AWKWARD_CLASS
+
+
+def _xml_texts(document: bytes) -> list[str]:
+    """Every text and attribute value of a well-formed document."""
+    elements = list(ElementTree.fromstring(document).iter())
+    return [text for element in elements for text in (element.text, *element.attrib.values()) if text]
+
+
+@pytest.mark.parametrize(
+    "fmt, setup, member",
+    [
+        ("PASCAL_VOC", SetupType.BOUNDING_BOX, "VOC2007/Annotations/im0.xml"),
+        ("CVAT_XML", SetupType.BOUNDING_BOX, "annotations/annotations.xml"),
+        ("PAGE_XML", SetupType.OCR, "train/im0.xml"),
+    ],
+)
+def test_xml_drops_the_characters_it_cannot_hold(cache_dir, tmp_path, fmt, setup, member):
+    """A vertical tab or U+FFFE, escaped or not, makes the whole file unreadable."""
+    name, value = "cl\x0bass", "no\x0cte\ufffe"
+    repo = _project(cache_dir / "fidelity-controls", "Controls", setup, [name])
+    repo.set_class_schema(name, attributes=[AttributeDef(key="note", type="text")], skeleton=None)
+    box = Annotation(
+        label=name,
+        kind=AnnotationKind.RECT,
+        box=BBox(10, 20, 40, 30),
+        text="tran\x01script",  # PostgreSQL stores no NUL
+        attributes=dump_values({"note": value}),
+    )
+    repo.replace_annotations(repo.images()[0].image_id, [box], user_id=1)
+
+    texts = _xml_texts(_entries(repo, fmt, tmp_path)[member])
+    if fmt == "PAGE_XML":
+        assert "transcript" in texts
+        assert any("label class;" in text for text in texts)
+    else:
+        assert "class" in texts and "note" in texts
+
+
+def test_export_text_keeps_what_the_formats_can_hold():
+    assert xml_text("a\x00\ud800b\uffffc\t\r\né\U0001f600") == "abc\t\r\né\U0001f600"
+    assert one_token(" \n ") == "_", "a row must keep its field"
+
+
+@pytest.mark.parametrize("label", [AWKWARD_CLASS, "two\nlines"], ids=["punctuation", "line-break"])
+@pytest.mark.parametrize(
+    "setup, kind, geometry, columns",
+    [
+        (SetupType.BOUNDING_BOX, AnnotationKind.RECT, {"box": BBox(10, 20, 40, 30)}, [10, 20, 40, 30]),
+        (
+            SetupType.ORIENTED_BOUNDING_BOX,
+            AnnotationKind.OBBOX,
+            {"box": BBox(10, 20, 40, 30), "rotation": 15.0},
+            [30, 35, 40, 30, 15],
+        ),
+        # Written by generate_classification_labels rather than the geometry writer.
+        (SetupType.CLASSIFICATION, AnnotationKind.CLASSIFICATION, {}, []),
+    ],
+)
+def test_csv_keeps_a_name_in_its_column(cache_dir, tmp_path, label, setup, kind, geometry, columns):
+    repo = _awkward(cache_dir, setup, Annotation(label=label, kind=kind, **geometry))
+    text = _entries(repo, "CSV", tmp_path)["annotation/train.csv"].decode()
+    header, *rows = csv.reader(io.StringIO(text, newline=""))
+    # A classification export lists unlabelled images too.
+    (row,) = [row for row in rows if row[2]]
+    assert len(row) == len(header)
+    assert row[1:3] == [AWKWARD_FILE, label]
+    assert [float(value) for value in row[3:]] == columns
+
+
 def test_oriented_box_corners_are_rotated_about_the_centre(cache_dir, tmp_path):
     repo = _project(cache_dir / "fidelity-obb", "Obb", SetupType.ORIENTED_BOUNDING_BOX, ["ship"])
     repo.replace_annotations(
@@ -154,6 +248,34 @@ def test_segmentation_polygon_survives_coco_and_mask(cache_dir, tmp_path):
     assert mask.max() == 255 and mask.min() == 0
     assert mask[30, 30] == 255, "polygon interior should be filled"
     assert mask[5, 5] == 0, "outside the polygon should stay background"
+
+
+def test_coco_area_is_what_the_polygon_encloses(cache_dir, tmp_path):
+    """Evaluation sorts objects into small, medium and large by this number."""
+    repo = _project(cache_dir / "fidelity-area", "Area", SetupType.SEGMENTATION, ["road"])
+    triangle = Polygon.from_flat([10, 10, 60, 10, 10, 50])
+    repo.replace_annotations(
+        repo.images()[0].image_id,
+        [Annotation(label="road", kind=AnnotationKind.POLYGON, polygon=triangle)],
+        user_id=1,
+    )
+    coco = json.loads(_entries(repo, "COCO", tmp_path)["annotations/instances_train.json"])
+    (annotation,) = coco["annotations"]
+    assert annotation["bbox"] == [10.0, 10.0, 50.0, 40.0]
+    assert annotation["area"] == 50 * 40 / 2
+
+
+def test_coco_text_area_is_what_the_region_encloses(cache_dir, tmp_path):
+    repo = _project(cache_dir / "fidelity-text-area", "Text", SetupType.OCR, ["text"])
+    box = BBox(40, 40, 40, 20)
+    repo.replace_annotations(
+        repo.images()[0].image_id,
+        [Annotation(label="text", kind=AnnotationKind.OBBOX, box=box, rotation=45.0, text="hi")],
+        user_id=1,
+    )
+    coco = json.loads(_entries(repo, "COCO_TEXT", tmp_path)["annotations/coco_text_train.json"])
+    (annotation,) = coco["annotations"]
+    assert annotation["area"] == pytest.approx(box.area)
 
 
 def test_classification_csv_exports(cache_dir, tmp_path):
@@ -260,6 +382,20 @@ def test_coco_video_keys_frames_by_number(video_project, tmp_path):
     assert all(image["id"].startswith("clip.mp4_") for image in coco["images"])
     assert coco["annotations"][0]["segmentation"] == [[5.0, 5.0, 50.0, 5.0, 50.0, 40.0, 5.0, 40.0]]
     assert "videos/clip.mp4" in entries
+
+
+def test_coco_video_area_is_what_the_polygon_encloses(video_project, tmp_path):
+    video_id = video_project.videos()[0].video_id
+    triangle = Polygon.from_flat([5, 5, 50, 5, 5, 40])
+    video_project.replace_annotations(
+        video_project.frame_image_id(video_id, 2),
+        [Annotation(label="road", kind=AnnotationKind.POLYGON, polygon=triangle)],
+        user_id=1,
+    )
+    coco = json.loads(_entries(video_project, "COCO_SEG_VIDEO", tmp_path)["annotations/coco_video.json"])
+    frames = {image["id"]: image["frame_index"] for image in coco["images"]}
+    areas = {frames[annotation["image_id"]]: annotation["area"] for annotation in coco["annotations"]}
+    assert areas == {2: 45 * 35 / 2, 4: 45 * 35}
 
 
 def test_mask_sequence_exports(video_project, tmp_path):

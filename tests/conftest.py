@@ -33,6 +33,31 @@ def _remove_cache() -> None:
 
 
 import pytest  # noqa: E402
+import sqlalchemy as sa  # noqa: E402
+
+# Test workers each have their own SQLite file in their own cache, but would share
+# the one PostgreSQL database, so each gets a database of its own.
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+_SHARED_URL = os.environ.get("VISIOFIRM_DATABASE_URL", "")
+
+
+def _on_shared_server(*statements: str) -> None:
+    server = sa.create_engine(_SHARED_URL, isolation_level="AUTOCOMMIT")
+    with server.connect() as conn:
+        for statement in statements:
+            conn.exec_driver_sql(statement)
+    server.dispose()
+
+
+if _WORKER and _SHARED_URL.startswith("postgresql"):
+    _url = sa.make_url(_SHARED_URL)
+    _database = f"{_url.database}_{_WORKER}"
+    _DROP = f'DROP DATABASE IF EXISTS "{_database}" WITH (FORCE)'
+    _on_shared_server(_DROP, f'CREATE DATABASE "{_database}"')
+    os.environ["VISIOFIRM_DATABASE_URL"] = _url.set(database=_database).render_as_string(hide_password=False)
+
+    def pytest_unconfigure() -> None:
+        _on_shared_server(_DROP)
 
 
 @pytest.fixture(scope="session")

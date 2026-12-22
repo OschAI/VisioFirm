@@ -69,8 +69,11 @@ anything you are unsure of"*. As it works, the panel shows:
   (click one to open it full size);
 - **tokens used** by the conversation.
 
-**Stop** ends a run at once. A run also stops by itself after 30 rounds of
-model replies and tool calls.
+**Stop** ends a run after the model reply or tool call it is on: what that call
+changes is kept, and the calls after it do not run. A run also stops by itself
+after 30 rounds of model replies and tool calls. On an installation with several
+servers, *Stop* must reach the one that runs the conversation: see
+[Scaling](../deployment/scaling.md#honest-limits).
 The model selector at the top of the panel switches between your endpoints
 for the next message.
 

@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from visiofirm.config import WEIGHTS_FOLDER
-from visiofirm.errors import ValidationFailed
+from visiofirm.errors import InferenceFailed, ValidationFailed
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,22 @@ def get_or_download_model(model_name: str) -> str:
             examples=catalogue("detect")[:5],
         )
 
+    return str(fetch_asset(cached).resolve())
+
+
+def fetch_asset(target: Path) -> Path:
+    """The ultralytics release asset ``target``, downloaded if it is not there."""
+    if target.is_file():
+        return target
     from ultralytics.utils.downloads import attempt_download_asset
 
-    logger.info("Downloading %s into %s", candidate.name, weights_dir)
-    return str(Path(attempt_download_asset(cached)).resolve())
+    failed = "Could not download the model: check the server's connection and disk space, then try again"
+    logger.info("Downloading %s into %s", target.name, target.parent)
+    try:
+        fetched = Path(attempt_download_asset(target))
+    except (OSError, MemoryError) as exc:  # MemoryError: a full disk
+        raise InferenceFailed(failed, model=target.name, cause=str(exc)) from exc
+    # It answers the path it was given, without raising, for an asset it cannot find.
+    if not fetched.is_file():
+        raise InferenceFailed(failed, model=target.name)
+    return fetched

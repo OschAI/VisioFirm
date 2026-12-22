@@ -114,8 +114,9 @@ DOCS_REQUIRES = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 DEV_REQUIRES = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
+    "pytest-xdist>=3.6",
     "httpx>=0.27",
-    "ruff>=0.17",
+    "ruff>=0.17.8",
     "pre-commit>=4.0",
 ] + DOCS_REQUIRES
 

@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
 import time
 import zipfile
 from pathlib import Path
@@ -23,6 +21,7 @@ import httpx
 import numpy as np
 import pytest
 from fake_llm import FakeLLM
+from live_server import serving
 from PIL import Image
 
 cv2 = pytest.importorskip("cv2")
@@ -66,8 +65,6 @@ def _clip(path: Path, frames: int = 12) -> None:
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
     from visiofirm.admin import admins, set_admins
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
@@ -78,23 +75,9 @@ def server():
     before = admins()
     set_admins([*before, user_id])  # the fake model is on localhost, which only admins may add
     key = generate_api_key(user_id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
     app = visiofirm.create_app()
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "key": key, "app": app, "user_id": user_id}
-    srv.should_exit = True
-    thread.join(timeout=10)
+    with serving(app) as url:
+        yield {"url": url, "key": key, "app": app, "user_id": user_id}
     set_admins(before)
 
 

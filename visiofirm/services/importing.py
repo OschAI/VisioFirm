@@ -195,12 +195,6 @@ def _from_coco(label: str, raw: Mapping[str, object], kind: AnnotationType) -> A
     return _build(label, kind, box=coco_box(raw))
 
 
-def _with_schema(annotation: Annotation, raw_attributes: object, schema: ClassSchema | None) -> Annotation:
-    """Attach the attribute values a file carries, keeping only valid ones and
-    filling defaults for the rest."""
-    return apply_attributes(annotation, raw_attributes, schema)
-
-
 def _bump(counts: dict[str, int], reason: str) -> None:
     counts[reason] = counts.get(reason, 0) + 1
 
@@ -240,6 +234,15 @@ def _report_skips(
                 reason=describe_skip_counts(counts, total, captions=captions),
             )
         )
+
+
+def _report_left_out(rejected: list[RejectedFile] | None, filename: str, left_out: Mapping[str, int]) -> None:
+    """Say what of a file's annotations could not be stored, though they were imported."""
+    if left_out:
+        reason = f"imported without what cannot be stored: {format_skip_counts(left_out)}"
+        logger.warning("%s: %s", filename, reason)
+        if rejected is not None:
+            rejected.append(RejectedFile(filename=filename, reason=reason))
 
 
 def _yolo_names(
@@ -367,6 +370,7 @@ def import_annotations(
             _ignore_file(rejected, filename, file_error_reason(exc))
             continue
         counts: dict[str, int] = dict(parser.skip_counts)
+        left_out: dict[str, int] = {}
         imported = 0
         labels = matcher.among(parser.categories.values())
         for image_id, entries in parser.annotations_by_image.items():
@@ -383,7 +387,9 @@ def import_annotations(
                 try:
                     annotation = _from_coco(label, raw, kind)
                     if annotation is not None:
-                        annotation = _with_schema(annotation, raw.get("attributes"), schemas.get(label))
+                        annotation = apply_attributes(
+                            annotation, raw.get("attributes"), schemas.get(label), left_out
+                        )
                 except (TypeError, ValueError, ValidationFailed):
                     _bump(counts, BAD_GEOMETRY)
                     continue
@@ -400,6 +406,7 @@ def import_annotations(
             imported=imported,
             captions=parser.is_captions,
         )
+        _report_left_out(rejected, filename, left_out)
 
     xml_files = [f for f in files if f.suffix.lower() == ".xml"]
     if xml_files and CVAT_XML in kind.importers:
@@ -465,7 +472,7 @@ def import_annotations(
             try:
                 annotation = _from_yolo(label, [float(v) for v in parts[1:]], kind, image)
                 if annotation is not None:
-                    annotation = _with_schema(annotation, None, schemas.get(label))
+                    annotation = apply_attributes(annotation, None, schemas.get(label))
             except (ValueError, ValidationFailed):
                 _bump(counts, BAD_GEOMETRY)
                 continue

@@ -19,6 +19,7 @@ import os
 import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,9 @@ from pydantic import ValidationError
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, ImageRecord, Polygon
 from visiofirm.errors import ValidationFailed
+from visiofirm.fields import json_fault, readable_text
 from visiofirm.schemas import TextMeta
+from visiofirm.utils.export_text import xml_text
 from visiofirm.utils.export_utils import _add_image, _context, _metadata, rotated_corners
 
 logger = logging.getLogger(__name__)
@@ -173,20 +176,21 @@ def generate_coco_text_export(repo: ProjectRepository, splits: dict[str, list[Im
                 for annotation in _ordered(context.of(record)):
                     meta = _meta(annotation)
                     box = _xywh(annotation)
+                    corners = _corners(annotation)
                     annotations_list.append(
                         {
                             "id": annotation_id,
                             "image_id": record.image_id,
                             "category_id": category_ids.get(annotation.label, category_ids[names[0]]),
                             "bbox": box,
-                            "area": box[2] * box[3],
+                            "area": Polygon.from_flat(corners).area if corners else box[2] * box[3],
                             "iscrowd": 0,
                             "utf8_string": transcribed(annotation),
                             "legibility": meta.get("legibility", "legible"),
                             "language": meta.get("language", "en"),
                             "script": meta.get("script", "printed"),
                             "granularity": meta.get("granularity", "line"),
-                            "polygon": _corners(annotation),
+                            "polygon": corners,
                             **(
                                 {"reading_order": annotation.reading_order}
                                 if annotation.reading_order is not None
@@ -306,7 +310,8 @@ def _page_xml(record: ImageRecord, annotations: Sequence[Annotation]) -> bytes:
             equiv = ET.SubElement(region, "TextEquiv")
             ET.SubElement(equiv, "Unicode").text = text
     ET.indent(root)
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    document = xml_text(ET.tostring(root, encoding="unicode"))
+    return f"<?xml version='1.0' encoding='utf-8'?>\n{document}".encode()
 
 
 def generate_page_xml_export(repo: ProjectRepository, splits: dict[str, list[ImageRecord]]) -> BytesIO:
@@ -910,7 +915,7 @@ def import_ocr_annotations(
     are skipped with one warning each and reported in ``rejected`` when given.
     """
     from visiofirm.services import workflow
-    from visiofirm.services.importing import _ignore_file, _report_skips
+    from visiofirm.services.importing import _bump, _ignore_file, _report_left_out, _report_skips
     from visiofirm.utils.file_utils import MALFORMED, NO_MATCHING_IMAGE, load_json
 
     project_classes = repo.classes()
@@ -921,9 +926,15 @@ def import_ocr_annotations(
         return 0
     pending: dict[int, list[Annotation]] = {}
 
-    def collect(found: Mapping[int, list[Annotation]]) -> None:
+    def collect(filename: str, found: Mapping[int, list[Annotation]]) -> None:
+        left_out: dict[str, int] = {}
         for image_id, items in found.items():
-            pending.setdefault(image_id, []).extend(items)
+            for item in items:
+                if fault := json_fault(item.text):
+                    _bump(left_out, f"text {fault}")
+                    item = replace(item, text=readable_text(item.text or ""))
+                pending.setdefault(image_id, []).append(item)
+        _report_left_out(rejected, filename, left_out)
 
     for path in sorted(p for p in source.rglob("*") if p.is_file()):
         relative = str(path.relative_to(source))
@@ -951,7 +962,7 @@ def import_ocr_annotations(
                 continue
             counts = {MALFORMED: skipped} if skipped else {}
             if imported:
-                collect(found)
+                collect(relative, found)
             _report_skips(rejected, relative, imported + skipped, counts, imported=imported)
             continue
         if suffix == ".xml":
@@ -963,7 +974,7 @@ def import_ocr_annotations(
             if imported == 0:
                 _report_skips(rejected, relative, skipped, {NO_MATCHING_IMAGE: skipped}, imported=0)
                 continue
-            collect(found)
+            collect(relative, found)
             continue
         if suffix == ".txt":
             if path.name == "rec_gt.txt" or "rec" in parts:
@@ -975,7 +986,7 @@ def import_ocr_annotations(
                     _ignore_file(rejected, relative, f"could not be read: {exc.strerror or exc}")
                     continue
                 if imported:
-                    collect(found)
+                    collect(relative, found)
                 if skipped:
                     counts = {NO_MATCHING_IMAGE if imported == 0 else MALFORMED: skipped}
                     _report_skips(rejected, relative, imported + skipped, counts, imported=imported)
@@ -989,7 +1000,7 @@ def import_ocr_annotations(
                 _ignore_file(rejected, relative, f"could not be read: {exc.strerror or exc}")
                 continue
             if imported:
-                collect({record.image_id: found})
+                collect(relative, {record.image_id: found})
             if skipped:
                 _report_skips(rejected, relative, imported + skipped, {MALFORMED: skipped}, imported=imported)
 

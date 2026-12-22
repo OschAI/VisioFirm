@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from live_server import serving
 from PIL import Image
 
 pytestmark = pytest.mark.slow
@@ -1018,45 +1019,18 @@ def test_agent_tools_query_bulk_analytics(api, rich):
     assert _by_filter(c, name, {"key": "split", "op": "eq", "value": "test"}) == ["t0.png"]
 
 
-def _live_server():
-    import socket
-    import threading
-
-    import httpx
-    import uvicorn
+def test_sdk_sync_and_async_analytics(tmp_path):
+    import asyncio
 
     import visiofirm
+    from visiofirm import AsyncClient, Client
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     username = f"ansdk{uuid.uuid4().hex[:6]}"
     create_user("Sdk", "Analytics", username, f"{username}@sdk.test", "pw-long-enough", "acme")
     key = generate_api_key(get_user_by_username(username).id)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    return live, thread, url, key
-
-
-def test_sdk_sync_and_async_analytics(tmp_path):
-    import asyncio
-
-    from visiofirm import AsyncClient, Client
-
-    live, thread, url, key = _live_server()
-    try:
+    with serving(visiofirm.create_app()) as url:
         vf = Client(url, api_key=key)
         folder = tmp_path / "imgs"
         folder.mkdir()
@@ -1099,6 +1073,3 @@ def test_sdk_sync_and_async_analytics(tmp_path):
 
         asyncio.run(async_checks())
         vf.close()
-    finally:
-        live.should_exit = True
-        thread.join(timeout=10)

@@ -5,16 +5,14 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
 import time
 import uuid
 from typing import Any
 
-import httpx
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from live_server import serving
 from PIL import Image
 
 
@@ -42,8 +40,6 @@ def client():
 
 @pytest.fixture(scope="module")
 def live(cache_dir):
-    import uvicorn
-
     import visiofirm
     from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
 
@@ -51,24 +47,8 @@ def live(cache_dir):
     username = f"w9sdk{uuid.uuid4().hex[:6]}"
     create_user("Sdk", "Loop", username, f"{username}@test.local", "pw-long-enough", "acme")
     key = generate_api_key(get_user_by_username(username).id)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield url, key
-    server.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield url, key
 
 
 def _unique(prefix: str) -> str:

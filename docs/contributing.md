@@ -31,14 +31,32 @@ are only touching the API or the UI.
 ```bash
 ruff check . && ruff format --check .   # lint and formatting
 pytest tests/ -q               # add -m "not slow" to skip the ones that boot a server
+pytest -n auto --dist loadfile # the same suite, a worker per core; a test file stays on one worker
 npm run check                  # TypeScript
 npm run build                  # static/ts -> static/js
-npm run e2e                    # a real browser session (needs a server on :8940, see tests/e2e/serve.py)
+npm run e2e                    # every browser suite, each on its own seeded server
 ```
 
-All of these run in CI on every push to `main` and on every pull request,
-along with the suite on Python 3.11 to 3.13, the platform install on Linux,
-macOS and Windows, PostgreSQL, the Docker image, a package build and CodeQL.
+On PostgreSQL (`VISIOFIRM_DATABASE_URL`), a run with workers needs a role with
+`CREATEDB`, as each worker creates its own database, and a run without workers
+needs an empty one.
+
+The browser suites need Chromium (`npx playwright install chromium`), `ffmpeg`
+and the `all` and `ultralytics` extras: a suite whose data or model is missing
+fails. `npm run e2e -- video a11y` runs the suites named,
+`npm run e2e -- "a11y/image editor"` one session of a suite, and
+`npm run e2e -- --shard 1/4` a quarter of the work, balanced by the times in
+`tests/e2e/suites.mjs`: a new suite or session needs a time there.
+`VF_LANES` sets how many run at once and `VF_WEIGHTS` a folder that keeps the
+models they download (1.3 GB). `tests/e2e/scale.mjs` is not among them: it
+measures the image grid by hand, on a server started with `E2E_LARGE=200000`.
+
+All of these run in CI on every pull request, along with the platform install on
+Linux, macOS and Windows, PostgreSQL, the Docker image, a package build and
+CodeQL. The browser suites are split over six jobs, and a job that fails keeps
+its logs as an artifact. Pushes to `main` and `release/**`, and the weekly run,
+add Python 3.11 and 3.13 to the 3.12 of pull requests. A browser suite that uses
+another model needs it in `tests/e2e/models.py`, which fills CI's cache.
 
 ## Conventions
 
@@ -88,8 +106,8 @@ These are not style preferences; each one is load-bearing somewhere.
   Each keeps the native element underneath where there is one, so forms,
   `change` listeners and Playwright's `selectOption` work as before. They are
   all on `/dev/ui` of the end-to-end server (`tests/e2e/serve.py`), which
-  `npm run e2e:feedback` drives by keyboard and checks with axe.
-  `npm run e2e:a11y` opens every page and main dialog and checks each with axe,
+  `npm run e2e -- feedback` drives by keyboard and checks with axe.
+  `npm run e2e -- a11y` opens every page and main dialog and checks each with axe,
   for layout faults (`VF_SIZES=1280x720,1920x1080`, `VF_SHOTS=<folder>` for
   screenshots, `VF_ONLY=<part of a screen's name>`) and from the keyboard alone:
   add your new page or dialog to its list.

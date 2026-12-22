@@ -134,7 +134,8 @@ def test_two_step_sign_in(app):
     totp = pyotp.TOTP(enrolment["secret"])
 
     assert browser.post("/api/v1/me/2fa/confirm", json={"code": "000000"}).status_code == 400
-    codes = browser.post("/api/v1/me/2fa/confirm", json={"code": totp.now()}).json()["codes"]
+    spent = totp.now()
+    codes = browser.post("/api/v1/me/2fa/confirm", json={"code": spent}).json()["codes"]
     assert len(codes) == 10 and browser.get("/api/v1/me/2fa").json() == {
         "enabled": True,
         "recovery_codes_left": 10,
@@ -154,7 +155,7 @@ def test_two_step_sign_in(app):
     # The step the confirmation used is spent, so the same code is refused once it was accepted.
     from visiofirm import twofactor
 
-    assert twofactor.verify(user_id, totp.now()) is False
+    assert twofactor.verify(user_id, spent) is False
 
     # A recovery code works once.
     done = second.post("/auth/2fa", data={"code": codes[0]}, follow_redirects=False)

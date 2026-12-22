@@ -9,6 +9,7 @@
  */
 
 import { chromium } from 'playwright';
+import { changed } from './pixels.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = process.env.VF_3D_PROJECT ?? 'Yard3D';
@@ -299,25 +300,6 @@ step('and Delete takes it away again', await boxes() === 1);
 // The mouse only moves the camera: drag orbits, right-drag pans, even on a box.
 const view = await page.locator('#view3d-stage > canvas').boundingBox();
 const shot = async () => (await page.screenshot({ clip: view })).toString('base64');
-// The share of pixels that changed between two shots. WebGL frames are not
-// bit-identical even at rest, so a camera move is a large share, not any change.
-const changed = (a, b) => page.evaluate(async ([pa, pb]) => {
-    const pixels = async (b64) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const c = new OffscreenCanvas(img.width, img.height);
-        const g = c.getContext('2d');
-        g.drawImage(img, 0, 0);
-        return g.getImageData(0, 0, img.width, img.height).data;
-    };
-    const [x, y] = [await pixels(pa), await pixels(pb)];
-    let differ = 0;
-    for (let i = 0; i < x.length; i += 4) {
-        if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 30) differ++;
-    }
-    return differ / (x.length / 4);
-}, [a, b]);
 // Every drag starts where the box was placed, on it.
 const drag = async (button) => {
     await page.mouse.move(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
@@ -333,12 +315,12 @@ const boxBefore = await boxNow();
 const atRest = await shot();
 await drag('left');
 const afterOrbit = await shot();
-const orbitShare = await changed(atRest, afterOrbit);
+const orbitShare = await changed(page, atRest, afterOrbit);
 step('a drag that starts on the box turns the camera', orbitShare > 0.05,
     `${(orbitShare * 100).toFixed(1)}% of pixels changed`);
 step('and leaves the box where it was', boxBefore === await boxNow());
 await drag('right');
-const panShare = await changed(afterOrbit, await shot());
+const panShare = await changed(page, afterOrbit, await shot());
 step('a right-drag pans the camera', panShare > 0.05, `${(panShare * 100).toFixed(1)}% of pixels changed`);
 step('and leaves the box alone too', boxBefore === await boxNow());
 

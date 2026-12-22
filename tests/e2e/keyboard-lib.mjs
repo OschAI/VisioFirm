@@ -1,19 +1,26 @@
 /**
- * What the keyboard sessions share: signing in, watching for problems, the
- * API, screenshots, axe, and reading what an editor holds.
+ * What the keyboard and accessibility suites share: their sessions, signing
+ * in, watching for problems, the API, screenshots, axe, and reading what an
+ * editor holds.
  *
  * Any console error, page error or request that fails without being asked to
  * (`refused`) fails the run.
  */
+import { basename } from 'node:path';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { SECONDS } from './suites.mjs';
 
 export const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
+const ONE = process.env.VF_SESSION;
+const SUITE = basename(process.argv[1], '.mjs');
+if (ONE && !(ONE in SECONDS[SUITE])) throw new Error(`${SUITE} has no session "${ONE}" in suites.mjs`);
 export const RUN = Date.now().toString(36);
 
 let passed = 0;
 let failed = 0;
+let sessions = 0;
 export const problems = [];
 /** Requests the test makes the server refuse: "METHOD path". */
 export const refused = new Set();
@@ -24,6 +31,23 @@ export function step(name, ok, detail = '') {
 }
 
 export const browser = await chromium.launch();
+
+/**
+ * One part of a suite, which VF_SESSION runs alone: what breaks it is a
+ * failure, and the next part still runs.
+ */
+export async function session(name, run) {
+    // run.mjs starts the sessions it has a time for: another would never run.
+    if (!(name in SECONDS[SUITE])) step(`${name}: has a time in suites.mjs`, false);
+    if (ONE && name !== ONE) return;
+    sessions++;
+    console.log(`\n== ${name}`);
+    try {
+        await run();
+    } catch (error) {
+        step(`${name}: ran to its end`, false, error.stack);
+    }
+}
 
 export async function login(username) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -133,7 +157,7 @@ export const editor = (page) => page.evaluate(async () => {
 export const shownKey = (page, name) => page.locator(`.class-tag[data-class="${name}"] .vf-keys`).textContent();
 
 export async function openEditor(page, project) {
-    await page.goto(`${BASE}/annotation/${project}`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/annotation/${project}`);
     await page.waitForSelector('#image-grid .vb-cell, #grid-view img');
     await page.locator('#viewport-btn-grid').focus();
     await page.keyboard.press('Enter');
@@ -157,6 +181,7 @@ export async function openVideo(page, project) {
 /** Close the browser, say how it went, and fail the process when anything did. */
 export async function finish() {
     await browser.close();
+    if (ONE) step(`the session "${ONE}" ran`, sessions === 1, `${sessions} did`);
     step('no console error, page error or failed request', problems.length === 0, [...new Set(problems)].join('\n        '));
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);

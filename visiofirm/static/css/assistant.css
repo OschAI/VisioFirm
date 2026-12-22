@@ -32,7 +32,7 @@
    bar and the side panel's Comment button keep clear of it. */
 body:has(#vf-assistant:not([hidden])) .vf-tray { bottom: max(84px, var(--vf-tray-bottom, 20px)); }
 body:has(#vf-assistant:not([hidden])) .control-panel { padding-right: 84px !important; }
-body:has(#vf-assistant:not([hidden])) .ma-comment-form button { margin-right: 70px; }
+body:has(#vf-assistant:not([hidden])) .ma-comment-form > button { margin-right: 70px; }
 /* The assistant's mark (a crow with a speech bubble), painted in currentColor
    through a mask so it sits wherever an icon font glyph would. */
 .vf-crow {

@@ -214,7 +214,7 @@ def post_decision(session_id: str, body: DecisionIn, user: CurrentUser, jobs: Jo
 
 
 @router.post("/sessions/{session_id}/stop", response_model=AgentStopping, summary="Stop a running session")
-async def stop_session(session_id: str, user: CurrentUser) -> dict[str, Any]:
+def stop_session(session_id: str, user: CurrentUser) -> dict[str, Any]:
     return {"stopping": chat.stop(session_id, user.id)}
 
 

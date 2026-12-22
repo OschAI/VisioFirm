@@ -35,6 +35,7 @@ from visiofirm.domain import (
 )
 from visiofirm.errors import ValidationFailed
 from visiofirm.fields import ClassSchema, dump_values, load_values
+from visiofirm.utils.export_text import xml_text
 from visiofirm.utils.export_utils import _add_image, _context
 from visiofirm.utils.formats import apply_attributes, attr_text, parse_attributes
 
@@ -229,7 +230,7 @@ def _shape_element(
 
 def _xml_bytes(root: ET.Element) -> bytes:
     ET.indent(root, space="  ")
-    return (XML_DECLARATION + ET.tostring(root, encoding="unicode") + "\n").encode("utf-8")
+    return (XML_DECLARATION + xml_text(ET.tostring(root, encoding="unicode")) + "\n").encode("utf-8")
 
 
 def generate_cvat_xml_export(repo: ProjectRepository, splits: dict[str, list[ImageRecord]]) -> BytesIO:

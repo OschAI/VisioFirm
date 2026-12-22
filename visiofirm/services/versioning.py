@@ -46,6 +46,7 @@ from visiofirm.db.tables import (
 )
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Box3D, Mask, Polygon
 from visiofirm.errors import Conflict, NotFound, ValidationFailed
+from visiofirm.fields import dump_values, readable_values
 from visiofirm.services import history
 
 MAIN = "main"
@@ -133,7 +134,7 @@ def to_annotations(content: list[dict[str, Any]], home: int | None = None) -> li
                 rotation=float(item.get("rotation", 0.0)),
                 task_id=item.get("task", home),
                 geometry=item.get("geometry"),
-                attributes=json.dumps(item["attributes"], sort_keys=True) if item.get("attributes") else None,
+                attributes=dump_values(readable_values(item.get("attributes") or {})),
                 text=item.get("text"),
                 reading_order=item.get("reading_order"),
                 text_meta=json.dumps(item["text_meta"], sort_keys=True) if item.get("text_meta") else None,

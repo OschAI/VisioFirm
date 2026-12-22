@@ -4,13 +4,10 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
-import time
 
-import httpx
 import numpy as np
 import pytest
+from live_server import serving
 from PIL import Image
 
 import visiofirm
@@ -28,29 +25,12 @@ def _account(username: str) -> str:
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     from visiofirm.models.user import init_db
 
     init_db()
     keys = {name: _account(name) for name in ("cliworker", "clistranger")}
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    app = uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    running = uvicorn.Server(app)
-    thread = threading.Thread(target=running.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield url, keys
-    running.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield url, keys
 
 
 @pytest.fixture
