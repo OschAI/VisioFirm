@@ -27,7 +27,7 @@ import yaml
 from PIL import Image, ImageDraw
 
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Annotation, ImageRecord, SetupType
+from visiofirm.domain import Annotation, ImageRecord, Polygon, SetupType
 from visiofirm.errors import ValidationFailed
 from visiofirm.services import semantic
 
@@ -215,7 +215,7 @@ def generate_coco_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
                             entry["segmentation"] = [outline]
                             min_x, min_y, max_x, max_y = _bounds(outline)
                             entry["bbox"] = [min_x, min_y, max_x - min_x, max_y - min_y]
-                            entry["area"] = (max_x - min_x) * (max_y - min_y)
+                            entry["area"] = Polygon.from_flat(outline).area
                         elif annotation.box is not None:
                             entry["bbox"] = list(annotation.box.xywh)
                             entry["area"] = annotation.box.area

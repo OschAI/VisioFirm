@@ -53,7 +53,8 @@ One JSON per split, with `info`, `licenses`, `images`, `annotations` and
 not know becomes category 0. A Bounding Box project writes `bbox` and the box
 area. Anything else writes `segmentation` as a single ring — the polygon's
 points, or an oriented box's four rotated corners — plus the axis-aligned
-`bbox` and area of that ring's extent.
+`bbox` of that ring's extent and the `area` the ring encloses, which is what
+COCO's small, medium and large sizes go by.
 
 ### `YOLO`
 
