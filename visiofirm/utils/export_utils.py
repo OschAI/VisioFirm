@@ -11,6 +11,7 @@ maths lives in one place instead of being copy-pasted into four writers.
 
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import math
@@ -20,8 +21,9 @@ import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from io import BytesIO
+from io import BytesIO, StringIO
 from typing import Any
+from xml.sax.saxutils import escape
 
 import yaml
 from PIL import Image, ImageDraw
@@ -151,6 +153,13 @@ def _add_image(zip_file: zipfile.ZipFile, arcname: str, path: str) -> None:
             zip_file.writestr(arcname, handle.read())
     except OSError as exc:
         logger.warning("Could not add %s to the archive: %s", path, exc)
+
+
+def _csv_row(*fields: object) -> str:
+    """One line of CSV, in which a comma or a quote in a name stays inside its column."""
+    line = StringIO()
+    csv.writer(line, lineterminator="").writerow(fields)
+    return line.getvalue()
 
 
 def _metadata(repo: ProjectRepository) -> dict[str, Any]:
@@ -332,8 +341,8 @@ def generate_pascal_voc_export(repo: ProjectRepository, splits: Splits) -> Bytes
 
                 xml = [
                     "<annotation>",
-                    f"    <folder>{project_name}</folder>",
-                    f"    <filename>{basename}</filename>",
+                    f"    <folder>{escape(project_name)}</folder>",
+                    f"    <filename>{escape(basename)}</filename>",
                     "    <size>",
                     f"        <width>{record.width}</width>",
                     f"        <height>{record.height}</height>",
@@ -343,7 +352,7 @@ def generate_pascal_voc_export(repo: ProjectRepository, splits: Splits) -> Bytes
                 for label, x1, y1, x2, y2 in objects:
                     xml += [
                         " <object>",
-                        f"        <name>{label}</name>",
+                        f"        <name>{escape(label)}</name>",
                         "        <bndbox>",
                         f"            <xmin>{x1}</xmin>",
                         f"            <ymin>{y1}</ymin>",
@@ -377,7 +386,7 @@ def generate_classification_labels(
         for split_name, records in context.splits.items():
             if output_format == "csv":
                 lines = ["image_id,image_name,class_name"]
-                lines += [f"{r.image_id},{os.path.basename(r.path)},{context.label(r)}" for r in records]
+                lines += [_csv_row(r.image_id, os.path.basename(r.path), context.label(r)) for r in records]
                 zip_file.writestr(f"annotation/{split_name}.csv", "\n".join(lines))
             elif output_format == "json":
                 payload = [
@@ -416,7 +425,7 @@ def generate_csv_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
             for record in records:
                 name = os.path.basename(record.path)
                 if kind is SetupType.CLASSIFICATION:
-                    lines.append(f"{record.image_id},{name},{context.label(record)}")
+                    lines.append(_csv_row(record.image_id, name, context.label(record)))
                     continue
 
                 for annotation in context.of(record):
@@ -424,23 +433,16 @@ def generate_csv_export(repo: ProjectRepository, splits: Splits) -> BytesIO:
                         box = annotation.box
                         if box is None:
                             continue
-                        lines.append(
-                            f"{record.image_id},{name},{annotation.label},"
-                            f"{box.x + box.width / 2},{box.y + box.height / 2},"
-                            f"{box.width},{box.height},{annotation.rotation or 0}"
-                        )
+                        cx, cy = box.x + box.width / 2, box.y + box.height / 2
+                        geometry = (cx, cy, box.width, box.height, annotation.rotation or 0)
                     elif annotation.box is not None:
-                        box = annotation.box
-                        lines.append(
-                            f"{record.image_id},{name},{annotation.label},"
-                            f"{box.x},{box.y},{box.width},{box.height}"
-                        )
+                        geometry = annotation.box.xywh
                     elif annotation.polygon is not None:
                         min_x, min_y, max_x, max_y = _bounds(annotation.polygon.points)
-                        lines.append(
-                            f"{record.image_id},{name},{annotation.label},"
-                            f"{min_x},{min_y},{max_x - min_x},{max_y - min_y}"
-                        )
+                        geometry = (min_x, min_y, max_x - min_x, max_y - min_y)
+                    else:
+                        continue
+                    lines.append(_csv_row(record.image_id, name, annotation.label, *geometry))
 
             zip_file.writestr(f"annotation/{split_name}.csv", "\n".join(lines))
             for record in records:
