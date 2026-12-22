@@ -297,6 +297,9 @@ if (!ONLY) await session('the keyboard alone', async () => {
         (await call(page, 'GET', `${project}/classes`)).includes(`forklift ${RUN}`)));
     step('keyboard: the focus goes back to the card', await eventually(() => focused(`${card} .menu-btn`)));
 
+    // Listened for before the page opens: Playwright takes a moment to catch the file picker.
+    const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 240 } });
+    page.once('filechooser', (chooser) => chooser.setFiles([{ name: 'dot.png', mimeType: 'image/png', buffer }]));
     await open('/projects/new');
     const name = `By keyboard ${RUN}`;
     await tabTo(page, '#project-name', 'Tab', 200);
@@ -305,18 +308,14 @@ if (!ONLY) await session('the keyboard alone', async () => {
     await tabTo(page, '#class-names');
     await page.keyboard.type('car, van');
     await tabTo(page, '#create-zone .drop-zone__link', 'Tab', 200);
-    const chooser = page.waitForEvent('filechooser', { timeout: 10000 });
     await press(page, 'Enter');
-    await (await chooser).setFiles([{
-        name: 'dot.png', mimeType: 'image/png',
-        buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 240 } }),
-    }]);
     await page.locator('#create-btn:not(:disabled)').waitFor();
     await tabTo(page, '#create-btn');
     await press(page, 'Enter');
     step('keyboard: a project is created', await eventually(async () =>
         (await call(page, 'GET', '/projects')).some((p) => (p.title ?? p.name) === name || p.name === name)));
-    await page.waitForLoadState('networkidle');
+    // Once it has it, the page moves to the dashboard by itself.
+    await page.waitForURL(/\/dashboard\//, { waitUntil: 'networkidle' });
 
     await open(`/annotation/${long}`);
     step('keyboard: the export dialog opens', await tabTo(page, '#export-btn', 'Tab', 100)
