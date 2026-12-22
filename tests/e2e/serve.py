@@ -180,55 +180,19 @@ r = c.post(
 )
 
 
-def clip(path: str, shade: int = 220) -> None:
-    """A short H.264 clip: a red square moving right, a blue disc standing still.
-
-    Chromium will not play OpenCV's mp4v fourcc.
-    """
-    import subprocess
-    import tempfile
-
-    import cv2
-
-    frames = tempfile.mkdtemp()
-    for i in range(20):
-        frame = np.full((240, 320, 3), shade, dtype=np.uint8)
-        cv2.rectangle(frame, (40 + i * 5, 60), (140 + i * 5, 160), (40, 40, 200), -1)
-        cv2.circle(frame, (275, 200), 26, (200, 110, 30), -1)
-        cv2.imwrite(f"{frames}/f{i:03d}.png", frame)
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-framerate",
-            "10",
-            "-i",
-            f"{frames}/f%03d.png",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            path,
-        ],
-        check=True,
-    )
+# A striped red square moving right, a blue disc standing still: 20 frames of H.264 with
+# B-frames, as cameras and phones record. A file, as OpenCV's Linux wheels cannot write it.
+CLIP = (Path(__file__).parent / "clip.mp4").read_bytes()
 
 
 video_project = "none"
 try:
-    import tempfile
-
     # Three clips, so the editor's video list has something to scroll through.
     up = c.post("/uploads").json()["upload_id"]
     for k, name in enumerate(("clip.mp4", "clip2.mp4", "clip3.mp4")):
-        video_path = f"{tempfile.mkdtemp()}/{name}"
-        clip(video_path, shade=220 - 15 * k)
-        data = open(video_path, "rb").read()
         c.put(
             f"/uploads/{up}/chunks",
-            files={"chunk": (name, data)},
+            files={"chunk": (name, CLIP)},
             data={"file_id": f"v{k}", "chunk_index": 0},
         )
         c.post(
@@ -237,7 +201,7 @@ try:
                 "file_id": f"v{k}",
                 "filename": name,
                 "total_chunks": 1,
-                "checksum": hashlib.md5(data).hexdigest(),
+                "checksum": hashlib.md5(CLIP).hexdigest(),
             },
         )
     v = c.post(
@@ -253,7 +217,7 @@ try:
         },
     )
     video_project = v.json().get("name", "failed")
-except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the image session still runs
+except Exception as exc:  # noqa: BLE001 - the image session still runs
     print(f"video project skipped: {exc}", flush=True)
 
 
@@ -261,15 +225,11 @@ except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the image sessi
 fields_video = "none"
 try:
     import json
-    import tempfile
 
     up = c.post("/uploads").json()["upload_id"]
-    video_path = f"{tempfile.mkdtemp()}/fields.mp4"
-    clip(video_path, shade=210)
-    data = open(video_path, "rb").read()
     c.put(
         f"/uploads/{up}/chunks",
-        files={"chunk": ("fields.mp4", data)},
+        files={"chunk": ("fields.mp4", CLIP)},
         data={"file_id": "fv", "chunk_index": 0},
     )
     c.post(
@@ -278,7 +238,7 @@ try:
             "file_id": "fv",
             "filename": "fields.mp4",
             "total_chunks": 1,
-            "checksum": hashlib.md5(data).hexdigest(),
+            "checksum": hashlib.md5(CLIP).hexdigest(),
         },
     )
     meta = json.dumps({"fields.mp4": {"device": "TC52", "site": "Daytona"}}).encode()
@@ -307,14 +267,12 @@ try:
         },
     )
     fields_video = made.json().get("name", "failed")
-except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the fields session reports it
+except Exception as exc:  # noqa: BLE001 - the fields session reports it
     print(f"fields video project skipped: {exc}", flush=True)
 
 
 # The W5v session: video tracks, per-track and per-frame attributes, and video keypoints.
 try:
-    import tempfile
-
     for project_name, setup, class_name, skeleton in (
         ("VideoTracks", "Video Detection", "box", None),
         (
@@ -336,12 +294,9 @@ try:
     ):
         up = c.post("/uploads").json()["upload_id"]
         name = f"{project_name.lower()}.mp4"
-        video_path = f"{tempfile.mkdtemp()}/{name}"
-        clip(video_path, shade=215)
-        data = open(video_path, "rb").read()
         c.put(
             f"/uploads/{up}/chunks",
-            files={"chunk": (name, data)},
+            files={"chunk": (name, CLIP)},
             data={"file_id": "v", "chunk_index": 0},
         )
         c.post(
@@ -350,7 +305,7 @@ try:
                 "file_id": "v",
                 "filename": name,
                 "total_chunks": 1,
-                "checksum": hashlib.md5(data).hexdigest(),
+                "checksum": hashlib.md5(CLIP).hexdigest(),
             },
         )
         c.post(
@@ -384,7 +339,7 @@ try:
         if skeleton is not None:
             body["skeleton"] = skeleton
         c.put(f"/projects/{project_name}/classes/{class_name}/schema", json=body)
-except Exception as exc:  # noqa: BLE001 - ffmpeg may be absent; the other sessions still run
+except Exception as exc:  # noqa: BLE001 - the other sessions still run
     print(f"video tracks project skipped: {exc}", flush=True)
 
 

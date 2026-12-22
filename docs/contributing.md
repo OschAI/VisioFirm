@@ -41,7 +41,7 @@ On PostgreSQL (`VISIOFIRM_DATABASE_URL`), a run with workers needs a role with
 `CREATEDB`, as each worker creates its own database, and a run without workers
 needs an empty one.
 
-The browser suites need Chromium (`npx playwright install chromium`), `ffmpeg`
+The browser suites need Chromium (`npx playwright install chromium`)
 and the `all` and `ultralytics` extras: a suite whose data or model is missing
 fails. `npm run e2e -- video a11y` runs the suites named,
 `npm run e2e -- "a11y/image editor"` one session of a suite, and

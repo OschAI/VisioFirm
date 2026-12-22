@@ -395,7 +395,7 @@ await part('interpolation and OpenCV', async () => {
     await page.keyboard.press('Escape');
     await selectRange(2, 19);
     const tracked = await track('cv2', 19);
-    // The flat red square gives CSRT little texture, so it wobbles a few pixels: judge by overlap.
+    // CSRT wobbles a few pixels: judge by overlap.
     const ious = Object.entries(tracked).filter(([n]) => n !== '12')
         .map(([n, b]) => (b ? iouWithSquare(b, Number(n)) : 0));
     step('the OpenCV tracker follows the square', Math.min(...ious) > 0.5,

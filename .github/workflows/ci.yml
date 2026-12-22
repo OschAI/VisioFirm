@@ -246,11 +246,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Install Chromium and ffmpeg
+      - name: Install Chromium
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends ffmpeg
       # Downloaded by one process before the suites, and saved before they can
       # fail, so the cache never holds part of a model.
       - name: Restore the models
