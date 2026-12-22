@@ -550,15 +550,19 @@ async function tryEveryEdit(page) {
     const held = ['', 'Shift+', 'Alt+', 'Control+'];
     const keys = [...'123456789abcdefghijklmnopqrstuvwxyz[],.;', 'Delete', 'Backspace', 'Enter', 'ArrowUp', 'ArrowDown'];
     const leave = new Set(['Control+w', 'Control+t', 'Control+n', 'Control+r', 'Control+l', 'Control+p', 'Control+o', 'Control+j', 'Control+h', 'Control+u', 'Alt+d', 'Alt+f', 'Alt+e']);
+    // In one go: on a slow machine the page answers each call after a key late, as it draws first.
+    const again = () => page.evaluate(async () => {
+        const g = await import('/static/js/globals.js');
+        document.querySelectorAll('dialog:modal').forEach((dialog) => dialog.close());
+        document.activeElement?.blur?.();
+        g.setSelectedAnnotation(g.annotations[0]);
+    });
+    await again();
     for (const modifier of held) {
         for (const key of keys) {
             if (leave.has(modifier + key)) continue;
-            await select(0);
             await page.keyboard.press(modifier + key);
-            await page.evaluate(() => {
-                document.querySelectorAll('dialog:modal').forEach((dialog) => dialog.close());
-                document.activeElement?.blur?.();
-            });
+            await again();
         }
     }
     // The canvas, with every tool in hand.
@@ -622,61 +626,64 @@ async function tryEveryEdit(page) {
 }
 
 /** Someone else's pass and the comparison are looked at: no way to edit sends anything, or changes what is shown. */
-async function nothingWritten(kinds) {
+async function nothingWritten(kind) {
     const page = owner;
+    // The editor draws its whole canvas on every frame. Without a GPU a larger window
+    // takes longer than a frame, and every key and call then waits for several.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 720 });
     const known = problems.length;
     const outline = { x: 150, y: 150, width: 80, height: 60, score: 0.9, backend: 'test', polygon: [[150, 150], [230, 150], [230, 210]], box3d: null, mask: null };
-    const release = await meddle(page, '**/segment/click', 'POST', (route) => route.fulfill({ json: outline }));
-    for (const kind of kinds) {
-        const shape = SHAPES[kind];
-        const name = await project(`Look${kind.replace(/\W/g, '').slice(0, 12)}`, /[A-Z]/.test(kind)
-            ? { setup_type: kind, classes: ['car', 'van'] } : { setup_type: 'Multi-task', tasks: [task(kind, ['car', 'van'])] });
-        if (kind === 'Bounding Box') {
-            const document = await call(page, 'GET', `/projects/${name}/schema`);
-            delete document.version;
-            document.fields = [{ key: 'weather', type: 'text' }, { key: 'checked', type: 'bool', hotkey: '9' }];
-            for (const cls of document.tasks[0].classes) cls.attributes = [{ key: 'occluded', type: 'bool', hotkey: '1' }];
-            const answer = await call(page, 'PUT', `/projects/${name}/schema`, { document });
-            if (answer.detail) throw new Error(JSON.stringify(answer));
-        }
-        const set = await call(mate, 'POST', `/projects/${name}/images/shot_1.png/sets`, { start: 'blank' });
-        await write(name, 'shot_1.png', [shape]);
-        const answer = await call(mate, 'PUT', `/projects/${name}/sets/${set.id}/annotations`, { annotations: [{ ...shape, label: 'van' }], submit: true });
-        if (answer.detail) throw new Error(`${kind}: ${JSON.stringify(answer)}`);
-        const everything = async () => JSON.stringify([
-            await call(page, 'GET', `/projects/${name}/images/shot_1.png/annotations`),
-            await call(page, 'GET', `/projects/${name}/sets/${set.id}/annotations`),
-            (await call(page, 'GET', `/projects/${name}/images/shot_1.png/history`)).saves.map((save) => save.id)]);
-        const before = await everything();
-        for (const view of ['Mate', 'Compare']) {
-            await openEditor(page, name);
-            await tab(page, view).click();
-            await eventually(() => tab(page, view).getAttribute('aria-selected'), (v) => v === 'true');
-            await page.waitForTimeout(400);
-            await clearFocus(page);
-            const shown = () => page.evaluate(async () => JSON.stringify((await import('/static/js/globals.js')).annotations
-                .map((a) => ({ ...a, attributes: Object.keys(a.attributes ?? {}).length ? a.attributes : undefined }))));
-            const was = await shown();
-            const writes = [];
-            const watch = (request) => {
-                if (request.method() !== 'GET' && /\/(annotations|sets|predictions|response)\b(?!:validate)/.test(request.url())) {
-                    writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
-                }
-            };
-            page.on('request', watch);
-            const may = await tryEveryEdit(page);
-            const is = await shown();
-            const at = (await editor(page)).image;
-            await clearFocus(page);
-            await press(page, 'ArrowRight');
-            await page.waitForTimeout(900);
-            page.off('request', watch);
-            const after = await everything();
-            step(`${kind}, ${view}: no edit is sent, or shown`, !may && at === 'shot_1.png' && writes.length === 0 && is === was && after === before,
-                [at, may, ...new Set(writes), ...(is === was ? [] : [was, is]), ...(after === before ? [] : [before, after])].join(' ').slice(0, 1500));
-        }
+    const release = await meddle(page, /\/segment(\/prepare)?$/, 'POST', (route) => route.fulfill({ json: outline }));
+    const shape = SHAPES[kind];
+    const name = await project(`Look${kind.replace(/\W/g, '').slice(0, 12)}`, /[A-Z]/.test(kind)
+        ? { setup_type: kind, classes: ['car', 'van'] } : { setup_type: 'Multi-task', tasks: [task(kind, ['car', 'van'])] });
+    if (kind === 'Bounding Box') {
+        const document = await call(page, 'GET', `/projects/${name}/schema`);
+        delete document.version;
+        document.fields = [{ key: 'weather', type: 'text' }, { key: 'checked', type: 'bool', hotkey: '9' }];
+        for (const cls of document.tasks[0].classes) cls.attributes = [{ key: 'occluded', type: 'bool', hotkey: '1' }];
+        const answer = await call(page, 'PUT', `/projects/${name}/schema`, { document });
+        if (answer.detail) throw new Error(JSON.stringify(answer));
+    }
+    const set = await call(mate, 'POST', `/projects/${name}/images/shot_1.png/sets`, { start: 'blank' });
+    await write(name, 'shot_1.png', [shape]);
+    const answer = await call(mate, 'PUT', `/projects/${name}/sets/${set.id}/annotations`, { annotations: [{ ...shape, label: 'van' }], submit: true });
+    if (answer.detail) throw new Error(`${kind}: ${JSON.stringify(answer)}`);
+    const everything = async () => JSON.stringify([
+        await call(page, 'GET', `/projects/${name}/images/shot_1.png/annotations`),
+        await call(page, 'GET', `/projects/${name}/sets/${set.id}/annotations`),
+        (await call(page, 'GET', `/projects/${name}/images/shot_1.png/history`)).saves.map((save) => save.id)]);
+    const before = await everything();
+    for (const view of ['Mate', 'Compare']) {
+        await openEditor(page, name);
+        await tab(page, view).click();
+        await eventually(() => tab(page, view).getAttribute('aria-selected'), (v) => v === 'true');
+        await page.waitForTimeout(400);
+        await clearFocus(page);
+        const shown = () => page.evaluate(async () => JSON.stringify((await import('/static/js/globals.js')).annotations
+            .map((a) => ({ ...a, attributes: Object.keys(a.attributes ?? {}).length ? a.attributes : undefined }))));
+        const was = await shown();
+        const writes = [];
+        const watch = (request) => {
+            if (request.method() !== 'GET' && /\/(annotations|sets|predictions|response)\b(?!:validate)/.test(request.url())) {
+                writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+            }
+        };
+        page.on('request', watch);
+        const may = await tryEveryEdit(page);
+        const is = await shown();
+        const at = (await editor(page)).image;
+        await clearFocus(page);
+        await press(page, 'ArrowRight');
+        await page.waitForTimeout(900);
+        page.off('request', watch);
+        const after = await everything();
+        step(`${kind}, ${view}: no edit is sent, or shown`, !may && at === 'shot_1.png' && writes.length === 0 && is === was && after === before,
+            [at, may, ...new Set(writes), ...(is === was ? [] : [was, is]), ...(after === before ? [] : [before, after])].join(' ').slice(0, 1500));
     }
     await release();
+    await page.setViewportSize(size);
     expected(known, /beforeunload/);
 }
 
@@ -954,7 +961,7 @@ const SHAPES = {
     point: { label: 'car', points: [[200, 200]] },
 };
 
-/** The kinds of image project, a session's worth at a time. */
+/** The kinds of image project, a session's worth of actions at a time. */
 const KINDS = {
     'boxes and outlines': ['Bounding Box', 'Oriented Bounding Box', 'Segmentation'],
     'classes, text and keypoints': ['Classification', 'Text Recognition (OCR)', 'keypoints'],
@@ -1378,7 +1385,7 @@ try {
     await fresh('keys of a video with several tasks', videoTasks);
     await fresh('read-only tabs', readOnlyTabs);
     // Label maps and 3D scenes keep one annotation per image: they have no such tabs.
-    for (const [some, kinds] of Object.entries(KINDS)) await fresh(`nothing written, ${some}`, () => nothingWritten(kinds));
+    for (const kind of Object.keys(SHAPES)) await fresh(`nothing written, ${kind}`, () => nothingWritten(kind));
     await fresh('attribute mode beside drawing and predictions', attributeModeEdges);
     await fresh('OCR, keypoints and tasks', otherTools);
     for (const [some, kinds] of Object.entries(KINDS)) await fresh(`every action, ${some}`, leavingEdits(() => everyImageAction(kinds)));
