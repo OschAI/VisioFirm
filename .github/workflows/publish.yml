@@ -96,11 +96,14 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && { echo "Release exists"; exit 0; }
           VERSION="${GITHUB_REF_NAME#v}"
-          # A beta, v2.0.0b1, has the section "## 2.0.0 beta" and is not the latest release.
+          # A beta, v2.0.0b1, has the notes of its release, "## 2.0.0", and is not the latest release.
           case "$VERSION" in
-            *b*) HEADING="## ${VERSION%%b*} beta"; KIND=--prerelease ;;
-            *) HEADING="## $VERSION"; KIND=--latest ;;
+            *b*) KIND=--prerelease ;;
+            *) KIND=--latest ;;
           esac
-          awk -v v="$HEADING" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
-          if [ -s notes.md ]; then NOTES=(--notes-file notes.md); else NOTES=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag $KIND --title "VisioFirm $VERSION" "${NOTES[@]}"
+          awk -v v="## ${VERSION%%b*}" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          # GitHub takes at most 125000 characters; longer notes are linked instead.
+          if [ ! -s notes.md ] || [ "$(wc -c < notes.md)" -gt 125000 ]; then
+            echo "What changed: [CHANGELOG.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)" > notes.md
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag $KIND --title "VisioFirm $VERSION" --notes-file notes.md

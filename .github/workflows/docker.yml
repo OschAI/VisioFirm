@@ -4,6 +4,7 @@ name: Publish Docker images
 #   ghcr.io/oschai/visiofirm:1.5.0            platform only (amd64, arm64)
 #   ghcr.io/oschai/visiofirm:1.5.0-inference  with the CPU model stack (amd64)
 # plus the moving tags 1.5, latest and their -inference twins.
+# A beta (v2.0.0b1) gets its own version only, so the moving tags stay with the last release.
 # Run by hand, it builds the chosen branch and labels it with the version given
 # (for a branch whose code is that release, e.g. main right after tagging).
 on:
@@ -56,8 +57,8 @@ jobs:
             latest=auto
             suffix=${{ matrix.suffix }},onlatest=true
           tags: |
-            type=semver,pattern={{version}},value=${{ env.TAG }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=pep440,pattern={{version}},value=${{ env.TAG }}
+            type=pep440,pattern={{major}}.{{minor}},value=${{ env.TAG }}
 
       - uses: docker/build-push-action@v7
         with:
