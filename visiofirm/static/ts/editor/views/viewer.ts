@@ -51,7 +51,7 @@ interface Filled {
 const filled: Filled = { shown: null, item: null, withheld: [], selected: -1 };
 
 /** The annotations were changed by the editor, not the viewer: undo, Delete, Ctrl+D, a paste. */
-export const changedElsewhere = (): boolean => inView.annotations !== filled.shown;
+const changedElsewhere = (): boolean => inView.annotations !== filled.shown;
 
 // Imported when asked for rather than at the top of the module: three.js is
 // 2.1 MB, and an image project that never opens this view should not pay for it.
@@ -93,6 +93,16 @@ export function pushBoxes(): void {
     if (!hidden) return;
     const count = filled.withheld.filter((a) => a.type === 'box3d').length;
     hidden.textContent = count ? `${count} hidden by filters` : '';
+}
+
+/**
+ * Have the viewer show what the editor now has. The next drawing does; an edit
+ * that comes before it does so first, or it would change the boxes of before
+ * and hand them back.
+ */
+export function catchUp(): void {
+    if (changedElsewhere()) markBox3DEdited();
+    pushBoxes();
 }
 
 /** Take the last image's boxes and points out of the viewer: what is on its way is another's. */
@@ -145,7 +155,11 @@ export async function openViewer(stage: HTMLElement): Promise<View3D> {
             select(chosen);
         },
         mayEdit: () => !inView.readOnly,
-        beforeEdit: () => filled.item === inView.editKey && pushToUndoStack(),
+        beforeEdit: () => {
+            if (filled.item !== inView.editKey) return false;
+            catchUp();
+            return pushToUndoStack();
+        },
         // A drag in the top, side or front view is a finished edit, as a
         // handle drag on the photograph's oriented box is: saved now.
         afterEdit: saveBox3DEdits,

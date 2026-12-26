@@ -19,7 +19,7 @@ const LIMIT = 30_000;
 /** What a page puts off for longer is not awaited: a note that goes by itself, another try at a save. */
 const SOON = 1000;
 
-/** The requests of each page without their answer. */
+/** The requests of each page without their answer, and how many it ever made. */
 const asked = new WeakMap();
 /** Those of them that a suite holds back. */
 const held = new WeakSet();
@@ -89,8 +89,12 @@ function follow(context) {
     void context.addInitScript(keepCount, SOON);
     context.on('page', (page) => {
         const open = new Set();
-        asked.set(page, open);
-        page.on('request', (request) => open.add(request));
+        const requests = { open, made: 0 };
+        asked.set(page, requests);
+        page.on('request', (request) => {
+            open.add(request);
+            requests.made++;
+        });
         page.on('requestfinished', (request) => open.delete(request));
         page.on('requestfailed', (request) => open.delete(request));
         page.on('response', (response) => {
@@ -116,17 +120,20 @@ export async function launch(options) {
  * timer of more than SOON, one set by another timer, and an interval.
  */
 export async function settled(page) {
-    const open = () => [...asked.get(page)].filter((request) => !held.has(request)).map((request) => `${request.method()} ${request.url()}`);
+    const requests = asked.get(page);
     const heldBack = () => {
-        const all = [...asked.get(page)].filter((request) => held.has(request));
+        const all = [...requests.open].filter((request) => held.has(request));
         return { fetched: all.filter((request) => request.resourceType() === 'fetch').length, inAll: all.length };
     };
     for (const since = Date.now(); ;) {
+        // Looked at before the page is asked: an answer that comes meanwhile gives it more to do.
+        const open = [...requests.open].filter((request) => !held.has(request)).map((request) => `${request.method()} ${request.url()}`);
+        const { made } = requests;
         const own = await page.evaluate((back) => window.stillToDo(back), heldBack()).catch((error) => {
             if (!/context was destroyed|navigat/i.test(error.message)) throw error;
             return ['another page opens'];
         });
-        const left = [...own, ...open()];
+        const left = [...own, ...open, ...requests.made > made ? ['it asked for something'] : []];
         if (!left.length) return;
         if (Date.now() - since > BUSY_LIMIT) throw new Error(`The page is still busy: ${left.join(', ')}`);
     }

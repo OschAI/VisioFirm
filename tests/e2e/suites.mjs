@@ -72,7 +72,7 @@ export const SECONDS = {
         'a new project while its lists fail': 2, 'a new project asked for twice': 2, 'analytics and runs that cannot be read': 2,
     },
     scenes: { 'one box and the camera': 29, 'one box, its views and its keys': 12, 'a scene nobody touches': 6 },
-    'scene-boxes': { 'copied, deleted and taken back': 7, 'read again while it is saved': 6, 'another class for the box': 6, 'a box added and selected': 14, 'other scenes and files': 14 },
+    'scene-boxes': { 'copied, deleted and taken back': 7, 'keys faster than the screen': 7, 'read again while it is saved': 6, 'another class for the box': 6, 'a box added and selected': 14, 'other scenes and files': 14 },
     'video-times': { 'a rate that varies': 8, 'playing on a busy page': 8, 'a video of before': 8,
         'pauses.mp4': 18, 'pauses.mp4 of before': 7, 'pauses.mov': 8, 'pauses.mov of before': 9, 'pauses.mkv': 9, 'pauses.mkv of before': 6,
         'a constant rate': 8, 'a file that starts above zero': 9, 'scrubbed, the presented pictures not told': 9 },

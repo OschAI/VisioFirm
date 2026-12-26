@@ -1936,6 +1936,8 @@
   evaluation, a conversation with the assistant, a list of organisations.
 - In the admin console, an incident that loads late no longer takes the focus out
   of the field you are in.
+- **A copy lost in the 3D view**: a key pressed after Ctrl+D before the screen had caught up, as with a large scan on a
+  slow computer, threw the copy away and moved the box it was made of.
 - **Work lost in the 3D view of a photograph**: opened for another image, it
   held the boxes of the one before until its points had loaded, and an edit
   meanwhile replaced the new image's boxes with them. It opens once its own

@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import httpx
@@ -95,11 +95,11 @@ def test_who_does_not_wait_that_long_is_told_and_nothing_half_written_shows(clie
     monkeypatch.setattr(assembling, "WAITS", 0.2)
     with ThreadPoolExecutor(2) as both:
         asked = [both.submit(_assemble, client, area) for _ in range(2)]
-        threading.Timer(1.5, slow.set).start()
-        while not any(done.done() for done in asked):
-            pass
-        assert client.get(f"/api/v1/uploads/{area.name}").json()["files"] == {}
+        wait(asked, return_when=FIRST_COMPLETED)
+        shown = client.get(f"/api/v1/uploads/{area.name}").json()["files"]
+        slow.set()
         answers = sorted((done.result(20) for done in asked), key=lambda a: a.status_code)
+    assert shown == {}
     assert [a.status_code for a in answers] == [200, 409]
     assert "being assembled" in answers[1].json()["detail"]
     assert (area / "clip.mp4").read_bytes() == WHOLE

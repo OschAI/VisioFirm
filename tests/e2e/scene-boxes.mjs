@@ -72,6 +72,45 @@ await session('copied, deleted and taken back', async () => {
     await eventually(boxCount, (n) => n === count);
 });
 
+await session('keys faster than the screen', async () => {
+    await boxedCrate();
+    // All of it before the next frame, as on a machine that draws slowly.
+    const run = (...ids) => page.evaluate(async (actions) => {
+        const { editor: g } = await import('/dev/js/editor.js');
+        const { runAction } = await import('/dev/js/ui/keyboard/actions.js');
+        const places = () => g.annotations.map((a) => a.box3d.cx + a.box3d.cy + a.box3d.cz);
+        const before = places();
+        for (const action of actions) runAction(action);
+        const after = places();
+        return { count: after.length, moved: before.map((place, i) => place !== after[i]), chosen: g.annotations.indexOf(g.selected) };
+    }, ids);
+    const copied = await run('edit.duplicate', 'object.nudge_down');
+    step('a copy moved at once is there, and the box it is of stays', copied.count === 2 && !copied.moved[0] && copied.chosen === 1, JSON.stringify(copied));
+    await drawn();
+    await page.evaluate(async () => {
+        const { editor: g } = await import('/dev/js/editor.js');
+        g.select(g.annotations[0]);
+        document.getElementById('box3d-delete').click();
+    });
+    const left = await page.evaluate(async () => (await import('/dev/js/editor.js')).editor.annotations.length);
+    step('the box selected last is the one deleted', left === 1, JSON.stringify(left));
+    await page.keyboard.press('Control+z');
+    await drawn();
+    await page.evaluate(async () => { const { editor: g } = await import('/dev/js/editor.js'); g.select(null); });
+    await drawn();
+    const picked = await page.evaluate(async () => {
+        const { editor: g } = await import('/dev/js/editor.js');
+        const { runAction } = await import('/dev/js/ui/keyboard/actions.js');
+        g.select(g.annotations[1]);
+        const places = () => g.annotations.map((a) => a.box3d.cx + a.box3d.cy + a.box3d.cz);
+        const before = places();
+        runAction('object.nudge_down');
+        return before.map((place, i) => place !== places()[i]);
+    });
+    step('a box moved as soon as it is selected moves, alone', JSON.stringify(picked) === '[false,true]', JSON.stringify(picked));
+    await chipSays(page);
+});
+
 await session('another class for the box', async () => {
     await boxedCrate();
     const label = () => page.locator('#view3d-label').innerText();

@@ -17,7 +17,7 @@ import { project, segment } from '../../core/api/paths.js';
 import type { IsLatest } from '../../core/latest.js';
 import type { Annotation } from '../../core/types.js';
 import { notify, notifyError } from '../../ui/tray.js';
-import { box3DSaved, markBox3DEdited, saveBox3DEdits } from '../box3dSaves.js';
+import { box3DSaved, saveBox3DEdits } from '../box3dSaves.js';
 import { setPicture } from '../state/image.js';
 import { setOtherView } from '../state/otherView.js';
 import { config, projectName } from '../state/page.js';
@@ -27,7 +27,7 @@ import { bindPanel, showBox } from './boxPanel.js';
 import { depthFor, forgetDepth, loadDepthModels, storedDepth } from './depth.js';
 import { bindScenePanel } from './scenePanel.js';
 import { isScene, setShownView, shownName, viewChanges, views, type ViewMode } from './state.js';
-import { changedElsewhere, enter3D, hide3D, leave3D, pushBoxes } from './viewer.js';
+import { catchUp, enter3D, hide3D, leave3D } from './viewer.js';
 
 /** The view the annotator picked: each image is shown in it, one without a depth map as its photograph. */
 let chosen: ViewMode = 'image';
@@ -126,10 +126,7 @@ function swapCanvasImage(url: string, isLatest: IsLatest): Promise<void> {
 function init3DBoxes(): void {
     setOtherView({
         open: () => views.shown === '3d' && views.viewer !== null,
-        draw: () => {
-            if (changedElsewhere()) markBox3DEdited();
-            pushBoxes();
-        },
+        draw: catchUp,
         reset: () => views.viewer?.resetCamera(),
         zoom: (factor) => views.viewer?.zoom(factor),
         toggleGrid: () => views.viewer?.toggleGrid() ?? false,

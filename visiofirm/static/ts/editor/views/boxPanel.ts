@@ -7,6 +7,7 @@ import { setStepper } from '../../ui/stepper.js';
 import { adopt, pushToUndoStack } from '../annotations.js';
 import { markBox3DEdited, saveBox3DEdits } from '../box3dSaves.js';
 import { inView, setAnnotations } from '../state/image.js';
+import { shownOtherView } from '../state/otherView.js';
 import { selection } from '../state/selection.js';
 import { initPanelPlace } from './panelPlace.js';
 import { isScene, views } from './state.js';
@@ -101,6 +102,7 @@ export function showBox(annotation: Annotation | null): void {
  * on the photograph there is no viewer and the annotation is edited directly.
  */
 export function applyToSelected(edit: (box: Box3D) => Box3D): void {
+    shownOtherView()?.draw();
     const chosen = selection.annotation;
     if (!chosen?.box3d || !pushToUndoStack()) return;
     if (views.shown === '3d' && views.viewer) {
@@ -115,6 +117,7 @@ export function applyToSelected(edit: (box: Box3D) => Box3D): void {
 
 /** Delete the selected box from the panel. */
 function deleteBox(): void {
+    shownOtherView()?.draw();
     if (views.shown === '3d' && views.viewer) {
         views.viewer.boxes.removeSelected();
         saveBox3DEdits();
