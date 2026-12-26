@@ -32,6 +32,8 @@ async function person() {
     await page.goto(`${BASE}/auth/login`);
     await signIn(page, 'pwuser');
     await page.waitForURL(/dashboard/);
+    // The first save is the one asked for here, on a slow machine too.
+    await call(page, 'PATCH', '/me/preferences', { autosave: false });
     return page;
 }
 

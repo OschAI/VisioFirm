@@ -51,7 +51,7 @@ export function initScope(changed: () => void): Scope {
             said.textContent = sentence(contents, images.length > 0);
             const others = contents.left_out || contents.unannotated;
             requireId('export-unannotated-row').hidden = !others || (contents.unannotated > 0 && !wanted.checked);
-            requireId('export-unannotated-label').textContent = `Also ${plural(others, 'image')} not annotated yet, without labels`;
+            requireId('export-unannotated-label').textContent = `Also ${plural(others, 'image')} not annotated yet, without annotations`;
         } catch (error) {
             if (!isLatest()) return;
             said.textContent = `Could not count the images: ${errorText(error)}`;

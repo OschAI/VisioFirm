@@ -41,10 +41,10 @@ class _Config(yaml.SafeLoader):
         self._sizes: dict[int, int] = {}
         self._written_out = 0
 
-    def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
+    def compose_node(self, parent: yaml.Node | None, index: yaml.Node | int | None) -> yaml.Node:
         is_alias = self.check_event(yaml.AliasEvent)
         node = super().compose_node(parent, index)
-        if is_alias and node is not None:
+        if is_alias:
             self._written_out += self._size(node)
             if self._written_out > _WRITTEN_OUT:
                 raise Unreadable("malformed YAML: its aliases (*name) stand for too much")

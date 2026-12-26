@@ -6,6 +6,7 @@ import errno
 import sqlite3
 from collections.abc import Callable
 from dataclasses import replace
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -41,12 +42,16 @@ def _sqlite_is_full() -> None:
 
 
 def _postgresql_is_full() -> None:
-    errors = pytest.importorskip("psycopg.errors")
-    cause = errors.DiskFull(f'could not extend file "{PLACE}": No space left on device')
+    import psycopg.errors
+
+    cause = psycopg.errors.DiskFull(f'could not extend file "{PLACE}": No space left on device')
     raise sqlalchemy.exc.OperationalError("INSERT", {}, cause) from cause
 
 
-FULL = pytest.mark.parametrize("fails", [_no_space, _sqlite_is_full, _postgresql_is_full])
+NEEDS_PSYCOPG = pytest.mark.skipif(find_spec("psycopg") is None, reason="needs the postgres extra")
+FULL = pytest.mark.parametrize(
+    "fails", [_no_space, _sqlite_is_full, pytest.param(_postgresql_is_full, marks=NEEDS_PSYCOPG)]
+)
 
 
 @FULL

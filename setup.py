@@ -126,7 +126,7 @@ DEV_REQUIRES = [
     # The guards: types, one-way imports, dead code. See docs/contributing.md.
     "mypy>=2.5.0",
     "scipy-stubs>=1.16",
-    "types-PyYAML>=6.0.12",
+    "types-PyYAML>=6.0.12.20261223",
     "types-tqdm>=4.67",
     "import-linter>=2.18",
     "vulture>=2.16",

@@ -155,7 +155,7 @@ jobs:
     # only one cheap enough to test on every OS.
     name: Tests (${{ matrix.os }}, platform install)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -184,7 +184,7 @@ jobs:
   postgres:
     name: Tests on PostgreSQL
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine

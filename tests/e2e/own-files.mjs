@@ -45,7 +45,7 @@ await session('what an export holds', async () => {
     step('before: how many, and why', ...await says('#export-scope', /^Exports 2 of 3 images: 1 annotated, 1 approved as empty\./));
     await axe(page, 'the export dialog with its switch', '#export-modal');
     await shoot(page, 'export-holds');
-    const others = page.getByLabel('Also 1 image not annotated yet, without labels');
+    const others = page.getByLabel('Also 1 image not annotated yet, without annotations');
     await others.check();
     step('with the others', ...await says('#export-scope', /^Exports 3 of 3 images: 1 annotated, 1 approved as empty, 1 not annotated\./));
     await others.uncheck();

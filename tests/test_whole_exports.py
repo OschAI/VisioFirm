@@ -242,6 +242,7 @@ def test_an_unreadable_video_is_named_by_what_could_not_be_made(site, clip, buck
 
 
 def test_tracking_and_plotting_read_from_the_storage(site, clip, project, bucket, tmp_path):
+    pytest.importorskip("matplotlib", reason="needs the plots extra")
     repo = ProjectRepository.open(project_root(clip))
     video = repo.videos.all()[0]
     box = Annotation(label="a", kind=AnnotationKind.RECT, box=BBox(10, 10, 20, 20))

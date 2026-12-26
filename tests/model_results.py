@@ -35,7 +35,7 @@ from visiofirm.services.preannotate.running import run_preannotation
 from visiofirm.services.scenes import fitting, levelling, support
 from visiofirm.services.tracking.running import run_tracking
 
-SAMPLES = Path(__file__).parents[1] / "tools" / "tutorial" / "samples"
+PICTURES = Path(__file__).parent / "pictures"  # whose they are: CREDITS.md there
 WIDTH, HEIGHT, FRAMES, SIDE = 320, 240, 24, 48
 
 
@@ -89,7 +89,7 @@ def preannotated(
     folder: Path, kind: SetupType, classes: Sequence[str], pictures: Sequence[str], **request: object
 ) -> object:
     repo = _project(folder, kind, classes)
-    ids = {name: _add(repo, SAMPLES / name) for name in pictures}
+    ids = {name: _add(repo, PICTURES / name) for name in pictures}
     run_preannotation(repo, PreannotateRequest(**{"device": "cpu", **request}), _handle())
     return {
         name: sorted((numbers(a) for a in repo.annotations.of_image(one)), key=lambda a: -a["score"])
@@ -103,7 +103,7 @@ def clicked(points: list[tuple[float, float]], box: tuple[float, ...] | None = N
     segmenter = ClickSegmenter(loader=lambda: load_segmenter("sam2", device="cpu"))
     try:
         labels = [1] * len(points)
-        found = segmenter.click(str(SAMPLES / "cat_01.jpg"), "golden", points, labels, box, **how)
+        found = segmenter.click(str(PICTURES / "zebra.jpg"), "golden", points, labels, box, **how)
     finally:
         segmenter.shutdown()
     x, y, width, height = cv2.boundingRect(found.mask.astype(np.uint8))
@@ -136,7 +136,7 @@ def read(granularity: str, region: tuple[float, float, float, float] | None = No
 def measured(folder: Path, name: str, rect: tuple[float, float, float, float]) -> object:
     """A picture's depth on a coarse grid, its camera, and the boxes lifted from it."""
     repo = _project(folder, SetupType.BOUNDING_BOX_3D, ["thing"])
-    path = SAMPLES / name
+    path = PICTURES / name
     _add(repo, path)
     found, record = maps.estimate_for_image(repo, str(path), device="cpu")
     grid = np.where(found.valid, found.data, 0.0).astype(np.float64)[30::120, 30::120]
@@ -223,52 +223,54 @@ def tracked(
 
 
 Case = Callable[[Path], object]
-STREET = ("traffic_01.jpg", "cat_01.jpg", "horse_01.jpg")
-CLASSES = ("car", "person", "cat", "horse")
+PHOTOGRAPHS = ("street.jpg", "zebra.jpg", "elephants.jpg")
+CLASSES = ("car", "bus", "zebra", "elephant")
 
 CASES: Mapping[str, tuple[bool, Case]] = {
-    "detect/grounding-dino": (DINO, lambda f: preannotated(f, SetupType.BOUNDING_BOX, CLASSES, STREET)),
+    "detect/grounding-dino": (DINO, lambda f: preannotated(f, SetupType.BOUNDING_BOX, CLASSES, PHOTOGRAPHS)),
     "detect/rt-detr": (
         is_cached("PekingU/rtdetr_v2_r18vd"),
         lambda f: preannotated(
-            f, SetupType.BOUNDING_BOX, CLASSES, STREET, mode="custom-model", model="rtdetr-v2-r18"
+            f, SetupType.BOUNDING_BOX, CLASSES, PHOTOGRAPHS, mode="custom-model", model="rtdetr-v2-r18"
         ),
     ),
     "detect/yolo": (
         YOLO,
         lambda f: preannotated(
-            f, SetupType.BOUNDING_BOX, CLASSES, STREET, mode="custom-model", model="yolo26n.pt"
+            f, SetupType.BOUNDING_BOX, CLASSES, PHOTOGRAPHS, mode="custom-model", model="yolo26n.pt"
         ),
     ),
     "segment/outlines": (
         DINO and SAM,
-        lambda f: preannotated(f, SetupType.SEGMENTATION, CLASSES, STREET[1:], segmenter="sam2"),
+        lambda f: preannotated(f, SetupType.SEGMENTATION, CLASSES, PHOTOGRAPHS[1:], segmenter="sam2"),
     ),
     "segment/yolo-boxes": (
         YOLO and SAM,
         lambda f: preannotated(
-            f, SetupType.SEGMENTATION, CLASSES, STREET[1:], mode="custom-model", model="yolo26n.pt"
+            f, SetupType.SEGMENTATION, CLASSES, PHOTOGRAPHS[1:], mode="custom-model", model="yolo26n.pt"
         ),
     ),
     "segment/label-map": (
         DINO and SAM,
-        lambda f: preannotated(f, SetupType.SEMANTIC_SEGMENTATION, CLASSES, STREET[2:], segmenter="sam2"),
+        lambda f: preannotated(
+            f, SetupType.SEMANTIC_SEGMENTATION, CLASSES, PHOTOGRAPHS[2:], segmenter="sam2"
+        ),
     ),
     "classify/clip": (
         is_cached("openai/clip-vit-base-patch32"),
-        lambda f: preannotated(f, SetupType.CLASSIFICATION, CLASSES, STREET, mode="clip"),
+        lambda f: preannotated(f, SetupType.CLASSIFICATION, CLASSES, PHOTOGRAPHS, mode="clip"),
     ),
-    "click/point": (SAM, lambda _: clicked([(480.0, 300.0)])),
-    "click/whole": (SAM, lambda _: clicked([(480.0, 300.0)], whole_object=True)),
-    "click/box": (SAM, lambda _: clicked([], (200.0, 60.0, 760.0, 560.0))),
+    "click/point": (SAM, lambda _: clicked([(490.0, 180.0)])),
+    "click/whole": (SAM, lambda _: clicked([(490.0, 180.0)], whole_object=True)),
+    "click/box": (SAM, lambda _: clicked([], (345.0, 35.0, 600.0, 400.0))),
     "read/word": (TESSERACT, lambda _: read("word")),
     "read/line": (TESSERACT, lambda _: read("line")),
     "read/block": (TESSERACT, lambda _: read("block")),
     "read/region": (TESSERACT, lambda _: read("line", (30.0, 60.0, 400.0, 50.0))),
-    "depth/street": (MOGE, lambda f: measured(f, "traffic_01.jpg", (300.0, 250.0, 200.0, 150.0))),
+    "depth/street": (MOGE, lambda f: measured(f, "street.jpg", (326.0, 262.0, 90.0, 66.0))),
     "depth/boxes": (
         MOGE and DINO and SAM,
-        lambda f: preannotated(f, SetupType.BOUNDING_BOX_3D, CLASSES, STREET[2:], segmenter="sam2"),
+        lambda f: preannotated(f, SetupType.BOUNDING_BOX_3D, CLASSES, PHOTOGRAPHS[2:], segmenter="sam2"),
     ),
     "scene/room": (not support.missing_modules(), lambda _: fitted()),
     "track/interpolate": (True, lambda f: tracked(f, (2, 9, 20), method="interpolate")),

@@ -10,6 +10,7 @@ import zipfile
 from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import replace
+from importlib.util import find_spec
 from pathlib import Path
 
 import cv2
@@ -32,6 +33,11 @@ OLD_FRAMES = round((TIMES[-1] + 1 / RATE) * RATE)
 # The picture of each frame as it was numbered before the times were stored.
 PICTURE_OF = [bisect_right(TIMES, (n + 0.5) / RATE) - 1 for n in range(OLD_FRAMES)]
 LAST = {picture: frame for frame, picture in enumerate(PICTURE_OF)}  # the later of two on one picture
+
+PARQUET = pytest.param(
+    "VISIOFIRM_PARQUET",
+    marks=pytest.mark.skipif(find_spec("pyarrow") is None, reason="needs the parquet extra"),
+)
 
 
 def _project(root: Path, setup: SetupType = SetupType.VIDEO_DETECTION) -> ProjectRepository:
@@ -205,7 +211,7 @@ def test_mot_and_the_whole_projects_file_have_them_too(tmp_path: Path) -> None:
     assert (span["seconds"], span["end_seconds"]) == (0.7, round(50 / RATE, 3))
 
 
-@pytest.mark.parametrize("fmt", ["VISIOFIRM_JSONL", "VISIOFIRM_PARQUET"])
+@pytest.mark.parametrize("fmt", ["VISIOFIRM_JSONL", PARQUET])
 def test_two_tracks_of_a_class_stay_two_in_the_whole_projects_file(tmp_path: Path, fmt: str) -> None:
     repo = _project(tmp_path)
     video = _new(repo, steady(tmp_path / "phone.mp4"))
@@ -217,7 +223,9 @@ def test_two_tracks_of_a_class_stay_two_in_the_whole_projects_file(tmp_path: Pat
     if fmt == "VISIOFIRM_JSONL":
         record = json.loads((whole / "visiofirm.jsonl").read_text())
     else:
-        [record] = pytest.importorskip("pyarrow.parquet").read_table(whole / "visiofirm.parquet").to_pylist()
+        import pyarrow.parquet
+
+        [record] = pyarrow.parquet.read_table(whole / "visiofirm.parquet").to_pylist()
     found = [(o["frame"], o.get("track_id")) for o in record["objects"]]
     assert sorted(found[:-1]) == sorted([(n, first) for n in (2, 3, 4)] + [(n, second) for n in (3, 4, 5)])
     assert found[-1] == (6, None)
@@ -226,7 +234,7 @@ def test_two_tracks_of_a_class_stay_two_in_the_whole_projects_file(tmp_path: Pat
     assert {a.get("track_id") for a in json.loads(labels.read_text())["annotations"]} == {first, second, None}
 
 
-@pytest.mark.parametrize("fmt", ["VISIOFIRM_JSONL", "VISIOFIRM_PARQUET", "COCO_VIDEO"])
+@pytest.mark.parametrize("fmt", ["VISIOFIRM_JSONL", PARQUET, "COCO_VIDEO"])
 def test_each_object_has_the_values_of_its_track_with_its_own(tmp_path: Path, fmt: str) -> None:
     repo = _project(tmp_path)
     video = _new(repo, steady(tmp_path / "phone.mp4"))
@@ -246,8 +254,9 @@ def test_each_object_has_the_values_of_its_track_with_its_own(tmp_path: Path, fm
     elif fmt == "VISIOFIRM_JSONL":
         found = json.loads((out / "visiofirm.jsonl").read_text())["objects"]
     else:
-        parquet = pytest.importorskip("pyarrow.parquet")
-        [row] = parquet.read_table(out / "visiofirm.parquet").to_pylist()
+        import pyarrow.parquet
+
+        [row] = pyarrow.parquet.read_table(out / "visiofirm.parquet").to_pylist()
         found = row["objects"]
     of_track = {"plate": "A 1", "colour": "red"}
     assert [a.get("attributes") or None for a in found] == [

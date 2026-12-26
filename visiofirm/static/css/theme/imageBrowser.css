@@ -6,7 +6,7 @@
 }
 .vb-filters { background: var(--vf-surface-2); }
 /* A small window keeps the icons of what acts on a selection, and their names for a screen reader and the tooltip: one row. */
-@media (max-width: 1320px) {
+@media (max-width: 1360px) {
     .vb-toolbar { gap: 6px; padding-inline: 12px; }
     .vb-toolbar__text:not(.vb-toolbar__text--longer) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }

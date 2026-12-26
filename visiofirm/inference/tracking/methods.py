@@ -13,6 +13,7 @@ from visiofirm.inference.tracking.opencv import OPENCV_TRACKERS, opencv_tracker
 
 TrackMethod = Literal["cv2", "interpolate", "sam2", "flow", "pose"]
 TrackKind = Literal["shape", "keypoints"]
+OutputType = Literal["bbox", "mask"]
 
 
 def available_methods() -> list[TrackMethod]:
@@ -35,7 +36,7 @@ class TrackSettings:
     kind: TrackKind = "shape"
     tracker_type: str | None = None  # the best there is
     use_keyframes: bool = False
-    output_type: Literal["bbox", "mask"] = "bbox"
+    output_type: OutputType = "bbox"
     sam_model: str = SAM2_MODELS[0]
     pose_model: str = "yolo26n-pose.pt"
     device: str = "auto"

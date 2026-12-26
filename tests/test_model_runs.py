@@ -223,6 +223,7 @@ def test_a_model_that_does_not_load_says_why_and_what_to_do(tmp_path, monkeypatc
 
 
 def test_the_models_are_named_as_people_know_them(monkeypatch) -> None:
+    pytest.importorskip("transformers", reason="needs the inference extra")
     from visiofirm.inference import detection, grounding_dino
 
     def broken(*_: object, **__: object):

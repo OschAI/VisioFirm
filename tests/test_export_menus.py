@@ -16,6 +16,7 @@ from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_u
 from visiofirm.annotypes import TaskExporter
 from visiofirm.annotypes.builtin import BoxType
 from visiofirm.domain import SetupType
+from visiofirm.services.scenes import support
 
 OWN = ["VISIOFIRM_JSONL"] + ["VISIOFIRM_PARQUET"] * (find_spec("pyarrow") is not None)
 EVENTS = {"key": "happenings", "type": "event", "name": "Happenings", "classes": ["stop"]}
@@ -93,6 +94,8 @@ def _cards(page: str) -> list[str]:
 
 @pytest.mark.parametrize("kind", [kind for kind in SetupType if kind.preset_type and kind.media != "video"])
 def test_the_export_dialog_has_a_card_for_every_format(client, kind: SetupType) -> None:
+    if kind.media == "scene" and support.missing_modules():
+        pytest.skip("the scenes extra is not installed")
     page = _page(client, f"Cards {kind}", kind)
     assert sorted(_cards(page)) == sorted(_config(page)["exportFormats"])
 

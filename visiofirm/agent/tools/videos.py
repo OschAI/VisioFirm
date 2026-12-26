@@ -131,9 +131,8 @@ def track_video(ctx: ToolContext, args: Arguments) -> ToolResult:
 
 
 def _track_settings(repo: ProjectRepository, args: Arguments) -> TrackSettings:
-    from visiofirm.inference.tracking.methods import TrackMethod, TrackSettings
+    from visiofirm.inference.tracking.methods import OutputType, TrackMethod, TrackSettings
     from visiofirm.inference.tracking.opencv import opencv_tracker
-    from visiofirm.inference.tracking.sam2 import OutputType
 
     points = args.maybe_text("kind") == "keypoints"
     method = args.maybe("method", TypeAdapter[TrackMethod](TrackMethod)) or ("flow" if points else "cv2")

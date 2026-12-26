@@ -101,7 +101,7 @@ await session('from a new project to its export', async () => {
 await session('one row of tools, and one Tab stop of many', async () => {
     const { slug } = await call(page, 'POST', '/orgs', { name: `Row ${RUN}` });
     const project = await openShapes(page, 'Row', 'Bounding Box', [], ['car'], 2, { org: slug });
-    for (const width of [1024, 1100, 1120, 1180, 1220, 1280, 1321, 1440]) {
+    for (const width of [1024, 1100, 1120, 1180, 1220, 1280, 1361, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         await visit(page, `${BASE}/annotation/${project}`);
         const tops = await page.locator('.vb-toolbar :is(button, a.vf-btn):visible').evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, height }) => Math.round(top + height / 2)));

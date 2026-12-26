@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Literal
 
 import cv2
 import numpy as np
@@ -23,9 +22,8 @@ from visiofirm.inference.failures import running
 from visiofirm.inference.hub import pretrained, sam2_checkpoint
 from visiofirm.inference.sam2 import Upscales, drop_grid
 from visiofirm.inference.tracking.kinds import Frames, Keyframes, Tracks, boxed
+from visiofirm.inference.tracking.methods import OutputType
 from visiofirm.inference.tracking.pairing import match
-
-OutputType = Literal["bbox", "mask"]
 
 
 class Sam2Video:

@@ -329,6 +329,7 @@ def test_a_job_router_that_fails_is_an_incident(queue, monkeypatch):
 
 
 def test_the_password_of_redis_is_not_shown(monkeypatch, caplog):
+    pytest.importorskip("redis", reason="redis client not installed")
     from visiofirm.config import Settings
     from visiofirm.services.queue import QueueJobs, QueueUnavailable
 
