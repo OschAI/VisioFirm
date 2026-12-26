@@ -118,7 +118,7 @@ DOCS_REQUIRES = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 
 # What CI runs; `pip install -e '.[dev]'` reproduces it.
 DEV_REQUIRES = [
-    "pytest>=8.0",
+    "pytest>=9.0",
     "pytest-cov>=5.0",
     "pytest-xdist>=3.6",
     "httpx>=0.27",

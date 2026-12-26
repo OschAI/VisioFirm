@@ -24,6 +24,7 @@ def _project(*names: str) -> ProjectRepository:
         repo.images.add([(repo.images.path(name), 100, 100)])
         drawn = Annotation("car", AnnotationKind.RECT, box=BBox(number * 10, 5, 10, 10))
         repo.annotations.replace(repo.images.named(name).image_id, [drawn], user_id=None)
+    for name in names:  # after the records: Windows gives a new one the name of the file that is there
         (repo.images_dir / name).write_bytes(b"")
     return repo
 

@@ -215,7 +215,7 @@ def each(
 ) -> Iterator[Reading]:
     """The files read one after the other; one that cannot be read does not stop the others."""
     for path in files:
-        reading = Reading(str(path.relative_to(target.folder)), target, labels or target.names)
+        reading = Reading(path.relative_to(target.folder).as_posix(), target, labels or target.names)
         with refusing(reading.refuse):
             read(path, reading)
         if not reading.refused and path.suffix.lower() in _TEXTS and not is_text(path):
@@ -225,7 +225,7 @@ def each(
 
 def refused(files: Iterable[Path], target: Target, reason: str) -> Iterator[Reading]:
     """The files as they are told when none of them is used, all together."""
-    if names := [str(path.relative_to(target.folder)) for path in files]:
+    if names := [path.relative_to(target.folder).as_posix() for path in files]:
         yield Reading(named_together(names), target, target.names, refused=reason)
 
 

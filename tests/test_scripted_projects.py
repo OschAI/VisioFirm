@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import tarfile
 import uuid
@@ -272,6 +273,12 @@ def test_names_that_no_disk_can_hold_together_are_refused(tmp_path: Path, names:
     archive = _tar(tmp_path / "a.tar", [(name, b"a") for name in names])
     with pytest.raises(ValidationFailed, match="cannot be written"):
         extract_archive(archive, tmp_path / "out")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a file can have this name")
+def test_a_name_that_is_a_part_of_another_file_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValidationFailed, match="cannot be written"):
+        extract_archive(_tar(tmp_path / "a.tar", [("d/a:b.txt", b"a")]), tmp_path / "out")
 
 
 def test_an_archive_of_which_nothing_is_left_is_refused(tmp_path: Path) -> None:

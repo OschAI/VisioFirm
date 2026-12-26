@@ -179,7 +179,7 @@ def read_videos(
     frames_of: Callable[[VideoRecord], FramesInFile],
 ) -> Iterator[VideoReading]:
     for path in files:
-        reading = VideoReading(str(path.relative_to(target.folder)), target, target.names)
+        reading = VideoReading(path.relative_to(target.folder).as_posix(), target, target.names)
         with refusing(reading.refuse):
             _read_tracks(path, reading, videos, frames_of)
         if reading.refused:

@@ -119,7 +119,7 @@ def removal_of(name: str, projects_folder: str | Path | None = None) -> Removal:
     place = root / name
     record = get_organisation_store().project_record(name)
     if record is None or record.name != name:
-        if os.path.lexists(place):
+        if name in {folder.name for folder in root.glob("*")}:  # Windows finds ``Cars`` for ``Cars `` too
             raise ValidationFailed(
                 f"No project is called {name!r}, so its folder is left as it is: {place}. "
                 "`visiofirm db status` lists what no project has",

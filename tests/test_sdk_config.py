@@ -23,8 +23,15 @@ def test_credentials_are_restricted_from_the_moment_they_are_made(kept, monkeypa
     """Not made for all to read and restricted after: without a chmod they are just as private."""
     monkeypatch.setattr(os, "chmod", lambda *_, **__: None)
     LOGIN.save()
-    assert kept.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits for group and others
+        assert kept.stat().st_mode & 0o777 == 0o600
     assert Credentials.load() == LOGIN
+
+
+def test_a_username_in_any_script_is_kept(kept):
+    login = Credentials(servers={"http://vf.test": ServerLogin(token="vfp_secret", username="Łukasz 街")})
+    login.save()
+    assert "Łukasz 街" in kept.read_text(encoding="utf-8") and Credentials.load() == login
 
 
 def test_a_token_is_not_written_into_a_file_someone_has_open(kept):

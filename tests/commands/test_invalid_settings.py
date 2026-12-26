@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 SECRET = "hunter2-hunter2"
+UTF_8 = {"PYTHONIOENCODING": "utf-8"}  # Windows writes to a file in the code page of the system
 ENVIRONMENT = "(read from the environment)"
 
 
@@ -17,11 +18,17 @@ def _python(folder: Path, *argv: str, **settings: str) -> subprocess.CompletedPr
     kept = {name: value for name, value in os.environ.items() if not name.startswith("VISIOFIRM_")}
     return subprocess.run(
         [sys.executable, "-m", *argv],
-        env={**kept, "PYTHONPATH": os.pathsep.join(sys.path), "VISIOFIRM_CACHE_DIR": str(folder), **settings},
+        env={
+            **kept,
+            "PYTHONPATH": os.pathsep.join(sys.path),
+            "VISIOFIRM_CACHE_DIR": str(folder),
+            **UTF_8,
+            **settings,
+        },
         cwd=folder,
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=100,
     )
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import lzma
+import os
 import posixpath
 import shutil
 import tarfile
@@ -18,7 +19,9 @@ from visiofirm.errors import ValidationFailed
 
 # Endings of what :func:`unpack_into` reads.
 UNPACKED = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")
-_NO_SUCH_NAME = (errno.EEXIST, errno.EISDIR, errno.ENOTDIR, errno.ENAMETOOLONG)
+_NO_SUCH_NAME = {errno.EEXIST, errno.EISDIR, errno.ENOTDIR, errno.ENAMETOOLONG}
+if os.name == "nt":  # a folder that has the name, a character that no name may have, a path that is too long
+    _NO_SUCH_NAME |= {errno.EACCES, errno.EINVAL, errno.ENOENT}
 _LINKS = 10  # a link to a link to a link
 
 # Of an archive that is broken, encrypted (a RuntimeError) or packed in a way that Python has not.
@@ -134,13 +137,15 @@ def _extract(members: list[Member], target: Path, archive: Path, from_root: bool
             continue
         destination = target.joinpath(*relative.parts)
         try:
+            if os.name == "nt" and ":" in str(relative):  # it would be a hidden part of another file
+                raise OSError(errno.EINVAL, "No name of a file")
             destination.parent.mkdir(parents=True, exist_ok=True)
             sink = destination.open("wb")
         except OSError as exc:
             if exc.errno not in _NO_SUCH_NAME:
                 raise
             raise ValidationFailed(
-                f"{name[:80]!r} cannot be written: its name is too long, or a file and a folder have one name",
+                f"{name[:80]!r} cannot be written: this system takes no such name, or a file and a folder have one name",
                 archive=archive.name,
             ) from exc
         with source, sink:

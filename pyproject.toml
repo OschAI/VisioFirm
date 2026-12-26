@@ -21,6 +21,9 @@ testpaths = ["tests"]
 # Tests import shared helpers as tests.*; plain `pytest`, unlike
 # `python -m pytest`, does not put the checkout on sys.path.
 pythonpath = ["."]
+# A test that hangs ends its worker after five minutes, which says where it hung; the others go on.
+faulthandler_timeout = 300
+faulthandler_exit_on_timeout = true
 markers = [
     "slow: boots a real server and writes files; deselect with -m 'not slow'",
 ]

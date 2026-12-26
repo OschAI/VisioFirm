@@ -31,12 +31,13 @@ from visiofirm.services import sample_project
 from visiofirm.services.imports import project as importing
 from visiofirm.services.media import placing
 
+KILL = signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL  # there it ends a process at once
 NAME = "Stopped"
 PICTURES = [f"n{n}.png" for n in range(4)]
 
 
 def _die(*_: object, **__: object) -> None:
-    os.kill(os.getpid(), signal.SIGKILL)
+    os.kill(os.getpid(), KILL)
     time.sleep(60)  # the other threads may see to the signal, and this one would go on until then
 
 

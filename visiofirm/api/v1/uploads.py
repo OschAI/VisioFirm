@@ -70,13 +70,12 @@ def put_chunk(
             while block := chunk.file.read(CHUNK_BYTES):
                 written += len(block)
                 if written > free:
-                    target.unlink(missing_ok=True)
                     raise StorageFull("Not enough disk space for this chunk", needed=written, free=free)
                 sink.write(block)
         area.keep()
     except FileNotFoundError:
         raise area.moved_on() from None
-    except OSError:
+    except (StorageFull, OSError):
         # The free-space check cannot see a quota, nor space taken by others meanwhile.
         target.unlink(missing_ok=True)
         raise
@@ -99,7 +98,8 @@ def assemble(
     """
     area = UploadArea.open(upload_id, user.id)
     target = area.assembled(filename)
-    size = assembling.assemble(area.chunks(file_id), target, total=total_chunks, checksum=checksum)
+    with area.unless_discarded():
+        size = assembling.assemble(area.chunks(file_id), target, total=total_chunks, checksum=checksum)
     return FileAssembled(filename=target.name, size=size)
 
 

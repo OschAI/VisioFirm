@@ -46,13 +46,15 @@ def _url(host: str, port: int) -> str:
 
 def _bindable(host: str, port: int) -> bool:
     """Whether uvicorn could listen there: same family as ``host``, and SO_REUSEADDR
-    like uvicorn, so connections still in TIME_WAIT don't count as taken."""
+    like uvicorn, so connections still in TIME_WAIT don't count as taken. On Windows uvicorn
+    does without: with it, the port of a server that is running could be had too."""
     try:
         family, kind, proto, _, address = socket.getaddrinfo(host or None, port, type=socket.SOCK_STREAM)[0]
     except socket.gaierror:
         return False
     with socket.socket(family, kind, proto) as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if sys.platform != "win32":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(address)
         except OSError:

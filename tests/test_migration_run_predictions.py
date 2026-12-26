@@ -18,7 +18,7 @@ from visiofirm.db.schema import _config
 from visiofirm.db.tables import metadata
 
 VERSIONS = Path(__file__).resolve().parents[1] / "visiofirm" / "db" / "migrations" / "versions"
-_TEXT = next(VERSIONS.glob("*_run_predictions.py")).read_text()
+_TEXT = next(VERSIONS.glob("*_run_predictions.py")).read_text(encoding="utf-8")
 DOWN = re.search(r'down_revision = "([^"]+)"', _TEXT).group(1)  # type: ignore[union-attr]
 # As text: a statement of raw SQL has no column type to turn a datetime into what SQLite keeps.
 NOW = "2026-01-01 00:00:00+00:00"

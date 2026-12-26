@@ -12,6 +12,8 @@ import re
 import shutil
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +33,7 @@ logger = logging.getLogger(__name__)
 UPLOAD_ID = re.compile(r"^[0-9a-f]{32}$")
 CHUNKED_NAME = "filename"  # beside a file's chunks
 STALE_AFTER_SECONDS = 3600
+_NOBODY = "nobody"  # the owner of an upload that was discarded while a file in it was open
 
 
 def accepted_suffixes() -> set[str]:
@@ -132,7 +135,7 @@ class UploadArea:
 
     def moved_on(self) -> Conflict | NotFound:
         """What to tell whoever sends a chunk whose folder went this very moment."""
-        if self.path.is_dir():
+        if not self._is_discarded():
             return Conflict("This file is being assembled: send the chunk again", upload_id=self.upload_id)
         return NotFound("Upload not found", upload_id=self.upload_id)
 
@@ -143,9 +146,30 @@ class UploadArea:
             self.path.rename(gone)
         except FileNotFoundError:  # by another request, this very moment
             return
-        except OSError:  # Windows moves no folder with an open file in it
-            gone = self.path
+        except OSError:  # Windows moves no folder with an open file in it: what it can remove goes
+            shutil.rmtree(self.path, ignore_errors=True)
+            if self.path.is_dir():
+                self._owner_file.write_text(_NOBODY)
+            return
         shutil.rmtree(gone, ignore_errors=True)
+
+    def _is_discarded(self) -> bool:
+        try:
+            return self._owner_file.read_text() == _NOBODY
+        except FileNotFoundError:
+            return not self.path.is_dir()
+
+    @contextmanager
+    def unless_discarded(self) -> Iterator[None]:
+        """For work that has a file open in here. NotFound if the upload is discarded meanwhile, which ends then."""
+        try:
+            yield
+        except FileNotFoundError:
+            if not self._is_discarded():
+                raise
+        if self._is_discarded():
+            self.discard()
+            raise NotFound("Upload not found", upload_id=self.upload_id)
 
 
 def sweep_stale_uploads() -> int:

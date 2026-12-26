@@ -231,8 +231,8 @@ await session('a video with a hole in it', async () => {
     for (let index = 3; index <= 30; index++) await page.mouse.move(at.x + await place(index), at.y + 10);
     await page.mouse.up();
     await settled(page);
-    const scrubbed = await shownFrame(page);
-    step('the timeline scrubs over it', together([scrubbed]) && scrubbed.index === 30, told(scrubbed));
+    const scrubbed = await eventually(() => shownFrame(page), (now) => now.index === 30 && together([now]));
+    step('the timeline scrubs over it', scrubbed.index === 30 && together([scrubbed]), told(scrubbed));
 
     await go(2);
     await press(page, 'Space');

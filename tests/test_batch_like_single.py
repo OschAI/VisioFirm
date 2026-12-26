@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -140,7 +141,7 @@ def test_a_share_of_a_batch_waits_for_a_review(team: Team) -> None:
     body = {"annotations": {f"n{index}.png": [BOX] for index in range(20)}}
     assert team.client.post(at, json=body, headers=team.editor).status_code == 200
     rules = workflow.settings(repo)
-    images = {record.image_id for record in repo.images.all() if record.path.rpartition("/")[2][0] == "n"}
+    images = {record.image_id for record in repo.images.all() if Path(record.path).name[0] == "n"}
     picked = {image_id for image_id in images if workflow._needs_review(image_id, rules)}
     assert 0 < len(picked) < 20
     stages = select(image.c.id).where(image.c.id.in_(images), image.c.stage == "submitted")

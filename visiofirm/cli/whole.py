@@ -77,7 +77,7 @@ def written_whole(target: Path) -> Iterator[Path]:
     try:
         os.close(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
         yield partial
-        with partial.open("rb") as written:
+        with partial.open("r+b") as written:  # Windows syncs no file that is open for reading only
             os.fsync(written.fileno())  # on the disk before the old one goes, should the power fail
         partial.replace(target)
     except OSError as exc:

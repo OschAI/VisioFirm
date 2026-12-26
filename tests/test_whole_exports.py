@@ -165,7 +165,7 @@ def test_a_clone_says_what_it_lacks(site, project, bucket, tmp_path, monkeypatch
     assert main(["clone", project, "mine"]) == 0
     said = capsys.readouterr().err
     assert "b.png" in said and "MissingFilesWarning" not in said
-    assert (tmp_path / "mine" / LIST).read_text() == "b.png\n"
+    assert (tmp_path / "mine" / LIST).read_text(encoding="utf-8") == "b.png\n"
 
 
 def test_downloaded_images_come_from_the_storage_too(site, project, bucket):

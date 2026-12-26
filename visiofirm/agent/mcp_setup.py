@@ -116,10 +116,8 @@ def uvx_argv() -> list[str]:
 
 def command() -> list[str] | None:
     """How to run ``visiofirm-mcp`` here, or None when it is not installed."""
-    beside = os.path.join(os.path.dirname(sys.executable), "visiofirm-mcp")
-    if os.path.exists(beside):
-        return [beside]
-    found = shutil.which("visiofirm-mcp")
+    beside = shutil.which("visiofirm-mcp", path=os.path.dirname(sys.executable))
+    found = beside or shutil.which("visiofirm-mcp")
     if found:
         return [found]
     if find_spec("visiofirm_mcp") is None:

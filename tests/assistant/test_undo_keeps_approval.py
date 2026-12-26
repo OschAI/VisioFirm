@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from sqlalchemy import select
 
 from tests.assistant.people import Person, new_project
@@ -13,7 +15,9 @@ BOX = {"label": "car", "bbox": [4, 4, 20, 20]}
 
 def _approval(project: str) -> tuple:
     with connection() as conn:
-        found = select(image.c.reviewed_by, image.c.reviewed_at).where(image.c.path.contains(f"/{project}/"))
+        found = select(image.c.reviewed_by, image.c.reviewed_at).where(
+            image.c.path.contains(f"{project}{os.sep}", autoescape=True)
+        )
         return tuple(conn.execute(found).one())
 
 

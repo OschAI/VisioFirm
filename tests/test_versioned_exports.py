@@ -12,6 +12,7 @@ import uuid
 import zipfile
 from collections.abc import Callable, Iterator
 from importlib.util import find_spec
+from pathlib import Path
 
 import pytest
 from conftest import ensure_organisation
@@ -86,7 +87,7 @@ def _tagged(client: TestClient, kind: str, media: str) -> tuple[str, list[str]]:
             _ask(client, "PUT", f"/projects/{folder}/classes/{label}/schema", json=skeleton)
     repo = ProjectRepository.open(get_settings().projects_dir / folder)
     _add_items(repo, media)
-    items = [image.path.rpartition("/")[2] for image in repo.images.all()]
+    items = [Path(image.path).name for image in repo.images.all()]
     for name in items[:2]:
         _save(client, folder, name, [{"label": "car", **SHAPES[kind]}, {"label": "bus", **SHAPES[kind]}])
     _ask(client, "POST", f"/projects/{folder}/versions/commits", json={"message": "As it was"})

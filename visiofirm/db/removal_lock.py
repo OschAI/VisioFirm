@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
@@ -32,12 +32,15 @@ def held_for_removal(project_id: int) -> Iterator[bool]:
 def _on_disk(project_id: int) -> Iterator[bool]:
     folder = get_settings().tmp_dir / "deleting"
     folder.mkdir(parents=True, exist_ok=True)
-    with (folder / str(project_id)).open("wb") as lock:
+    place = folder / str(project_id)
+    with place.open("wb") as lock:
         free = hold(lock)
         yield free
-        if free:
-            with suppress(OSError):  # Windows keeps a file that is open
-                Path(lock.name).unlink()
+        if free and sys.platform != "win32":
+            place.unlink(missing_ok=True)
+    if sys.platform == "win32":  # which removes no file that somebody has open: the last one can
+        with suppress(OSError):
+            place.unlink()
 
 
 @contextmanager

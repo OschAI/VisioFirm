@@ -172,6 +172,16 @@ def test_settings_are_written_whole_and_for_their_owner_only(
         assert path.stat().st_mode & 0o777 == 0o600
 
 
+def test_what_is_written_whole_can_be_synced_on_windows(
+    alone: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It syncs no file that is open for reading only, and neither can such a file be written to."""
+    monkeypatch.setenv("VISIOFIRM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(os, "fsync", lambda file: os.write(file, b""))
+    ended = alone("config", "set", "port=9100")
+    assert ended.code == 0, ended.err
+
+
 def test_a_support_bundle_is_whole_or_not_there(
     alone: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

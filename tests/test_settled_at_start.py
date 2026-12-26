@@ -73,6 +73,21 @@ def test_a_file_that_the_storage_did_not_get_is_sent(repo, bucket, tmp_path):
     assert _journals() == 0
 
 
+def test_nothing_is_left_of_a_journal_whose_lock_stays_while_it_is_held(repo, tmp_path, monkeypatch):
+    """Windows removes no file that is open, and the lock is until all is settled."""
+
+    def all_but_the_lock(folder: Path, **_: bool) -> None:
+        for entry in folder.iterdir():
+            if entry.name != ".lock":
+                entry.unlink()
+
+    placed, _target = _placed(repo, tmp_path)
+    _stopped(placed)
+    monkeypatch.setattr(broken_off, "rmtree", all_but_the_lock)
+    broken_off.settle()
+    assert (tmp_path / "a.png").is_file() and _journals() == 0
+
+
 def test_a_file_that_another_server_took_the_name_of_goes(repo, bucket, tmp_path):
     placed, target = _placed(repo, tmp_path)
     repo.images.add([(str(target.resolve()), 32, 24)])

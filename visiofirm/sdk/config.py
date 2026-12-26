@@ -49,7 +49,7 @@ class Credentials(BaseModel):
     @classmethod
     def load(cls) -> Credentials:
         path = cls.path()
-        return cls.model_validate_json(path.read_text()) if path.exists() else cls()
+        return cls.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else cls()
 
     def save(self) -> None:
         path = self.path().resolve()  # a link to it stays one
@@ -57,7 +57,7 @@ class Credentials(BaseModel):
         # Made new and for its owner alone, so no one else has it open or can read it at any moment.
         handle, made = tempfile.mkstemp(dir=path.parent, prefix=path.name)
         try:
-            with open(handle, "w") as tmp:
+            with open(handle, "w", encoding="utf-8") as tmp:
                 tmp.write(self.model_dump_json(indent=2))
             Path(made).replace(path)
         finally:

@@ -123,7 +123,7 @@ def _read(target: Target, report: Report) -> Iterator[Reading]:
     by_format: dict[str, list[Path]] = {}
     for path in _files(target.folder):
         relative = path.relative_to(target.folder)
-        with refusing(partial(report.refused, str(relative))):
+        with refusing(partial(report.refused, relative.as_posix())):
             if key := recognise(path, relative, formats):
                 by_format.setdefault(key, []).append(path)
     for key in READERS:
@@ -140,7 +140,7 @@ def _of_format(key: str, files: list[Path], target: Target) -> Iterator[Reading]
             done.add(reading.filename)
             yield reading
     for reason in reasons:
-        for filename in (str(path.relative_to(target.folder)) for path in files):
+        for filename in (path.relative_to(target.folder).as_posix() for path in files):
             if filename not in done:
                 yield Reading(filename, target, target.names, refused=reason)
 
@@ -152,7 +152,7 @@ def _import_videos(repo: ProjectRepository, target: Target, report: Report, clas
         return 0
     given = [path for path in _files(target.folder) if path.suffix.lower() in ANNOTATION_SUFFIXES]
     files = [path for path in given if path.suffix.lower() == ".xml"]
-    if others := [str(path.relative_to(target.folder)) for path in given if path not in files]:
+    if others := [path.relative_to(target.folder).as_posix() for path in given if path not in files]:
         report.refused(named_together(others), "annotations of videos are imported from CVAT XML only")
     if not files:
         return 0

@@ -34,7 +34,7 @@ def test_a_file_of_its_own_that_is_damaged_is_named(run: Run, tmp_path: Path, fi
     (tmp_path / file).parent.mkdir(exist_ok=True)
     (tmp_path / file).write_text("{", encoding="utf-8")
     ended = run("status", "--project", "Any")
-    assert ended.code == 1 and file in ended.err
+    assert ended.code == 1 and str(Path(file)) in ended.err
 
 
 def test_what_nobody_foresaw_is_a_line(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:

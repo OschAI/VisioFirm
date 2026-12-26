@@ -1466,6 +1466,11 @@
 
 ### Fixed
 
+- **On Windows**: `visiofirm clone`, `pull`, `config set` and `support-bundle` failed with "Bad file descriptor". What a stopped server
+  left half done in a project was put right only a day later if the first start could not, and each deleted project left a small file behind.
+  An upload discarded while it was put together ended in an internal error, and what was left of it was anybody's. `visiofirm serve` took
+  the port of a server that was running. A sign-in with a username outside the system's code page was not stored. An archive with a name that
+  Windows does not take ended in an internal error, and an import named files with `\`.
 - **Pre-annotation when a model cannot run**: missing weights, a package that is not installed and a full graphics
   card, a Mac's too, end the job with that reason, where every picture was skipped one after the other or 3D boxes
   were left out without a word. A picture on which an OCR engine fails is skipped, where it ended the job.

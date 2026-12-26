@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +16,10 @@ from v161.unpacked import ask, unpack
 from visiofirm.db.engine import create, get_engine
 from visiofirm.db.schema import _config, head_revision
 
+needs_fork = pytest.mark.skipif(not hasattr(os, "fork"), reason="the servers are forks of one process")
 
+
+@needs_fork
 @pytest.mark.parametrize("install", ["install.zip", "../beta/install.zip"])
 def test_a_revision_that_is_broken_off_leaves_nothing_behind(install: str, tmp_path: Path) -> None:
     if get_engine().dialect.name == "postgresql":
@@ -28,6 +32,7 @@ def test_a_revision_that_is_broken_off_leaves_nothing_behind(install: str, tmp_p
     assert all(ended["broken_off"].values()), "a revision was never broken off"
 
 
+@needs_fork
 @pytest.mark.parametrize("install", ["install.zip", "../beta/install.zip"])
 def test_an_upgrade_that_is_broken_off_leaves_nothing_behind(install: str, tmp_path: Path) -> None:
     if get_engine().dialect.name == "postgresql":
@@ -40,6 +45,7 @@ def test_an_upgrade_that_is_broken_off_leaves_nothing_behind(install: str, tmp_p
     assert ended["broken_off"][head_revision()] > 5
 
 
+@needs_fork
 @pytest.mark.parametrize("install", ["install.zip", "../beta/install.zip", None])
 def test_servers_that_start_at_once_all_start(install: str | None, tmp_path: Path) -> None:
     """One upgrades, or makes the database, and the others wait for it."""

@@ -80,9 +80,9 @@ def take_in(
         target = media.folder / file.name
         if file.suffix.lower() not in media.suffixes:
             reason = f"not a supported {media.kind} format"
-            rejected.append(RejectedFile(filename=str(file), reason=reason))
+            rejected.append(RejectedFile(filename=file.as_posix(), reason=reason))
         elif target in taken or not placed.put(area.path / file, target):
-            rejected.append(placing.already_there(str(file)))
+            rejected.append(placing.already_there(file.as_posix()))
 
     added = incoming.add(repo, placed, rejected, target_fps=target_fps, up_axis=up_axis, jobs=jobs)
     if metadata:

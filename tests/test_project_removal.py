@@ -24,7 +24,7 @@ from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import SetupType
 from visiofirm.errors import Conflict, NotFound, VisioFirmError
 from visiofirm.projects import VFProjects, ensure_unique_project_name
-from visiofirm.services import project_settings
+from visiofirm.services import project_removal, project_settings
 from visiofirm.services.project_names import alike, is_taken
 
 
@@ -59,6 +59,7 @@ def asked(monkeypatch: pytest.MonkeyPatch, cars: str) -> list[tuple[str, Path]]:
     monkeypatch.setattr(shutil, "rmtree", noting("rmtree"))
     monkeypatch.setattr(os, "chmod", noting("chmod"))
     monkeypatch.setattr(os, "unlink", noting("unlink"))
+    monkeypatch.setattr(project_removal, "ATTEMPTS", 1)
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
     return found
 

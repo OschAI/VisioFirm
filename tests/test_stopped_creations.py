@@ -17,6 +17,7 @@ from numbered_clips import FRAMES
 from visiofirm.db.engine import get_engine
 
 SERVER = Path(__file__).with_name("killed_server.py")
+KILLED = signal.SIGTERM if sys.platform == "win32" else -signal.SIGKILL
 PICTURES = ["n0.png", "n1.png", "n2.png", "n3.png"]
 
 
@@ -53,7 +54,7 @@ def _left_by(cache: Path, how: str, step: str) -> dict:
     """What the next server finds after one was killed at this step."""
     with _database(cache) as url:
         killed = _run(cache, url, "stop", how, step)
-        assert killed.returncode == -signal.SIGKILL, killed.stderr[-3000:]
+        assert killed.returncode == KILLED, killed.stderr[-3000:]
         next_one = _run(cache, url, "start")
     assert next_one.returncode == 0, next_one.stderr[-3000:]
     found = json.loads(next_one.stdout.splitlines()[-1])

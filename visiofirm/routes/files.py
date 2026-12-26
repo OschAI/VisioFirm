@@ -72,7 +72,7 @@ def _sent(request: Request, file: Path, relative: Path) -> Response:
     if settings.media_accel_prefix:
         # Percent-encoded: headers are latin-1, so a raw "café.jpg" would
         # reach nginx as mojibake and a CJK name would raise outright.
-        target = quote(str(relative))
+        target = quote(relative.as_posix())
         headers["X-Accel-Redirect"] = f"{settings.media_accel_prefix.rstrip('/')}/{target}"
         return Response(status_code=200, headers=headers)
     return FileResponse(file, headers=headers)

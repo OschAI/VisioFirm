@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 import timeit
 from pathlib import Path
@@ -174,4 +175,5 @@ def test_a_long_text_is_read_in_time_that_grows_with_it(word: str) -> None:
         text = word * (length // len(word))
         return min(timeit.repeat(lambda: redact_public(text), timer=time.thread_time, number=1, repeat=3))
 
-    assert seconds(160_000) < 8 * max(seconds(40_000), 0.001)
+    tick = 0.016 if sys.platform == "win32" else 0.001  # how finely this time is counted
+    assert seconds(160_000) < 8 * max(seconds(40_000), tick)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -20,6 +21,7 @@ from fastapi.testclient import TestClient
 import visiofirm
 from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 from visiofirm.config import get_settings
+from visiofirm.core.locks import hold
 from visiofirm.services import assembling, uploads
 from visiofirm.services.uploads import UploadArea
 
@@ -122,6 +124,16 @@ def test_a_file_damaged_on_the_way_can_be_sent_again(client, area):
     assert (area / "clip.mp4").read_bytes() == WHOLE
 
 
+def test_a_chunk_that_does_not_fit_the_disk_is_not_kept(client, area, monkeypatch):
+    usage = shutil.disk_usage(area)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage._replace(free=1))
+    sent = client.put(
+        f"/api/v1/uploads/{area.name}/chunks", data={"file_id": ID, "chunk_index": 7}, files={"chunk": b"xy"}
+    )
+    assert sent.status_code == 507, sent.text
+    assert not (area / f".chunks-{ID}" / "chunk-000007").exists()
+
+
 def test_other_content_under_the_same_id_is_assembled_anew(client, area):
     assert _assemble(client, area).json()["size"] == len(WHOLE)
     _send(client, area.name, [b"x"] * len(PARTS))
@@ -218,13 +230,43 @@ def test_an_upload_discarded_this_very_moment_is_not_there(client, area, monkeyp
     assert not area.exists()
 
 
-def test_an_upload_discarded_while_it_is_assembled_or_sent_does_not_come_back(client, area, monkeypatch):
+def _as_on_windows(monkeypatch: pytest.MonkeyPatch, area: Path) -> None:
+    """A folder is not moved while a file in it is open, nor is that file removed."""
+    lock = area / f".lock-.chunks-{ID}"
+    rename, rmtree = Path.rename, shutil.rmtree
+
+    def is_open(path: Path) -> bool:
+        if path != area or not lock.exists():
+            return False
+        with lock.open("ab") as asked:
+            return not hold(asked)
+
+    def renamed(path: Path, target: Path) -> Path:
+        if is_open(path):
+            raise PermissionError(errno.EACCES, "Access is denied", str(path))
+        return rename(path, target)
+
+    def removed(path: Path, **how: bool) -> None:
+        for inner in [one for one in area.iterdir() if one != lock] if is_open(path) else [path]:
+            inner.unlink() if inner.is_file() else rmtree(inner, **how)
+
+    monkeypatch.setattr(Path, "rename", renamed)
+    monkeypatch.setattr(shutil, "rmtree", removed)
+
+
+@pytest.mark.parametrize("keeps_open_files", [False, True])
+def test_an_upload_discarded_while_it_is_assembled_or_sent_does_not_come_back(
+    client, area, monkeypatch, keeps_open_files
+):
     """What came back would have no owner, and would be the next one's who asks for it."""
+    if keeps_open_files:
+        _as_on_windows(monkeypatch, area)
     read = Path.read_bytes
 
     def late(path: Path) -> bytes:
         if path.name == "chunk-000001":
             assert client.delete(f"/api/v1/uploads/{area.name}").status_code == 204
+            assert client.get(f"/api/v1/uploads/{area.name}").status_code == 404
         return read(path)
 
     monkeypatch.setattr(Path, "read_bytes", late)

@@ -63,7 +63,7 @@ def read(files: list[Path], target: Target) -> Iterator[Reading]:
         if not listed:
             yield from each([path], target, read_names)
     if lists and not listed:
-        unread = lists[0].relative_to(target.folder)
+        unread = lists[0].relative_to(target.folder).as_posix()
         yield from refused(pixels, target, f"the order of the classes is not known: {unread} was not read")
         return
 

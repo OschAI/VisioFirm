@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -178,6 +179,8 @@ def test_every_end_has_the_code_it_had(run: Run, project: None, tmp_path: Path) 
     cache = get_settings().cache_dir
     for folder in (cache.resolve(), cache):
         found = found.replace(str(folder), "<cache>")
+    if os.name == "nt":  # as the paths of its disk are written
+        found = found.replace("\\", "/")
     compare("exit_codes", found, root=GOLDEN)
 
 

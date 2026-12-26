@@ -177,6 +177,8 @@ def test_a_list_that_names_other_folders_is_not_followed(run: Run, here: Path, t
     assert ended.code == 0 and "damaged" in ended.err and outside.exists()
 
 
+# Windows ends a process at once with this one, and its code is the number.
+KILL, KILLED = ("SIGTERM", signal.SIGTERM) if os.name == "nt" else ("SIGKILL", -signal.SIGKILL)
 # Runs a command and sends itself a signal at the given rename.
 KILLER = """
 import os, signal, sys
@@ -222,7 +224,6 @@ def test_a_clone_interrupted_as_its_files_move_is_finished(
     assert len(_files(tmp_path / "mine")) > 3
 
 
-@pytest.mark.skipif(os.name == "nt", reason="sends signals")
 @pytest.mark.parametrize("at", [1, 2, 4, 6])
 def test_what_a_killed_pull_left_is_put_back(
     run: Run, server: Server, project: Project, here: Path, at: int
@@ -231,19 +232,18 @@ def test_what_a_killed_pull_left_is_put_back(
     label = _one(here, "p1.txt")
     label.write_text("edited", encoding="utf-8")
     before = _files(here)
-    ended = _killed(server, here, "SIGKILL", at, "pull", "--force", "--format", "COCO")
-    assert ended.returncode == -signal.SIGKILL
+    ended = _killed(server, here, KILL, at, "pull", "--force", "--format", "COCO")
+    assert ended.returncode == KILLED
     stopped = run("pull")  # puts back first, then finds the edited label
     assert stopped.code == 1 and "p1.txt" in stopped.err
     assert _files(here) == before and _own(here) == ["config.json", "files", "lock"]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="sends signals")
 def test_what_was_edited_after_the_kill_is_kept(
     run: Run, server: Server, project: Project, here: Path
 ) -> None:
-    ended = _killed(server, here, "SIGKILL", 8, "pull", "--format", "COCO")
-    assert ended.returncode == -signal.SIGKILL
+    ended = _killed(server, here, KILL, 8, "pull", "--format", "COCO")
+    assert ended.returncode == KILLED
     names = [path for path in here.rglob("*") if path.is_file() and ".visiofirm" not in path.parts]
     for path in names:
         path.write_bytes(b"the only copy of " + path.name.encode())
@@ -252,11 +252,10 @@ def test_what_was_edited_after_the_kill_is_kept(
     assert names and all(b"the only copy of " + path.name.encode() in contents for path in names)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="sends signals")
 def test_a_clone_killed_as_its_files_move_can_be_made_again(
     run: Run, server: Server, project: Project, tmp_path: Path
 ) -> None:
-    assert _killed(server, tmp_path, "SIGKILL", 2, "clone", project.name, "mine").returncode < 0
+    assert _killed(server, tmp_path, KILL, 2, "clone", project.name, "mine").returncode == KILLED
     assert run("clone", project.name, "mine").code == 0
     assert run("clone", project.name, "mine").code == 1  # now it is one
 

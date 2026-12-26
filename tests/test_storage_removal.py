@@ -85,7 +85,7 @@ def test_a_project_stays_while_the_storage_does_not_let_go(site, project, bucket
 
 def test_a_file_that_another_project_names_too_stays(site, project, bucket):
     other = four_pictures(site, f"{project}too")
-    shared = next(path for path in bucket.held if f"/{project}/" in path and path.endswith("a.png"))
+    shared = next(path for path in bucket.held if project in Path(path).parts and path.endswith("a.png"))
     repo = ProjectRepository.open(project_root(other))
     with repo.project_scope.changing() as conn:
         conn.execute(insert(image).values(project_id=repo.project_id, path=shared, width=32, height=24))
@@ -300,14 +300,14 @@ def test_of_a_linked_folder_no_file_goes_and_the_log_names_them(project, bucket,
 @pytest.mark.parametrize("linked", ["", "images"])
 def test_the_files_of_a_project_that_a_link_leads_to_stay(site, project, bucket, caplog, linked):
     other = four_pictures(site, f"{project}led")
-    theirs = [path for path in bucket.held if f"/{other}/" in path]
+    theirs = [path for path in bucket.held if other in Path(path).parts]
     asked = project_root(project) / linked
     shutil.rmtree(asked)
     asked.symlink_to(project_root(other) / linked, target_is_directory=True)
     assert VFProjects.delete_project(project) is True
     assert not [path for paths in bucket.asked for path in paths]
     assert set(theirs) <= bucket.held.keys() and all(Path(path).is_file() for path in theirs)
-    assert f"/{project}/images/a.png" in caplog.text
+    assert str(Path(project, "images", "a.png")) in caplog.text
 
 
 def test_a_video_that_another_project_names_too_stays(site, bucket, tmp_path):
@@ -363,7 +363,7 @@ def test_a_deleted_image_that_another_project_names_too_keeps_its_file(site, pro
     gone = site.api.request("DELETE", f"/projects/{project}/images", json={"images": ["a.png", "b.png"]})
     assert gone.json()["deleted"] == 2
     assert shared in bucket.held and Path(shared).is_file()
-    assert not [path for path in bucket.held if path.endswith(f"/{project}/images/b.png")]
+    assert not [path for path in bucket.held if Path(path).parts[-3:] == (project, "images", "b.png")]
 
 
 # ---------------------------------------------------------------- without a server

@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import logging
 import sqlite3
-import sys
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
@@ -117,9 +116,6 @@ def _is_left_over(folder: Path, held: ExitStack[bool | None]) -> bool:
     try:
         if _just_made(folder):
             return False
-        if sys.platform == "win32":
-            (folder / _LOCK).unlink()  # refused while it is open
-            return True
         return hold(held.enter_context((folder / _LOCK).open("r+b")))
     except PermissionError:
         return False
@@ -132,11 +128,18 @@ def _is_left_over(folder: Path, held: ExitStack[bool | None]) -> bool:
 
 @contextmanager
 def left_over(kind: str, *older: str) -> Iterator[list[Path]]:
-    """The folders of this kind, and of ``older`` names beside them, whose process has died: for one at a time."""
+    """The folders of this kind, and of ``older`` names beside them, whose process has died: for one at a time.
+
+    What is not removed in here is there for the next who asks. Of what is, Windows keeps the lock until the end.
+    """
     tmp = get_settings().tmp_dir
     folders = [found for pattern in (f"{kind}/*", *older) for found in tmp.glob(pattern) if found.is_dir()]
     with ExitStack() as held:
-        yield [folder for folder in folders if _is_left_over(folder, held)]
+        left = [folder for folder in folders if _is_left_over(folder, held)]
+        yield left
+    for folder in left:
+        if all(entry.name == _LOCK for entry in folder.glob("*")):
+            rmtree(folder, ignore_errors=True)
 
 
 def sweep() -> None:

@@ -254,10 +254,10 @@ def test_an_import_that_the_storage_cut_off_takes_the_rest_the_next_time(site, b
     again = site.api.post(f"/projects/{name}/imports", json=body).json()
     assert again["new_images"] + again["new_videos"] == 2
     assert [one["filename"] for one in again["rejected"]] == ["broken.zip"]
-    assert sorted(Path(path).name for path in bucket.held if f"/{name}/" in path) == [
+    assert sorted(Path(path).name for path in bucket.held if name in Path(path).parts) == [
         f"f{n}.{ending}" for n in range(3)
     ]
-    assert {Path(path).name: held for path, held in bucket.held.items() if f"/{name}/" in path} == {
+    assert {Path(path).name: held for path, held in bucket.held.items() if name in Path(path).parts} == {
         f"f{n}.{ending}": data[n] for n in range(3)
     }
     assert site.api.post(f"/projects/{name}/imports", json=body).status_code == 404
