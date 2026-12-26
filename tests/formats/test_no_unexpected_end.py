@@ -250,7 +250,8 @@ def test_a_member_whose_path_leads_out_is_refused(name: str, tmp_path: Path) -> 
     rejected: list[RejectedFile] = []
     assert incoming.unpacked(tmp_path, rejected) == set()
     assert [p for p in tmp_path.rglob("*") if p.is_file()] == [tmp_path / "up" / "good.txt"]
-    assert [file.filename for file in rejected] == [f"up.zip: {name}"]
+    # On Windows, zipfile itself reads a backslash as a slash.
+    assert [file.filename for file in rejected] == [f"up.zip: {zipfile.ZipInfo(name).filename}"]
 
 
 def test_a_zip_of_an_old_windows_program_is_unpacked(tmp_path: Path) -> None:
