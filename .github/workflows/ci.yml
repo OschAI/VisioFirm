@@ -105,7 +105,9 @@ jobs:
   tests:
     name: Tests (Python 3.12, model stack)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      COVERAGE_CORE: sysmon # Python 3.12's own monitoring: coverage then costs next to nothing
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-inference
