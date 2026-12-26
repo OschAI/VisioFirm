@@ -57,6 +57,7 @@ class Site(httpx.BaseTransport, httpx.AsyncBaseTransport):
         http = httpx.Client if kind == "blocking" else httpx.AsyncClient
         self.client._http = http(base_url="http://vf.test", transport=self)
         self.client._on_disk = self.no_disk
+        self.runner = asyncio.Runner()  # one: Windows runs out of connections for thousands of loops
 
     @staticmethod
     def no_disk(action: Callable) -> None:
@@ -84,13 +85,15 @@ class Site(httpx.BaseTransport, httpx.AsyncBaseTransport):
                 next(found)
 
         with suppress(VisioFirmError, TypeError, ValueError, AttributeError, OSError):
-            asyncio.run(awaited())
+            self.runner.run(awaited())
         return self.asked
 
 
 @pytest.fixture(params=CLIENTS)
-def site(request) -> Site:
-    return Site(request.param)
+def site(request) -> Iterator[Site]:
+    site = Site(request.param)
+    with site.runner:
+        yield site
 
 
 def _is_plain(decoded: str) -> bool:

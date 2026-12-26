@@ -249,7 +249,7 @@ def test_a_member_whose_path_leads_out_is_refused(name: str, tmp_path: Path) -> 
         archive.writestr("good.txt", "x")
     rejected: list[RejectedFile] = []
     assert incoming.unpacked(tmp_path, rejected) == set()
-    assert [str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file()] == ["up/good.txt"]
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == [tmp_path / "up" / "good.txt"]
     assert [file.filename for file in rejected] == [f"up.zip: {name}"]
 
 

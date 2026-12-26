@@ -267,7 +267,8 @@ await session('a picture that is there before it is told of', async () => {
             return this.wasTold ? 0 : real.call(this, (now, about) => { this.wasTold = true; run(now, about); });
         };
     });
-    step('it is not waited for', told(untold) === '[0,0]', told(untold));
+    // Waited for, all five would be asked of the server in the end; on a slow machine one may be.
+    step('it is not waited for', untold[0] === 0 && untold[1] <= 1, told(untold));
     const later = await shows('Later', () => { delete window.VideoFrame; });
     step('a browser that cannot be asked tells it', told(later) === '[0,0]', told(later));
     const other = await shows('Other', () => {

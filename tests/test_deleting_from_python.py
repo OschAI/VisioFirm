@@ -19,7 +19,7 @@ from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import SetupType
 from visiofirm.errors import Conflict, NotFound
 from visiofirm.projects import VFProjects
-from visiofirm.services import project_settings
+from visiofirm.services import project_removal, project_settings
 from visiofirm.services.media.placing import placing
 
 
@@ -82,6 +82,7 @@ def test_a_deletion_that_a_file_comes_in_during_leaves_the_name_free(
     remove = shutil.rmtree
     record = get_organisation_store().project_record(name)
     monkeypatch.setattr(project_settings, "require_owner", lambda *_: record)
+    monkeypatch.setattr(project_removal, "ATTEMPTS", 1)  # the file comes once
     with pytest.raises(NotFound), placing(repo) as placed:
 
         def removed(path: Path, **how: object) -> None:
