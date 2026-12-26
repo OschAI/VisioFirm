@@ -12,8 +12,8 @@ visiofirm worker    [--pool]     run queued jobs in a separate process
 visiofirm setup                  interactive first-run configuration
 visiofirm doctor                 check the install
 visiofirm config    show|set|path
-visiofirm users     list|add|passwd|sign-out|reset-2fa|api-key
-visiofirm workspaces list|invite
+visiofirm users     list|add|passwd|sign-out|enable|reset-2fa|api-key
+visiofirm workspaces list|invite|remove
 visiofirm projects  list|show|archive|unarchive|delete
 visiofirm db        status|upgrade|import
 
@@ -23,6 +23,7 @@ visiofirm clone | pull | push
 visiofirm status | log | diff | commit | tag
 visiofirm prefs     [show|set|reset]
 visiofirm create    <name>       a project, with its files
+visiofirm sample                 a small project to practise on
 visiofirm uploads   send|status|import|discard
 visiofirm assign | queue         hand images out; your queue
 visiofirm preannotate | accept | discard
@@ -41,6 +42,19 @@ The administration commands act on the install named by `VISIOFIRM_CACHE_DIR`
 (and `VISIOFIRM_DATABASE_URL`, if set), so run them with the same environment
 as the server. In Docker, prefix them with
 `docker compose exec visiofirm`.
+
+A command ends with 0 when it did what was asked, 1 when it failed, and 2 when
+it was used wrongly: an option or a `--yes` missing, a value that cannot be.
+Nothing has been sent or changed after a 2. What went wrong is on standard
+error, in a line; `VISIOFIRM_LOG_LEVEL=DEBUG` in the environment adds the
+traceback of an error nobody foresaw.
+
+Ctrl-C ends a command with 130 and leaves nothing half done: a `clone` is
+removed, a `pull` leaves the files as they were, and a job that the command
+waits for is cancelled. Once the new files of a `clone` or a `pull` are being
+put in place, that is finished first. `kill` does the same with 143 and a
+closed terminal with 129. On `serve` and `worker` they are how these are
+stopped, and end them with 0.
 
 ## Running the server
 
@@ -68,6 +82,7 @@ visiofirm serve --host 0.0.0.0 --port 8000 --no-browser
 
 Claims jobs from the Redis queue and runs them. It needs
 `VISIOFIRM_JOB_BACKEND=redis` and the same database and media as the server.
+Plugins start in it as they do in the server, so give it their settings too.
 See [Scaling](deployment/scaling.md).
 
 | Flag | Meaning |
@@ -91,8 +106,10 @@ Prints the Python version, the cache directory and whether it is writable, the
 configuration file, the database backend and schema revision, the number of
 accounts, the job backend, which optional components are installed (torch,
 ultralytics, transformers, redis, psycopg and others), and the device and
-precision inference would use, with the reason. Start here when something
-does not work.
+precision inference would use, with the reason. Where another package replaced
+VisioFirm's OpenCV, it names the video trackers that are missing and the command that
+[brings them back](getting-started.md#bring-back-the-video-trackers). Start here when
+something does not work.
 
 ## `visiofirm config`
 
@@ -104,8 +121,15 @@ visiofirm config path                    # the file `set` writes
 
 Keys may be written with or without the `VISIOFIRM_` prefix, in any case.
 Values are validated before the file is written, so a typo cannot leave the
-install unable to start. To go back to a default, delete the line from the
-file `config path` prints. Environment variables override the file. Every key
+install unable to start. To go back to a default, set the key to nothing
+(`visiofirm config set port=`). Passwords and keys are not shown, nor who signs
+in at an address and what follows its `?`.
+
+When a setting cannot be used, every other command ends with 2 and a line that
+names it, what is wrong and where it was read. `--help` and `--version` only
+warn of it. `config set` still works, and
+puts right what is in its file; what is in the environment or in a `.env` has
+to be changed there. Environment variables override the file. Every key
 is listed in [Configuration](configuration.md).
 
 ## `visiofirm users`
@@ -116,6 +140,7 @@ visiofirm users add --username alice --email alice@lab.local   # prompts for the
 visiofirm users passwd alice
 visiofirm users reset-2fa alice
 visiofirm users sign-out alice
+visiofirm users enable alice
 visiofirm users api-key alice
 ```
 
@@ -123,9 +148,10 @@ visiofirm users api-key alice
 |---|---|---|
 | `list` | | every account: id, username, email, name, company, whether it has an API key and two-step sign-in. Never the key itself. |
 | `add` | `--username`, `--email`, `--password`, `--first-name`, `--last-name`, `--company`, `--api-key` | creates an account and its personal workspace. Missing values are asked for; the password without echo. `--api-key` also issues an API key and prints it. |
-| `passwd` | `USER`, `--password` | sets a new password (asked for without echo if omitted) and ends every session of the account |
+| `passwd` | `USER`, `--password` | sets a new password of at least 8 characters (asked for without echo if omitted) and ends every session of the account |
 | `reset-2fa` | `USER` | turns two-step sign-in off, for someone who lost both their authenticator and their recovery codes |
 | `sign-out` | `USER` | ends every browser session of the account, for example after a lost laptop |
+| `enable` | `USER` | lets an account sign in again that was disabled, also when no administrator is left who can do it in the console |
 | `api-key` | `USER` | issues a new API key and prints it; the previous one stops working at once |
 
 `USER` is a username or an email. Passwords are stored as argon2id hashes and
@@ -146,13 +172,15 @@ visiofirm users add --username alice --email alice@lab.local \
 ```bash
 visiofirm workspaces list                          # every workspace and its members
 visiofirm workspaces invite lab-team bob --role editor
+visiofirm workspaces remove lab-team bob
 ```
 
 `invite WORKSPACE USER [--role owner|editor|viewer]` adds an account to a
-workspace (default role `editor`), or changes its role. `WORKSPACE` is the
-slug `list` shows. Roles are described in [Concepts](concepts.md#workspaces).
+workspace (default role `editor`), or changes its role. `remove WORKSPACE USER`
+takes it out again; the projects stay. `WORKSPACE` is the slug `list` shows. A
+workspace keeps at least one owner, and a personal one has exactly one member. Roles are described in [Concepts](concepts.md#workspaces).
 To invite someone without an account, make an invitation link under
-**Settings > Organisations** or with the SDK's `invite`.
+**Settings > Workspaces** or with the SDK's `invite`.
 
 ## `visiofirm projects`
 
@@ -161,19 +189,22 @@ visiofirm projects list              # every project: folder, name, type, worksp
 visiofirm projects show Streets      # classes, counts, class distribution, media folder
 visiofirm projects archive Streets   # read-only for everyone
 visiofirm projects unarchive Streets
-visiofirm projects delete Streets    # asks first; -y / --yes does not
+visiofirm projects delete Streets    # says what goes and asks; -y / --yes does not
 ```
 
-These act as the install's administrator, whatever workspace the project is
+`Streets` is the project's folder, or the name it is shown with; where several are called
+the same, the folder is asked for. These act as the install's administrator, whatever workspace the project is
 in. An archived project can still be read and exported; every write is refused
-with `409 archived` until it is unarchived. `delete` removes the media,
+with `409 archived` until it is unarchived. `delete` takes a project's exact name,
+as the *Folder* column of the list has it, never a path, and without a terminal
+to ask in it needs `--yes`. `delete` removes the media,
 annotations and history for good. The same actions are in the UI under the
 project's [Danger zone](guides/settings.md#danger-zone).
 
 ## `visiofirm db`
 
 ```bash
-visiofirm db status     # backend, schema revision, latest revision, paths
+visiofirm db status     # backend, schema revision, latest revision, paths, projects of too similar names
 visiofirm db upgrade    # apply pending migrations and exit
 visiofirm db import     # bring a pre-1.4 install into this one
 ```
@@ -181,6 +212,12 @@ visiofirm db import     # bring a pre-1.4 install into this one
 Migrations also run when the server starts. `db upgrade` applies them without
 serving, which is the safer order with more than one replica. `db import` is
 described in [Upgrading](deployment/upgrading.md).
+
+`db status` also names project folders, images and videos that no project has.
+Versions before 2.0 left them when the server was stopped while it added files.
+They are never deleted: keep what you need, and remove the rest by hand. When
+2.0 is stopped like that, its next start puts the files without a record back
+into their upload.
 
 ## Working with a server from another machine
 
@@ -248,8 +285,11 @@ revokes it on the server. A token you passed with `--token` stays valid.
 |---|---|
 | `--ref REF` | a tag, branch or commit (default: the live annotations) |
 | `--format FORMAT` | the export format (default `YOLO`); see [Exporting](guides/exporting.md) |
+| `--unannotated` | also the images that nobody annotated; not with a version |
 
-A clone records its server, project, ref and format in
+It says how many images came and how many were left out, as nobody annotated them.
+
+A clone records its server, project, ref, format and `--unannotated` in
 `.visiofirm/config.json`, so the commands below need no arguments inside it.
 
 ### `visiofirm pull`
@@ -257,17 +297,46 @@ A clone records its server, project, ref and format in
 Exports again and replaces the clone's files. `--ref` moves it to another
 version and `--format` to another format; both are remembered.
 
+It touches only files that the clone or a pull put there, which are listed in
+`.visiofirm`. What you added to the folder stays. If you changed one of the
+files, or one of yours has the name of a new one, `pull` changes nothing,
+names up to ten of them and ends with 1. With `--force` it goes on and moves
+those files to a folder `visiofirm-kept-<time>` in the clone.
+
+A clone made before 2.0 has no such list. Its first `pull` deletes nothing,
+so files that the project no longer has stay; a file that is not the same as
+the new one is moved to `visiofirm-kept-<time>`, and the command says so.
+
+A `pull` that was killed is put right by the next one, before anything else.
+A file of the clone's own in `.visiofirm` that is damaged is set aside there,
+and `pull` goes on as in a clone without a list.
+
+If you replaced a folder of the clone by a link, `pull` names it and changes
+nothing, with `--force` too: what is at the end of a link is not the clone's.
+
 ### `visiofirm push`
 
 `push PATH [PATH ...]` uploads images (`.jpg`, `.jpeg`, `.png`, `.webp`,
 `.avif`) given one by one or as directories, 25 per request. A file whose name
-is already in the project is not added again.
+is already in the project is not added again: `push` counts such files and names
+the first three, and that is no failure, so you can push a folder again to send
+the rest. Nothing compares the pictures, so another one can hide behind a name:
+`uploads import --json` lists every such file (`taken`), as
+`Project.upload(...).reasons` does in the SDK. Each file the server refuses is
+named with the reason (the first 20, then how many more), and the command ends
+with exit code 1. `create` and `uploads` do the same.
 
 ### `visiofirm status`
 
 The branch, its last commit, counts of commits, tags and branches, and how
 many images changed since the last commit. Inside a clone it also says when
 the server has commits the clone has not pulled.
+
+Outside a clone and without `--project`, on the machine that has the server's
+data, it is the state of this install: the same as `visiofirm db status`. It
+ends with exit code 0, so a script that wants the state of a project names it
+with `--project`. On a machine without that data it asks for a project, exit
+code 2.
 
 ### `visiofirm log`
 
@@ -358,6 +427,8 @@ visiofirm support-bundle                        # from this machine's install
 visiofirm support-bundle --server https://labels.example -o bundle.zip
 ```
 
+A file that exists is not replaced, unless you add `--force`.
+
 A zip of versions, settings, open incidents and logs, with tokens, passwords,
 e-mails, the cache and home folders and media file names removed, to attach
 to a bug report. With `--server`, an administrator fetches the server's.
@@ -382,6 +453,7 @@ its sizes (small, medium, large), the short classes, and what to do next.
 ### `visiofirm create` and `visiofirm uploads`
 
 ```bash
+visiofirm sample                                      # a small project to practise on, made once
 visiofirm create Harbour --type "Bounding Box" --classes boat,buoy ./photos labels.zip
 visiofirm create Invoices --type "Text Recognition (OCR)" --ocr-language fr scans/
 visiofirm create Picks --template count_video_events --org field-lab clip.mp4 --fps 10
@@ -409,7 +481,7 @@ visiofirm discard --yes                                    # every prediction th
 ```
 
 [Pre-annotation](guides/pre-annotation.md), and what becomes of its
-predictions. `accept` and `discard` narrow to `--images`, `--classes`,
+suggestions. `accept` and `discard` narrow to `--images`, `--classes`,
 `--origin`, `--run-id` and `--task`, and `accept` to a `--video`; `--dry-run`
 only counts. `discard` without any of them asks for `--yes`. `preannotate
 --prompt "boat=small sailing boat"` tells the detector what to look for.
@@ -466,7 +538,8 @@ visiofirm log-time a.jpg 45                          # seconds worked on it in a
 `--images`, on the images a [filter](guides/image-browser.md) file matches, or
 with `--all` on every one. `--set KEY=value` gives the action's options, the
 value read as JSON when it is JSON. `delete`, and `discard_predictions` with
-`--all`, need `--yes`.
+`--all`, need `--yes`. `assign`, `accept_predictions` and, on more than one image,
+`discard_predictions` need the review permission, as `visiofirm discard` does.
 
 ### `visiofirm runs`, `evaluate`, `evaluations` and `uncertainty`
 
@@ -480,13 +553,18 @@ visiofirm evaluations --project Cars                  # the stored ones
 visiofirm uncertainty --project Cars --order margin   # what to label next
 ```
 
-[Prediction runs](guides/evaluation.md): every pre-annotation, detection,
+[Model runs](guides/evaluation.md): every pre-annotation, detection,
 tracker, agent and import write with its model, parameters and counts.
 `evaluate` prints per-task precision, recall, F1, mAP@0.5 and mAP@0.5:0.95,
 OCR detection F1, CER and WER, and the per-class table; `--baseline` compares
 two runs, `--json` prints the full result with the confusion matrix and
-per-image FP/FN counts. `uncertainty` ranks the images by their predictions:
+per-image FP/FN counts. It also says how many measured images have no suggestion
+of the run. `uncertainty` ranks the images by their predictions:
 `least_confident`, `margin`, or `no_predictions_above` with `--threshold`.
+
+Scores that an earlier version measured differently are not to be compared
+with new ones: `evaluate --evaluation` and `evaluations` say so on standard
+error, and how to measure them again where the predictions are still stored.
 
 ### `visiofirm tasks`
 
@@ -516,6 +594,7 @@ visiofirm schema person --project Poses --task pose
 # occluded   bool                        Alt+1
 # activity   select  Standing, Walking  yes
 visiofirm schema person --project Poses --task pose --set schema.json
+visiofirm schema person --project Poses --set schema.json --if-match 6   # only if project.json is at 6 still
 visiofirm schema person --project Poses --task pose --json
 ```
 
@@ -531,12 +610,14 @@ visiofirm document --project Picks > project.json     # the project's project.js
 visiofirm document --versions                         # its history; --version 3 prints one
 visiofirm document --apply project.json --dry-run     # what would change
 visiofirm document --apply project.json --note "Add weather"
+visiofirm document --apply project.json --if-match 6  # only if it is at version 6 still
 ```
 
 The whole [schema](guides/fields-columns.md) as one file: tasks, classes,
 attributes, fields and columns. A change that would lose answers is listed and
 refused until `--confirm`; `--strategy map` carries over what it can instead of
-archiving it.
+archiving it. The file replaces what the project has: with `--if-match` and the
+`version` you read, it is refused if someone changed the schema since.
 
 ### `visiofirm templates`, `fields`, `columns` and `response`
 
@@ -584,20 +665,34 @@ visiofirm videos --project Traffic                     # id, frames, fps, keyfra
 visiofirm track 3 --project Traffic --to 120           # CSRT from the first keyframe to frame 120
 visiofirm track 3 --method interpolate --from 0 --to 300
 visiofirm track 3 --tracker kcf --keyframes            # restart on every keyframe in the range
-visiofirm track 3 --method sam2 --device cuda --no-wait
+visiofirm track 3 --method sam2 --device cuda --no-wait      # mps for Apple's GPU; without --device the server chooses
 ```
 
 The boxes saved on frames in the range are the keyframes. `--method` is
-`cv2` (the default; `--tracker` names the OpenCV tracker), `interpolate` or
+`cv2` (the default; `--tracker` names the OpenCV tracker, by default the best the
+server has: CSRT, if it is there), `interpolate` or
 `sam2`; `--output mask` stores `sam2`'s outlines and `--padding PX` grows each
 keyframe's box first. It waits for the job, printing the frames done as it goes, and reports
 how many frames got boxes; the
-results are predictions to review in the [video editor](guides/video.md).
+results are suggestions to review in the [video editor](guides/video.md).
+
+### `visiofirm tracks` and whole tracks
+
+```bash
+visiofirm tracks 3 --project Traffic                  # a video's tracks: id, class, frames, values
+visiofirm track-attr 12 plate AB-123 --project Traffic
+visiofirm track-split 12 40 --project Traffic         # from frame 40 on it is a new track
+visiofirm track-merge 15 12 --project Traffic         # all of 15 goes to 12; both are of one class
+visiofirm track-class 12 van --project Traffic
+visiofirm track-delete 15 --yes --project Traffic     # with its objects, on every frame
+```
+
+The last four change every frame of the track, or none.
 
 ### `visiofirm webhooks`
 
 ```bash
-visiofirm webhooks --project Harbour                 # or --org field-lab for an organisation's
+visiofirm webhooks --project Harbour                 # or --org field-lab for a workspace's
 visiofirm webhooks create --project Harbour --url https://receiver.example/hook --events annotations.saved
 visiofirm webhooks update 3 --project Harbour --events "annotations.saved,issue.*" --disable
 visiofirm webhooks secret 3 --project Harbour        # replace the signing secret and print the new one

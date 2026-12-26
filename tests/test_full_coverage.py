@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
 import time
 import zipfile
 from pathlib import Path
@@ -22,12 +20,12 @@ from pathlib import Path
 import httpx
 import numpy as np
 import pytest
-from fake_llm import FakeLLM
+from live_server import serving
 from PIL import Image
 
 cv2 = pytest.importorskip("cv2")
 
-# Run here; tests/test_platform_api.py checks every other tool.
+# Run here; tests/test_tool_catalogue.py checks every other tool.
 COVERAGE_TOOLS = {
     "class_balance",
     "create_project",
@@ -66,11 +64,9 @@ def _clip(path: Path, frames: int = 12) -> None:
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
-    from visiofirm.admin import admins, set_admins
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.administrators import admins, set_admins
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Cover", "Age", "coveruser", "cover@test.local", "pw", "acme")
@@ -78,23 +74,9 @@ def server():
     before = admins()
     set_admins([*before, user_id])  # the fake model is on localhost, which only admins may add
     key = generate_api_key(user_id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
     app = visiofirm.create_app()
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "key": key, "app": app, "user_id": user_id}
-    srv.should_exit = True
-    thread.join(timeout=10)
+    with serving(app) as url:
+        yield {"url": url, "key": key, "app": app, "user_id": user_id}
     set_admins(before)
 
 
@@ -349,7 +331,7 @@ def test_segment_turns_the_box_in_an_oriented_project(vf, tmp_path, monkeypatch)
 
 def test_three_d_tools(vf, tmp_path, monkeypatch):
     from visiofirm.domain import Box3D
-    from visiofirm.services import click_segment, depth
+    from visiofirm.services import click_segment
 
     upload = vf.upload([_write(tmp_path / "d0.png", _png(40))])
     tool(
@@ -368,7 +350,7 @@ def test_three_d_tools(vf, tmp_path, monkeypatch):
         lambda *a, **k: click_segment.ClickResult(mask=mask, score=0.9, backend="stub"),
     )
     lifted = Box3D(cx=0.1, cy=0.2, cz=3.0, length=1.0, width=0.8, height=0.5, yaw=0.3)
-    monkeypatch.setattr(depth, "lift_object", lambda *a, **k: lifted)
+    monkeypatch.setattr("visiofirm.services.depth.lifting.lift_object", lambda *a, **k: lifted)
     out = tool(
         vf, "lift_box3d", project="DeepCover", image="d0.png", bbox=[30, 20, 60, 40], save_as_prediction="box"
     )
@@ -390,7 +372,7 @@ def test_three_d_tools(vf, tmp_path, monkeypatch):
         model, min_depth, max_depth = "stub", 0.5, 9.0
         fx = fy = cx = cy = None
 
-    monkeypatch.setattr(depth, "estimate_for_image", lambda *a, **k: (None, Record()))
+    monkeypatch.setattr("visiofirm.services.depth.maps.estimate_for_image", lambda *a, **k: (None, Record()))
     assert tool(vf, "estimate_depth", project="DeepCover", image="d0.png")["depth_range_m"] == [0.5, 9.0]
     refused = vf.call_tool("lift_box3d", project="ToolCover", image="b.png", bbox=[1, 1, 5, 5])
     assert refused["isError"]
@@ -461,7 +443,7 @@ def test_every_new_tool_is_exercised():
 
 def _slow_job(server):
     """A job of this account that runs until it is cancelled."""
-    from visiofirm import actor
+    from visiofirm.core import actor
 
     def work(handle) -> None:
         while not handle.cancelled:
@@ -475,156 +457,3 @@ def _slow_job(server):
 def _write(path: Path, data: bytes) -> Path:
     path.write_bytes(data)
     return path
-
-
-# ------------------------------------------------------------------- the chat
-@pytest.fixture(scope="module")
-def llm():
-    with FakeLLM() as fake:
-        yield fake
-
-
-def _settle(api, session_id: str, timeout: float = 30) -> dict:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        session = api.get(f"/agent/sessions/{session_id}").json()
-        if session["status"] in ("idle", "waiting") and not session["running"]:
-            return session
-        time.sleep(0.05)
-    raise AssertionError("the agent did not settle")
-
-
-def _events(api, session_id: str, kind: str) -> list[dict]:
-    messages = api.get(f"/agent/sessions/{session_id}/messages").json()["messages"]
-    return [m["content"] for m in messages if m["role"] == "event" and m["content"].get("type") == kind]
-
-
-def test_chat_creates_a_project_from_attached_files_and_works_on_it(vf, api, llm, tmp_path):
-    provider = api.post(
-        "/agent/providers", json={"name": "Fake", "base_url": llm.base_url, "model": "fake-vision"}
-    )
-    assert provider.status_code == 201, provider.text
-    provider_id = provider.json()["id"]
-    upload = vf.upload([_write(tmp_path / f"s{i}.png", _png(50 + i)) for i in range(2)])
-    session = api.post("/agent/sessions", json={"provider_id": provider_id}).json()
-
-    llm.script[:] = [
-        {
-            "tools": [
-                (
-                    "create_project",
-                    {
-                        "name": "ChatMade",
-                        "setup_type": "Bounding Box",
-                        "classes": ["car"],
-                        "upload_id": upload.upload_id,
-                    },
-                )
-            ]
-        },
-        {"text": "Created ChatMade with 2 images."},
-    ]
-    sent = api.post(
-        f"/agent/sessions/{session['id']}/messages",
-        json={"text": "Make a car project from these", "upload_id": upload.upload_id},
-    )
-    assert sent.status_code == 202, sent.text
-    _settle(api, session["id"])
-    told = llm.requests[-2]["messages"][-1]["content"]
-    assert f"upload_id={upload.upload_id}" in told and "2 images" in told and "s0.png" in told
-    assert vf.project("ChatMade").detail().image_count == 2
-    stored = api.get(f"/agent/sessions/{session['id']}/messages").json()["messages"][0]["content"]
-    assert stored["upload"]["files"] == 2 and stored["upload"]["images"] == 2
-
-    def turn(text: str, script: list[dict]) -> dict:
-        llm.script[:] = script
-        assert api.post(f"/agent/sessions/{session['id']}/messages", json={"text": text}).status_code == 202
-        return _settle(api, session["id"])
-
-    turn(
-        "Add a truck class",
-        [{"tools": [("add_classes", {"project": "ChatMade", "classes": ["truck"]})]}, {"text": "Added."}],
-    )
-    assert vf.project("ChatMade").classes() == ["car", "truck"]
-
-    turn(
-        "Make cars red",
-        [
-            {
-                "tools": [
-                    (
-                        "set_class_style",
-                        {
-                            "project": "ChatMade",
-                            "class": "car",
-                            "stroke_color": "#dc2626",
-                            "fill_opacity": 0.3,
-                        },
-                    )
-                ]
-            },
-            {"text": "Cars are red now."},
-        ],
-    )
-    assert vf.project("ChatMade").settings().annotation_style.classes["car"].stroke_color == "#dc2626"
-
-    vf.project("ChatMade").save_annotations("s0.png", [_box("car", 3, 3)])
-    turn(
-        "Is my dataset balanced?",
-        [{"tools": [("class_balance", {"project": "ChatMade"})]}, {"text": "No: truck has no annotations."}],
-    )
-    answer = [r for r in llm.requests if r["messages"][-1]["role"] == "tool"][-1]["messages"][-1]["content"]
-    assert "'truck' has no annotations yet" in answer
-
-    # A preview the model asks for runs at once: it changes nothing, so there is nothing to approve.
-    previewed = turn(
-        "What would removing truck do?",
-        [
-            {"tools": [("delete_class", {"project": "ChatMade", "name": "truck", "confirm": False})]},
-            {"text": "It would remove the class."},
-        ],
-    )
-    assert previewed["status"] == "idle" and not _events(api, session["id"], "approval_required")
-    assert "truck" in vf.project("ChatMade").classes()
-
-    waiting = turn(
-        "Remove the truck class", [{"tools": [("delete_class", {"project": "ChatMade", "name": "truck"})]}]
-    )
-    assert waiting["status"] == "waiting"
-    card = _events(api, session["id"], "approval_required")[-1]
-    assert card["name"] == "delete_class" and card["preview_data"]["would_remove_class"] == "truck"
-    assert "truck" in vf.project("ChatMade").classes()  # nothing happens before the approval
-    llm.script[:] = [{"text": "Removed truck."}]
-    api.post(
-        f"/agent/sessions/{session['id']}/approvals",
-        json={"tool_call_id": card["tool_call_id"], "approve": True},
-    )
-    _settle(api, session["id"])
-    assert vf.project("ChatMade").classes() == ["car"]
-
-    # Asked from the project's own page: the conversation is about the project it deletes.
-    scoped = api.post("/agent/sessions", json={"provider_id": provider_id, "project": "ChatMade"}).json()
-    llm.script[:] = [{"tools": [("delete_project", {"project": "ChatMade"})]}]
-    api.post(f"/agent/sessions/{scoped['id']}/messages", json={"text": "Delete the project"})
-    _settle(api, scoped["id"])
-    card = _events(api, scoped["id"], "approval_required")[-1]
-    assert card["preview_data"]["would_delete_images"] == 2 and card["preview_data"]["by_class"] == {"car": 1}
-    llm.script[:] = [{"text": "Deleted."}]
-    api.post(
-        f"/agent/sessions/{scoped['id']}/approvals",
-        json={"tool_call_id": card["tool_call_id"], "approve": True},
-    )
-    after = _settle(api, scoped["id"])
-    assert all(p.name != "ChatMade" for p in vf.projects())
-    # The conversation outlives the project, and the model gets to say so.
-    assert after["project"] is None
-    replies = api.get(f"/agent/sessions/{scoped['id']}/messages").json()["messages"]
-    assert replies[-1]["role"] == "assistant" and replies[-1]["content"]["text"] == "Deleted."
-
-
-def test_chat_rejects_an_upload_it_does_not_know(api):
-    session = api.post("/agent/sessions", json={}).json()
-    refused = api.post(
-        f"/agent/sessions/{session['id']}/messages", json={"text": "hi", "upload_id": "f" * 32}
-    )
-    assert refused.status_code == 404

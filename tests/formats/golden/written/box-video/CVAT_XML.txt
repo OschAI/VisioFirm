@@ -1,0 +1,217 @@
+Cats & 'dogs', é_CVAT_XML_video.zip
+==== annotations/a & b, 'c'.xml (text)
+<?xml version="1.0" encoding="utf-8"?>
+<annotations>
+  <version>1.1</version>
+  <meta>
+    <task>
+      <id>0</id>
+      <name>a &amp; b, 'c'.mp4</name>
+      <size>0</size>
+      <mode>annotation</mode>
+      <overlap>0</overlap>
+      <bugtracker />
+      <created />
+      <updated />
+      <start_frame>0</start_frame>
+      <stop_frame>59</stop_frame>
+      <frame_filter />
+      <z_order>False</z_order>
+      <labels>
+        <label>
+          <name>R&amp;D &lt;x&gt;, "1"</name>
+          <color>#c06060</color>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>True</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+            <attribute>
+              <name>colour</name>
+              <mutable>True</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>red
+a, "b"</values>
+            </attribute>
+            <attribute>
+              <name>tags</name>
+              <mutable>True</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>x|y
+z, w
+=1</values>
+            </attribute>
+            <attribute>
+              <name>score</name>
+              <mutable>True</mutable>
+              <input_type>number</input_type>
+              <default_value />
+              <values />
+            </attribute>
+            <attribute>
+              <name>note</name>
+              <mutable>True</mutable>
+              <input_type>text</input_type>
+              <default_value />
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>=2+3</name>
+          <color>#c06060</color>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>True</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>two
+lines 🚗</name>
+          <color>#c06060</color>
+        </label>
+        <label>
+          <name>unused</name>
+          <color>#c06060</color>
+        </label>
+      </labels>
+    </task>
+  </meta>
+  <track id="<track 1>" label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual">
+    <box label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual" occluded="0" frame="0" keyframe="1" outside="0" xtl="16.25" ytl="0.0" xbr="80.25" ybr="32.0" z_order="0">
+      <attribute name="colour">red</attribute>
+      <attribute name="difficult">True</attribute>
+      <attribute name="note">=1+1, "q" &amp; &lt;z&gt;; é
+next 🚗</attribute>
+      <attribute name="score">2.5</attribute>
+      <attribute name="tags">["x|y", "z, w"]</attribute>
+    </box>
+    <box label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual" occluded="0" frame="12" keyframe="1" outside="0" xtl="32.0" ytl="16.0" xbr="96.0" ybr="48.0" z_order="0">
+      <attribute name="colour">red</attribute>
+      <attribute name="difficult" />
+      <attribute name="note" />
+      <attribute name="score" />
+      <attribute name="tags" />
+    </box>
+    <box label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual" occluded="0" frame="13" keyframe="1" outside="1" xtl="32.0" ytl="16.0" xbr="96.0" ybr="48.0" z_order="0">
+      <attribute name="colour">red</attribute>
+      <attribute name="difficult" />
+      <attribute name="note" />
+      <attribute name="score" />
+      <attribute name="tags" />
+    </box>
+  </track>
+  <track id="<track 2>" label="two&#10;lines 🚗" source="manual">
+    <box label="two&#10;lines 🚗" source="manual" occluded="0" frame="12" keyframe="1" outside="0" xtl="96.0" ytl="0.5" xbr="160.0" ybr="64.5" z_order="0" />
+    <box label="two&#10;lines 🚗" source="manual" occluded="0" frame="13" keyframe="1" outside="1" xtl="96.0" ytl="0.5" xbr="160.0" ybr="64.5" z_order="0" />
+  </track>
+  <track id="<track 3>" label="=2+3" source="manual">
+    <box label="=2+3" source="manual" occluded="0" frame="0" keyframe="1" outside="0" xtl="128.0" ytl="16.123456789" xbr="160.0" ybr="48.123456789" z_order="0" />
+    <box label="=2+3" source="manual" occluded="0" frame="12" keyframe="1" outside="1" xtl="128.0" ytl="16.123456789" xbr="160.0" ybr="48.123456789" z_order="0" />
+  </track>
+</annotations>
+==== annotations/=1+1..é🚗.xml (text)
+<?xml version="1.0" encoding="utf-8"?>
+<annotations>
+  <version>1.1</version>
+  <meta>
+    <task>
+      <id>0</id>
+      <name>=1+1..é🚗.mp4</name>
+      <size>0</size>
+      <mode>annotation</mode>
+      <overlap>0</overlap>
+      <bugtracker />
+      <created />
+      <updated />
+      <start_frame>0</start_frame>
+      <stop_frame>59</stop_frame>
+      <frame_filter />
+      <z_order>False</z_order>
+      <labels>
+        <label>
+          <name>R&amp;D &lt;x&gt;, "1"</name>
+          <color>#c06060</color>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>True</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+            <attribute>
+              <name>colour</name>
+              <mutable>True</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>red
+a, "b"</values>
+            </attribute>
+            <attribute>
+              <name>tags</name>
+              <mutable>True</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>x|y
+z, w
+=1</values>
+            </attribute>
+            <attribute>
+              <name>score</name>
+              <mutable>True</mutable>
+              <input_type>number</input_type>
+              <default_value />
+              <values />
+            </attribute>
+            <attribute>
+              <name>note</name>
+              <mutable>True</mutable>
+              <input_type>text</input_type>
+              <default_value />
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>=2+3</name>
+          <color>#c06060</color>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>True</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>two
+lines 🚗</name>
+          <color>#c06060</color>
+        </label>
+        <label>
+          <name>unused</name>
+          <color>#c06060</color>
+        </label>
+      </labels>
+    </task>
+  </meta>
+  <track id="<track 3>" label="=2+3" source="manual">
+    <box label="=2+3" source="manual" occluded="0" frame="25" keyframe="1" outside="0" xtl="0.0" ytl="32.0" xbr="32.0" ybr="64.0" z_order="0" />
+    <box label="=2+3" source="manual" occluded="0" frame="26" keyframe="1" outside="1" xtl="0.0" ytl="32.0" xbr="32.0" ybr="64.0" z_order="0" />
+  </track>
+</annotations>
+==== videos/a & b, 'c'.mp4 (copy of a & b, 'c'.mp4)
+==== videos/=1+1..é🚗.mp4 (copy of =1+1..é🚗.mp4)

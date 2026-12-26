@@ -8,10 +8,12 @@ include README.md
 include visiofirm/inference/moge/VENDOR.md
 include visiofirm/inference/moge/vendor/LICENSE
 
-# TypeScript sources are build inputs, not runtime assets.
+# Build inputs, not runtime assets: the pages load what is in static/dist.
 prune visiofirm/static/ts
 global-exclude *.ts
-global-exclude *.js.map
+exclude visiofirm/static/css/base.css visiofirm/static/css/tour.css
+prune visiofirm/static/vendor/fontawesome
+prune visiofirm/static/vendor/inter
 # Bytecode from a local run is never part of a release.
 global-exclude *.py[cod]
 prune **/__pycache__

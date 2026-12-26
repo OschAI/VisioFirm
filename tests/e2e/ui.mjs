@@ -5,8 +5,8 @@
  *
  * Any console error, page error or failed request fails the run.
  */
-import { chromium } from 'playwright';
-import { deflateSync } from 'node:zlib';
+import { png } from './png.mjs';
+import { launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = 'PlaywrightDemo';
@@ -19,47 +19,9 @@ function step(name, ok, detail = '') {
   console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(52)} ${detail}`);
 }
 
-/** A tiny valid PNG, different for every seed, so no two files are equal. */
-function png(seed) {
-  const crcTable = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const crc = (buf) => {
-    let c = 0xffffffff;
-    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-  const chunk = (type, data) => {
-    const out = Buffer.alloc(12 + data.length);
-    out.writeUInt32BE(data.length, 0);
-    out.write(type, 4, 'ascii');
-    data.copy(out, 8);
-    out.writeUInt32BE(crc(out.subarray(4, 8 + data.length)), 8 + data.length);
-    return out;
-  };
-  const size = 16;
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
-  header[8] = 8; header[9] = 2;  // 8-bit RGB
-  const rows = Buffer.alloc(size * (1 + size * 3));
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const at = y * (1 + size * 3) + 1 + x * 3;
-      rows[at] = (seed * 7 + x) & 0xff; rows[at + 1] = (seed >> 3) & 0xff; rows[at + 2] = (y * 9) & 0xff;
-    }
-  }
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
-
 const overlaps = (a, b) => a && b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-const browser = await chromium.launch();
+const browser = await launch();
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
 page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
@@ -128,10 +90,11 @@ try {
   await page.fill('#project-name', 'Fresh page');
   await page.fill('#class-names', 'dot');
   await page.setInputFiles('#create-zone input[data-files]',
-                           [{ name: 'dot.png', mimeType: 'image/png', buffer: png(9001) }]);
+                           [{ name: 'dot.png', mimeType: 'image/png', buffer: png(9001, 16) }]);
   await page.locator('#create-zone [data-label]', { hasText: /ready to import/ }).waitFor();
   await page.locator('#annotation-summary p').waitFor();
-  step('the upload is checked for annotation files', (await page.textContent('#annotation-summary')).includes('unlabelled'));
+  await settled(page);
+  step('the upload is checked for annotation files', (await page.textContent('#annotation-summary')).includes('without annotations'));
   const captions = {
     images: [{ id: 1, file_name: 'dot.png' }],
     annotations: [{ id: 1, image_id: 1, caption: 'A dot on a page.' }],
@@ -155,19 +118,21 @@ try {
   await createdDialog.waitFor();
   step('the project creation reports the skipped annotation file',
        (await createdDialog.textContent()).includes('captions.json: 1 caption entry skipped, no categories'));
-  await Promise.all([page.waitForURL(/\/dashboard\/$/), createdDialog.locator('button[type="submit"]').click()]);
-  step('the project is created and shown on the dashboard',
+  await Promise.all([page.waitForURL(/\/annotation\/Fresh/), createdDialog.locator('button[type="submit"]').click()]);
+  await visit(page, `${BASE}/dashboard/`);
+  step('the project opens once it is created, and is on the dashboard',
        (await page.locator('.project-card', { hasText: 'Fresh page' }).count()) === 1);
 
   // ------------------------------------- the overview: class balance table
   await page.locator('.project-card', { hasText: PROJECT }).locator('.menu-btn').click();
   await page.locator('.project-card', { hasText: PROJECT }).locator('[data-action="overview"]').click();
-  await page.locator('#class-balance .balance-table').waitFor({ timeout: 10000 });
+  await page.locator('#class-balance .balance-table').waitFor();
+  await settled(page);
   const balanceRows = await page.$$eval('#class-balance tbody th', (cells) => cells.map((c) => c.firstChild.textContent));
   step('the overview lists every class in a balance table', ['circle', 'square'].every((c) => balanceRows.includes(c)),
        balanceRows.join(', '));
   step('with bars sized by count', (await page.locator('#class-balance .balance-bar > span').count()) === balanceRows.length);
-  step('and a summary of how much is labelled', /labelled/.test(await page.locator('#class-balance .vf-hint').first().innerText()));
+  step('and a summary of how much is annotated', /annotated/.test(await page.locator('#class-balance .vf-hint').first().innerText()));
   await page.click('#overview-modal .close-btn');
 
   // ---------------------------------------- 2. a large import, in batches
@@ -176,24 +141,25 @@ try {
   page.on('request', (r) => { if (/\/uploads\/[^/]+\/batch$/.test(r.url())) batches += 1; });
   await page.locator('.project-card', { hasText: PROJECT }).locator('.menu-btn').click();
   await page.locator('.project-card', { hasText: PROJECT }).locator('[data-action="import"]').click();
-  const files = Array.from({ length: IMPORTED }, (_, i) => ({ name: `bulk${i}.png`, mimeType: 'image/png', buffer: png(i) }));
+  const files = Array.from({ length: IMPORTED }, (_, i) => ({ name: `bulk${i}.png`, mimeType: 'image/png', buffer: png(i, 16) }));
   await page.setInputFiles('#import-zone [data-files]', files);
   await page.waitForFunction(() => !document.querySelector('#import-modal button[type="submit"]')?.disabled, null, { timeout: 120_000 });
   const label = await page.locator('#import-zone [data-label]').innerText();
   step('upload progress counts files', label.includes(String(IMPORTED)), label);
   step('the files travel in several batches, not one request', batches > 1, `${batches} batches`);
-  // A clean import reloads the dashboard: wait for that, as networkidle was reached long before.
+  // A clean import reloads the dashboard.
   await Promise.all([
     page.waitForEvent('framenavigated', { timeout: 120_000 }),
     page.click('#import-modal button[type="submit"]'),
   ]);
-  await page.waitForLoadState('networkidle');
+  await settled(page);
   const after = (await api(`/projects/${PROJECT}/images/counts`)).total;
   step(`all ${IMPORTED} images are imported`, after - before === IMPORTED, `${before} -> ${after}`);
 
   // --------------------------------------------- the browser stays paged
-  await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/annotation/${PROJECT}`);
   await page.waitForSelector('#image-grid .vb-cell:not(.is-loading)');
+  await settled(page);
   const cells = await page.locator('#image-grid .vb-cell:not([hidden])').count();
   step('the grid renders only what is on screen', cells > 0 && cells < after, `${cells} cells for ${after} images`);
   const thumbs = await page.$$eval('#image-grid .vb-thumb[src]', (imgs) => imgs.every((i) => i.src.includes('/thumbnail')));
@@ -208,7 +174,7 @@ try {
   const found = await page.$$eval('#image-grid .vb-cell:not([hidden]) .vb-f[data-col="filename"]', (n) => n.map((e) => e.textContent));
   step('filename search narrows the grid', found.length > 0 && found.every((n) => n.includes('bulk12')), found.slice(0, 3).join(' '));
   await page.fill('#image-search', '');
-  await page.waitForTimeout(600);
+  await settled(page);
 
   // Predictions from two sources on the first image, for the filter below.
   const first = (await api(`/projects/${PROJECT}/images/page?limit=1`)).items[0].filename;
@@ -227,7 +193,7 @@ try {
   await put([{ label: classes[0], bbox: [120, 30, 40, 40], confidence: 0.8 }], 'agent:e2e');
 
   await page.click('#image-grid .vb-cell >> nth=0');
-  await page.waitForFunction(() => /predictions/.test(document.getElementById('annotation-summary')?.textContent ?? ''));
+  await page.waitForFunction(() => /suggestions/.test(document.getElementById('annotation-summary')?.textContent ?? ''));
 
   // ------------------------------------------------- 3. label buttons
   const tag = await page.$eval('#class-tags-container .class-tag', (el) => {
@@ -252,20 +218,20 @@ try {
 
   // ------------------------------------------- 4. the predictions filter
   const summary = () => page.locator('#annotation-summary').innerText();
-  step('the filter button counts what is shown', (await summary()) === '2 of 3 predictions', await summary());
+  step('the filter button counts what is shown', (await summary()) === '2 of 3 suggestions', await summary());
   await page.click('#prediction-filter-toggle');
   const sources = await page.$$eval('#pf-sources .pf-option', (els) => els.map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
   step('sources are listed with counts', sources.includes('Model 2') && sources.includes('Assistant 1'), sources.join(' | '));
   const classRows = await page.$$eval('#pf-classes .pf-option', (els) => els.map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
   step('classes are listed with counts', classRows.includes(`${classes[0]} 2`) && classRows.includes(`${classes[1]} 1`), classRows.join(' | '));
   await page.locator('#pf-sources .pf-option', { hasText: 'Assistant' }).locator('input').uncheck();
-  step('hiding a source hides its predictions', (await summary()) === '1 of 3 predictions', await summary());
+  step('hiding a source hides its predictions', (await summary()) === '1 of 3 suggestions', await summary());
   await page.locator('#pf-sources .pf-option', { hasText: 'Assistant' }).locator('input').check();
   await page.locator('#pf-classes .pf-option', { hasText: classes[0] }).locator('input').uncheck();
-  step('hiding a class hides its predictions', (await summary()) === '0 of 3 predictions', await summary());
+  step('hiding a class hides its predictions', (await summary()) === '0 of 3 suggestions', await summary());
   await page.locator('#pf-classes .pf-option', { hasText: classes[0] }).locator('input').check();
   await page.$eval('#pf-confidence', (el) => { el.value = '0.2'; el.dispatchEvent(new Event('input', { bubbles: true })); });
-  step('lowering the confidence shows more', (await summary()) === '3 of 3 predictions', await summary());
+  step('lowering the confidence shows more', (await summary()) === '3 of 3 suggestions', await summary());
   await page.$eval('#pf-confidence', (el) => { el.value = '0.4'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.keyboard.press('Escape');
   step('Escape closes the filter', await page.locator('#prediction-filter-panel').isHidden());

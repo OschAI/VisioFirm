@@ -13,19 +13,15 @@ import time
 from pathlib import Path
 
 import pytest
+import queueing
 
 from visiofirm.errors import Conflict, NotFound, ValidationFailed
-from visiofirm.services.jobs import (
-    JOB_FAILED,
-    InProcessJobs,
-    JobBackend,
-    JobHandle,
-    JobRegistry,
-    JobState,
-    registered_tasks,
-    run_task,
-    task,
-)
+from visiofirm.services.job_backends import create_job_backend
+from visiofirm.services.job_running import JOB_FAILED
+from visiofirm.services.jobs import Job, JobBackend, JobHandle, JobState, registered_tasks, run_task, task
+from visiofirm.services.local_jobs import InProcessJobs
+
+queue = queueing.queue
 
 
 def _settle(backend: JobBackend, job_id: str, timeout: float = 5.0):
@@ -45,12 +41,6 @@ def backend():
     jobs.shutdown()
 
 
-def test_registry_alias_is_the_in_process_backend():
-    """The pre-split name still resolves, so existing imports keep working."""
-    assert JobRegistry is InProcessJobs
-    assert issubclass(InProcessJobs, JobBackend)
-
-
 def test_job_runs_and_reports_progress(backend):
     def work(handle: JobHandle) -> dict[str, int]:
         for step in range(1, 4):
@@ -67,12 +57,15 @@ def test_job_runs_and_reports_progress(backend):
 
 
 def test_one_live_job_per_key(backend):
-    def slow(handle: JobHandle) -> None:
-        time.sleep(0.4)
+    over = threading.Event()
 
-    backend.submit("demo", "demo:busy", slow)
+    def busy(handle: JobHandle) -> None:
+        over.wait(60)
+
+    backend.submit("demo", "demo:busy", busy)
     with pytest.raises(Conflict):
-        backend.submit("demo", "demo:busy", slow)
+        backend.submit("demo", "demo:busy", busy)
+    over.set()
 
 
 def test_failure_is_recorded_not_raised(backend, caplog):
@@ -109,7 +102,7 @@ def test_running_out_of_gpu_memory_says_so(backend):
 
     finished = _settle(backend, backend.submit("demo", "demo:oom", oom).id)
     assert finished.error_code == "cuda_oom"
-    assert finished.detail == "The GPU ran out of memory."
+    assert finished.detail.startswith("The GPU ran out of memory. What helps: run it again on the CPU")
     assert finished.snapshot()["counts"] == {"done": 30, "total": 48, "items": "images"}
 
 
@@ -118,7 +111,7 @@ def test_counts_and_eta_while_running(backend):
 
     def counted(handle: JobHandle) -> None:
         handle.progress(25, "1/4 images", done=1, total=4, items="images")
-        gate.wait(5)
+        gate.wait(60)
 
     job = backend.submit("demo", "demo:counts", counted)
     deadline = time.monotonic() + 5
@@ -135,13 +128,16 @@ def test_counts_and_eta_while_running(backend):
 
 
 def test_cancellation_stops_at_the_next_checkpoint(backend):
+    began = threading.Event()
+
     def forever(handle: JobHandle) -> None:
+        began.set()
         while True:
             handle.raise_if_cancelled()
             time.sleep(0.02)
 
     job = backend.submit("demo", "demo:forever", forever)
-    time.sleep(0.1)
+    assert began.wait(30)
     assert backend.cancel(job.id) is True
     assert _settle(backend, job.id).state is JobState.CANCELLED
     assert backend.cancel(job.id) is False, "a finished job cannot be cancelled again"
@@ -205,7 +201,6 @@ def test_submission_without_work_or_payload_is_rejected(backend):
 def test_backend_selection_falls_back_when_redis_is_unreachable(monkeypatch):
     """A platform that cannot reach Redis still serves, in-process."""
     from visiofirm.config import Settings
-    from visiofirm.services.jobs import create_job_backend
 
     settings = Settings(job_backend="redis", redis_url="redis://127.0.0.1:1/0")
     backend = create_job_backend(settings)
@@ -215,7 +210,6 @@ def test_backend_selection_falls_back_when_redis_is_unreachable(monkeypatch):
 
 def test_default_backend_is_in_process():
     from visiofirm.config import Settings
-    from visiofirm.services.jobs import create_job_backend
 
     backend = create_job_backend(Settings())
     assert isinstance(backend, InProcessJobs)
@@ -223,32 +217,6 @@ def test_default_backend_is_in_process():
 
 
 # ------------------------------------------------------------ redis-backed
-#
-# Skipped unless a queue is reachable, so the suite stays runnable on a laptop
-# with nothing installed.  Point VISIOFIRM_TEST_REDIS at one to include them.
-
-REDIS_URL = __import__("os").environ.get("VISIOFIRM_TEST_REDIS", "redis://localhost:6399/0")
-
-
-def _queue_backend():
-    pytest.importorskip("redis", reason="redis client not installed")
-    from visiofirm.services.queue import QueueJobs, QueueUnavailable
-
-    try:
-        return QueueJobs(REDIS_URL, history_seconds=60)
-    except QueueUnavailable as exc:
-        pytest.skip(f"no queue reachable at {REDIS_URL}: {exc.detail}")
-
-
-@pytest.fixture
-def queue():
-    backend = _queue_backend()
-    backend._redis.flushdb()
-    yield backend
-    backend._redis.flushdb()
-    backend.shutdown()
-
-
 def test_enqueued_job_waits_for_a_worker(queue):
     """A submitted job stays pending until something claims it.
 
@@ -325,18 +293,6 @@ def test_unknown_kind_fails_on_the_worker_not_the_submitter(queue):
     assert "task registered" in (finished.detail or "").lower()
 
 
-def test_stale_claims_are_requeued(queue):
-    """A worker dying mid-job must not swallow the work."""
-    job = queue.submit("unit-queue", "queue:stale", payload={})
-    queue.claim(timeout=2)
-    assert queue._redis.llen("visiofirm:claimed") == 1
-
-    queue.claim_timeout = -1  # pretend the claim is ancient
-    assert queue.requeue_stale() == 1
-    assert queue._redis.llen("visiofirm:queue") == 1
-    assert queue.get(job.id).state is JobState.PENDING
-
-
 def test_job_router_sends_work_to_pools_and_urgent_work_first(queue, monkeypatch):
     """The plugin router picks a pool and priority; a worker only sees its pool."""
     from visiofirm.plugins import registry
@@ -358,6 +314,41 @@ def test_job_router_sends_work_to_pools_and_urgent_work_first(queue, monkeypatch
     assert queue._redis.llen(queue_key()) == 1
 
 
+def test_a_job_router_that_fails_is_an_incident(queue, monkeypatch):
+    """The job goes to the default pool; the administrator learns that the router is broken."""
+    from visiofirm.db.incident_lists import open_count
+    from visiofirm.db.schema import migrate
+    from visiofirm.plugins import registry
+
+    migrate()
+    before = open_count()
+    monkeypatch.setattr(registry, "job_router", lambda kind, payload: {}[f"no pool {kind} test"])
+    job = queue.submit("echo", "route-incident", payload={})
+    assert queue.get(job.id).state is JobState.PENDING
+    assert open_count() == before + 1
+
+
+def test_the_password_of_redis_is_not_shown(monkeypatch, caplog):
+    from visiofirm.config import Settings
+    from visiofirm.services.queue import QueueJobs, QueueUnavailable
+
+    secret = "redis://user:hunter2@127.0.0.1:1/0"
+    with pytest.raises(QueueUnavailable) as refused:
+        QueueJobs(secret)
+    assert refused.value.context["url"] == "redis://***@127.0.0.1:1/0"
+    create_job_backend(Settings(job_backend="redis", redis_url=secret)).shutdown()
+    assert "hunter2" not in caplog.text
+
+
+def test_a_fault_in_the_queue_is_not_taken_for_an_outage(monkeypatch):
+    from visiofirm.config import Settings
+    from visiofirm.services import job_backends
+
+    monkeypatch.setattr(job_backends, "QueueJobs", lambda *_args, **_options: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        create_job_backend(Settings(job_backend="redis"))
+
+
 def test_every_job_names_its_project():
     """A token limited to some projects is told of a job by its project, so a job may not leave it out."""
     import visiofirm
@@ -377,35 +368,119 @@ def test_every_job_names_its_project():
     assert missing == []
 
 
-def test_a_worker_sends_the_webhooks_of_its_jobs(monkeypatch):
-    """What a job changes on a worker is an event like any other; nothing listened to them there."""
-    import signal
+def test_a_worker_sends_the_webhooks_of_its_jobs_and_starts_the_plugins(monkeypatch):
+    """What a job changes on a worker is an event like any other; nothing listened to them there.
 
+    A plugin's object storage was switched on by its start hook, which only the server ran.
+    """
+    import signal
+    from argparse import Namespace
+
+    from visiofirm.cli.serve import worker
     from visiofirm.db.schema import migrate
-    from visiofirm.services import queue, webhooks
+    from visiofirm.plugins import registry
+    from visiofirm.services import worker as working
+    from visiofirm.services.webhooks import dispatching
 
     migrate()
     sending: list[bool] = []
+    told: list[object] = []
+    monkeypatch.setattr(
+        registry, "startup", [lambda app: told.append((app.state.worker, type(app.state.jobs)))]
+    )
+    monkeypatch.setattr(registry, "shutdown", [lambda app: told.append("shutdown")])
 
-    class Backend:
-        url = "redis://none"
-
-        def __init__(self, *_: object, **__: object) -> None: ...
-
-        def requeue_stale(self) -> None: ...
-
+    class Backend(queueing.NoQueue):
         def claim(self, **_: object) -> None:
-            sending.append(webhooks._dispatcher is not None)
+            sending.append(dispatching._dispatcher is not None)
+            told.append("claim")
             signal.raise_signal(signal.SIGTERM)
 
-        def shutdown(self) -> None: ...
-
-    monkeypatch.setattr(queue, "QueueJobs", Backend)
+    monkeypatch.setattr(working, "QueueJobs", Backend)
     before = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        assert queue.run_worker() == 0
+        assert worker(Namespace(redis_url=None, pool="default")) == 0
     finally:
         for sig, handler in before.items():
             signal.signal(sig, handler)
-    assert sending == [True] and webhooks._dispatcher is None
+    assert told == [(True, Backend), "claim", "shutdown"]
+    assert sending == [True] and dispatching._dispatcher is None
     assert "webhook_deliver" not in registered_tasks()  # a delivery is no job, on either backend
+
+
+def test_an_idle_worker_waits_longer_for_redis_than_for_a_job(monkeypatch):
+    """redis-py 8 gives up reading after 5 seconds, as long as a worker waits: it logged an outage each time."""
+    import inspect
+
+    redis = pytest.importorskip("redis")
+    from visiofirm.services import queue, worker
+
+    monkeypatch.setattr(redis.Redis, "ping", lambda _self: True)
+    monkeypatch.setattr(queue.QueueJobs, "_take_in_unlisted", lambda self: None)
+    jobs = queue.QueueJobs("redis://nowhere.test:6379/0")
+    jobs.shutdown()  # its thread; what it was made with is still there to be read
+    waits = inspect.signature(worker.run_worker).parameters["poll_timeout"].default
+    assert jobs._redis.connection_pool.connection_kwargs["socket_timeout"] >= 2 * waits
+
+
+def test_a_finished_job_expires_with_its_target(queue):
+    """As long after its end as the history is kept."""
+    job = queue.submit("unit-expires", "queue:expires", payload={})
+    names = [f"visiofirm:job:{job.id}", "visiofirm:target:queue:expires"]
+    assert [queue._redis.ttl(name) for name in names] == [-1, -1]
+    queue.execute(queue.claim(timeout=2))
+    assert all(0 < queue._redis.ttl(name) <= queue.history_seconds for name in names)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "redis://127.0.0.1:1/0?password=hunter2",
+        "redis://:hunter2/x@127.0.0.1:1/0",
+        "redis://user:pa:hunter2@127.0.0.1:1/0",
+        "redis://user:hunter2@x@127.0.0.1:1/0",
+        "redis://127.0.0.1:1/0?password=a@hunter2",
+        "hunter2",
+    ],
+)
+def test_no_part_of_the_password_of_redis_is_shown(address, caplog):
+    from visiofirm.config import Settings
+    from visiofirm.services.queue import QueueJobs, QueueUnavailable
+
+    with pytest.raises(QueueUnavailable) as refused:
+        QueueJobs(address)
+    assert "hunter2" not in str(refused.value.context)
+    create_job_backend(Settings(job_backend="redis", redis_url=address)).shutdown()
+    assert "hunter2" not in caplog.text
+
+
+def test_a_worker_waits_for_redis_when_it_goes_away_during_a_job(monkeypatch):
+    import signal
+
+    from visiofirm.db.schema import migrate
+    from visiofirm.services import worker
+
+    migrate()
+    claimed = []
+
+    class Backend(queueing.NoQueue):
+        unavailable = (ConnectionError,)
+
+        def claim(self, **_: object) -> Job | None:
+            claimed.append(True)
+            if len(claimed) == 2:
+                signal.raise_signal(signal.SIGTERM)
+                return None
+            return Job(id="1", kind="unit", key="unit:1")
+
+        def execute(self, _job: Job) -> None:
+            raise ConnectionError("cut")
+
+    monkeypatch.setattr(worker, "QueueJobs", Backend)
+    before = {number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        assert worker.run_worker() == 0
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+    assert len(claimed) == 2

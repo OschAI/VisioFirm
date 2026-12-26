@@ -1,0 +1,16 @@
+Cats & 'dogs', é_CSV.zip
+==== annotations/ocr_train.csv (text)
+split,image,annotation_id,label,text,language,script,legibility,granularity,reading_order,confidence,x,y,width,height,rotation
+train,=1+1..é🚗.png,<object 4>,=2+3,###,en,printed,illegible,line,1,,1.0,20.0,8.0,6.0,0.0
+==== annotations/ocr_val.csv (text)
+split,image,annotation_id,label,text,language,script,legibility,granularity,reading_order,confidence,x,y,width,height,rotation
+val,"a & b, 'c'.png",<object 2>,=2+3,"=a<U+0009>b, c",en,handwritten,legible,line,1,0.5,13.44,3.9,15.12,12.2,30.0
+val,"a & b, 'c'.png",<object 1>,"R&D <x>, ""1""","=1+1, ""q"" & <z>; é
+next 🚗",de-CH,printed,legible,block,2,,3.25,5.13,10.5,7.0,0.0
+val,"a & b, 'c'.png",<object 3>,"two
+lines 🚗",no order,en,printed,legible,word,,,16.0,2.0,14.0,20.0,0.0
+==== annotations/ocr_test.csv (text)
+split,image,annotation_id,label,text,language,script,legibility,granularity,reading_order,confidence,x,y,width,height,rotation
+==== annotations/ocr_hold.csv (text)
+split,image,annotation_id,label,text,language,script,legibility,granularity,reading_order,confidence,x,y,width,height,rotation
+hold,plain.png,<object 5>,"R&D <x>, ""1""",,en,printed,partly,line,1,,7.0,3.0,20.0,11.0,0.0

@@ -1,0 +1,17 @@
+<div class="modal" id="blind-trust-modal" role="dialog" aria-modal="true" aria-labelledby="blind-trust-title">
+    <div class="modal-content vf-modal-sm">
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
+        <h2 class="modal-title" id="blind-trust-title">Accept suggestions</h2>
+        <form id="blind-trust-form">
+            <div class="vf-modal-body">
+                <p>Turns every suggestion at or above this confidence into an annotation, on all images. The rest stay suggestions.</p>
+                <label class="vf-field" for="confidence-threshold">Minimum confidence
+                    <input type="text" data-stepper id="confidence-threshold" name="confidence_threshold" min="0" max="1" step="0.01" value="0.5">
+                </label>
+            </div>
+            <div class="vf-modal-actions">
+                <button type="submit" class="vf-btn vf-btn--primary">Accept</button>
+            </div>
+        </form>
+    </div>
+</div>

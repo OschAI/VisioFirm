@@ -114,7 +114,7 @@ in the grid and **shown in the editor**. Sources:
 | `count` | Pedestrians | Number of objects in a task and class, or its timeline items |
 | `agreement` | Agreement · Pose | Per-task or per-field agreement between passes (0..1) |
 | `aggregate` | Out-of-stock, Signs read | `count`, `mean`, `sum`, `min`, `max`, `ratio` over an attribute, `text_ratio` / `text_count` over OCR text |
-| `prediction` | Max confidence | `max_confidence`, `mean_confidence`, `min_confidence` or `count` of a task's predictions, of every run or one `run_id` (see [Prediction runs and evaluation](evaluation.md)) |
+| `prediction` | Max confidence | `max_confidence`, `mean_confidence`, `min_confidence` or `count` of a task's suggestions, of every run or one `run_id` (see [Model runs and evaluation](evaluation.md)) |
 
 A column source is JSON with a `type`:
 
@@ -143,7 +143,12 @@ in a background job shown in the activity tray.
   `gt`, `lte`, `lt`, `contains`, `has` (an exact choice in a multi field's
   list), `exists`. The same filters work on video item queries in the agent's
   `query_items` tool. For example
-  `filter=col.pedestrians__gte=2&filter=col.time_of_day=dusk,night`.
+  `filter=col.pedestrians__gte=2&filter=col.time_of_day=dusk,night`. A parameter
+  is split at its commas with `eq` and `in`; for a value that has a comma in it,
+  use a rule of a filter tree with a list:
+  `{"key": "col", "column": "time_of_day", "op": "in", "value": ["dusk", "night"]}`.
+  In the SDK's and the agent's `where`, a list does the same:
+  `{"col.time_of_day__in": ["dusk", "night"]}`, with `eq`, `ne` and `in`.
 
 `/images/counts` applies the same filters, and each person's visible columns
 and order stay in their own saved grid view (`grid:<project>`).
@@ -174,14 +179,20 @@ The **Tasks & fields** page edits the project's `project.json` in two views:
   **Class** and **Skeleton** buttons on a task. Attributes, skeletons and
   [class keys](#class-keys) are
   edited in the same project document, so they take part in the impact preview.
+  The dialog of a field asks for its name, its type and, for a choice, its
+  values; everything else is under *More settings*. A space in the name becomes
+  an underscore. Its **Save** stores the field at once; beside other unsaved
+  changes it adds the field to them.
 - **JSON**: the typed `project.json` document itself. Edit it, switch back to
   the builder or press **Save changes**. A syntax or shape error is shown under
   the box before anything is sent.
 
 The toolbar exports and imports `project.json`, copies the schema from another
 project of the same media (**Copy from project…**) and saves the working schema
-as a template (**Save as template**). Nothing changes on the server until
-**Save changes**; additive edits apply at once and bump the schema version.
+as a template (**Save as template**). Everything but a field's
+own dialog changes on the server only with **Save changes**; additive edits apply at once and bump the schema version.
+If somebody else changed the schema since you opened the page, the save is held
+back: the page shows your changes on top of theirs, to look over and save again.
 Removing or retyping a field, option, task, class or attribute returns the
 API's `409` with its impact preview: the dialog lists every affected value and
 asks for **Archive** (keep old values, archive removed tasks) or **Map** (drop

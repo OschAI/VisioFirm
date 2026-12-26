@@ -1,0 +1,34 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "polygon",
+  "polygon": [0.0, 0.0, 16.0, 6.0, 8.0, 18.0],
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+{
+  "class": "R&D <x>, \"1\"", "kind": "polygon",
+  "polygon": [9.767949, 11.401924, 13.232051, 13.401924, 10.232051, 18.598076, 6.767949, 16.598076]
+}
+==== plain.png, proposed
+{
+  "class": "R&D <x>, \"1\"", "kind": "polygon",
+  "polygon": [0.0, 0.0, 16.0, 6.0, 8.0, 18.0],
+  "confidence": 1.0
+}
+{
+  "class": "R&D <x>, \"1\"", "kind": "polygon",
+  "polygon": [0.0, 0.0, 16.0, 6.0, 8.0, 18.0],
+  "confidence": 0.25
+}
+==== nothing drawn.png
+{"class": "R&D <x>, \"1\"", "kind": "polygon", "polygon": [0.0, 0.0, 16.0, 6.0, 8.0, 18.0]}
+==== refused
+export.json: classes that the project does not have, left out with their annotations: zebra (1)
+export.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+==== log
+export.json: classes that the project does not have, left out with their annotations: zebra (1)
+export.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+export.json: skipped 8 of 14 annotations (no geometry: 1, bad geometry: 1, no matching class: 1, malformed annotation: 4, image not in the project: 1)

@@ -1,0 +1,7 @@
+3 pictures or frames
+=1+1..é🚗.png, object 1, box: [1.0, 16.0, 14.0, 15.0]
+  -> [3.0, 18.0, 9.0, 12.0]
+=1+1..é🚗.png, object 1, geometry: {"points": [[3.0, 18.0, 2.0], [12.0, 30.0, 2.0]], "bbox": [1.0, 16.0, 14.0, 15.0]}
+  -> {"points": [[3.0, 18.0, 2.0], [12.0, 30.0, 2.0]]}
+=1+1..é🚗.png, proposed, object 1, proposals: is gone
+=1+1..é🚗.png, proposed, object 2, proposals: is gone

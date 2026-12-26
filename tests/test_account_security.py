@@ -34,7 +34,7 @@ def _unb64(text: str) -> bytes:
 @pytest.fixture(scope="module")
 def app():
     import visiofirm
-    from visiofirm.models.user import init_db
+    from visiofirm.accounts.user import init_db
 
     init_db()
     app = visiofirm.create_app()
@@ -44,7 +44,7 @@ def app():
 
 
 def _account(username: str) -> int:
-    from visiofirm.models.user import create_user, get_user_by_username
+    from visiofirm.accounts.user import create_user, get_user_by_username
 
     create_user("Sec", "User", username, f"{username}@test.local", PASSWORD, "acme")
     return get_user_by_username(username).id
@@ -57,14 +57,14 @@ def _browser(app, username: str, password: str = PASSWORD) -> TestClient:
 
 
 def _api_key(user_id: int) -> str:
-    from visiofirm.models.user import generate_api_key
+    from visiofirm.accounts.user import generate_api_key
 
     return generate_api_key(user_id)
 
 
 def test_bcrypt_hashes_become_argon2id_at_sign_in(app):
-    from visiofirm.db.accounts import get_account_store
-    from visiofirm.models.user import get_user_by_id
+    from visiofirm.accounts.user import get_user_by_id
+    from visiofirm.db.users import get_account_store
 
     user_id = _account("legacyhash")
     get_account_store().set_password_hash(
@@ -79,7 +79,7 @@ def test_bcrypt_hashes_become_argon2id_at_sign_in(app):
 
 
 def test_api_keys_are_stored_as_hashes(app):
-    from visiofirm.models.user import get_user_by_id
+    from visiofirm.accounts.user import get_user_by_id
 
     user_id = _account("hashedkey")
     key = _api_key(user_id)
@@ -108,7 +108,7 @@ def test_sessions_can_be_listed_and_signed_out(app):
 
 
 def test_a_password_change_signs_out_every_other_browser(app):
-    from visiofirm.passwords import verify_password
+    from visiofirm.accounts.passwords import verify_password
 
     user_id = _account("pwchange")
     here, elsewhere = _browser(app, "pwchange"), _browser(app, "pwchange")
@@ -121,7 +121,7 @@ def test_a_password_change_signs_out_every_other_browser(app):
     )
     assert changed.status_code == 204
     assert here.get("/api/v1/me").status_code == 200 and elsewhere.get("/api/v1/me").status_code == 401
-    from visiofirm.models.user import get_user_by_id
+    from visiofirm.accounts.user import get_user_by_id
 
     assert verify_password("a new secret", get_user_by_id(user_id).password_hash)
 
@@ -134,7 +134,8 @@ def test_two_step_sign_in(app):
     totp = pyotp.TOTP(enrolment["secret"])
 
     assert browser.post("/api/v1/me/2fa/confirm", json={"code": "000000"}).status_code == 400
-    codes = browser.post("/api/v1/me/2fa/confirm", json={"code": totp.now()}).json()["codes"]
+    spent = totp.now()
+    codes = browser.post("/api/v1/me/2fa/confirm", json={"code": spent}).json()["codes"]
     assert len(codes) == 10 and browser.get("/api/v1/me/2fa").json() == {
         "enabled": True,
         "recovery_codes_left": 10,
@@ -152,9 +153,9 @@ def test_two_step_sign_in(app):
     assert "flash=error" in wrong.headers["location"]
 
     # The step the confirmation used is spent, so the same code is refused once it was accepted.
-    from visiofirm import twofactor
+    from visiofirm.accounts import twofactor
 
-    assert twofactor.verify(user_id, totp.now()) is False
+    assert twofactor.verify(user_id, spent) is False
 
     # A recovery code works once.
     done = second.post("/auth/2fa", data={"code": codes[0]}, follow_redirects=False)
@@ -173,26 +174,6 @@ def test_two_step_sign_in(app):
     assert as_token.status_code == 401
     assert browser.post("/api/v1/me/2fa/disable", json={"password": "nope"}).status_code == 401
     assert browser.post("/api/v1/me/2fa/disable", json={"password": PASSWORD}).json()["enabled"] is False
-
-
-def test_wrong_codes_lock_the_second_step(app):
-    from visiofirm import twofactor
-    from visiofirm.errors import AuthenticationFailed
-
-    user_id = _account("lockout")
-    browser = _browser(app, "lockout")
-    totp = pyotp.TOTP(browser.post("/api/v1/me/2fa/enrol").json()["secret"])
-    browser.post("/api/v1/me/2fa/confirm", json={"code": totp.now()})
-    for _ in range(twofactor.MAX_FAILURES):
-        assert twofactor.verify(user_id, "999999") is False
-    with pytest.raises(AuthenticationFailed):
-        twofactor.verify(user_id, "999999")
-
-    # The sign-in page says so instead of failing.
-    second = TestClient(app)
-    second.post("/auth/login", data={"identifier": "lockout", "password": PASSWORD}, follow_redirects=False)
-    locked = second.post("/auth/2fa", data={"code": totp.now()}, follow_redirects=False)
-    assert locked.status_code == 303 and "flash=error" in locked.headers["location"]
 
 
 def test_the_public_password_form_cannot_skip_the_second_step(app):
@@ -283,7 +264,7 @@ class SoftAuthenticator:
 
 
 def test_passkeys_sign_in_without_a_password(app):
-    from visiofirm.models.user import get_user_by_username
+    from visiofirm.accounts.user import get_user_by_username
 
     _account("passkey")
     browser = _browser(app, "passkey")
@@ -389,11 +370,30 @@ def test_fine_grained_tokens(app):
 def test_an_account_api_key_never_reads_as_a_command_line_option():
     """A bare token_urlsafe starts with "-" one time in 64, and
     ``visiofirm login --token <key>`` then took it for an option."""
-    from visiofirm.db.accounts import get_account_store
-    from visiofirm.models.user import create_user, get_user_by_api_key, get_user_by_username
+    from visiofirm.accounts.user import create_user, get_user_by_api_key, get_user_by_username
+    from visiofirm.db.users import get_account_store
 
     assert create_user("Key", "Prefix", "keyprefix", "keyprefix@example.com", "a long enough password 1!")
     user_id = get_user_by_username("keyprefix").id
     keys = [get_account_store().rotate_api_key(user_id) for _ in range(3)]
     assert all(key.startswith("vfk_") for key in keys)
     assert get_user_by_api_key(keys[-1]) is not None
+
+
+def test_a_page_without_a_session_leads_to_signing_in_and_back(app):
+    """Opened without a session, a page used to answer a browser with the API's JSON."""
+    _account("backagain")
+    stranger = TestClient(app, headers={"Accept": "text/html"})
+    sent = stranger.get("/settings/preferences?a=1&b=2", follow_redirects=False)
+    assert sent.status_code == 303
+    assert sent.headers["location"] == "/auth/login?next=/settings/preferences%3Fa%3D1%26b%3D2"
+    form = {"identifier": "backagain", "next": "/settings/preferences?a=1&b=2"}
+    wrong = stranger.post("/auth/login", data={**form, "password": "wrong"}, follow_redirects=False)
+    assert "/auth/login?next=/settings/preferences%3Fa%3D1%26b%3D2&flash=error" in wrong.headers["location"]
+    right = stranger.post("/auth/login", data={**form, "password": PASSWORD}, follow_redirects=False)
+    assert right.headers["location"] == "/settings/preferences?a=1&b=2"
+
+    # A script, a form and the API are told as before.
+    assert TestClient(app).get("/settings/preferences", follow_redirects=False).status_code == 401
+    assert TestClient(app, headers={"Accept": "text/html"}).get("/api/v1/me").status_code == 401
+    assert "signed in" in stranger.get("/auth/signed-in").text

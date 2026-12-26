@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -22,7 +21,8 @@ VERSIONS = Path(__file__).resolve().parents[1] / "visiofirm" / "db" / "migration
 _TEXT = next(VERSIONS.glob("*_schema_fields.py")).read_text(encoding="utf-8")
 REVISION = re.search(r'revision = "([^"]+)"', _TEXT).group(1)  # type: ignore[union-attr]
 DOWN = re.search(r'down_revision = "([^"]+)"', _TEXT).group(1)  # type: ignore[union-attr]
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
+# As text: a statement of raw SQL has no column type to turn a datetime into what SQLite keeps.
+NOW = "2026-01-01 00:00:00+00:00"
 
 NEW_TABLES = {
     "project_schema",

@@ -15,13 +15,38 @@ from pathlib import Path, PurePath, PureWindowsPath
 
 from pydantic import JsonValue
 
+from visiofirm.core.addresses import shown_in
+
+# An address may stand in JSON or in another address, once or twice: with a backslash before each slash, with
+# slashes by their number, or percent-encoded.
+_SLASH = r"(?:\\{0,4}/|\\{1,4}u002F|%(?:25){0,2}2F)"
+_ROOT = rf"\.?(?:(?::|%(?:25){{0,2}}3A)\d{{1,5}})?{_SLASH}"
+_CHATS = "|".join(
+    (
+        rf"hooks\.slack(?:-gov)?\.com{_ROOT}",
+        rf"(?:[\w-]{{1,63}}\.)?discord(?:app)?\.com{_ROOT}api{_SLASH}(?:v\d+{_SLASH})?webhooks{_SLASH}",
+        rf"chat\.googleapis\.com{_ROOT}",
+        # Teams: its connectors, and the workflows that took their place.
+        rf"[\w-]{{1,63}}\.webhook\.office\.com{_ROOT}",
+        rf"outlook\.office(?:365)?\.com{_ROOT}webhook{_SLASH}",
+        rf"[\w.-]{{1,200}}\.(?:logic\.azure|api\.powerplatform)\.com{_ROOT}",
+    )
+)
+# ``icon@2x.png`` is a picture for screens of twice the density, ``cam1@front.jpg`` one of a camera.
+_PICTURE = (
+    r"(?i:[a-z0-9-]+|\d\.\dx[a-z0-9-]*)\.(?i:png|jpe?g|webp|gif|avif|heic|heif|bmp|tiff?|svg)"
+    r"(?![A-Za-z0-9-]|\.[A-Za-z0-9])"
+)
+
 _RULES: list[tuple[re.Pattern[str], str]] = [
     # VisioFirm's own tokens, bearer credentials and JWTs.
-    (re.compile(r"\bvf[pso]_[A-Za-z0-9_-]{8,}"), "<token>"),
+    (re.compile(r"\b(?:vf[pso]|whsec)_[A-Za-z0-9_-]{8,}"), "<token>"),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer <token>"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"), "<token>"),
     # sk-..., ghp_..., xoxb-... and other provider keys.
     (re.compile(r"\b(?:sk|pk|rk|ghp|gho|ghs|xox[abp])[-_][A-Za-z0-9_-]{16,}"), "<token>"),
+    # What a chat takes messages by is in the path of its address, or in the key after it.
+    (re.compile(rf"((?:(?<![\w-])|(?<=2F))(?:{_CHATS}))[^\s\"'<>,]+", re.IGNORECASE), r"\1<token>"),
     # Values a database driver or pydantic echoes back: anything, from a password hash to a session id.
     (
         re.compile(r"\[parameters: .*?\](?=\s*\(Background on this error|\s*\Z)", re.DOTALL),
@@ -32,9 +57,6 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
         re.compile(r"input_value=(?:'[^']*'|\"[^\"]*\"|\{[^}]*\}|\[[^\]]*\]|\S+?)(?=, input_type=)"),
         "input_value=<redacted>",
     ),
-    # user:password@ (or :password@, as Redis has it) in a URL: database, Redis, Sentry DSN.
-    (re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s:@]*:[^/\s@]+@"), r"\1<credentials>@"),
-    (re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s:@]+@"), r"\1<credentials>@"),
     # password=..., "api_key": "...", token: ...
     (
         re.compile(
@@ -43,14 +65,19 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1\2<redacted>\2",
     ),
-    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "<email>"),
+    # From the start of a word only: from each of its letters, a picture quoted in an error took minutes.
+    (
+        re.compile(rf"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@(?!{_PICTURE})[A-Za-z0-9.-]+\.[A-Za-z]{{2,}}"),
+        "<email>",
+    ),
 ]
 
+# Both from the start of a word only, too.
 _MEDIA = re.compile(
-    r"[^\s/\\'\"<>|:*?]+\.(jpe?g|png|webp|avif|bmp|tiff?|gif|mp4|avi|mov|mkv|ply|pcd|la[sz]|obj|glb|gltf|stl|npy)\b",
+    r"(?<![^\s/\\'\"<>|:*?])[^\s/\\'\"<>|:*?]+\.(jpe?g|png|webp|avif|bmp|tiff?|gif|mp4|avi|mov|mkv|ply|pcd|la[sz]|obj|glb|gltf|stl|npy)\b",
     re.IGNORECASE,
 )
-_SITE_PACKAGES = re.compile(r"[^\s\"']*[/\\](?:site|dist)-packages[/\\]")
+_SITE_PACKAGES = re.compile(r"(?<![^\s\"'])[^\s\"']*[/\\](?:site|dist)-packages[/\\]")
 # Anyone's home folder, not only this process's: its name is usually a person's.
 # On Windows that may hold spaces, and a path is written in any case, with either slash, or escaped.
 _HOMES = re.compile(
@@ -75,6 +102,7 @@ def redact(text: str | None) -> str:
     """``text`` without secrets or e-mail addresses."""
     if not text:
         return ""
+    text = shown_in(text)
     for pattern, replacement in _RULES:
         text = pattern.sub(replacement, text)
     return text

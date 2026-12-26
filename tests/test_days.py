@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import insert, select, update
 
-from visiofirm.days import day_start, local_day, zone
+from visiofirm.core.days import day_start, zone
+from visiofirm.db.days import local_day
 from visiofirm.errors import ValidationFailed
 
 
@@ -29,15 +30,15 @@ def _moments(tz: ZoneInfo | None, first: date, last: date) -> list[datetime]:
 @pytest.fixture(scope="module")
 def api():
     import visiofirm
-    from visiofirm import admin
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts import administrators
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     suffix = uuid.uuid4().hex[:6]
     name = f"days{suffix}"
     create_user("Day", "Counter", name, f"{name}@days.test", "pw-long-enough", "acme")
     user = get_user_by_username(name)
-    admin.set_admins(sorted({*admin.admins(), user.id}))
+    administrators.set_admins(sorted({*administrators.admins(), user.id}))
     with TestClient(visiofirm.create_app()) as client:
         client.base_url = str(client.base_url) + "/api/v1"
         client.headers["Authorization"] = f"Bearer {generate_api_key(user.id)}"
@@ -61,7 +62,7 @@ def _project(client: TestClient, org: str) -> str:
 
 
 def _project_id(project: str) -> int:
-    from visiofirm.api.deps import project_root
+    from visiofirm.accounts.access import project_root
     from visiofirm.db.repository import ProjectRepository
 
     return ProjectRepository.open(project_root(project)).project_id

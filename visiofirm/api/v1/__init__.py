@@ -16,6 +16,7 @@ envelope for the refusals any route can give.
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
 
+from visiofirm.api.errors import refusals
 from visiofirm.api.v1 import (
     account,
     admin,
@@ -24,47 +25,53 @@ from visiofirm.api.v1 import (
     annotations,
     assist,
     batch,
+    classes,
     columns,
     comments,
     depth,
+    exports,
     fields,
+    image_browser,
+    imports,
     incidents,
     media,
     meta,
     ocr,
     orgs,
+    predictions,
+    project_settings,
     projects,
     responses,
     runs,
+    sample,
     scenes,
     schema,
     segment,
     sets,
     tasks,
     templates,
+    tracking,
     tracks,
     uploads,
     versions,
+    videos,
     webhooks,
     workflow,
 )
 from visiofirm.errors import (
     AdminRequired,
+    AnotherAccount,
     AuthenticationFailed,
     AuthorizationFailed,
+    ClassesLocked,
     Conflict,
     NotFound,
     ProjectArchived,
     TwoFactorRequired,
+    UnfitName,
     ValidationFailed,
-    VisioFirmError,
+    WrongCredential,
 )
-from visiofirm.schemas import ErrorResponse
-
-
-def _refusal(*errors: type[VisioFirmError]) -> dict[str, object]:
-    codes = ", ".join(f"`{error.code}`" for error in errors)
-    return {"model": ErrorResponse, "description": f"Refused; `error` is {codes}."}
 
 
 def _operation_id(route: APIRoute) -> str:
@@ -74,20 +81,32 @@ def _operation_id(route: APIRoute) -> str:
 router = APIRouter(
     prefix="/api/v1",
     generate_unique_id_function=_operation_id,
-    responses={
-        400: _refusal(ValidationFailed),
-        401: _refusal(AuthenticationFailed),
-        403: _refusal(AuthorizationFailed, AdminRequired, TwoFactorRequired),
-        404: _refusal(NotFound),
-        409: _refusal(Conflict, ProjectArchived),
-        422: _refusal(ValidationFailed),
-    },
+    responses=refusals(
+        ValidationFailed,
+        AuthenticationFailed,
+        AnotherAccount,
+        WrongCredential,
+        AuthorizationFailed,
+        AdminRequired,
+        TwoFactorRequired,
+        NotFound,
+        Conflict,
+        ProjectArchived,
+        ClassesLocked,
+        UnfitName,
+    ),
 )
 router.include_router(meta.router)
 router.include_router(orgs.router)
 router.include_router(uploads.router)
 router.include_router(tasks.router)
 router.include_router(projects.router)
+router.include_router(project_settings.router)
+router.include_router(classes.router)
+router.include_router(classes.changes)
+router.include_router(imports.router)
+router.include_router(exports.router)
+router.include_router(sample.router)
 router.include_router(fields.router)
 router.include_router(schema.router)
 router.include_router(responses.router)
@@ -95,8 +114,12 @@ router.include_router(runs.router)
 router.include_router(columns.router)
 router.include_router(templates.router)
 router.include_router(analytics.router)
+router.include_router(image_browser.router)
 router.include_router(media.router)
+router.include_router(videos.router)
 router.include_router(annotations.router)
+router.include_router(predictions.router)
+router.include_router(tracking.router)
 router.include_router(ocr.router)
 router.include_router(tracks.router)
 router.include_router(batch.router)
@@ -108,6 +131,7 @@ router.include_router(scenes.router)
 router.include_router(segment.router)
 router.include_router(assist.router)
 router.include_router(versions.router)
+router.include_router(agent.undo_router)
 router.include_router(agent.status_router)
 router.include_router(agent.router)
 router.include_router(account.router)

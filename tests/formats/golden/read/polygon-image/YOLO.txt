@@ -1,0 +1,10 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "=2+3", "kind": "polygon",
+  "polygon": [4.0, 0.0, 8.0, 4.8, 4.0, 7.2],
+  "attributes": {"difficult": false}
+}
+==== refused
+==== log
+plain.txt: skipped 2 of 3 rows (no geometry: 1, bad geometry: 1)

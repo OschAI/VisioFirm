@@ -1,0 +1,188 @@
+/* An empty page, the page's dialogs (ui/modal.ts), and the picker of COCO classes in some of them. */
+
+/* ---------------------------------------------------------------- panels */
+
+.vf-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 72px 24px;
+    text-align: center;
+    color: var(--vf-ink-3);
+}
+.vf-empty__icon {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 4px;
+    font-size: 22px;
+    color: var(--vf-accent);
+    background: var(--vf-accent-soft);
+    border-radius: var(--vf-r-lg);
+}
+.vf-empty__title { font-size: 16px; font-weight: 600; color: var(--vf-ink); }
+.vf-empty__body { max-width: 420px; font-size: 14px; line-height: 1.6; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important;
+        transition: none !important;
+    }
+}
+
+/* ================================================================ modals */
+
+.modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 64px);
+    padding: 0 !important;
+    border-radius: var(--vf-r-xl) !important;
+    box-shadow: var(--vf-shadow-lg) !important;
+    overflow: hidden;
+}
+
+/* Header and tabs stay put while the body scrolls; before this the modal
+   grew past the viewport and took its own title with it. */
+.modal-content > h2,
+.modal-content > .modal-title {
+    flex: 0 0 auto;
+    background: var(--vf-surface);
+}
+.modal-content > h2,
+.modal-content > .modal-title {
+    margin: 0 !important;
+    padding: 22px 28px 14px !important;
+    font-size: 19px !important;
+    font-weight: 650 !important;
+    letter-spacing: -.015em;
+    color: var(--vf-ink) !important;
+}
+.modal-content form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+.modal-content .tab-btn {
+    padding: 10px 14px !important;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--vf-ink-3) !important;
+    background: none !important;
+    border: none !important;
+    border-bottom: 2px solid transparent !important;
+    cursor: pointer;
+    transition: color var(--vf-fast), border-color var(--vf-fast);
+}
+.modal-content .tab-btn:hover:not(.disabled) { color: var(--vf-ink) !important; }
+.modal-content .tab-btn.active {
+    color: var(--vf-accent) !important;
+    border-bottom-color: var(--vf-accent) !important;
+}
+
+.modal-content .tab-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 22px 28px 8px;
+    overflow-y: auto;
+}
+.modal-content .tab-content:not(.active) { display: none; }
+
+/* The close control belongs in the top-right corner of the sheet, not the
+   top-left, which is where the default button flow put it. */
+.modal-content > .close-btn {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 2;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    padding: 0 !important;
+    font-size: 20px !important;
+    line-height: 1;
+    color: var(--vf-ink-3) !important;
+    background: none !important;
+    border: none !important;
+    border-radius: var(--vf-r-sm);
+    cursor: pointer;
+    transition: background var(--vf-fast), color var(--vf-fast);
+}
+.modal-content > .close-btn:hover { background: var(--vf-surface-3) !important; color: var(--vf-ink) !important; }
+.modal-content { position: relative; }
+
+label .req { color: var(--vf-danger); font-weight: 600; }
+
+/* ------------------------------------------------------- the class picker */
+/* This was an unstyled div: a flat blue block of 80 pills with no boundary,
+   no scroll and no way to tell which were chosen. */
+.class-suggestions {
+    margin-top: 10px;
+    background: var(--vf-surface-2);
+    border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r);
+    overflow: hidden;
+}
+.class-suggestions__head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    background: var(--vf-surface);
+    border-bottom: 1px solid var(--vf-line);
+}
+.class-suggestions__title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--vf-ink-3);
+    white-space: nowrap;
+}
+.class-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px 10px !important;
+    font-size: 13px !important;
+    border: 1px solid var(--vf-line-strong) !important;
+    border-radius: var(--vf-r-sm) !important;
+    background: var(--vf-surface) !important;
+}
+.class-search:focus { outline: none; border-color: var(--vf-accent) !important; box-shadow: var(--vf-ring); }
+
+.class-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 164px;
+    padding: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.class-tags .class-suggestion {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 11px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line-strong);
+    border-radius: var(--vf-r-pill);
+    cursor: pointer;
+    user-select: none;
+    transition: background var(--vf-fast), border-color var(--vf-fast), color var(--vf-fast);
+}
+.class-tags .class-suggestion:hover {
+    color: var(--vf-accent-hover);
+    background: var(--vf-accent-soft);
+    border-color: var(--vf-accent-border);
+}
+.class-tags .class-suggestion.selected {
+    color: #fff;
+    background: var(--vf-accent);
+    border-color: var(--vf-accent);
+}

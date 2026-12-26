@@ -3,7 +3,7 @@
 {% from "_class_picker.html" import class_picker %}
 {% block title %}New project{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/new_project.css">
+{{ style('new_project') }}
 <div class="np-layout" id="new-project"
      {% if scenes_hint %}data-scenes-missing="{{ scenes_hint }}"{% endif %}>
     <aside class="np-list" aria-label="Project types">
@@ -102,5 +102,5 @@
         </form>
     </div>
 </div>
-<script type="module" src="/static/js/projectNew.js"></script>
+{{ script('projectNew') }}
 {% endblock %}

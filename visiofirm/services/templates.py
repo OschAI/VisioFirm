@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
-from typing import Any
+from collections.abc import Callable, Collection
+from functools import cache
 
-from sqlalchemy import delete, insert, select
-
-from visiofirm.actor import current
-from visiofirm.db.engine import connection, transaction
+from visiofirm.core.actor import current
+from visiofirm.db import templates as saved
+from visiofirm.db.organisations import get_organisation_store
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.db.tables import _now, template
+from visiofirm.db.templates import SavedTemplate
+from visiofirm.domain import Media
 from visiofirm.errors import AuthorizationFailed, Conflict, NotFound, ValidationFailed
+from visiofirm.schema.column_builders import column_key
 from visiofirm.schema.document import ProjectSchemaDocument
-from visiofirm.schema.service import build_document, validate_template_document
 from visiofirm.schema.templates import BUILTIN_BY_KEY
-from visiofirm.schemas import TemplateCreate, TemplateOut
-from visiofirm.services.columns import slug_key
+from visiofirm.schemas.labels import TemplateCreate, TemplateOut
+from visiofirm.services.project_schema.checking import validate_document
+from visiofirm.services.project_schema.reading import read_schema
 
 
 def _out_builtin(key: str) -> TemplateOut:
@@ -32,59 +33,53 @@ def _out_builtin(key: str) -> TemplateOut:
     )
 
 
-def _out_row(row: Any) -> TemplateOut:
+def _out_saved(found: SavedTemplate) -> TemplateOut:
     return TemplateOut(
-        key=row["key"],
-        name=row["name"],
-        description=row["description"],
-        media=row["media"],
-        builtin=bool(row["builtin"]),
-        document=ProjectSchemaDocument.model_validate(json.loads(row["document"])),
-        created_at=row["created_at"].isoformat() if isinstance(row["created_at"], datetime) else None,
+        key=found.key,
+        name=found.name,
+        description=found.description,
+        media=found.media,
+        builtin=False,
+        document=ProjectSchemaDocument.model_validate_json(found.document),
+        created_at=found.created_at.isoformat(),
     )
 
 
-def _same_workspace(user_id: int | None, created_by: int | None) -> bool:
-    """Whether a caller may see a custom template: its creator or a shared organisation.
+def _visible_to(user_id: int | None) -> Callable[[int | None], bool]:
+    """Whether a caller may see a custom template, by who made it: themselves, or someone of a shared organisation.
 
     Not through a token limited to some projects: a template holds the classes
     and fields of whichever project it was saved from.
     """
-    if user_id is None:
-        return True
-    if current().projects is not None:
-        return False
-    if created_by is None:
-        return False
-    if created_by == user_id:
-        return True
-    try:
-        from visiofirm.db.accounts import get_account_store
 
-        store = get_account_store()
-        theirs = {org.org_id for org, _role in store.organisations_for(user_id)}
-        mine = {org.org_id for org, _role in store.organisations_for(created_by)}
-    except Exception:  # noqa: BLE001 - no account store in a bare repository
-        return False
-    return bool(theirs & mine)
+    @cache
+    def workspaces(account_id: int) -> set[int]:
+        return {org.org_id for org, _role in get_organisation_store().organisations_for(account_id)}
+
+    def visible(created_by: int | None) -> bool:
+        if user_id is None:
+            return True
+        if current().projects is not None or created_by is None:
+            return False
+        return created_by == user_id or not workspaces(user_id).isdisjoint(workspaces(created_by))
+
+    return visible
 
 
 def list_templates(user_id: int | None = None) -> list[TemplateOut]:
+    visible = _visible_to(user_id)
     out = [_out_builtin(key) for key in BUILTIN_BY_KEY]
-    with connection() as conn:
-        rows = conn.execute(select(template).order_by(template.c.name, template.c.id)).mappings().all()
-    out.extend(_out_row(row) for row in rows if _same_workspace(user_id, row["created_by"]))
+    out.extend(_out_saved(one) for one in saved.all_saved() if visible(one.created_by))
     return out
 
 
 def get_template(key: str, *, user_id: int | None = None) -> TemplateOut:
     if key in BUILTIN_BY_KEY:
         return _out_builtin(key)
-    with connection() as conn:
-        row = conn.execute(select(template).where(template.c.key == key)).mappings().first()
-    if row is None or not _same_workspace(user_id, row["created_by"]):
+    found = saved.find(key)
+    if found is None or not _visible_to(user_id)(found.created_by):
         raise NotFound("Template not found", template=key)
-    return _out_row(row)
+    return _out_saved(found)
 
 
 def create_template(
@@ -93,6 +88,7 @@ def create_template(
     user_id: int | None = None,
     source_repo: ProjectRepository | None = None,
 ) -> TemplateOut:
+    media: Media
     if body.document is not None:
         document = body.document.model_copy(deep=True)
         if document.media is None:
@@ -103,57 +99,48 @@ def create_template(
     else:
         if source_repo is None:
             raise ValidationFailed("Name a project to copy or give a document")
-        document = build_document(source_repo)
+        document = read_schema(source_repo)
         media = source_repo.setup_type.media
-    validate_template_document(document, media)
+    validate_document(document, media)
     document = document.model_copy(update={"version": 1, "media": media, "setup_type": None})
 
-    with transaction() as conn:
-        existing_keys = {row for row in conn.execute(select(template.c.key)).scalars()} | set(BUILTIN_BY_KEY)
-        if body.key:
-            key = body.key
-            if key in existing_keys:
-                raise Conflict("A template with this key already exists", template=key)
-        else:
-            base = slug_key(body.name)
-            key = base
-            counter = 2
-            while key in existing_keys:
-                key = f"{base[:58]}-{counter}"
-                counter += 1
-        document = document.model_copy(update={"version": 1})
-        row_id = conn.execute(
-            insert(template).values(
-                key=key,
-                name=body.name,
-                description=body.description,
-                media=media,
-                document=json.dumps(
-                    document.model_dump(mode="json", exclude_none=True), separators=(",", ":")
-                ),
-                builtin=False,
-                created_by=user_id,
-                created_at=_now(),
-            )
-        ).inserted_primary_key[0]
-        row = conn.execute(select(template).where(template.c.id == row_id)).mappings().one()
-    return _out_row(row)
+    made = saved.add(
+        lambda taken: _key(body, {*taken, *BUILTIN_BY_KEY}),
+        name=body.name,
+        description=body.description,
+        media=media,
+        document=json.dumps(document.model_dump(mode="json", exclude_none=True), separators=(",", ":")),
+        created_by=user_id,
+    )
+    return _out_saved(made)
+
+
+def _key(body: TemplateCreate, taken: Collection[str]) -> str:
+    """The key asked for, or one made of the name that is still free."""
+    if body.key:
+        if body.key in taken:
+            raise Conflict("A template with this key already exists", template=body.key)
+        return body.key
+    base = key = column_key(body.name)
+    counter = 2
+    while key in taken:
+        key = f"{base[:58]}-{counter}"
+        counter += 1
+    return key
 
 
 def delete_template(key: str, *, user_id: int | None = None) -> None:
     if key in BUILTIN_BY_KEY:
         raise Conflict("Built-in templates cannot be deleted", template=key)
-    with transaction() as conn:
-        found = (
-            conn.execute(select(template.c.id, template.c.created_by).where(template.c.key == key))
-            .mappings()
-            .first()
-        )
-        if found is None or (user_id is not None and not _same_workspace(user_id, found["created_by"])):
+
+    def check(created_by: int | None) -> None:
+        if user_id is not None and not _visible_to(user_id)(created_by):
             raise NotFound("Template not found", template=key)
-        if user_id is not None and found["created_by"] is not None and found["created_by"] != user_id:
+        if user_id is not None and created_by is not None and created_by != user_id:
             raise AuthorizationFailed("Only the template's creator can delete it", template=key)
-        conn.execute(delete(template).where(template.c.key == key))
+
+    if not saved.remove(key, check):
+        raise NotFound("Template not found", template=key)
 
 
 __all__ = ["create_template", "delete_template", "get_template", "list_templates"]

@@ -1,0 +1,3 @@
+/* What only the image editor has. */
+@import './image_editor/preannotation.css';
+@import './image_editor/view3d.css';

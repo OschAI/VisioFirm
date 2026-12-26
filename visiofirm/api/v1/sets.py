@@ -6,8 +6,8 @@ from fastapi import APIRouter, Query, Response, status
 
 from visiofirm.api.deps import CurrentUser, Projects, ReadableProject
 from visiofirm.api.v1.annotations import image_id_of
-from visiofirm.schemas import (
-    AnnotationOut,
+from visiofirm.schemas.annotations import AnnotationOut
+from visiofirm.schemas.sets import (
     AnnotationSetCreate,
     AnnotationSetOut,
     AnnotationSetPage,
@@ -16,7 +16,8 @@ from visiofirm.schemas import (
     Comparison,
     ImageHistory,
 )
-from visiofirm.services import annotating, annotation_sets
+from visiofirm.services import annotation_sets
+from visiofirm.services.annotating import parsing
 
 router = APIRouter(prefix="/projects/{name}", tags=["annotation sets"])
 
@@ -65,7 +66,7 @@ def save_set(
     name: str, set_id: int, body: AnnotationSetSave, user: CurrentUser, repo: Projects
 ) -> AnnotationSetOut:
     """Replace the set's objects. ``submit`` marks it done; saving without it reopens it as a draft."""
-    annotations = annotating.parse(repo, body.annotations)
+    annotations = parsing.parse(repo, body.annotations)
     return annotation_sets.save_set(repo, set_id, user.id, annotations, submit=body.submit)
 
 
@@ -81,8 +82,8 @@ def compare_sets(
     filename: str,
     user: CurrentUser,
     repo: ReadableProject,
-    ai: bool = Query(default=False, description="Count the predictions as one more participant."),
-    run_id: str | None = Query(default=None, description="Count only this prediction run as the model."),
+    ai: bool = Query(default=False, description="Count the suggestions as one more participant."),
+    run_id: str | None = Query(default=None, description="Count only this model run as the model."),
 ) -> Comparison:
     """The submitted sets matched object by object (Hungarian assignment on IoU >= 0.5),
     with each pair's F1 and the image's agreement. To keep a merge, save the

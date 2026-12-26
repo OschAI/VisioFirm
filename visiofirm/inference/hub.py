@@ -10,18 +10,35 @@ cached load instant and keeps the network for the first download only.
 from __future__ import annotations
 
 import logging
-from typing import Any
+import threading
+from typing import Protocol, TypeVar
 
 logger = logging.getLogger(__name__)
 
+Loaded = TypeVar("Loaded", covariant=True)
 
-def pretrained(loader: Any, model_id: str, **kwargs: Any) -> Any:
-    """``loader.from_pretrained(model_id)``, from the cache when it is there."""
+# While it loads, transformers changes torch for the whole process: a model loaded meanwhile can come out empty.
+_LOADING = threading.Lock()
+
+
+class FromHub(Protocol[Loaded]):
+    """A ``transformers`` class, as far as loading goes."""
+
+    def from_pretrained(self, model_id: str, /, *, local_files_only: bool = ...) -> Loaded: ...
+
+
+def pretrained(loader: FromHub[Loaded], model_id: str) -> Loaded:
+    """``loader.from_pretrained(model_id)``, from the cache when it is there, one at a time.
+
+    A model that is fetched does not keep the others waiting: that takes minutes.
+    """
+    local_files_only = True
     try:
-        return loader.from_pretrained(model_id, local_files_only=True, **kwargs)
+        with _LOADING:
+            return loader.from_pretrained(model_id, local_files_only=local_files_only)
     except (OSError, ValueError) as exc:  # not cached (or only partly): fetch it
         logger.info("Fetching %s from the Hugging Face Hub (%s)", model_id, type(exc).__name__)
-        return loader.from_pretrained(model_id, **kwargs)
+        return loader.from_pretrained(model_id)
 
 
 DEFAULT_SAM2 = "facebook/sam2.1-hiera-tiny"

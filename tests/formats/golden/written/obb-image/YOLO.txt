@@ -1,0 +1,28 @@
+Cats & 'dogs', é_YOLO.zip
+==== train/images/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== train/labels/=1+1..é🚗.txt (text without a line end)
+1 0.19901939589699955 0.6060454267234026 0.6871673994569661 0.524880571496614 0.7593139374363339 0.7689545732765974 0.27116593387636717 0.850119428503386
+==== val/images/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== val/labels/a & b, 'c'.txt (text without a line end)
+0 0.263681942922154 0.1625801578602785 0.642568057077846 0.45424682452694515 0.548818057077846 0.6707531754730548 0.16993194292215402 0.37908650880638817
+2 0.5 0.08333333333333333 0.78125 0.08333333333333333 0.78125 0.9166666666666666 0.5 0.9166666666666666
+==== hold/images/plain.png (copy of plain.png)
+==== hold/labels/plain.txt (text without a line end)
+0 0.609375 0.0625 0.609375 0.6458333333333334 0.265625 0.6458333333333334 0.265625 0.0625
+==== data.yaml (text)
+VisioFirm:
+  Software: VisioFirm
+  contributor: ''
+  date_created: '<today>'
+  project_description: "=About <them>\n\U0001F408"
+  project_name: "Cats & 'dogs', \xE9"
+  year: <this year>
+names:
+- R&D <x>, "1"
+- =2+3
+- "two\nlines \U0001F697"
+- unused
+nc: 4
+test: test/images
+train: train/images
+val: val/images

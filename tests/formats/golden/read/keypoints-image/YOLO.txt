@@ -1,0 +1,10 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "keypoints",
+  "box": [12.0, 6.0, 8.0, 12.0],
+  "geometry": {"points": [[8.0, 12.0, 2.0], [24.0, 3.0, 1.0], [0.0, 0.0, 0.0]], "bbox": [12.0, 6.0, 8.0, 12.0]}
+}
+==== refused
+==== log
+plain.txt: skipped 2 of 3 rows (bad geometry: 2)

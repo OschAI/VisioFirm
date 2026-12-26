@@ -1,0 +1,12 @@
+Cats & 'dogs', é_ICDAR_2013.zip
+==== train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== train/=1+1..é🚗.txt (text without a line end)
+1.00 20.00 9.00 20.00 9.00 26.00 1.00 26.00 ###
+==== val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== val/a & b, 'c'.txt (text without a line end)
+16.44 3.90 28.56 10.90 25.56 16.10 13.44 9.10 =a b, c
+3.25 5.13 13.75 5.13 13.75 12.13 3.25 12.13 =1+1, "q" & <z>; é next 🚗
+16.00 2.00 30.00 2.00 30.00 22.00 16.00 22.00 no order
+==== hold/plain.png (copy of plain.png)
+==== hold/plain.txt (text without a line end)
+7.00 3.00 27.00 3.00 27.00 14.00 7.00 14.00 

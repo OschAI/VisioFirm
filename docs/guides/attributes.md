@@ -14,13 +14,14 @@ keypoints, either **per track** or **per frame**.
 
 **Settings → Tasks & fields** edits every class's attributes with the rest of
 the project's schema. For one class, open **Settings → Classes**: press the sliders button beside a class (**Edit
-attributes and skeleton**) and add rows to the table:
+attributes and skeleton**) and add rows to the table. It asks for a name, a type
+and the values to choose from; **More settings** shows the rest:
 
 | Field | Meaning |
 |---|---|
-| **Key** | Stable name, letters, digits, `-` and `_`; used in the value and in `attr.<key>` filters |
+| **Name** | Its key: letters, digits, `-` and `_`, where a space becomes `_`; used in the value and in `attr.<key>` filters |
 | **Type** | `select` (one choice), `multi` (several choices), `bool` (checkbox), `number`, `text` |
-| **Options** | For `select` and `multi`: comma-separated choices |
+| **Values** | For `select` and `multi`: comma-separated choices |
 | **Default** | Value a new object starts with (a bool as `true`/`false`, a multi as comma-separated choices) |
 | **Required** | Approving an object with no value for it is refused. A required checkbox must be checked. |
 | **Hotkey** | `Alt+1` to `Alt+9`: toggles a `bool` attribute, or cycles a `select`, in the editor |
@@ -52,8 +53,8 @@ class's schema.
 
 ## Filling them in the editor
 
-Select an object: the right panel opens its **Object** pane with the class's
-attributes under **Attributes**. `select`, `multi`, `number` and `text` use
+Select an object: the **Objects** pane of the right panel, which stands open in
+such a project, shows the class's attributes under **Attributes**. `select`, `multi`, `number` and `text` use
 VisioFirm's own controls; a checkbox (or select) with a hotkey toggles or cycles with `Alt`+its
 digit while the object is selected (and when it has no such hotkey, `Alt`+digit
 still switches tasks in a multi-task project).
@@ -126,7 +127,7 @@ for image in project.images(where={"attr.occluded": "true"}):
 | MCP / assistant tool | `set_attributes`, `update_annotation` | `client.call_tool("set_attributes", ...)` |
 
 The assistant's `write_predictions` tool accepts `attributes` on each
-prediction too; empty values are shown in the editor for a person to fill.
+suggestion too; empty values are shown in the editor for a person to fill.
 
 ## Exports and imports
 
@@ -136,7 +137,8 @@ Attributes travel with each annotation in every format that can carry them:
   merges a track's per-track values with each frame's per-frame values.
 - **Pascal VOC**: `<attributes><attribute><name>…</name><value>…</value></attribute></attributes>` inside `<object>`.
 - **CSV**: one column per attribute key, after the geometry columns.
-- **VisioFirm JSONL / Parquet**: each object carries `attributes` when it has any.
+- **VisioFirm JSONL / Parquet**: each object carries `attributes` when it has any; in a video
+  they are the track's per-track values merged with the frame's.
 
 Importing a COCO file reads `attributes` and keeps the values whose key the
 class defines, ignoring unknown keys and invalid values. See

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-import importlib.util
 import io
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+from fake_models import detect_with, seen
 from PIL import Image
 
 
@@ -21,7 +24,7 @@ def site():
     from fastapi.testclient import TestClient
 
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Hook", "Tester", "hookuser", "hook@test.local", "pw", "hooks")
@@ -57,6 +60,36 @@ def test_sidebar_shows_plugin_items_whose_feature_is_on(site, monkeypatch):
     assert 'href="/extra/audit"' in site.get("/dashboard").text
 
 
+def test_an_entry_for_administrators_is_shown_to_them_only(monkeypatch):
+    from visiofirm.plugins import NavItem, nav_items_for, registry
+
+    shared, theirs = NavItem("Help", "/help"), NavItem("Licence", "/licence", admin_only=True)
+    monkeypatch.setattr(registry, "nav_items", [shared, theirs])
+    assert nav_items_for(lambda: True) == [shared, theirs]
+    assert nav_items_for(lambda: False) == [shared]
+
+
+def test_plugins_named_in_the_environment_are_loaded(monkeypatch, tmp_path):
+    from visiofirm import plugins
+
+    (tmp_path / "named_plugin.py").write_text(
+        "def register(registry): registry.nav_items.append('default')\n"
+        "def other(registry): registry.nav_items.append('other')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    monkeypatch.setattr(plugins, "entry_points", lambda group: [])
+    for named, loaded in {
+        "named_plugin": ["default"],
+        "named_plugin:other": ["other"],
+        "absent:register, named_plugin:absent": [],
+    }.items():
+        monkeypatch.setattr(plugins, "registry", plugins.Registry())
+        monkeypatch.setenv("VISIOFIRM_PLUGINS", named)
+        plugins._register_all()
+        assert plugins.registry.nav_items == loaded
+
+
 def test_media_writes_and_deletes_reach_the_storage_backend(site, monkeypatch):
     from visiofirm.plugins import registry
 
@@ -67,10 +100,11 @@ def test_media_writes_and_deletes_reach_the_storage_backend(site, monkeypatch):
         def upload(self, path):
             self.uploaded.append(path)
 
-        def delete(self, path):
-            self.deleted.append(path)
+        def delete_many(self, paths):
+            self.deleted.extend(paths)
+            return {}
 
-        def fetch(self, path):
+        def fetch_to(self, path, target):
             self.fetched.append(path)
 
     backend = Recorder()
@@ -94,16 +128,14 @@ def test_media_writes_and_deletes_reach_the_storage_backend(site, monkeypatch):
     assert backend.deleted == backend.uploaded
 
 
-@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
 def test_pre_annotation_fetches_images_from_the_storage_backend(site, monkeypatch, tmp_path):
     """The batch opened the local path directly, so with object storage every image was skipped."""
-    from visiofirm.api.deps import project_root
+    from visiofirm.accounts.access import project_root
     from visiofirm.db.repository import ProjectRepository
     from visiofirm.plugins import registry
     from visiofirm.schemas import PreannotateRequest
-    from visiofirm.services import preannotate
     from visiofirm.services.jobs import Job, JobHandle
-    from visiofirm.utils import VFPreAnnotator
+    from visiofirm.services.preannotate.running import run_preannotation
 
     headers = {"Authorization": f"Bearer {site.key}"}
     site.post(
@@ -115,27 +147,21 @@ def test_pre_annotation_fetches_images_from_the_storage_backend(site, monkeypatc
         "/api/v1/projects/Fetched/images", files=[("files", ("f.png", _png(), "image/png"))], headers=headers
     )
     repo = ProjectRepository.open(project_root("Fetched"))
-    image = Path(repo.images()[0].path)
+    image = Path(repo.images.all()[0].path)
     kept = tmp_path / image.name
     image.replace(kept)  # evicted from the local cache; the bucket still has it
 
     class Bucket:
-        def fetch(self, path):
-            kept.replace(path)
+        def fetch_to(self, path, target):
+            kept.replace(target)
 
         def upload(self, path): ...
-        def delete(self, path): ...
-
-    class Processor:
-        def __init__(self, **kwargs):
-            self.policy = type("Policy", (), {"release": lambda self: None})()
-
-        def process_image(self, image, **kwargs):
-            return {"boxes": [[1, 1, 9, 9]], "labels": ["a"], "scores": [0.9]}
+        def delete_many(self, paths):
+            return {}
 
     monkeypatch.setattr(registry, "storage", Bucket())
-    monkeypatch.setattr(VFPreAnnotator, "ImageProcessor", Processor)
-    result = preannotate.run_preannotation(
+    detect_with(monkeypatch, seen("a", 0.9))
+    result = run_preannotation(
         repo, PreannotateRequest(mode="zero-shot", model="tiny"), JobHandle(Job(id="t", kind="t", key="t"))
     )
     assert result["processed"] == 1 and result["predictions"] == 1
@@ -145,10 +171,11 @@ def test_depth_and_similarity_fetch_images_from_the_storage_backend(site, monkey
     """Both read the local path directly, so an evicted image was 'missing'."""
     import numpy as np
 
-    from visiofirm.api.deps import project_root
+    from visiofirm.accounts.access import project_root
     from visiofirm.db.repository import ProjectRepository
     from visiofirm.plugins import registry
-    from visiofirm.services import depth, similarity
+    from visiofirm.services import similarity
+    from visiofirm.services.depth import maps
 
     headers = {"Authorization": f"Bearer {site.key}"}
     site.post(
@@ -160,33 +187,33 @@ def test_depth_and_similarity_fetch_images_from_the_storage_backend(site, monkey
         "/api/v1/projects/Evicted/images", files=[("files", ("e.png", _png(), "image/png"))], headers=headers
     )
     repo = ProjectRepository.open(project_root("Evicted"))
-    image = Path(repo.images()[0].path)
+    image = Path(repo.images.all()[0].path)
     kept = tmp_path / image.name
     image.replace(kept)
 
     class Bucket:
-        def fetch(self, path):
-            if not Path(path).exists():
-                Path(path).write_bytes(kept.read_bytes())
+        def fetch_to(self, path, target):
+            Path(target).write_bytes(kept.read_bytes())
 
         def upload(self, path): ...
-        def delete(self, path): ...
+        def delete_many(self, paths):
+            return {}
 
     class Embedder:
         def images(self, pictures):
             return np.ones((len(pictures), 4), dtype=np.float32)
 
     monkeypatch.setattr(registry, "storage", Bucket())
-    assert depth._read_image(str(image)).shape == (24, 32, 3)
-    image.unlink()
+    assert maps.read_image(str(image)).shape == (24, 32, 3)
+    assert not image.exists()
     monkeypatch.setattr(similarity, "embedder", Embedder)
-    assert similarity.embed_project(repo) == 1
+    assert similarity.embed_project(repo).embedded == 1
 
 
 def test_one_unreadable_image_does_not_stop_the_similarity_index(site, monkeypatch):
     import numpy as np
 
-    from visiofirm.api.deps import project_root
+    from visiofirm.accounts.access import project_root
     from visiofirm.db.repository import ProjectRepository
     from visiofirm.services import similarity
 
@@ -202,14 +229,62 @@ def test_one_unreadable_image_does_not_stop_the_similarity_index(site, monkeypat
         headers=headers,
     )
     repo = ProjectRepository.open(project_root("Broken"))
-    Path(repo.images()[0].path).write_bytes(b"truncated")
+    Path(repo.images.all()[0].path).write_bytes(b"truncated")
 
     class Embedder:
         def images(self, pictures):
             return np.ones((len(pictures), 4), dtype=np.float32)
 
     monkeypatch.setattr(similarity, "embedder", Embedder)
-    assert similarity.embed_project(repo, batch=2) == 2
+    done = similarity.embed_project(repo, batch=2)
+    assert done.report() == {"embedded": 2, "unreadable": 1, "unreadable_images": ["b0.png"]}
+
+
+def test_an_unreadable_image_is_skipped_with_ultralytics_loaded(site, monkeypatch):
+    """It replaces Pillow's open: for a file that is no picture it wants a package for HEIF."""
+    import numpy as np
+
+    from visiofirm.accounts.access import project_root
+    from visiofirm.db.repository import ProjectRepository
+    from visiofirm.services import similarity
+
+    headers = {"Authorization": f"Bearer {site.key}"}
+    body = {"name": "Patched", "setup_type": "Bounding Box", "classes": ["a"]}
+    site.post("/api/v1/projects", json=body, headers=headers)
+    files = [("files", (f"p{i}.png", _png(), "image/png")) for i in range(2)]
+    site.post("/api/v1/projects/Patched/images", files=files, headers=headers)
+    repo = ProjectRepository.open(project_root("Patched"))
+    Path(repo.images.all()[0].path).write_bytes(b"no picture")
+    plain = Image.open
+
+    def patched(source, *args, **kwargs):
+        try:
+            return plain(source, *args, **kwargs)
+        except Image.UnidentifiedImageError:
+            raise ModuleNotFoundError("No module named 'pi_heif'") from None
+
+    class Embedder:
+        def images(self, pictures):
+            return np.ones((len(pictures), 4), dtype=np.float32)
+
+    monkeypatch.setattr(Image, "open", patched)
+    monkeypatch.setattr(similarity, "embedder", Embedder)
+    assert similarity.embed_project(repo).unreadable == ["p0.png"]
+    assert site.get("/api/v1/projects/Patched/images/p0.png/thumbnail", headers=headers).status_code == 404
+
+
+def test_ultralytics_may_not_install_packages_into_the_server():
+    """Its switch is read when it is first imported. A script that only uses the SDK keeps its own."""
+    code = """if True:
+        import os, visiofirm, visiofirm.sdk
+        from visiofirm.inference import registry
+        print(os.environ["YOLO_AUTOINSTALL"])
+        visiofirm.create_app()
+        print(os.environ["YOLO_AUTOINSTALL"])
+    """
+    environment = {**os.environ, "YOLO_AUTOINSTALL": "true"}
+    done = subprocess.run([sys.executable, "-c", code], env=environment, capture_output=True, text=True)
+    assert done.stdout.split() == ["true", "false"], done.stderr
 
 
 def test_account_checks_can_lock_an_account_out(site, monkeypatch):
@@ -258,3 +333,92 @@ def test_login_returns_to_a_local_next_url_only(site):
         follow_redirects=False,
     )
     assert evil.headers["location"].startswith("/dashboard")
+
+
+def test_a_plugin_that_refuses_access_can_say_why(site, monkeypatch):
+    """Every refusal read "Your project role does not allow this", whatever the plugin's rule was."""
+    from visiofirm.accounts.access import may_work_on
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username
+    from visiofirm.errors import AuthorizationFailed
+    from visiofirm.plugins import Refused, registry
+    from visiofirm.sdk import Client
+
+    me = get_user_by_username("hookuser").id
+    create_user("Hook", "Stranger", "hookstranger", "stranger@test.local", "pw", "elsewhere")
+    stranger = {"Authorization": f"Bearer {generate_api_key(get_user_by_username('hookstranger').id)}"}
+    headers = {"Authorization": f"Bearer {site.key}"}
+    body = {"name": "Ruled", "setup_type": "Bounding Box", "classes": ["a"]}
+    assert site.post("/api/v1/projects", json=body, headers=headers).status_code == 201
+    url, change = "/api/v1/projects/Ruled/classes", {"classes": ["a", "b"]}
+    verdicts: list[object] = []
+    rules = [lambda *asked, place=place: verdicts[place] if asked[2] else None for place in range(3)]
+    monkeypatch.setattr(registry, "project_authorizers", rules)
+    reason = "main is protected: work on a branch"
+
+    for verdicts[:], told in (
+        ([False, None, None], "Your project role does not allow this"),
+        ([Refused(reason), None, None], reason),
+        ([False, True, Refused(reason)], reason),  # any refusal wins, and the one that explains is shown
+    ):
+        refused = site.post(url, json=change, headers=headers)
+        assert (refused.status_code, refused.json()["detail"]) == (403, told), refused.text
+        assert not may_work_on("Ruled", me, "annotate")
+    verdicts[:] = [Refused(reason), None, None]
+    hidden = site.post(url, json=change, headers=stranger)
+    assert hidden.status_code == 404 and reason not in hidden.text
+
+    sdk = Client("http://testserver", api_key=site.key)
+    monkeypatch.setattr(sdk, "_http", site)
+    site.headers.update(headers)
+    try:
+        with pytest.raises(AuthorizationFailed, match=reason):
+            sdk.project("Ruled").add_classes(["b"])
+    finally:
+        del site.headers["Authorization"]
+    verdicts[:] = [None, None, None]
+    assert may_work_on("Ruled", me, "annotate")
+
+
+def test_a_plugin_adds_its_panel_to_a_projects_settings(site, monkeypatch):
+    from markupsafe import Markup
+
+    from visiofirm.plugins import SettingsPanel, registry
+
+    body = {"name": "Panels", "setup_type": "Bounding Box", "classes": ["car"]}
+    headers = {"Authorization": f"Bearer {site.key}"}
+    folder = site.post("/api/v1/projects", json=body, headers=headers).json()["name"]
+    panel = SettingsPanel(
+        "quiz", "Quiz & rules", Markup("<p id='mine'>{}</p>").format(folder), script="/ee/quiz.js"
+    )
+    plain = SettingsPanel("plain", "Plain", "<b>text</b>")
+    monkeypatch.setattr(
+        registry,
+        "settings_panels",
+        [lambda project, user_id: panel if project == folder else None, lambda *_: plain],
+    )
+    site.post("/auth/login", data={"identifier": "hookuser", "password": "pw"})
+    page = site.get(f"/projects/{folder}/settings").text
+    assert 'href="#plugin-quiz"' in page and 'id="plugin-quiz"' in page and "Quiz &amp; rules" in page
+    assert f"<p id='mine'>{folder}</p>" in page
+    assert '<script type="module" src="/ee/quiz.js"></script>' in page
+    assert "&lt;b&gt;text&lt;/b&gt;" in page  # only what is marked as HTML is taken for it
+
+
+def test_a_panel_that_fails_leaves_the_rest_of_the_page(site, monkeypatch):
+    from visiofirm.observability.incidents import reading
+    from visiofirm.plugins import SettingsPanel, registry
+
+    def broken(folder: str, user_id: int) -> SettingsPanel:
+        raise RuntimeError("the quiz is gone")
+
+    body = {"name": "Broken panel", "setup_type": "Bounding Box", "classes": ["car"]}
+    headers = {"Authorization": f"Bearer {site.key}"}
+    folder = site.post("/api/v1/projects", json=body, headers=headers).json()["name"]
+    whole = SettingsPanel("whole", "Whole", "still here")
+    monkeypatch.setattr(registry, "settings_panels", [broken, lambda *_: whole])
+    site.post("/auth/login", data={"identifier": "hookuser", "password": "pw"})
+    shown = site.get(f"/projects/{folder}/settings")
+    assert shown.status_code == 200 and "still here" in shown.text and 'id="danger"' in shown.text
+    assert "A plugin&#39;s card could not be shown" in shown.text and "the quiz is gone" not in shown.text
+    [found] = [one for one in reading.list_incidents() if one.message == "the quiz is gone"]
+    assert found.id in shown.text

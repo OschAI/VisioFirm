@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/settings.css">
+{{ style('settings') }}
 <div class="vf-settings-layout">
     <nav class="vf-settings-nav" aria-label="Settings">
         <p class="vf-settings-nav__title">Settings</p>
@@ -8,7 +8,7 @@
             ('preferences', 'fa-sliders', 'Annotation display'),
             ('shortcuts', 'fa-keyboard', 'Keyboard shortcuts'),
             ('account', 'fa-user', 'Account'),
-            ('organisations', 'fa-people-group', 'Organisations'),
+            ('organisations', 'fa-people-group', 'Workspaces'),
             ('security', 'fa-shield-halved', 'Security'),
             ('assistant', 'fa-comments', 'Assistant & MCP'),
         ] %}

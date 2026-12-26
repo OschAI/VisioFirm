@@ -8,9 +8,8 @@
  * Each run creates its own organisation and projects, so it can be re-run
  * against a live server. VF_SHOTS names a folder for screenshots.
  */
-import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
-import { deflateSync } from 'node:zlib';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
@@ -28,7 +27,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 
 async function login(username) {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
@@ -66,7 +65,7 @@ const page = await login('pwuser');
 
 async function snap(name, target) {
     if (!SHOTS) return;
-    await page.waitForTimeout(350);
+    await settled(page);
     if (target) await target.screenshot({ path: `${SHOTS}/${name}.png` });
     else await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
@@ -81,15 +80,6 @@ async function axe(name, include) {
     const bad = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     step(`axe: ${name}`, bad.length === 0,
         bad.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`).join('; ').slice(0, 600));
-}
-
-async function eventually(read, accept, tries = 120, wait = 250) {
-    let value = await read();
-    for (let i = 0; i < tries && !accept(value); i++) {
-        await page.waitForTimeout(wait);
-        value = await read();
-    }
-    return value;
 }
 
 async function pickKit(selectId, optionText, scope = '') {
@@ -163,7 +153,7 @@ try {
         runs.map((r) => `${r.model}:${r.prediction_count}`).join(' '));
 
     // ------------------------------------------------- evaluation page
-    await page.goto(`${BASE}/projects/${folder}/runs`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/projects/${folder}/runs`);
     await eventually(() => page.locator('#runs-table-body tr').count(), (n) => n === 2);
     step('the runs page lists both runs', (await page.locator('#runs-table-body tr').count()) === 2,
         await page.locator('#runs-table-body').innerText());
@@ -172,18 +162,18 @@ try {
     // Keyboard path: the stepper changes with the arrow keys.
     await page.locator('#runs-iou').focus();
     await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(100);
+    await settled(page);
     step('the IoU stepper works from the keyboard',
         (await page.locator('#runs-iou').inputValue()) === '0.55',
         await page.locator('#runs-iou').inputValue());
     await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(100);
+    await settled(page);
     // Keyboard-only: pick a run through the kit select.
     await page.locator('.vf-sel:has(#runs-run) .vf-sel__btn').focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(150);
+    await settled(page);
     const pickedByKeyboard = await page.locator('.vf-sel:has(#runs-run) .vf-sel__value').innerText();
     step('the run picker works from the keyboard', pickedByKeyboard.includes('yolo11n'), pickedByKeyboard);
 
@@ -198,6 +188,9 @@ try {
     step('the summary has precision, recall, F1, mAP and the baseline columns',
         ['Precision', 'Recall', 'F1', 'mAP@.5', 'mAP@.5:.95', 'Baseline', 'Delta'].every((label) => summaryText.includes(label))
         && summaryText.includes('0.750'), summaryText.replace(/\s+/g, ' ').slice(0, 160));
+    const unseen = await page.locator('.eval-unseen').allInnerTexts();
+    step('and says which run has nothing on some of the images', unseen.length === 1
+        && unseen[0].startsWith('1 of these images has no suggestion from the baseline run.'), unseen.join(' | '));
     const headText = await page.locator('.eval-classes thead').innerText();
     step('per-class metrics include AP and the baseline side by side',
         headText.includes('Base P') && headText.includes('Base AP'), headText.replace(/\s+/g, ' '));
@@ -209,11 +202,11 @@ try {
     const firstRow = () => page.locator('.eval-items tbody tr').first().getAttribute('data-item');
     const fnSort = page.locator('.eval-items button[data-col="fn"]');
     await fnSort.click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const desc = await page.locator('.eval-items th[aria-sort="descending"]').innerText();
     const descFirst = await firstRow();
     await fnSort.click();
-    await page.waitForTimeout(100);
+    await settled(page);
     const asc = await page.locator('.eval-items th[aria-sort="ascending"]').innerText();
     const ascFirst = await firstRow();
     step('per-image FP/FN columns sort both ways',
@@ -227,24 +220,53 @@ try {
     await eventually(() => page.locator('#evaluations-table-body tr').count(), (n) => n >= 1);
     step('the evaluation is saved and listed', await page.locator('#evaluations-table-body tr').count() === 1);
     await page.locator('#evaluations-table-body .eval-open').first().click();
-    await page.waitForTimeout(400);
+    await settled(page);
     step('a saved evaluation opens', await page.locator('#results-card').isVisible());
+    step('one that is measured as evaluations are now has no warning', await page.locator('.eval-outdated').count() === 0);
+
+    // One that an earlier version measured: the answers are changed on their way, there is no such version here.
+    const older = (evaluation) => ({ ...evaluation, outdated: true, repeatable: true });
+    await page.route('**/evaluations**', async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        await route.fulfill({ response, json: Array.isArray(body) ? body.map(older) : older(body) });
+    });
+    await page.reload();
+    await settled(page);
+    step('the list says which evaluations were measured in an earlier way',
+        await page.locator('#evaluations-table-body .eval-badge--outdated').count() === 1);
+    await page.locator('#evaluations-table-body .eval-open').first().click();
+    await page.locator('.eval-outdated').waitFor();
+    step('an evaluation measured in an earlier way says not to compare it',
+        (await page.locator('.eval-outdated').innerText()).includes('do not compare'));
+    await snap('model-evaluation-outdated');
+    await axe('an evaluation measured in an earlier way', '#runs-page');
+    await page.unroute('**/evaluations**');
+    await page.locator('#evaluate-again').click();
+    await eventually(() => page.locator('#evaluations-table-body tr').count(), (n) => n === 2);
+    const [again, before] = (await call(page, 'GET', `/projects/${folder}/evaluations`)).body;
+    step('it is measured again as it was asked for then',
+        again.run_id === before.run_id && again.baseline_run_id === before.baseline_run_id
+        && JSON.stringify(again.parameters) === JSON.stringify(before.parameters), JSON.stringify(again.parameters));
+    step('the new one has no warning', await page.locator('.eval-outdated').count() === 0);
 
     // -------------------------------------------- prediction filter run picker
-    await page.goto(`${BASE}/annotation/${folder}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${folder}`);
     await page.locator('#image-grid .vb-cell[data-tip="i0.png"]').click();
-    await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '4 of 4 predictions');
+    await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '4 of 4 suggestions');
     await page.click('#prediction-filter-toggle');
+    // Until their names are here, the runs go by their ids.
+    await page.locator('#pf-runs-state', { hasText: 'Loading' }).waitFor({ state: 'detached' });
     step('the prediction filter lists runs on this image',
         await page.locator('#pf-runs-section').isVisible()
         && await page.locator('#pf-run option').count() === 3);
     await pickKit('pf-run', 'yolo11n', '#prediction-filter-panel');
     step('picking a run filters the predictions to it',
-        (await page.locator('#annotation-summary').innerText()) === '3 of 4 predictions',
+        (await page.locator('#annotation-summary').innerText()) === '3 of 4 suggestions',
         await page.locator('#annotation-summary').innerText());
     await pickKit('pf-run', 'yolov8s', '#prediction-filter-panel');
     step('picking the other run shows its one prediction',
-        (await page.locator('#annotation-summary').innerText()) === '1 of 4 predictions',
+        (await page.locator('#annotation-summary').innerText()) === '1 of 4 suggestions',
         await page.locator('#annotation-summary').innerText());
     await pickKit('pf-run', 'All runs', '#prediction-filter-panel');
     await snap('model-prediction-filter');
@@ -252,7 +274,7 @@ try {
     await page.click('#prediction-filter-toggle');
 
     // ---------------------------------------------- reveal on demand setting
-    await page.goto(`${BASE}/projects/${folder}/settings`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/projects/${folder}/settings`);
     await pickKit('preannotation-reveal', 'On first draw or request');
     await page.locator('#preannotation-form button[type="submit"]').click();
     await page.locator('#preannotation-feedback', { hasText: 'Saved' }).waitFor();
@@ -262,20 +284,20 @@ try {
     await snap('model-settings-reveal', page.locator('#preannotation'));
 
     // -------------------------------------------- reveal on demand in the editor
-    await page.goto(`${BASE}/annotation/${folder}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${folder}`);
     await page.locator('#image-grid .vb-cell[data-tip="i0.png"]').click();
     await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '4 hidden');
     step('predictions start hidden with reveal on demand',
         (await page.locator('#annotation-summary').innerText()) === '4 hidden'
         && await page.locator('#reveal-predictions-btn').isVisible());
     await page.locator('#reveal-predictions-btn').click();
-    await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '4 of 4 predictions');
+    await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '4 of 4 suggestions');
     step('Reveal predictions shows them and hides the button',
         await page.locator('#reveal-predictions-btn').isHidden(),
         await page.locator('#annotation-summary').innerText());
 
     // On another image they start hidden again; drawing a first region reveals them.
-    await page.goto(`${BASE}/annotation/${folder}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${folder}`);
     await page.locator('#image-grid .vb-cell[data-tip="i1.png"]').click();
     await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '1 hidden');
     const canvas = await page.locator('#labeling-canvas').boundingBox();
@@ -283,18 +305,18 @@ try {
     await page.mouse.down();
     await page.mouse.move(canvas.x + canvas.width * 0.5, canvas.y + canvas.height * 0.6, { steps: 8 });
     await page.mouse.up();
-    await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '1 of 1 prediction');
+    await eventually(() => page.locator('#annotation-summary').innerText(), (t) => t === '1 of 1 suggestion');
     step('drawing a first region reveals the image\'s predictions',
-        (await page.locator('#annotation-summary').innerText()) === '1 of 1 prediction'
+        (await page.locator('#annotation-summary').innerText()) === '1 of 1 suggestion'
         && await page.locator('#reveal-predictions-btn').isHidden(),
         await page.locator('#annotation-summary').innerText());
 
     // ------------------------------------------------ label next by uncertainty
-    await page.goto(`${BASE}/annotation/${folder}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${folder}`);
     await page.locator('#image-grid .vb-cell[data-tip="i0.png"]').click();
     await page.waitForSelector('#queue-order');
     await pickKit('queue-order', 'Least confident');
-    await page.waitForTimeout(200);
+    await settled(page);
     step('the queue order picker marks the queue as uncertainty-ordered',
         (await page.locator('#task-chips').innerText()).includes('Next: least confident'),
         await page.locator('#task-chips').innerText());
@@ -308,11 +330,13 @@ try {
     await call(page, 'PUT', `/projects/${folder}/sets/${mine.body.id}/annotations`, {
         annotations: [box('car', 10, 10, 100, 100)], submit: true,
     });
-    await page.goto(`${BASE}/annotation/${folder}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${folder}`);
     await page.locator('#image-grid .vb-cell[data-tip="i0.png"]').click();
     await page.waitForSelector('#annotation-tabs .ma-tab');
+    await settled(page);
     await page.locator('#annotation-tabs .ma-tab', { hasText: 'Compare' }).click();
     await page.waitForSelector('#compare-panel:not([hidden]) .ma-compare__bar');
+    await settled(page);
     step('Compare has a Model run picker', await page.locator('#compare-panel .ma-model').isVisible()
         && await page.locator('#compare-run option').count() === 3);
     await pickKit('compare-run', 'yolo11n', '#compare-panel');
@@ -325,7 +349,7 @@ try {
     await axe('Compare with the Model run picker', '#compare-panel');
 
     // ------------------------------- a run is still evaluated once its images are approved
-    await page.goto(`${BASE}/annotation/${folder}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${folder}`);
     await page.locator('#image-grid .vb-cell[data-tip="i1.png"]').click();
     await page.locator('#reveal-predictions-btn').click();
     await page.locator('#approve-btn').click();
@@ -333,7 +357,7 @@ try {
         (body) => body.predictions.length === 0);
     step('approving an image clears its predictions from the editor', approved.predictions.length === 0,
         `${approved.predictions.length} left`);
-    await page.goto(`${BASE}/projects/${folder}/runs`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/projects/${folder}/runs`);
     await eventually(() => page.locator('#runs-table-body tr').count(), (n) => n === 2);
     await pickKit('runs-run', 'yolo11n');
     await page.locator('#runs-evaluate').click();

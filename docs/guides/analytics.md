@@ -13,16 +13,16 @@ project progresses day by day.
 | *Objects* | Human annotations and submitted-pass objects they made |
 | *Active time* | Seconds the editor reported while they worked on images (idle gaps above a minute are not counted) |
 | *Per image* | Active time divided by the images they worked on |
-| *Accepted predictions* | Model or agent predictions they accepted / accepted + discarded |
-| *Accept rate* | Accepted over accepted + rejected predictions; blank without decisions |
+| *Accepted suggestions* | Suggestions they accepted / accepted + rejected |
+| *Accept rate* | Accepted over accepted + rejected suggestions; blank without decisions |
 | *Reviews* | Images they approved as reviewer / issues or rejections they filed |
 | *Agreement* | Mean image agreement where they annotated (see [Several annotators](multiple-annotators.md)) |
 | *Accuracy* | Mean agreement of their submitted passes against the other passes on the same images (box F1, keypoint OKS, OCR CER); blank until someone else submitted a pass on one |
 
 ## Per day
 
-*Images annotated*, *objects*, *active time*, *reviewed*, *predictions
-accepted* and *predictions rejected* for every day of the period. The period
+*Images annotated*, *objects*, *active time*, *reviewed*, *suggestions
+accepted* and *suggestions rejected* for every day of the period. The period
 is in your browser's time zone, named beside the dates: a day runs from your
 midnight to the next, over clock changes too. The API, SDK, CLI and agents count
 in UTC unless they name a zone (`tz`).
@@ -42,8 +42,8 @@ return to the grid, and when the page is hidden or closed.
 
 The **Usage** page of the admin console
 ([Settings](settings.md#the-admin-console)) shows the same active time and
-accuracy per day (in your time zone) and per organisation, beside the people and accepted
-predictions it already counted.
+accuracy per day (in your time zone) and per workspace, beside the people and accepted
+suggestions it already counted.
 
 ## Through the API, SDK, CLI and agents
 

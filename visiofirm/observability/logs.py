@@ -17,6 +17,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from visiofirm.core.addresses import shown_in
 from visiofirm.observability.context import current_request_id
 
 LOG_FILE = "visiofirm.jsonl"
@@ -32,7 +33,10 @@ _configured: Path | None = None
 class ConsoleFormatter(logging.Formatter):
     """A readable line: time, level, logger, request id ("-" outside a request), message."""
 
-    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802 - logging's name
+    def format(self, record: logging.LogRecord) -> str:
+        return shown_in(super().format(record))
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
         when = self.formatTime(record)
         return f"{when} {record.levelname:<7} {record.name} [{current_request_id() or '-'}] {record.message}"
 
@@ -46,10 +50,10 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "request_id": current_request_id() or "-",
-            "message": record.getMessage(),
+            "message": shown_in(record.getMessage()),
         }
         if record.exc_info:
-            entry["traceback"] = self.formatException(record.exc_info)
+            entry["traceback"] = shown_in(self.formatException(record.exc_info))
         return json.dumps(entry, ensure_ascii=False)
 
 

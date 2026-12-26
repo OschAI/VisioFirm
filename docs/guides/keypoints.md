@@ -57,18 +57,19 @@ names the joint being placed:
   to mark that one, or before clicking to place the next one occluded.
 - **N** skips the current joint as not labelled (v = 0) and moves on.
 - **Tab** moves to the next joint without placing it.
-- **Esc** (or <kbd>Enter</kbd>) finishes the pose early; the remaining joints
-  stay unlabelled. A pose with no placed joint is discarded.
+- **Enter** finishes the pose early; the remaining joints stay unlabelled.
+- **Backspace** or <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the last joint back.
+- **Esc** drops the pose; <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings it back.
 
 A class without a skeleton accepts free joints: each click adds one; finish
-with <kbd>Enter</kbd>, <kbd>Tab</kbd> or <kbd>Esc</kbd>.
+with <kbd>Enter</kbd> or <kbd>Tab</kbd>.
 
 The box around a pose is derived from its labelled joints (or is the box
 stored with it), so a pose with a drawn box keeps it.
 
 ## Editing a pose
 
-Select a pose with the selection tool: the **Object** pane lists every joint
+Select a pose with the selection tool: the **Objects** pane lists every joint
 with **V** (visible), **O** (occluded) and **N** (not labelled) toggles, and
 its **Template** link opens the class settings.
 
@@ -81,10 +82,11 @@ its **Template** link opens the class settings.
 
 ## Polylines and points
 
-- **Polyline** (<kbd>L</kbd>): click to add points; click the first point,
-  press <kbd>Enter</kbd> or <kbd>Esc</kbd> to finish (at least two points).
+- **Polyline** (<kbd>L</kbd>): click to add points; click the first point or
+  press <kbd>Enter</kbd> to finish (at least two points).
   With the select tool, drag a point, drag the body to move it, and
-  <kbd>Ctrl</kbd>+click a segment to insert a point.
+  <kbd>Ctrl</kbd>+click a segment to insert a point, <kbd>Alt</kbd>+click a
+  point to remove it.
 - **Point** (<kbd>T</kbd>): each click places one point annotation of the
   selected class; drag it with the select tool.
 
@@ -92,7 +94,7 @@ its **Template** link opens the class settings.
 
 A **Video Keypoints** project draws a skeleton pose on any frame. Joints follow
 the same placement keys (click in template order, <kbd>O</kbd> occluded,
-<kbd>N</kbd> skipped, <kbd>Tab</kbd> next, <kbd>Esc</kbd> to finish) and can be
+<kbd>N</kbd> skipped, <kbd>Tab</kbd> next, <kbd>Enter</kbd> to finish) and can be
 dragged on the frame; dragging a tracked pose's joint makes that frame a
 keyframe. The canvas draws keyframed joints solid and interpolated or tracked
 ones hollow, with a faint ghost trail of the selected track's previous frames.
@@ -107,7 +109,7 @@ toggles. The tracker offers:
 - `flow`: pyramidal Lucas–Kanade optical flow per visible joint, snapping to
   the next keyframe and spreading the drift back, as box tracking does;
 - `pose`: optional YOLO-pose on every frame through `[ultralytics]`,
-  associated to tracks by OKS.
+  associated to tracks by the joints that both frames show and by the box.
 
 Keypoint tracks have a persistent track id and per-track/per-frame attributes
 like boxes; see [Video](video.md#keypoints-in-video). A tracked pose keeps its

@@ -85,12 +85,13 @@ def intrinsics_from_focal_center(
     The four arguments are broadcast against each other, which is how MoGe
     pairs per-image focal lengths with a scalar principal point.
     """
-    fx, fy, cx, cy = torch.broadcast_tensors(fx, fy, cx, cy)
+    shape = torch.broadcast_shapes(fx.shape, fy.shape, cx.shape, cy.shape)
+    fx, fy, cx, cy = (value.expand(shape) for value in (fx, fy, cx, cy))
     zeros, ones = torch.zeros_like(fx), torch.ones_like(fx)
     return torch.stack(
         [fx, zeros, cx, zeros, fy, cy, zeros, zeros, ones],
         dim=-1,
-    ).unflatten(-1, (3, 3))
+    ).reshape(*shape, 3, 3)
 
 
 def depth_map_to_point_map(depth: torch.Tensor, intrinsics: torch.Tensor) -> torch.Tensor:

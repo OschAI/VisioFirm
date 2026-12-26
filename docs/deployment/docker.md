@@ -11,7 +11,7 @@ Every release is published to GitHub Container Registry:
 | `ghcr.io/oschai/visiofirm:latest` | the platform: API, UI, storage | amd64, arm64 |
 | `ghcr.io/oschai/visiofirm:latest-inference` | the platform plus the CPU model stack | amd64 |
 
-`latest` follows the newest release; pin `1.6.0`, or `1.6` for its patch
+`latest` follows the newest release; pin `2.0.0`, or `2.0` for its patch
 releases, and the same with `-inference`.
 
 ```bash
@@ -39,7 +39,7 @@ folder you own, and stops with a permission error.
 | Target | Build | Carries | For |
 |---|---|---|---|
 | `platform` (default) | `docker build -t visiofirm:platform .` | the package plus the `queue` and `postgres` extras | the API, the UI and storage |
-| `inference` | `docker build --target inference -t visiofirm:inference .` | the same, plus the `inference` extra: torch, torchvision, transformers. Add the YOLO models with `--build-arg EXTRAS=inference,ultralytics,queue,postgres` | `visiofirm worker`, or an all-in-one server that also runs models |
+| `inference` | `docker build --target inference -t visiofirm:inference .` | the same, plus the `inference` and `doctr` extras: torch, torchvision, transformers, docTR. Add the YOLO models with `--build-arg EXTRAS=doctr,ultralytics,queue,postgres` | `visiofirm worker`, or an all-in-one server that also runs models |
 
 For CUDA, build the inference target against the matching torch index:
 
@@ -58,11 +58,15 @@ The inference image serves either role. Its default command is the web app;
 
 ### Weight
 
-The published numbers are dependency footprints, not measured image sizes:
-roughly 120 MB of Python dependencies for the platform and roughly 1.9 GB with
-the model stack, on top of `python:3.12-slim` (`ARG PYTHON_VERSION=3.12`). A
-CUDA build is larger again. Measure your own with `docker images` after a
-build; this page does not claim a figure it has not measured.
+Measured with 2.0.0 on arm64, on top of `python:3.12-slim`
+(`ARG PYTHON_VERSION=3.12`):
+
+| Image | To download | On disk | Of that, Python packages |
+|---|---|---|---|
+| `platform` | 220 MB | 0.9 GB | 0.5 GB |
+| `inference`, for the CPU | 520 MB | 2.4 GB | 1.6 GB |
+
+A CUDA build is larger by some gigabytes. `docker images` shows yours.
 
 ### What is and is not in the image
 
@@ -70,6 +74,9 @@ Both runtime stages install into `/opt/venv`, which is on `PATH`, and drop
 `pip`, `setuptools` and `wheel` from the final virtualenv — you cannot
 `pip install` inside a running container. Derive a new image if you need to
 add something.
+
+VisioFirm's licence is in the installed package, under
+`/opt/venv/lib/python3.12/site-packages/visiofirm-*.dist-info/licenses`.
 
 The only apt packages are `libglib2.0-0` and `curl`.
 `opencv-contrib-python-headless` bundles its own FFmpeg and needs no X11, so
@@ -137,6 +144,10 @@ not that the database is reachable. The 60-second start period gives the first
 start room: it migrates the schema and, on an upgraded install, runs the
 one-shot import described in [Upgrading](upgrading.md).
 
+A worker answers no requests, so this check is not for it: the compose file
+turns it off there, and `docker run --no-healthcheck … visiofirm worker` does
+the same.
+
 ## The three compose arrangements
 
 ```bash
@@ -145,7 +156,8 @@ docker compose -f docker-compose.yml -f docker-compose.queue.yml up      # + Red
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up   # + PostgreSQL
 ```
 
-Both overlays can be combined.
+Both overlays can be combined. The worker starts once the platform is healthy:
+after an upgrade the platform moves the database to its new version first.
 
 | Arrangement | Services | Platform ends up with |
 |---|---|---|
@@ -185,25 +197,29 @@ that matters to you. [nginx](nginx.md) explains the config.
 
 ## Environment the compose files pass through
 
-On the `visiofirm` service:
+Both the `visiofirm` service and the `worker` get these, from one list at the top of
+`docker-compose.yml` (`x-settings`): a worker opens what the platform sealed with the
+secret key, and writes to the same database and storage. Add a setting there,
+not to one service.
 
 | Variable | Default in compose | Effect |
 |---|---|---|
 | `VISIOFIRM_SECRET_KEY` | unset, inherited from your shell | Unset, a key is generated and persisted on the volume. Set it with more than one replica. |
 | `VISIOFIRM_DATABASE_URL` | unset, inherited | Unset, one SQLite file on the volume. The postgres overlay sets it. |
 | `VISIOFIRM_MEDIA_ACCEL_PREFIX` | unset, inherited | Set to `/_media` only behind the nginx profile. |
+| `VISIOFIRM_PUBLIC_URL` | unset, inherited | The address people open, for the links VisioFirm hands out. |
 | `VISIOFIRM_SECURE_COOKIES` | `false` | `true` behind TLS. |
 | `VISIOFIRM_DEVICE` | `auto` | Passed through to inference. |
 | `VISIOFIRM_JOB_BACKEND` | `inprocess` | The queue overlay sets `redis`. |
 | `VISIOFIRM_REDIS_URL` | `redis://redis:6379/0` | Fixed in the file; only used when the backend is `redis`. |
+| Every other setting of the [configuration reference](../configuration.md), `VISIOFIRM_PLUGINS`, `VISIOFIRM_OBJECT_STORAGE`, `HF_HUB_OFFLINE` and `OTEL_EXPORTER_OTLP_ENDPOINT` | unset, inherited | As described there. Not `VISIOFIRM_HOST`, `VISIOFIRM_PORT` and `VISIOFIRM_CACHE_DIR`, which the image sets. |
 
-The first three use the bare-name list form, so a variable you have not set on
-the host stays genuinely unset rather than arriving as an empty string.
+A name without a value in the file is passed on from your shell or your `.env`
+file, and one you have not set stays genuinely unset rather than arriving as an
+empty string.
 
-The `worker` service gets `VISIOFIRM_JOB_BACKEND=redis`,
-`VISIOFIRM_REDIS_URL`, `VISIOFIRM_DEVICE`, `VISIOFIRM_MEDIA_ACCEL_PREFIX` and
-`VISIOFIRM_DATABASE_URL` — workers write annotations, so they need the same
-database and the same `/data` volume as the platform.
+The `worker` always has `VISIOFIRM_JOB_BACKEND=redis`, and the same `/data`
+volume as the platform. The platform alone gets `FORWARDED_ALLOW_IPS`.
 
 Variables read by compose itself, not by the application:
 
@@ -216,8 +232,9 @@ Variables read by compose itself, not by the application:
 
 ## First account
 
-The container starts with an empty database. Register through the web UI, or
-from the host:
+The container starts with an empty database, and its page opens on *Create an
+account*. Whoever makes the first one administers the server, so make it before
+others can reach the address: there, or from the host:
 
 ```bash
 docker compose exec visiofirm visiofirm users add --username alice --email alice@lab.local

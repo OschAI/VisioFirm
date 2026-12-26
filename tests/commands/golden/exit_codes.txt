@@ -1,0 +1,137 @@
+0  status
+0  --version
+2  nonsense
+2  serve --port eighty
+2  serve --interactive  ✗ --interactive needs a terminal.
+2  setup  ✗ `visiofirm setup` needs a terminal. Use `visiofirm config set` instead.
+2  config set PORT  ✗ Expected KEY=value, got 'PORT'.
+2  config set NO_SUCH_SETTING=1  ✗ Unknown setting 'VISIOFIRM_NO_SUCH_SETTING'. Run `visiofirm config show` for the list.
+2  config set PORT=eighty  ✗ VISIOFIRM_PORT: Input should be a valid integer, unable to parse string as an integer
+0  config path
+2  users add --username only  ✗ Without a terminal, give --username and --email.
+1  users add --username commander --email commander@test.local --password long-enough  ✗ 'commander' or 'commander@test.local' is already taken.
+1  users passwd nobody --password x  ✗ No account for 'nobody' (tried username and email).
+1  users sign-out nobody  ✗ No account for 'nobody' (tried username and email).
+1  users reset-2fa nobody  ✗ No account for 'nobody' (tried username and email).
+1  users api-key nobody  ✗ No account for 'nobody' (tried username and email).
+1  users enable nobody  ✗ No account for 'nobody' (tried username and email).
+0  users enable commander
+0  users reset-2fa commander
+1  workspaces invite nowhere commander  ✗ Workspace not found
+1  workspaces invite nowhere nobody  ✗ No account for 'nobody' (tried username and email).
+1  workspaces remove nowhere commander  ✗ Workspace not found
+1  workspaces remove nowhere nobody  ✗ No account for 'nobody' (tried username and email).
+1  projects show Nothing  ✗ No project named 'Nothing'.
+1  projects archive Nothing  ✗ No project named 'Nothing'.
+2  projects delete Nothing --yes  ✗ No project has exactly the name 'Nothing': `visiofirm projects list`
+2  projects delete ../projects/Ends --yes  ✗ No project has exactly the name '../projects/Ends': `visiofirm projects list`
+2  projects delete Ends  ✗ This deletes 'Ends', 1 image(s) and every annotation on them, and the folder <cache>/projects/Ends: add --yes to go ahead
+1  login http://127.0.0.1:9 --token x  ✗ Cannot reach http://127.0.0.1:9
+2  login http://127.0.0.1:9  ✗ Pass --token, or run interactively to sign in with your password.
+0  logout
+0  whoami
+1  whoami --server http://127.0.0.1:9  ✗ Cannot reach http://127.0.0.1:9
+1  clone Nothing  ✗ Project not found
+1  clone Ends pics  ✗ <here>/pics exists and is not empty
+2  pull  ✗ Not inside a clone: run `visiofirm clone <project>` first
+2  push
+1  push missing.png --project Ends  ✗ No such file or directory
+0  push pics --project Ends
+0  status --project Ends
+1  status --project Nothing  ✗ Project not found
+0  log --project Ends
+1  log --ref nowhere --project Ends  ✗ Commit not found
+1  diff nowhere --project Ends  ✗ Commit not found
+2  commit
+1  commit -m Again --branch side --project Ends  ✗ Dataset branches: not available on this server
+1  tag v1 --project Ends  ✗ Nothing to tag: commit first
+1  tag v1 --protected --project Ends  ✗ Protected tags: not available on this server
+2  tag --delete --project Ends  ✗ tag --delete needs the name of the tag
+1  tag --delete nowhere --project Ends  ✗ Tag not found
+2  prefs set nonsense  ✗ Write it as KEY=value
+1  prefs set label_font_size=200  ✗ Invalid preferences
+2  prefs shortcuts nonsense  ✗ Write each shortcut as ACTION=key,key
+1  assign nope.png --to commander --project Ends  ✗ Images not found in project
+1  analytics --from yesterday --project Ends  ✗ query.from: Input should be a valid date or datetime, input is too short
+0  queue --project Ends
+2  tasks --add scene --project Ends  ✗ tasks --add needs --type
+1  tasks --add scene --type nonsense --project Ends  ✗ Unknown annotation type
+2  tasks --update box --project Ends  ✗ Say what to change: --name, --config, --position, --archive or --restore
+1  tasks --update nowhere --name X --project Ends  ✗ Task not found
+1  tasks --remove nowhere --project Ends  ✗ Task not found
+2  schema cat --if-match 1  ✗ --if-match goes with --set: without it nothing is changed
+2  schema cat --set missing.json --project Ends  ✗ Could not read the JSON file
+1  schema nothing --project Ends  ✗ Class not found
+1  templates --show nothing  ✗ Template not found
+2  templates --save Kept --from-file missing.json  ✗ Could not read the JSON file
+2  fields --add missing.json --project Ends  ✗ Could not read the JSON file
+2  fields --add list.json --project Ends  ✗ The file must hold a JSON object
+2  columns --add missing.json --project Ends  ✗ Could not read the JSON file
+1  columns --remove nothing --project Ends  ✗ Column not found
+2  evaluate --project Ends  ✗ Name a run id (visiofirm runs lists them), or --evaluation ID
+1  evaluate nothing --project Ends  ✗ Prediction run not found
+1  evaluate --evaluation 999999 --project Ends  ✗ Evaluation not found
+2  webhooks create --project Ends  ✗ webhooks create needs --url
+1  webhooks create --url nonsense --project Ends  ✗ A webhook URL must use http or https
+2  webhooks update --project Ends  ✗ webhooks update needs a webhook id
+1  webhooks delete 999999 --project Ends  ✗ Webhook not found
+2  webhooks redeliver 1 --project Ends  ✗ webhooks redeliver needs a delivery id
+1  webhooks --org nowhere  ✗ Workspace not found
+2  webhooks --org nowhere --project Ends  ✗ Name a --project or an --org, not both
+1  response 999999 --project Ends  ✗ Image not found in project
+2  response 1 --write missing.json --project Ends  ✗ Could not read the JSON file
+2  ocr --project Ends  ✗ Give an image to read, --search TEXT, or --preannotate
+2  ocr p0.png --region 1,2,three,4 --project Ends  ✗ Write --region as x,y,w,h: four numbers, in pixels
+0  videos --project Ends
+1  track 999999 --project Ends  ✗ Video not found
+1  track 999999 --to 5 --project Ends  ✗ Video not found
+2  track 999999 --to 5 --method flow  ✗ flow and pose track keypoints: pass --kind keypoints
+1  tracks 999999 --project Ends  ✗ Video not found
+1  track-attr 999999 speed slow --project Ends  ✗ Track not found
+1  track-split 999999 3 --project Ends  ✗ Track not found
+1  track-merge 999999 1 --project Ends  ✗ Track not found
+2  track-delete 999999  ✗ track-delete removes the track's objects from every frame: add --yes to go ahead
+1  track-delete 999999 --yes --project Ends  ✗ Track not found
+1  track-class 999999 car --project Ends  ✗ Track not found
+2  admin signup  ✗ Say the sign-up mode: open, invite or closed
+1  admin overview --tz Nowhere  ✗ Unknown time zone; use an IANA name such as Europe/Paris
+2  incidents show  ✗ Say which incident, by the id `visiofirm incidents list` shows
+1  incidents show nothing  ✗ No such incident
+0  support-bundle -o missing/there/bundle.zip
+2  create Unsaid  ✗ Say what the project is: --type, or --template KEY
+2  create Unsaid --type OCR --template nothing  ✗ Say what the project is: --type, or --template KEY
+1  create Unsaid --type nonsense  ✗ setup_type: Input should be 'Bounding Box', 'Oriented Bounding Box', 'Segmentation', 'Classification', 'Video Detection', 'Video Segmentation', 'Video Keypoints', '3D Bounding Box', '3D Scene', 'Semantic Segmentation', 'Multi-task' or 'Text Recognition (OCR)'
+1  create Unsaid --type OCR missing.png  ✗ No such file or directory
+1  uploads send missing.png  ✗ No such file or directory
+2  uploads status one two  ✗ uploads status needs one upload id, as `uploads send` prints it
+1  uploads status nothing  ✗ Malformed upload id
+1  uploads import nothing --project Ends  ✗ Malformed upload id
+2  preannotate --prompt nonsense --project Ends  ✗ Write it as KEY=value
+0  accept --run-id nothing --project Ends
+2  discard  ✗ discard without a filter deletes every suggestion of the project: add --yes to go ahead
+0  discard --dry-run --project Ends
+1  uncertainty --task nothing --project Ends  ✗ Not a task of this project
+2  flags add p0.png --project Ends  ✗ flags add needs an image and a reason
+2  flags resolve p0.png --project Ends  ✗ flags resolve needs an id, as the list shows it
+1  flags resolve 999999 --project Ends  ✗ Flag not found
+2  comments add p0.png --project Ends  ✗ comments add needs an image and a text
+2  comments resolve --project Ends  ✗ comments resolve needs an id, as the list shows it
+1  comments resolve 999999 --project Ends  ✗ Comment not found
+1  sets nope.png --project Ends  ✗ Image not found in project
+1  compare nope.png --project Ends  ✗ Image not found in project
+1  log-time p0.png -5 --project Ends  ✗ seconds: Input should be greater than 0
+2  bulk split  ✗ Say which images with one of --images, --filter FILE or --all
+2  bulk split --all --images p0.png  ✗ Say which images with one of --images, --filter FILE or --all
+2  bulk delete --all  ✗ bulk delete removes the images and everything on them: add --yes to go ahead
+2  bulk discard_predictions --all  ✗ bulk discard_predictions --all deletes every suggestion of the project: add --yes to go ahead
+2  bulk tag --all --set nonsense  ✗ Write it as KEY=value
+2  bulk tag --all --set bogus=1  ✗ --set takes the action's options, not bogus
+2  bulk split --filter missing.json  ✗ Could not read the JSON file
+2  similar --project Ends  ✗ Give an image, or --text for a description
+2  similar p0.png --text both --project Ends  ✗ Give an image, or --text for a description
+2  depth --project Ends  ✗ Give an image, --all or --models
+1  document --version 999 --project Ends  ✗ Schema version not found
+2  document --apply missing.json --project Ends  ✗ Could not read the JSON file
+2  document --apply list.json --project Ends  ✗ The file must hold a JSON object
+1  document --apply lossy.json --project Ends  ✗ Nothing was changed: add --confirm to go ahead
+1  document --apply lossy.json --json --project Ends  ✗ Nothing was changed: add --confirm to go ahead

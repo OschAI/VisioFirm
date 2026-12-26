@@ -25,7 +25,7 @@ def _png(seed: int) -> bytes:
 @pytest.fixture(scope="module")
 def api(cache_dir):
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     keys = {}
@@ -121,17 +121,18 @@ def test_only_the_author_edits_and_an_owner_may_delete(api) -> None:
 
 def test_a_comment_names_its_image_on_windows(api, monkeypatch) -> None:
     """There the stored path has backslashes; the comment shows the file's name, not the folders."""
+    from visiofirm.db.comments import Comment
     from visiofirm.services import comments
 
-    row = dict.fromkeys(("category", "parent_id", "x", "y", "updated_at", "resolved_at"))
-    row |= {
-        "id": 1,
-        "kind": "comment",
-        "body": "look",
-        "author_id": 1,
-        "author": "ada",
-        "created_at": datetime(2026, 1, 2, tzinfo=UTC),
-    }
+    found = Comment(
+        comment_id=1,
+        image_id=1,
+        path=r"C:\Users\ada\cache\projects\Cars\images\im 0.png",
+        author_id=1,
+        author="ada",
+        body="look",
+        created_at=datetime(2026, 1, 2, tzinfo=UTC),
+    )
     monkeypatch.setattr(comments, "Path", PureWindowsPath)
-    shown = comments._out({**row, "path": r"C:\Users\ada\cache\projects\Cars\images\im 0.png"}, [], None, 1)
+    shown = comments._out(found, None, 1)
     assert shown.image == "im 0.png"

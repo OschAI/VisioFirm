@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ settings.name }} settings{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/settings.css">
+{{ style('settings') }}
 {% set owner = settings.role == 'owner' %}
-{% set writer = settings.role in ('owner', 'editor') and not settings.archived %}
 <div class="vf-settings-layout">
     <nav class="vf-settings-nav" aria-label="Project settings">
         <p class="vf-settings-nav__title" data-tip="{{ settings.name }}">{{ settings.name }}</p>
@@ -15,17 +14,23 @@
         <a href="#webhooks"><i class="fa-solid fa-bolt"></i> Webhooks</a>
         {% if not settings.personal %}<a href="#annotators"><i class="fa-solid fa-users"></i> Several annotators</a>
         <a href="#workflow"><i class="fa-solid fa-list-check"></i> Team workflow</a>{% endif %}
+        {% for panel in plugin_panels %}<a href="#plugin-{{ panel.key }}"><i class="fa-solid fa-{{ panel.icon }}"></i> {{ panel.title }}</a>
+        {% endfor %}
         <a href="#danger" class="vf-settings-nav__danger"><i class="fa-solid fa-triangle-exclamation"></i> Danger zone</a>
         <hr>
-        <a href="/projects/{{ settings.project }}/runs"><i class="fa-solid fa-robot"></i> Runs &amp; evaluation</a>
-        <a href="/annotation/{{ settings.project }}"><i class="fa-solid fa-pen-ruler"></i> Open the editor</a>
-        <a href="/projects/{{ settings.project }}/analytics"><i class="fa-solid fa-chart-column"></i> Analytics</a>
+        <a href="/projects/{{ settings.project|segment }}/runs"><i class="fa-solid fa-robot"></i> Runs &amp; evaluation</a>
+        <a href="/annotation/{{ settings.project|segment }}"><i class="fa-solid fa-pen-ruler"></i> Open the editor</a>
+        <a href="/projects/{{ settings.project|segment }}/analytics"><i class="fa-solid fa-chart-column"></i> Analytics</a>
         <a href="/settings/preferences"><i class="fa-solid fa-sliders"></i> Your display settings</a>
     </nav>
 
     <div class="vf-settings">
-        <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ settings.project }}">{{ settings.name }}</a> / Settings</p>
-        <h1>Project settings</h1>
+        <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ settings.project|segment }}">{{ settings.name }}</a> / Settings</p>
+        <div class="vf-settings-head">
+            <h1>Project settings</h1>
+            <button type="button" class="vf-btn" data-share="{{ settings.project }}" data-title="{{ settings.name }}">
+                <i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Share</button>
+        </div>
         <p class="vf-muted">{{ settings.setup_type }} &middot; in <strong>{{ settings.org_name }}</strong> &middot;
             you are {{ 'an' if settings.role == 'owner' or settings.role == 'editor' else 'a' }} {{ settings.role }}.</p>
 
@@ -42,7 +47,7 @@
                 <p class="vf-hint">Shown on the dashboard. The address, <code>{{ settings.project }}</code>, stays the same.</p>
                 <label>Description <textarea name="description" class="vf-input" rows="2" maxlength="10000">{{ settings.description }}</textarea></label>
                 <label>Labelling guide
-                    <textarea name="labeling_guide" class="vf-input vf-mono" rows="6" maxlength="200000"
+                    <textarea name="labeling_guide" class="vf-input vf-mono" rows="6" maxlength="200000" {% if not administers %}disabled{% endif %}
                               placeholder="What each class means, edge cases, what to skip. Annotators and agents read it.">{{ settings.labeling_guide }}</textarea></label>
                 <div class="vf-form-actions">
                     <button type="submit" class="vf-btn vf-btn--primary">Save</button>
@@ -51,7 +56,11 @@
             </form>
         </section>
 
+        <fieldset class="vf-settings-fields" {% if not administers %}disabled{% endif %}>
         <section class="vf-card vf-ts" id="tasks" aria-labelledby="tasks-title">
+            {% if writer and why_not_administer %}
+            <p class="vf-flash vf-flash-note">You can look at the tasks and fields, but not change them. {{ why_not_administer }}</p>
+            {% endif %}
             <div class="vf-ts__head">
                 <div>
                     <h2 id="tasks-title"><i class="fa-solid fa-table-cells-large"></i> Tasks &amp; fields</h2>
@@ -82,7 +91,7 @@
                             <h3>Tasks <span id="task-count" class="vf-ts__count"></span></h3>
                         </div>
                         <p class="vf-hint">The editor works on one task at a time: Alt+1&ndash;9 switch between them.</p>
-                        <ol id="task-list" class="vf-task-list"></ol>
+                        <ol id="task-list" class="vf-task-list" tabindex="-1" aria-label="Tasks"></ol>
                         <button type="button" class="vf-btn vf-btn--sm" id="task-add" aria-expanded="false" aria-controls="task-picker">
                             <i class="fa-solid fa-plus" aria-hidden="true"></i> Add task</button>
                         <div class="vf-task-picker" id="task-picker" hidden></div>
@@ -108,7 +117,7 @@
                             <i class="fa-solid fa-table-columns" aria-hidden="true"></i> Add column</button>
                     </div>
                     <p class="vf-hint">Up to 10 custom columns, built from item fields, metadata, counts, agreement,
-                        aggregates or prediction stats. Values stay current on every save; a definition change recomputes in
+                        aggregates or suggestion stats. Values stay current on every save; a definition change recomputes in
                         the background. Each person picks which columns they see in their own grid view.</p>
                     <div class="vf-table-wrap">
                         <table class="vf-table vf-columns-table">
@@ -138,20 +147,33 @@
                     Edit it and switch back to Builder, or save directly.</p>
             </div>
         </section>
+        </fieldset>
+        </fieldset>
 
         <section class="vf-card" id="classes" aria-labelledby="classes-title">
             <h2 id="classes-title"><i class="fa-solid fa-tags"></i> Classes</h2>
             <p class="vf-muted">The order numbers a YOLO export and the 1&ndash;9 shortcuts. Renaming, merging and deleting
                 change every annotation that uses the class.</p>
+            {% if (writer or adds_classes) and settings.class_lock %}
+            <p class="vf-flash vf-flash-note" id="class-lock">{{ settings.class_lock.reason }}
+                {%- if settings.class_lock.can_ask %} You can ask for a change: {{ settings.class_lock.decided_by }} decide.
+                {%- elif not settings.class_add_lock %} You can add classes, but not change these.
+                {%- else %} You can&rsquo;t change these classes.{% endif %}</p>
+            {% endif %}
             <div class="view-switch vf-class-task" id="class-task" role="group" aria-label="Task" hidden></div>
-            <ol id="class-list" class="vf-class-list"></ol>
+            <fieldset class="vf-settings-fields" {% if not administers %}disabled{% endif %}>
+                <ol id="class-list" class="vf-class-list"></ol>
+            </fieldset>
+            <fieldset class="vf-settings-fields" {% if not adds_classes %}disabled{% endif %}>
             <form id="class-add" class="vf-inline">
                 <input name="classes" class="vf-input" placeholder="New classes, comma separated" aria-label="New classes" required>
                 <button type="submit" class="vf-btn">Add</button>
             </form>
+            </fieldset>
             <div id="classes-feedback" aria-live="polite"></div>
         </section>
 
+        <fieldset class="vf-settings-fields" {% if not writer %}disabled{% endif %}>
         <section class="vf-card" id="layout" aria-labelledby="layout-title">
             <h2 id="layout-title"><i class="fa-solid fa-palette"></i> Annotation layout</h2>
             <p class="vf-muted">How everyone sees this project's classes. Each person's
@@ -171,7 +193,7 @@
 
         <section class="vf-card" id="preannotation" aria-labelledby="preannotation-title">
             <h2 id="preannotation-title"><i class="fa-solid fa-wand-magic-sparkles"></i> Pre-annotation</h2>
-            <p class="vf-muted">Where the pre-annotation dialog and the editor's prediction filter start for this project.</p>
+            <p class="vf-muted">Where the pre-annotation dialog and the editor's filter of suggestions start for this project.</p>
             <form id="preannotation-form" class="vf-form vf-form--plain">
                 <div class="vf-pref">
                     <div class="vf-pref__text"><span class="vf-pref__label">Detection threshold</span>
@@ -180,13 +202,13 @@
                 </div>
                 <div class="vf-pref">
                     <div class="vf-pref__text"><span class="vf-pref__label">Review from</span>
-                        <span class="vf-pref__hint">The editor hides predictions below this confidence until you lower it.</span></div>
+                        <span class="vf-pref__hint">The editor hides suggestions below this confidence until you lower it.</span></div>
                     <span class="vf-slider-field"><input type="range" class="vf-slider" name="review_threshold" min="0" max="1" step="0.05" value="{{ settings.preannotation.review_threshold }}" aria-label="Review from"><output class="vf-slider-value"></output></span>
                 </div>
                 <div class="vf-pref">
-                    <div class="vf-pref__text"><span class="vf-pref__label">Reveal predictions</span>
-                        <span class="vf-pref__hint">On demand keeps pre-annotations hidden until the annotator draws a first region or asks to reveal them.</span></div>
-                    <select class="vf-select" name="reveal" id="preannotation-reveal" aria-label="Reveal predictions">
+                    <div class="vf-pref__text"><span class="vf-pref__label">Reveal suggestions</span>
+                        <span class="vf-pref__hint">On demand keeps suggestions hidden until the annotator draws a first region or asks to reveal them.</span></div>
+                    <select class="vf-select" name="reveal" id="preannotation-reveal" aria-label="Reveal suggestions">
                         <option value="always"{% if settings.preannotation.reveal == 'always' %} selected{% endif %}>Always show</option>
                         <option value="on_demand"{% if settings.preannotation.reveal == 'on_demand' %} selected{% endif %}>On first draw or request</option>
                     </select>
@@ -271,6 +293,13 @@
             <div id="webhooks-panel"></div>
         </section>
 
+        {% for panel in plugin_panels %}
+        <section class="vf-card" id="plugin-{{ panel.key }}" aria-labelledby="plugin-{{ panel.key }}-title">
+            <h2 id="plugin-{{ panel.key }}-title"><i class="fa-solid fa-{{ panel.icon }}"></i> {{ panel.title }}</h2>
+            {{ panel.body }}
+        </section>
+        {% endfor %}
+
         <section class="vf-danger" id="danger" aria-labelledby="danger-title">
             <h2 id="danger-title">Danger zone</h2>
             {% if not owner %}<p class="vf-muted">Only an owner of {{ settings.org_name }} can do these.</p>{% endif %}
@@ -284,12 +313,12 @@
                         {% else %}Every member of {{ settings.org_name }} sees it, with their role.{% endif %}</p>
                     </div>
                     <button type="button" class="vf-btn vf-btn--danger" data-action="visibility" {% if not owner or settings.personal %}disabled{% endif %}>
-                        {{ 'Make visible to the organisation' if settings.visibility == 'private' else 'Make private' }}</button>
+                        {{ 'Make visible to the workspace' if settings.visibility == 'private' else 'Make private' }}</button>
                 </div>
                 <div class="vf-danger__row">
                     <div>
                         <strong>Transfer ownership</strong>
-                        <p>Move it to an organisation you own, or to another person's workspace. Its members change with it.</p>
+                        <p>Move it to a workspace you own, or to another person's workspace. Its members change with it.</p>
                     </div>
                     <button type="button" class="vf-btn vf-btn--danger" data-action="transfer" {% if not owner %}disabled{% endif %}>Transfer</button>
                 </div>
@@ -326,5 +355,7 @@
     </form>
 </dialog>
 <script id="project-settings" type="application/json">{{ settings|tojson }}</script>
-<script type="module" src="/static/js/projectSettings.js"></script>
+{{ script('projectSettings') }}
+{% for panel in plugin_panels if panel.script %}<script type="module" src="{{ panel.script }}"></script>
+{% endfor %}
 {% endblock %}

@@ -93,7 +93,7 @@ Two formats carry every task in one file, whatever their types:
 
 - **VisioFirm JSONL** (`VISIOFIRM_JSONL`): `visiofirm.jsonl`, one JSON line per
   image with its split, size and objects (`task`, `type`, `label`, `geometry`
-  as the type describes it, `bbox`), and `tasks.json` with each task's type,
+  as the type describes it, `bbox`, the `track_id` of a tracked one), and `tasks.json` with each task's type,
   options and classes. In the base install.
 - **VisioFirm Parquet** (`VISIOFIRM_PARQUET`): the same as one table, for
   pandas, Polars or DuckDB; each object's geometry is a JSON string. Needs the
@@ -122,7 +122,7 @@ Path("all.zip").write_bytes(project.export(format="VISIOFIRM_JSONL"))
 | A Multi-task project | `POST /projects` with `setup_type: "Multi-task"` and `tasks` | `client.create_project(setup_type="Multi-task", tasks=[...])` |
 
 Every annotation carries its `task_id`, and one being written may name its
-`task` by key. The annotation, prediction and class routes take `?task=` to
+`task` by key. The annotation, suggestion and class routes take `?task=` to
 work on one task only: reading an image's annotations returns every task's
 without it; writing without it files each annotation under the task it names,
 else under the project's first. The SDK's `annotations`, `save_annotations`,
@@ -133,7 +133,7 @@ webhooks and plugins.
 
 The assistant and MCP clients have `list_annotation_types`, `list_tasks`,
 `add_task`, `update_task` and `delete_task`, and the tools that read or write
-annotations, classes and predictions take a `task` argument. On the command
+annotations, classes and suggestions take a `task` argument. On the command
 line `visiofirm tasks` lists them, and adds, changes or removes one with
 `--add`, `--update` and `--remove`.
 

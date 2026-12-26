@@ -1,0 +1,146 @@
+/* The editor's header and label bar, and the Export dialog. */
+
+/* ---- Editor header: image name, then the predictions and shortcuts menus ---- */
+/* A row of its own above the canvas, so nothing floats over the image or its name. */
+.image-info { position: relative !important; z-index: 20 !important; flex: 0 0 auto; text-align: left !important; color: var(--vf-ink) !important; }
+.image-container { padding-top: 0 !important; }
+.image-info-text { padding: 0 !important; min-width: 0; }
+.image-info .view-switch { flex: 0 0 auto; }
+.image-info__spacer { flex: 1; }
+.suggestion-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+.suggestion-actions[hidden] { display: none; }
+#accept-suggestion:not(:disabled) { color: var(--vf-success-ink); border-color: var(--vf-success); }
+#reject-suggestion:not(:disabled) { color: var(--vf-danger-ink); border-color: var(--vf-danger); }
+/* A narrow header keeps the icons of Guide and Shortcuts, and their names for a screen reader and the tooltip. */
+.labeling-area { container: editor-header / inline-size; }
+@container editor-header (max-width: 1020px) {
+    .editor-btn__text {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+    }
+    /* And the tabs have a row of their own under it, where each is whole. */
+    .image-info:has(.ma-tabs) { padding-bottom: 42px !important; }
+    .image-info > .ma-tabs { position: absolute; inset: auto 14px 0; height: 34px; margin: 0; }
+}
+/* Accept and Reject keep their words for longer: they are what is decided here. */
+@container editor-header (min-width: 760px) {
+    .suggestion-actions .editor-btn__text { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+}
+@container editor-header (max-width: 640px) {
+    .image-info { gap: 4px; padding-inline: 8px !important; }
+    .image-info .vf-btn { padding-inline: 8px; }
+    /* "2 of 5" beside the robot; the word is for a screen reader. */
+    #annotation-summary .pf-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    #prediction-filter-toggle > .fa-chevron-down { display: none; }
+    .image-info .image-info-text { flex: 0 3 auto; min-width: 48px; }
+    .image-info > :not(.image-info-text, .ma-tabs, .image-info__spacer) { flex-shrink: 0; }
+    .image-info .view-switch { margin-right: 0; }
+    .image-info .view-switch-btn { padding-inline: 6px; }
+}
+.vf-popover { position: relative; flex: 0 0 auto; }
+.vf-popover__panel {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 280px;
+    max-height: 70vh; overflow-y: auto; padding: 12px; font-size: 13px;
+    background: var(--vf-surface); border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r-lg); box-shadow: var(--vf-shadow-lg);
+}
+.vf-popover__panel[hidden] { display: none; }
+.vf-popover > button[aria-expanded="true"] { border-color: var(--vf-accent); color: var(--vf-accent-hover); }
+#prediction-filter.is-off > button { color: var(--vf-ink-3); }
+
+.pf-panel { display: flex; flex-direction: column; gap: 12px; }
+.pf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--vf-ink-2); }
+.pf-show { font-weight: 500; cursor: pointer; }
+.pf-section { display: flex; flex-direction: column; gap: 6px; }
+.pf-section[hidden] { display: none; }
+.pf-section[inert] { opacity: .45; }
+.pf-legend { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--vf-ink-3); }
+.pf-classes { max-height: 200px; overflow-y: auto; }
+.pf-option { display: flex; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
+.pf-option__name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-option__name[style] { border-left: 4px solid var(--pf-colour); padding-left: 6px; }
+.pf-option__count { color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
+.pf-help { margin: 0; font-size: 12px; color: var(--vf-ink-3); }
+
+/* The list scrolls between the card's two lines. */
+.shortcuts-content { width: 340px; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.shortcuts-list { overflow-y: auto; padding: 0 12px 8px; }
+.shortcuts-list:focus-visible { outline: none; box-shadow: inset var(--vf-ring); }
+.shortcuts-palette, .shortcuts-foot { margin: 0; padding: 9px 12px; font-size: 12.5px; color: var(--vf-ink-2); background: var(--vf-surface-2); }
+.shortcuts-palette { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--vf-line); }
+.shortcuts-foot { border-top: 1px solid var(--vf-line); }
+.shortcuts-foot a { color: var(--vf-accent); }
+.shortcuts-group {
+    margin: 12px 0 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--vf-ink-3);
+}
+.shortcut-item { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; color: var(--vf-ink-2); }
+.shortcut-item + .shortcut-item { border-top: 1px solid var(--vf-line); }
+.shortcut-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; flex: none; max-width: 55%; }
+.vf-keys { display: inline-flex; align-items: center; vertical-align: middle; gap: 3px; white-space: nowrap; color: var(--vf-ink-3); }
+/* A hint of several keys, each with its word: "Ctrl+Z undo  Ctrl+Y redo". */
+:is(.vf-attr-mode__keys, .ma-object__meta) .vf-keys + .vf-keys { margin-left: 6px; }
+
+/* ---- Label bar: search, compact label buttons in their colour, approve ---- */
+.control-panel {
+    display: flex !important; align-items: center; gap: 12px; height: auto !important;
+    padding: 8px 16px !important; background: var(--vf-surface) !important; border-top: 1px solid var(--vf-line);
+}
+.control-panel .label-search { flex: 0 0 180px; }
+#class-search-input { width: 100%; padding: 6px 10px; font: 13px var(--vf-font); color: var(--vf-ink);
+    background: var(--vf-surface); border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r); }
+#class-search-input:focus { outline: none; border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
+/* Short of room the bar takes a second row: the classes are never squeezed out of it. */
+.control-panel { flex-wrap: wrap; gap: 8px 10px; }
+.control-panel .class-selector { flex: 999 1 220px; min-width: 0; }
+/* The buttons go there together, and fill it. */
+.control-panel__end { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.control-panel .approve-btn { margin-left: auto; }
+/* Two rows, and the top of a third where there is one. */
+#class-tags-container, .label-list { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; max-height: 84px; overflow-y: auto; margin: -3px; padding: 5px; --vf-fade: 12px; }
+.class-tag {
+    display: inline-flex; align-items: center; height: 28px; max-width: 220px;
+    background: color-mix(in srgb, var(--class-colour) 16%, var(--vf-surface));
+    border: 1px solid color-mix(in srgb, var(--class-colour) 45%, var(--vf-surface));
+    border-left: 6px solid var(--class-colour); border-radius: var(--vf-r);
+    transition: background var(--vf-fast), box-shadow var(--vf-fast);
+    scroll-margin: 17px; /* its ring, and the strip's fade */
+}
+.class-tag[hidden] { display: none; }
+.class-tag:hover { background: color-mix(in srgb, var(--class-colour) 28%, var(--vf-surface)); }
+.class-tag button {
+    border: 0; background: none; color: inherit; cursor: pointer; font: inherit; height: 100%;
+}
+.class-tag .class-tag-label {
+    padding: 0 6px 0 8px; font: 500 12.5px var(--vf-font); color: var(--vf-ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.class-tag .vf-keys { flex: none; gap: 2px; margin-left: 2px; }
+.class-visibility-btn { padding: 0 8px 0 6px; font-size: 11px; opacity: .8; }
+.class-visibility-btn:hover { opacity: 1; }
+.class-tag.selected { background: var(--class-colour); border-color: var(--class-colour); box-shadow: 0 0 0 2px var(--vf-surface), 0 0 0 4px var(--class-colour); }
+.class-tag.selected .class-tag-label, .class-tag.selected button { color: var(--class-ink); }
+.class-tag.highlighted { box-shadow: 0 0 0 2px var(--vf-surface), 0 0 0 4px var(--vf-accent); }
+.class-tag.hidden-class-tag .class-tag-label { opacity: .6; }
+.class-tag.hidden-class-tag .class-tag-label { text-decoration: line-through; }
+
+/* ---- Export dialog ---- */
+.export-scope { margin: 16px 28px 0; color: var(--vf-ink-2); font-size: 14px; }
+#export-unannotated-row { margin: 10px 28px 0; font-size: 14px; }
+.format-options { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px !important; margin: 0 0 14px !important; }
+.format-card {
+    display: flex !important; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px !important;
+    text-align: left !important; font: inherit; color: var(--vf-ink-2); background: var(--vf-surface) !important;
+    border: 1px solid var(--vf-line-strong) !important; border-radius: var(--vf-r-lg) !important; cursor: pointer;
+    transform: none !important; transition: border-color var(--vf-fast), box-shadow var(--vf-fast);
+}
+.format-card:hover { border-color: var(--vf-ink-4) !important; box-shadow: var(--vf-shadow-sm) !important; }
+.format-card.selected { border-color: var(--vf-accent) !important; background: var(--vf-accent-soft) !important; box-shadow: var(--vf-ring) !important; }
+.format-card video { width: auto !important; height: 28px !important; max-width: 100%; margin: 0 0 6px !important; object-fit: contain; }
+.format-card strong { font-size: 14px; color: var(--vf-ink); }
+.format-card span { font-size: 12.5px; line-height: 1.4; color: var(--vf-ink-3); }
+.format-card.selected span { color: var(--vf-ink-2); }
+.vf-callout {
+    margin: 0; padding: 8px 12px; font-size: 13px; color: var(--vf-ink-2);
+    background: var(--vf-warning-soft); border-left: 3px solid var(--vf-warning); border-radius: var(--vf-r-sm);
+}
+.vf-callout[hidden], .ratio-control[hidden], .ratio-error[hidden] { display: none !important; }
+.vf-field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; font-size: 13px; font-weight: 500; color: var(--vf-ink-2); }

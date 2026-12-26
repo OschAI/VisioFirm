@@ -34,6 +34,11 @@ pip install -U "visiofirm[ultralytics]"
 `visiofirm doctor` lists `ultralytics` as installed once it is there. See
 [AI pre-annotation](guides/pre-annotation.md).
 
+### CSRT and other video trackers are missing, or VisioFirm stops at `libxcb.so.1`
+
+An extra brought another OpenCV, which overwrote VisioFirm's. `visiofirm doctor` prints the command that brings it
+back; see [Getting started](getting-started.md#bring-back-the-video-trackers).
+
 ### PyTorch does not see my GPU
 
 `pip` may install a CPU-only build of torch, or one built for another CUDA
@@ -98,7 +103,8 @@ It holds `visiofirm.db` (accounts, projects, annotations), `projects/<name>/`
 `VISIOFIRM_CACHE_DIR` moves it, for example to a larger disk or a Docker
 volume. `visiofirm db status` prints the paths in use. A backup is a copy of
 the whole directory, taken while the server is stopped; with PostgreSQL, a
-`pg_dump` plus a copy of `projects/`.
+`pg_dump` plus a copy of `projects/`, and of the object storage if a plugin
+keeps the media there.
 
 ### Someone forgot their password
 
@@ -151,17 +157,17 @@ or `.avif`; videos `.mp4`, `.avi`, `.mov` or `.mkv`; archives `.zip` or
 `.tar`. Rename a file whose name is taken, or convert it, and upload it again.
 See [Importing data](guides/importing.md).
 
-### Pre-annotation finished but I see no predictions
+### Pre-annotation finished but I see no suggestions
 
-The editor hides predictions below the **Minimum confidence** of its
-predictions filter (0.40 by default, set per project under **Project
+The editor hides suggestions below the **Minimum confidence** of its
+suggestions filter (0.40 by default, set per project under **Project
 settings > Pre-annotation**). The button above the canvas says how many are
 shown, e.g. `0 of 12 predictions`; open it and lower the slider. If the count
 is `0 of 0`, the model found nothing it could match to your classes: a
 pretrained model keeps only detections whose class name matches one of yours,
 so try an open-vocabulary model or a lower detection threshold. The job's
 result (`by_class`) says what each run produced. See
-[Annotating](guides/annotating.md#predictions-and-the-predictions-filter).
+[Annotating](guides/annotating.md#suggestions).
 
 ### Saving fails with "This project is archived"
 
@@ -176,7 +182,7 @@ visiofirm projects unarchive MyProject
 ### The export fails or is empty
 
 An export contains only annotated images; a project with none answers "No
-annotated images to export". Predictions are not exported until they are
+annotated images to export". Suggestions are not exported until they are
 accepted, so accept or save them first. Each setup type exports to its own
 formats ([Exporting](guides/exporting.md)). To export a past state, pass a tag
 or commit as `ref` ([Dataset versions](guides/versions.md)).
@@ -194,7 +200,7 @@ Check these in order:
    other projects gets `404`).
 3. MCP access is on for your account under **Settings > Assistant & MCP**.
 4. An administrator has not turned agents off for the install under
-   **Settings > Administration**.
+   **Admin console > Agents & MCP**.
 5. The address is one the agent's machine can reach: `127.0.0.1` on the
    server means the server itself, not your laptop.
 

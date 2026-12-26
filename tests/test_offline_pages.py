@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def _remote(files: list[Path], pattern: re.Pattern[str]) -> list[str]:
 def test_no_source_loads_from_another_host() -> None:
     templates = list((PACKAGE / "templates").rglob("*.html"))
     styles = list(STATIC.rglob("*.css"))
-    scripts = [path for path in (STATIC / "js").rglob("*.js") if "jslib" not in path.parts]
+    scripts = list((STATIC / "ts").rglob("*.ts"))
     assert _remote(templates, LOADS) + _remote(templates + styles, STYLES) + _remote(scripts, SCRIPTS) == []
 
 
@@ -45,8 +46,24 @@ def test_every_file_a_vendored_style_prefers_is_shipped() -> None:
 
 def test_vendored_files_carry_their_licence() -> None:
     folders = [folder for folder in VENDOR.iterdir() if folder.is_dir()]
-    assert {folder.name for folder in folders} == {"fontawesome", "inter", "swagger-ui"}
+    assert {folder.name for folder in folders} == {
+        "fontawesome",
+        "inter",
+        "swagger-ui",
+    }
     assert all((folder / "LICENSE").stat().st_size > 1000 for folder in folders)
+
+
+def test_the_list_of_licences_has_every_library_we_ship() -> None:
+    """``tools/build.mjs`` writes it; those from npm are in the bundles only, and have no other place for theirs."""
+    listed = (STATIC / "dist" / "LICENSES.txt").read_text("utf-8")
+    versions = json.loads((PACKAGE.parent / "package.json").read_text("utf-8"))["devDependencies"]
+    for name in ("three", "driver.js", "plotly.js-cartesian-dist-min"):
+        assert f"\n{name} {versions[name]}\n" in listed, name
+    for folder in VENDOR.iterdir():
+        if folder.is_dir():
+            assert (folder / "LICENSE").read_text("utf-8").strip() in listed, folder.name
+    assert "MoGe" in listed
 
 
 @pytest.fixture(scope="module")

@@ -6,10 +6,9 @@
     proj = VFProjects.get_project('MyProject')
     VFExporter(project=proj, path='/out', format='COCO').export()
 
-Accepts either a :class:`~visiofirm.db.repository.ProjectRepository` or any
-object exposing its ``root`` folder, and resolves both to a
-repository.  Everything below this class reads through that repository rather
-than the pre-1.4 table names.
+Accepts a :class:`~visiofirm.db.repository.ProjectRepository`, its folder, or a
+version of a project (:func:`visiofirm.services.versions.snapshots.snapshot`). Everything
+below this class reads an :class:`~visiofirm.annotypes.ExportSource`, which both are.
 
 Each task exports through its annotation type's writers, reading only its own
 classes and annotations. A project with one task -- every preset -- writes
@@ -21,23 +20,27 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from io import BytesIO
 from pathlib import Path
+from shutil import copyfileobj
+from typing import IO
 
-from visiofirm.annotypes import ExportJob, TaskExporter, export_formats
+from visiofirm.annotypes import ExportJob, ExportSource, ProjectTask, export_formats
+from visiofirm.annotypes.formats import Writer
+from visiofirm.core.filenames import filename_of
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import ProjectTask
 from visiofirm.errors import ValidationFailed
-from visiofirm.utils.export_unified import (
-    UNIFIED_FORMATS,
-    generate_unified_export,
-    generate_unified_video_export,
-)
-from visiofirm.utils.export_utils import split_images
-from visiofirm.utils.video_export_utils import get_videos_and_frames
+from visiofirm.services.exports.archive import NAMED, discard, exporting, new_archive, note_missing
+from visiofirm.services.exports.project_file import project_archive
+from visiofirm.services.exports.project_records import image_items, video_items
+from visiofirm.services.exports.selection import Selection, select_images
+from visiofirm.services.exports.splits import split_images
+from visiofirm.services.exports.table import UNIFIED_FORMATS
+from visiofirm.services.exports.video_frames import get_videos_and_frames
+from visiofirm.services.versions.snapshots import Snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +57,9 @@ class VFExporter:
             ``MASK_VIDEO``), as the task's type allows; or ``VISIOFIRM_JSONL``
             or ``VISIOFIRM_PARQUET`` for every task in one file.
         tasks: task key to format, to export only those tasks, each its own way.
-        selected_images: absolute image paths; omit for every annotated image.
+        selected_images: image paths; omit for the whole project. Of them the archive has the annotated ones
+            and those approved or done with nothing on them.
+        unannotated: also those that nobody annotated.
         split_choices / split_ratios: dataset splits (image projects only).
         videos: absolute video paths; omit for every annotated video.
         extract_frames: also write decoded frame JPEGs.
@@ -64,26 +69,31 @@ class VFExporter:
 
     def __init__(
         self,
-        project: ProjectRepository | str | Path,
+        project: ExportSource | str | Path | None,
         path: str,
         format: str | None = None,
         selected_images: list[str] | None = None,
         split_choices: list[str] | None = None,
-        split_ratios: dict[str, int] | None = None,
+        split_ratios: Mapping[str, float] | None = None,
         videos: list[str] | None = None,
         extract_frames: bool = False,
         semantic: bool = False,
         tasks: Mapping[str, str] | None = None,
+        unannotated: bool = False,
     ) -> None:
-        self.repo = ProjectRepository.of(project)
-        info = self.repo.info()
+        source = ProjectRepository.open(project) if isinstance(project, str | Path) else project
+        # None is what VFProjects.get_project answers for a name it does not know.
+        if not isinstance(source, ProjectRepository | Snapshot):
+            raise ValidationFailed("Expected a project or its folder", got=type(source).__name__)
+        self.repo: ExportSource = source
+        info = self.repo.project.info()
         self.project_name = info.name
         self.project_description = info.description
         self.setup_type = info.setup_type
         self.media = info.setup_type.media
         # Dataset versioning snapshots annotations only; video exports from a
         # ref would mix historical labels with the live video state.
-        if self.media == "video" and self.repo.__class__.__name__ == "SnapshotRepository":
+        if self.media == "video" and self.repo.is_version():
             raise ValidationFailed(
                 "Versioned exports are not supported for video projects", project=self.project_name
             )
@@ -100,7 +110,7 @@ class VFExporter:
 
         # Video projects export every annotated video when none is named.
         if self.is_video and not self.videos and not self.unified:
-            self.videos = [video.path for video in self.repo.videos_with_annotations()]
+            self.videos = [video.path for video in self.repo.live.videos.annotated()]
             if not self.videos:
                 raise ValidationFailed("No annotated videos in this project", project=self.project_name)
 
@@ -114,14 +124,15 @@ class VFExporter:
         self.split_ratios = split_ratios or {"train": 100}
         self.extract_frames = extract_frames
         self.semantic = semantic
+        self.unannotated = unannotated
+        self._selection: Selection | None = None
+        self._media: list[str] = []  # names of what the export is of
 
-    def _plan(
-        self, format: str | None, tasks: Mapping[str, str] | None
-    ) -> list[tuple[ProjectTask, TaskExporter]]:
+    def _plan(self, format: str | None, tasks: Mapping[str, str] | None) -> list[tuple[ProjectTask, Writer]]:
         """Each task to export, with its type's writer for the format it is exported as."""
-        live = self.repo.tasks()
+        live = self.repo.tasks.all()
         if tasks:
-            chosen = [(self.repo.task_named(key), fmt) for key, fmt in tasks.items()]
+            chosen = [(self.repo.tasks.named(key), fmt) for key, fmt in tasks.items()]
         else:
             chosen = [(task, format or "") for task in live]
         if not chosen:
@@ -136,117 +147,79 @@ class VFExporter:
                 raise ValidationFailed(
                     f"{subject} cannot export as {fmt}", supported=supported, task=task.key
                 )
-            plan.append((task, exporter))
+            plan.append((task, exporter.write))
         return plan
 
-    def _unified_images(self) -> list[str]:
-        """Annotated images; when the project carries fields, columns, metadata or
-        responses, every project image so item-only answers are exported too.
-        A versioned export (a commit/tag ref) covers only the images annotated
-        at that ref: item responses, fields and metadata are not versioned."""
-        from sqlalchemy import select
-
-        from visiofirm.db.engine import connection
-        from visiofirm.db.tables import image, item_response, project_column
-        from visiofirm.schema.store import stored_document_fields
-
-        if self.repo.__class__.__name__ == "SnapshotRepository":
-            return self._annotated_images()
-        with connection() as conn:
-            fields, _weights = stored_document_fields(conn, self.repo.project_id)
-            has_columns = conn.execute(
-                select(project_column.c.id)
-                .where(project_column.c.project_id == self.repo.project_id)
-                .limit(1)
-            ).first()
-            has_meta = conn.execute(
-                select(image.c.id)
-                .where(image.c.project_id == self.repo.project_id, image.c.meta.is_not(None))
-                .limit(1)
-            ).first()
-            has_responses = conn.execute(
-                select(item_response.c.id)
-                .join(image, image.c.id == item_response.c.image_id)
-                .where(image.c.project_id == self.repo.project_id)
-                .limit(1)
-            ).first()
-            if not (fields or has_columns or has_meta or has_responses):
-                return self._annotated_images()
-            paths = [
-                row["path"]
-                for row in conn.execute(
-                    select(image.c.id, image.c.path)
-                    .where(image.c.project_id == self.repo.project_id)
-                    .order_by(image.c.id)
-                ).mappings()
-            ]
-        if self.selected_images:
-            wanted = {os.path.basename(item) for item in self.selected_images}
-            paths = [path for path in paths if os.path.basename(path) in wanted]
-        present = [path for path in paths if os.path.exists(path)]
-        if not present:
+    def _selected(self) -> Selection:
+        """The images of the export; the writers find out which files are gone."""
+        self._selection = select_images(
+            self.repo,
+            self.format,
+            self.selected_images,
+            tasks=[task.key for task, _write in self.plan],
+            unannotated=self.unannotated,
+        )
+        if not self._selection.paths:
             raise ValidationFailed("No annotated images to export", project=self.project_name)
-        return present
+        return self._selection
 
-    def _annotated_images(self) -> list[str]:
-        """Absolute paths of annotated images that still exist on disk."""
-        paths = [image.path for image in self.repo.annotated_images()]
+    def _deleted_images(self) -> list[str]:
+        """Images of a version that the project no longer has, of those asked for."""
+        wanted = {os.path.basename(p) for p in self.selected_images or []}
+        found = self.repo.images.deleted()
+        return [name for name in found if not wanted or name in wanted]
 
-        if self.selected_images:
-            wanted = {os.path.basename(p) for p in self.selected_images}
-            paths = [p for p in paths if os.path.basename(p) in wanted]
-
-        present = [p for p in paths if os.path.exists(p)]
-        if len(present) != len(paths):
-            logger.warning("Skipping %d annotated image(s) missing from disk", len(paths) - len(present))
-        if not present:
-            raise ValidationFailed("No annotated images to export", project=self.project_name)
-        return present
-
-    def _generate_export(self) -> BytesIO:
-        """Build the ZIP in memory.
+    def _generate_export(self) -> IO[bytes]:
+        """Build the ZIP.
 
         The splits (or videos) are drawn once, so every task's files cover the same items.
         """
         if self.is_video:
             if self.unified:
-                selected = [os.path.basename(path) for path in self.videos] if self.videos else None
-                return generate_unified_video_export(self.repo, self.format, selected)
+                selected = [os.path.basename(path) for path in self.videos]
+                records = video_items(self.repo.live, selected)
+                return project_archive(self.repo.live, self.format, records)
+            videos = get_videos_and_frames(self.repo.live, self.videos)
+            self._media = [os.path.basename(chosen.video.path) for chosen in videos]
             job = ExportJob(
                 repo=self.repo,
-                videos=get_videos_and_frames(self.repo, self.videos),
+                videos=videos,
                 extract_frames=self.extract_frames,
                 semantic=self.semantic,
             )
         else:
-            assigned = self.repo.image_splits()
+            assigned = self.repo.images.splits()
+            paths = self._selected().paths
+            deleted = self._deleted_images()
+            self._media = [*map(os.path.basename, paths), *deleted]
+            for name in deleted:
+                note_missing(name)
+            splits = split_images(paths, self.split_choices, self.split_ratios, assigned=assigned)
             if self.unified:
-                splits = split_images(
-                    self._unified_images(), self.split_choices, self.split_ratios, assigned=assigned
-                )
-                return generate_unified_export(self.repo, splits, self.format)
-            splits = split_images(
-                self._annotated_images(), self.split_choices, self.split_ratios, assigned=assigned
-            )
+                return project_archive(self.repo, self.format, image_items(self.repo, splits))
             job = ExportJob(repo=self.repo, splits=splits)
 
         several = len(self.plan) > 1
-        written = [
-            (task, exporter.write(_part(job, self.repo.for_task(task), narrow=several)))
-            for task, exporter in self.plan
-        ]
+        part = _with_unannotated if self.unannotated else _narrowed if several else _whole
+        written = ((task, write(part(job, self.repo.for_task(task)))) for task, write in self.plan)
         if not several:
-            return written[0][1]
+            return next(written)[1]
         return _one_archive(written)
 
     def export(self) -> str:
-        """Write the ZIP and return its path."""
-        self.path.mkdir(parents=True, exist_ok=True)
-        payload = self._generate_export()
-
+        """Write the ZIP and return its path; ``missing_files.txt`` in it names files that are gone."""
         suffix = "_video" if self.is_video else ""
-        zip_path = self.path / f"{self.project_name}_{self.format}{suffix}.zip"
-        zip_path.write_bytes(payload.getvalue())
+        zip_path = self.path / f"{filename_of(self.project_name)}_{self.format}{suffix}.zip"
+        with exporting(self.path) as files:
+            payload = self._generate_export()
+            if self._media and files.missing.keys() >= set(self._media):
+                raise ValidationFailed(
+                    "None of the files to export is on the server or in its storage",
+                    project=self.project_name,
+                    missing=list(files.missing)[:NAMED],
+                )
+            held = self._selection.contents(gone=files.missing.keys()) if self._selection else None
+            files.save(payload, zip_path, held)
 
         logger.info(
             "Exported %s (%s) for %s to %s",
@@ -258,25 +231,44 @@ class VFExporter:
         return str(zip_path)
 
 
-def _part(job: ExportJob, repo: ProjectRepository, *, narrow: bool) -> ExportJob:
-    """One task's share of the export; ``narrow`` keeps only the images it annotated.
+def _whole(job: ExportJob, repo: ExportSource) -> ExportJob:
+    """The only task's share of an export: all of it."""
+    return replace(job, repo=repo)
+
+
+def _narrowed(job: ExportJob, repo: ExportSource) -> ExportJob:
+    """One of several tasks' share: the images it annotated, and those with nothing on them.
 
     An image another task labelled is not an empty negative for this one.
     """
-    if not narrow or job.splits is None:
+    if job.splits is None:
         return replace(job, repo=repo)
-    own = {record.path for record in repo.annotated_images()}
+    own = _looked_at(repo)
     splits = {name: [path for path in paths if path in own] for name, paths in job.splits.items()}
     return replace(job, repo=repo, splits=splits)
 
 
-def _one_archive(parts: list[tuple[ProjectTask, BytesIO]]) -> BytesIO:
+def _with_unannotated(job: ExportJob, repo: ExportSource) -> ExportJob:
+    """A task's share where images that nobody annotated were asked for: all, and which of them those are."""
+    paths = {path for of_split in (job.splits or {}).values() for path in of_split}
+    return replace(job, repo=repo, unannotated=frozenset(paths - _looked_at(repo)))
+
+
+def _looked_at(repo: ExportSource) -> set[str]:
+    return {record.path for record in (*repo.images.annotated(), *repo.images.finished_empty())}
+
+
+def _one_archive(parts: Iterable[tuple[ProjectTask, IO[bytes]]]) -> IO[bytes]:
     """Each task's archive as a folder named by its key, in one archive."""
-    buffer = BytesIO()
+    buffer = new_archive()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as combined:
         for task, part in parts:
             with zipfile.ZipFile(part) as archive:
                 for member in archive.infolist():
-                    combined.writestr(f"{task.key}/{member.filename}", archive.read(member))
+                    into = zipfile.ZipInfo(f"{task.key}/{member.filename}", time.localtime()[:6])
+                    into.compress_type, into.file_size = zipfile.ZIP_DEFLATED, member.file_size
+                    with archive.open(member) as source, combined.open(into, "w") as sink:
+                        copyfileobj(source, sink)
+            discard(part)
     buffer.seek(0)
     return buffer

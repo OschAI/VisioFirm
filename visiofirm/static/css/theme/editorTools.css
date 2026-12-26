@@ -1,0 +1,135 @@
+/* The tool rail of both editors, the tasks above the canvas, and the switch between image and 3D. */
+
+/* ------------------------------------------------------------- toolbar */
+/* The tool rail of both editors, image and video: one floating column at
+   the canvas's top right, grouped, with tooltips. */
+.canvas-controls {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line);
+    border-radius: var(--vf-r-lg);
+    box-shadow: var(--vf-shadow-md);
+}
+/* On a shorter canvas still it scrolls, but for the 3D tools, whose flyout opens beside it. */
+.canvas-controls:not(:has(.box3d-flyout)) { max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: none; }
+.canvas-controls > .control-btn { flex: none; }
+.vf-mirrored { transform: scaleX(-1); }
+
+.control-btn {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--vf-ink-2);
+    background: transparent;
+    border: none;
+    border-radius: var(--vf-r-sm);
+    cursor: pointer;
+    transition: background var(--vf-fast), color var(--vf-fast);
+}
+.control-btn[hidden] { display: none; }
+.control-btn img { width: 17px; height: 17px; opacity: .78; transition: opacity var(--vf-fast); }
+.control-btn:hover { background: var(--vf-surface-3); }
+.control-btn:hover img { opacity: 1; }
+.control-btn.active,
+.control-btn.selected { background: var(--vf-accent); }
+.control-btn.active img,
+.control-btn.selected img { filter: brightness(0) invert(1); opacity: 1; }
+
+/* A hairline between tool groups: draw, edit, view, save, navigate. */
+.canvas-controls > .control-btn + .control-btn.vf-group-start { margin-top: 7px; }
+.canvas-controls > .control-btn.vf-group-start::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: 5px;
+    right: 5px;
+    height: 1px;
+    background: var(--vf-line);
+}
+/* On a short canvas the rail takes two columns, each group on rows of its own. */
+.image-container, .vv-stage { container: canvas / size; }
+@container canvas (max-height: 580px) {
+    :is(.image-container, .vv-stage) * { --vf-rail: 84px; } /* what floats beside it keeps clear of both columns */
+    .image-container .view3d-panel { width: 232px; } /* and leaves the middle of the view free */
+    .canvas-controls { display: grid; grid-template-columns: auto auto; align-items: end; }
+    .canvas-controls > :is(.vf-group-start, :first-child) { grid-column: 1; }
+    .canvas-controls > .control-btn.vf-group-start::before { right: calc(-100% + 3px); }
+}
+
+/* ------------------------------------------------------- the task switcher */
+/* A project of several tasks: one chip per task above the canvas, the active
+   one outlined; how the other tasks show on the right. */
+.task-strip {
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-bottom: 1px solid var(--vf-line); background: var(--vf-surface);
+    container: task-strip / inline-size;
+}
+/* Short of room, the words and keys that only repeat the shortcut list go first. */
+@container task-strip (max-width: 900px) {
+    .task-strip__label, .task-chip .vf-keys { display: none; }
+}
+.task-strip[hidden] { display: none; }
+.task-strip__tasks { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.task-strip__spacer { flex: 1; }
+.task-strip__others { flex: none; }
+.task-strip__label { font-size: 12px; color: var(--vf-ink-3); white-space: nowrap; }
+.task-chip {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px;
+    border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r); background: var(--vf-surface);
+    font: 500 13px var(--vf-font); color: var(--vf-ink-2); white-space: nowrap; cursor: pointer;
+    transition: border-color var(--vf-fast), background var(--vf-fast);
+}
+.task-chip:hover { color: var(--vf-ink); background: var(--vf-surface-3); }
+.task-chip.is-active {
+    border-color: var(--vf-accent); color: var(--vf-accent); background: var(--vf-accent-soft);
+    box-shadow: 0 0 0 1px var(--vf-accent);
+}
+.task-chip__count { font-size: 11px; color: var(--vf-ink-3); }
+.task-chip__count--value { padding: 0 6px; border-radius: var(--vf-r-pill); background: var(--vf-surface-3); }
+.class-bar-task { font-size: 12px; color: var(--vf-ink-3); white-space: nowrap; }
+.class-bar-task:empty { display: none; }
+
+/* --------------------------------------------------------- the view switch */
+.view-switch {
+    border-color: var(--vf-line-strong) !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-sm);
+    overflow: hidden;
+}
+.view-switch-btn {
+    padding: 6px 12px !important;
+    font-family: inherit;
+    font-weight: 500;
+    color: var(--vf-ink-2) !important;
+    transition: background var(--vf-fast), color var(--vf-fast);
+}
+.view-switch-btn:hover:not(.active):not(:disabled) { background: var(--vf-surface-3) !important; }
+.view-switch-btn.active { background: var(--vf-accent) !important; color: #fff !important; }
+
+/* --------------------------------------------------------- bottom actions */
+#approve-btn, .approve-btn {
+    padding: 8px 18px !important;
+    font-family: inherit;
+    font-size: 13.5px !important;
+    font-weight: 500 !important;
+    color: #fff !important;
+    /* A shade darker than --vf-success: white on it reads at 5:1. */
+    background: #15803d !important;
+    border: none !important;
+    border-radius: var(--vf-r) !important;
+    box-shadow: var(--vf-shadow-sm);
+    cursor: pointer;
+}
+#approve-btn:hover, .approve-btn:hover { background: #166534 !important; }
+#approve-btn:disabled { opacity: .5; pointer-events: none; }

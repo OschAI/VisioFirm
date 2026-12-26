@@ -8,13 +8,15 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from visiofirm.annotypes.extended import ImageGeometryType, derived_bbox, lazy_exporter, mapping_value
+from visiofirm.annotypes.base import TaskExporter
+from visiofirm.annotypes.coordinates import derived_bbox
+from visiofirm.annotypes.extended import ImageGeometryType
+from visiofirm.annotypes.formats import exporters_of
 from visiofirm.domain import Annotation, AnnotationKind, Media
 from visiofirm.errors import ValidationFailed, validation_detail
-from visiofirm.utils.formats import CVAT_XML, LABEL_STUDIO, LABELME, format_exporter
 
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from visiofirm.schemas import AnnotationIn
+if TYPE_CHECKING:
+    from visiofirm.schemas.annotations import AnnotationIn
 
 
 class PolylineGeometry(BaseModel):
@@ -40,30 +42,21 @@ class PolylineGeometry(BaseModel):
         return out
 
 
-def _raw_points(item: object) -> list[object]:
-    points = getattr(item, "points", None)
-    if points:
-        return list(points)
-    geometry = mapping_value(getattr(item, "geometry", None))
-    if geometry is not None and isinstance(geometry.get("points"), (list, tuple)):
-        return list(geometry["points"])  # type: ignore[arg-type]
-    return []
+def _raw_points(item: AnnotationIn) -> Sequence[object]:
+    if item.points:
+        return item.points
+    points = (item.geometry or {}).get("points")
+    return points if isinstance(points, list) else []
 
 
 class PolylineType(ImageGeometryType):
     key = "polyline"
+    exporters: Mapping[str, TaskExporter] = exporters_of("polyline")
     label = "Polyline"
     icon = "fa-solid fa-route"
     kind = AnnotationKind.POLYLINE
-    geometry = PolylineGeometry
-    importers = frozenset({"COCO", CVAT_XML, LABEL_STUDIO, LABELME})
-    exporters = {
-        "COCO": lazy_exporter("generate_coco_export"),
-        "CSV": lazy_exporter("generate_csv_export"),
-        CVAT_XML: format_exporter(CVAT_XML),
-        LABEL_STUDIO: format_exporter(LABEL_STUDIO),
-        LABELME: format_exporter(LABELME),
-    }
+    geometry: type[BaseModel] = PolylineGeometry
+    importers = frozenset({"COCO", "CVAT_XML", "LABEL_STUDIO", "LABELME"})
 
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
         try:

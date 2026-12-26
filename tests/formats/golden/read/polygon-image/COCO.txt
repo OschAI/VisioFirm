@@ -1,0 +1,21 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "polygon",
+  "polygon": [2.0, 3.0, 12.0, 3.0, 12.0, 13.0, 2.0, 13.0],
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+==== nothing drawn.png
+{
+  "class": "=2+3", "kind": "polygon",
+  "polygon": [2.0, 3.0, 12.0, 3.0, 12.0, 13.0, 2.0, 13.0],
+  "attributes": {"difficult": false}
+}
+==== refused
+instances.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1, part of a shape in several parts: 1
+==== log
+instances.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1, part of a shape in several parts: 1
+instances.json: skipped 3 of 5 annotations (no geometry: 2, bad geometry: 1)

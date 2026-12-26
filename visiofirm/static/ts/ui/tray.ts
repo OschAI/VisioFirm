@@ -15,11 +15,14 @@
  *
  * Nothing here blocks the page. New notes are read out through a live region.
  */
-import { api, ApiError, waitForJob } from '../api.js';
-import { incidentRef } from '../errorReporter.js';
-import { h } from '../dom.js';
-import type { JobStatus } from '../types.js';
+import { api, ApiError, waitForJob } from '../core/api.js';
+import { copyText } from '../core/clipboard.js';
+import { incidentRef } from '../core/errorReporter.js';
+import { errorText, h } from '../core/dom.js';
+import { PartMissing } from '../core/loadPart.js';
+import type { JobStatus } from '../core/types.js';
 import { setTip } from './tooltip.js';
+import { tellHeight } from './trayPlace.js';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'error';
 
@@ -47,6 +50,8 @@ export interface NoteOptions {
     refs?: Refs;
     /** How long a note stays; errors and notes with actions other than Undo stay until dismissed. */
     timeoutMs?: number;
+    /** It stays until it is dismissed, or closed by who made it. */
+    stays?: boolean;
 }
 
 export interface Note {
@@ -64,28 +69,37 @@ const POLL_MS = 1000;
 
 // ------------------------------------------------------------------ the tray
 
-let tray: HTMLElement | null = null;
-let head: HTMLElement | null = null;
-let live: HTMLElement | null = null;
+interface Tray {
+    root: HTMLElement;
+    head: HTMLElement;
+    running: HTMLElement;
+    toggle: HTMLButtonElement;
+    live: HTMLElement;
+}
 
-function theTray(): HTMLElement {
-    if (tray?.isConnected) return tray;
+let tray: Tray | null = null;
+
+function theTray(): Tray {
+    if (tray?.root.isConnected) return tray;
+    const running = h('span');
     const toggle = h('button', { type: 'button', onclick: () => showHidden() });
-    head = h('div', { class: 'vf-tray__head' }, h('b', {}, 'Activity'), h('span', {}), toggle);
-    live = h('div', { class: 'vf-sr-only', 'aria-live': 'polite', 'aria-atomic': 'true' });
-    tray = h('section', { class: 'vf-tray', 'aria-label': 'Activity' }, head, live);
-    document.body.append(tray);
+    const head = h('div', { class: 'vf-tray__head' }, h('b', {}, 'Activity'), running, toggle);
+    const live = h('div', { class: 'vf-sr-only', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const root = h('section', { class: 'vf-tray', 'aria-label': 'Activity' }, head, live);
+    document.body.append(root);
+    tellHeight(root);
+    tray = { root, head, running, toggle, live };
     return tray;
 }
 
 /** Read a change out to screen readers; the cards themselves are not live, or progress would chatter. */
 function announce(text: string): void {
-    theTray();
+    const { live } = theTray();
     live.textContent = '';
     window.setTimeout(() => { live.textContent = text; }, 50);
 }
 
-const cards = (): HTMLElement[] => Array.from(theTray().querySelectorAll<HTMLElement>('.vf-note'));
+const cards = (): HTMLElement[] => Array.from(theTray().root.querySelectorAll<HTMLElement>('.vf-note'));
 
 function showHidden(): void {
     cards().forEach((card) => { card.hidden = false; });
@@ -94,34 +108,33 @@ function showHidden(): void {
 
 /** "Activity · 2 running", shown once there are jobs, with a way back to hidden cards. */
 function refreshHead(): void {
-    if (!head) return;
+    const { root, head, running, toggle } = theTray();
     const all = cards();
-    const running = all.filter((card) => card.dataset.running === 'true').length;
+    const busy = all.filter((card) => card.dataset.running === 'true').length;
     const hidden = all.filter((card) => card.hidden).length;
-    head.hidden = running === 0 && hidden === 0;
-    head.children[1].textContent = running ? `· ${running} running` : '';
-    const toggle = head.querySelector('button');
+    head.hidden = busy === 0 && hidden === 0;
+    running.textContent = busy ? `· ${busy} running` : '';
     toggle.hidden = hidden === 0;
     toggle.textContent = `Show ${hidden} hidden`;
-    tray.hidden = all.length === 0;
+    root.hidden = all.length === 0;
 }
 
 // ------------------------------------------------------------------ the notes
 
 const short = (id: string): string => id.slice(0, 8);
 
-/** "Incident a41f2c19 · req 9be02c11", with a button that copies both in full. */
+/** "Incident a41f2c19 · req 9be02c11", or "Request 9be02c11" when none was filed, with a button that copies both in full. */
 function refsChip({ requestId, incident }: Refs): HTMLElement | null {
     const primary = incident ?? requestId;
     if (!primary) return null;
-    const text = `Incident ${short(primary)}${incident && requestId ? ` · req ${short(requestId)}` : ''}`;
+    const text = `${incident ? 'Incident' : 'Request'} ${short(primary)}${incident && requestId ? ` · req ${short(requestId)}` : ''}`;
     const full = [incident ? `incident ${incident}` : '', requestId ? `request ${requestId}` : ''].filter(Boolean).join(' · ');
     const copy = h('button', { type: 'button', 'aria-label': `Copy ${full}` }, h('i', { class: 'far fa-copy', 'aria-hidden': 'true' }));
     setTip(copy, 'Copy');
     copy.addEventListener('click', () => {
-        void navigator.clipboard?.writeText(full).then(() => {
-            setTip(copy, 'Copied');
-            announce('Copied');
+        copyText(full).then(() => 'Copied', errorText).then((said) => {
+            setTip(copy, said);
+            announce(said);
         });
     });
     return h('span', { class: 'vf-ref' }, text, copy);
@@ -161,7 +174,7 @@ export function notify(options: NoteOptions): Note {
     // A success goes by itself, waiting while it is being read or used; an
     // error, or a note with something to do besides Undo, stays.
     const undoOnly = options.actions?.every((a) => a.label === 'Undo') ?? true;
-    if (options.tone !== 'error' && undoOnly) {
+    if (options.tone !== 'error' && undoOnly && !options.stays) {
         const ms = options.timeoutMs ?? (options.actions?.length ? UNDO_MS : SUCCESS_MS);
         element.style.setProperty('--vf-note-ms', `${ms}ms`);
         element.append(h('span', { class: 'vf-note__timer', 'aria-hidden': 'true' }));
@@ -176,9 +189,9 @@ export function notify(options: NoteOptions): Note {
         timer = window.setTimeout(tick, 250);
     }
 
-    theTray().append(element);
+    theTray().root.append(element);
     refreshHead();
-    announce(`${options.title}. ${options.body ?? ''}`);
+    announce(`${options.title.replace(/\.$/, '')}. ${options.body ?? ''}`);
     return { element, close };
 }
 
@@ -194,9 +207,24 @@ function reasonOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+let outdated: Note | null = null;
+
+/** The page is older than the server: only another load of it helps, said once. Unsaved work makes the browser ask first. */
+function pageOutdated(title: string): Note {
+    outdated?.close();
+    outdated = notify({
+        tone: 'warn',
+        title: 'VisioFirm was updated',
+        body: `${title}: this page is from before. Save your work, then reload the page.`,
+        actions: [{ label: 'Reload', icon: 'fa-rotate-right', primary: true, keep: true, run: () => location.reload() }],
+    });
+    return outdated;
+}
+
 /** An error note: it stays, says why, offers Retry, and carries the id to quote. */
 export function notifyError(title: string, error: unknown,
                             { retry, actions = [], body }: { retry?: () => void; actions?: NoteAction[]; body?: string } = {}): Note {
+    if (error instanceof PartMissing && error.upgraded) return pageOutdated(title);
     return notify({
         tone: 'error',
         title,
@@ -254,7 +282,7 @@ function runningCard(title: string, icon: string, cancel: (() => void) | null): 
     const element = h('article', { class: 'vf-note', 'data-running': 'true' },
         h('span', { class: 'vf-note__ico', 'aria-hidden': 'true' }, h('i', { class: `fas ${icon}` })),
         heading, side, barBox, meta, acts);
-    theTray().append(element);
+    theTray().root.append(element);
     refreshHead();
     announce(`${title} started`);
     let note: Note | null = null;

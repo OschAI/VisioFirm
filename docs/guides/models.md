@@ -60,7 +60,7 @@ allows commercial use with restrictions. See
 ### RT-DETRv2
 
 A closed-set detector trained on COCO's 80 classes, in four sizes:
-`rtdetr-v2-r18`, `-r34`, `-r50` and `-r101`. It is the *Pretrained (COCO)*
+`rtdetr-v2-r18`, `-r34`, `-r50` and `-r101`. It is the *Pretrained*
 choice when Ultralytics is not installed. Detections are kept when their
 COCO name is one of your classes: the same name, its COCO or Pascal VOC synonym
 (`motorbike` for `motorcycle`), or part of it when only one class can be meant
@@ -118,12 +118,17 @@ It is optional for two reasons:
   if a wheel ever pulls it in any other way. Check the AGPL's terms before
   shipping a product that includes it.
 - **Weight.** It brings its own dependencies, among them a second OpenCV
-  build that replaces the one VisioFirm installs (the Docker image reinstalls
-  the right one last).
+  build that replaces the one VisioFirm installs: see
+  [Getting started](../getting-started.md#bring-back-the-video-trackers) (the Docker
+  images have the right one).
 
 Without it, every task still has a model: RT-DETRv2 for fixed classes,
 Grounding DINO for open vocabulary, SAM 2.1 for masks, MoGe-2 for depth, CLIP
 for classification.
+
+Ultralytics can install packages it misses by itself, with pip. VisioFirm switches
+that off in the server and its workers (`YOLO_AUTOINSTALL=false`), which never
+install anything on their own.
 
 ## Where weights are kept
 
@@ -164,9 +169,11 @@ waiting on the network.
 
 Every model runs on a CPU, more slowly. A device is chosen per run:
 
-- The pre-annotation dialog offers **GPU** and **CPU**; GPU is disabled when
-  the server reports no CUDA device. Over the API, `device` is `auto`, `cpu`,
-  `cuda` or `mps`, and the video tracker takes the same.
+- The pre-annotation dialog and the video tracker offer **GPU** and **CPU**. GPU
+  is the one the server has, NVIDIA's (CUDA) or Apple's (MPS), and is disabled
+  when it has none. Over the API, `device` is `auto`, `cpu`,
+  `cuda` or `mps`, and the video tracker takes the same; `gpu` in
+  `GET /api/v1/devices` says which of the two is there.
 - `auto` means the server's `VISIOFIRM_DEVICE` setting, which is itself
   `auto` by default: CUDA, then Apple's MPS, then the CPU. A request for a
   device that is not there falls back to the CPU rather than failing.
@@ -206,14 +213,17 @@ curl -s http://localhost:8000/api/v1/models -H "Authorization: Bearer $KEY"
 `detectors` holds, per task, the fixed-class models a run can name;
 `open_vocabulary` the open-vocabulary ones (`tiny` and `base` are Grounding
 DINO). Without the `ultralytics` extra, `detect` holds the four RT-DETRv2
-models and the other tasks are empty. `GET /api/v1/devices` says whether a
+models and the other tasks are empty. Where separate workers run the jobs, both
+addresses tell what the workers have, `workers` how many there are (`0`: none is
+running), and `?on=server` what the server itself can run on one image; see
+[Scaling](../deployment/scaling.md#what-the-workers-can-run). `GET /api/v1/devices` says whether a
 GPU is usable, and `GET /api/v1/projects/{name}/depth/models` lists the depth
 models.
 
 ## Related
 
 - [AI pre-annotation](pre-annotation.md): running the detectors over a project
-- [Prediction runs and evaluation](evaluation.md): run history, mAP/OKS/OCR metrics and uncertainty ordering
+- [Model runs and evaluation](evaluation.md): run history, mAP/OKS/OCR metrics and uncertainty ordering
 - [Annotating](annotating.md#one-click-annotation): one-click segmentation
 - [Video](video.md#tracking) and [3D bounding boxes](three-d.md)
 - [Configuration](../configuration.md)

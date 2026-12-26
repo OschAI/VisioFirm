@@ -1,0 +1,32 @@
+{
+ "//": "Read by tools/check_imports.mjs; docs/architecture.md, \"Front-end\", explains it. `exceptions` only shrinks.",
+ "layers": [
+  ["pages"],
+  ["account", "admin", "assistant", "editor", "editor/shared", "project", "project/browser", "project/create", "project/dashboard", "project/schema", "project/settings", "scene3d", "tour", "video"],
+  ["ui"],
+  ["core"]
+ ],
+ "between features": {
+  "admin -> project/catalog": "the console names project types as the new-project page does",
+  "admin -> project/webhooks": "the same panel, for the whole server",
+  "editor -> editor/shared": "what both editors use",
+  "editor -> project/browser": "the images and the editor share a page: open, step, status",
+  "editor -> project/importDialog": "that page adds images too",
+  "editor -> scene3d": "the 3D view of an image or a scene",
+  "editor/shared -> scene3d/camera": "where a 3D box is on the image",
+  "project/create -> project/catalog": "what each project type is",
+  "project/create -> project/classPicker": "classes typed into a field are read alike on every page",
+  "project/create -> project/importZone": "a project starts with files",
+  "project/create -> project/schema/document": "a project.json is read alike on every page",
+  "project/dashboard -> project/charts": "the overview's charts",
+  "project/dashboard -> project/classPicker": "classes typed into a field are read alike on every page",
+  "project/dashboard -> project/importDialog": "a card's Import data",
+  "project/dashboard -> project/importZone": "what a card's project imports",
+  "project/schema -> project/browser": "a column's key is none of the list's own",
+  "project/settings -> project/classPicker": "classes typed into a field are read alike on every page",
+  "project/settings -> project/schema": "the page's Tasks & fields editor, read again when another card changes the project",
+  "project/settings -> project/webhooks": "the project's own webhooks",
+  "video -> editor/shared": "what both editors use"
+ },
+ "exceptions": {}
+}

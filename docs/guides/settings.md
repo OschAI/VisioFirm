@@ -3,14 +3,14 @@
 Two kinds of setting, kept apart on purpose:
 
 - **Your settings** (`/settings`) belong to your account: how the editor draws
-  for you, your profile, your organisations, how you sign in, the assistant.
+  for you, your profile, your workspaces, how you sign in, the assistant.
   They follow you to every project and every browser you sign in from.
 - **Project settings** (`/projects/{name}/settings`) belong to a project and
   apply to everyone working on it: its name, classes, annotation layout,
   pre-annotation defaults, and the Danger zone.
 
 The menu behind the <i class="fa-solid fa-bars"></i> button at the top left
-leads to both: your recent projects and organisations, Settings, Account,
+leads to both: your recent projects and workspaces, Settings, Account,
 Security, Assistant & MCP, Admin console (for install administrators), the
 docs, the API reference, and *Sign out*. A gear on every project card, and in
 both editors, opens that project's settings.
@@ -22,7 +22,7 @@ both editors, opens that project's settings.
 | Annotation display | The display preferences below, with a live preview |
 | Keyboard shortcuts | The editors' keys, [below](#keyboard-shortcuts) |
 | Account | Name, email, company (the old `/auth/profile` address lands here) |
-| Organisations | Your workspaces, their members and roles; create a shared one, invite people, set its logo |
+| Workspaces | Your workspaces, their members and roles; create a shared one, invite people, set its logo |
 | Security | Password, passkeys, two-step sign-in, sessions, access tokens, API key |
 | Assistant & MCP | Chat endpoints and MCP access for external agents |
 
@@ -31,9 +31,7 @@ preferences), chosen from the switcher in the top bar rather than this page.
 
 ### Display preferences
 
-<video src="../videos/display.webm" poster="../videos/display.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/display.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [Display settings](https://oshai.dev/docs/getting-started/video-tutorials/#display-settings).
 
 Saved on the server for your account, so they are the same on every device.
 A change shows at once in every open VisioFirm tab, including an editor open
@@ -44,17 +42,17 @@ tune most often while labelling.
 |---|---|---|---|
 | `annotation_opacity` | 1.0 | 0.1–1 | Fades your annotations |
 | `annotation_thickness` | 1.0 | 0.25–4 | Multiplies the project's line width |
-| `prediction_opacity` | 1.0 | 0.1–1 | Fades predictions waiting for review |
-| `prediction_thickness` | 1.0 | 0.25–4 | Multiplies the line width of predictions |
-| `prediction_outline` | `dashed` | `dashed`, `dotted`, `solid` | How a prediction is told apart from an annotation |
+| `prediction_opacity` | 1.0 | 0.1–1 | Fades suggestions waiting for review |
+| `prediction_thickness` | 1.0 | 0.25–4 | Multiplies the line width of suggestions |
+| `prediction_outline` | `dashed` | `dashed`, `dotted`, `solid` | How a suggestion is told apart from an annotation |
 | `show_labels` | false | | Write each shape's class beside it, not only on hover |
-| `show_confidence` | true | | Add a prediction's confidence to its label |
-| `label_font_size` | 12 | 9–28 px | Size of labels |
+| `show_confidence` | true | | Add a suggestion's confidence to its class name |
+| `label_font_size` | 12 | 9–28 px | Size of the class names and the hover tag |
 | `handle_size` | 4 | 2–14 px | Vertices and resize handles of the selected shape |
 | `crosshair` | false | | Guide lines across the image at the pointer |
 | `dim_unselected` | false | | Fade every shape but the selected one |
 | `initial_zoom` | `fit` | `fit`, `actual` | Open each image fitted to the view, or at 100% |
-| `autosave` | false | | Save your edits as a draft when you move to another image |
+| `autosave` | true | | Save your edits as a draft a second after the last one, and when you leave the image or the video; what is approved waits for *Save* |
 | `confirm_delete` | false | | Ask before *Delete* removes a shape |
 | `browser_layout` | `grid` | `grid`, `list` | How the image browser opens |
 | `thumbnail_size` | `medium` | `small`, `medium`, `large` | Thumbnail size in the grid |
@@ -100,7 +98,7 @@ The **project owns what a class looks like**: its colour, line width, fill
 opacity and render mode, set in its annotation layout, so everyone labelling
 it sees the same classes the same way. **Your preferences only scale that
 layout, for you**: opacity fades the whole shape, thickness multiplies the
-project's line width, and the outline style marks predictions. At the default
+project's line width, and the outline style marks suggestions. At the default
 preferences you see the project's layout exactly as it was set.
 
 A class without a colour of its own takes one from a fixed palette, by its
@@ -109,9 +107,7 @@ video editor and on the settings pages.
 
 ## Project settings
 
-<video src="../videos/project.webm" poster="../videos/project.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/project.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [Project settings](https://oshai.dev/docs/getting-started/video-tutorials/#project-settings).
 
 Anyone who may write to a project (an owner or an editor) changes these; a
 viewer sees them read-only.
@@ -132,15 +128,15 @@ opens its [attributes](attributes.md) and, on a keypoints task, its
 [skeleton](keypoints.md) template.
 
 **Annotation layout.** The defaults (render mode, line width, fill opacity,
-selected line width, prediction fill opacity) and, per class, a colour, line
+selected line width, suggestion fill opacity) and, per class, a colour, line
 width, fill opacity and render mode. An empty cell takes the default.
 
 **Pre-annotation.** Where the pre-annotation dialog's detection threshold
-starts, the confidence below which the editor's prediction filter hides
-predictions until you lower it, and **Reveal predictions**: *Always show*, or
-*On first draw or request* (`reveal: "on_demand"`) to keep predictions hidden
+starts, the confidence below which the editor's suggestion filter hides
+suggestions until you lower it, and **Reveal suggestions**: *Always show*, or
+*On first draw or request* (`reveal: "on_demand"`) to keep suggestions hidden
 until the annotator draws a first region or asks to reveal them. See
-[Prediction runs and evaluation](evaluation.md#reveal-predictions-on-demand).
+[Model runs and evaluation](evaluation.md#reveal-suggestions-on-demand).
 
 **Several annotators.** In a shared project, whether blind mode is on: nobody
 sees another member's pass of an image before submitting their own. On by
@@ -157,14 +153,13 @@ delivery log and a test send; see [Webhooks](webhooks.md).
 
 ## Danger zone
 
-Owners of the project's organisation only, and each action asks first.
-Transfer and delete ask you to type the project's folder name, the one in
-its address (`Pilot_Run` for "Pilot Run").
+Owners of the project's workspace only, and each action asks first.
+Transfer and delete ask you to type the project's name as the page shows it.
 
 | Action | What it does |
 |---|---|
-| Change visibility | `organisation`: every member of the owning organisation sees it, with their role. `private`: only the person who created it and the organisation's owners. In a personal workspace both mean "just you". There is no public, signed-out access. |
-| Transfer ownership | Move it to another organisation you own, or to another person's personal workspace. Its members change with it: you may lose access. |
+| Change visibility | `organisation`: every member of the owning workspace sees it, with their role. `private`: only the person who created it and the workspace's owners. In a personal workspace both mean "just you". There is no public, signed-out access. |
+| Transfer ownership | Move it to another workspace you own, or to another person's personal workspace. Its members change with it: you may lose access. |
 | Archive / unarchive | Archived, a project is read-only for everyone: reads and exports work, every write is refused with `409 archived`. It leaves the dashboard for the **Archived** tab, and its editor says so. Nothing is deleted. |
 | Delete | Removes its media, annotations and history for everyone. Cannot be undone. |
 
@@ -178,13 +173,14 @@ the credentials are agent tools.
 | Preferences | `GET`, `PATCH`, `DELETE /api/v1/me/preferences` | `vf.preferences()`, `vf.set_preferences(...)`, `vf.reset_preferences()` | `visiofirm prefs [show\|set\|reset]` |
 | Project settings | `GET`, `PATCH /api/v1/projects/{name}/settings` | `p.settings()`, `p.update_settings(...)` | |
 | Class order | `PUT /api/v1/projects/{name}/classes` | `p.reorder_classes([...])` | |
+| Ask for a class change | `POST /api/v1/projects/{name}/classes/requests` | `p.request_class_change({...})` | |
 | Visibility | `PUT /api/v1/projects/{name}/visibility` | `p.set_visibility("private")` | |
 | Transfer | `POST /api/v1/projects/{name}/transfer` | `p.transfer(org=...)` or `p.transfer(user=...)` | |
 | Archive | `POST /api/v1/projects/{name}/archive`, `/unarchive` | `p.archive()`, `p.unarchive()` | `visiofirm projects archive\|unarchive <name>` |
 | Delete | `DELETE /api/v1/projects/{name}` | `p.delete()` | `visiofirm projects delete <name>` |
 
 The agent tools are `get_preferences`, `set_preferences`,
-`get_project_settings`, `update_project_settings`, `reorder_classes`,
+`get_project_settings`, `update_project_settings`, `reorder_classes`, `request_class_change`,
 `set_project_visibility`, `transfer_project`, `archive_project` and
 `delete_project`. The last four are destructive: called without `confirm`
 they only say what would happen, and the chat panel asks you before running
@@ -199,21 +195,21 @@ a page saying it is for administrators, and the API answers them
 
 | Section | What is there |
 |---|---|
-| Overview | Accounts, active accounts, organisations, projects, annotations, storage; work per day; what needs attention; storage by organisation; projects by type; what is running; recent audited actions. Each panel links to its section. |
-| Usage | Work per day over 7 to 365 days, for the install or one organisation, and per organisation: people, accepted and rejected predictions, accuracy and active annotation time |
-| Users | Every account: organisations, two-step sign-in, last seen, projects, state. Disable or enable, reset two-step sign-in, make or remove an administrator, sign out everywhere. |
-| Organisations | Owners, members, projects and disk use of each; personal workspaces together |
+| Overview | Accounts, active accounts, workspaces, projects, annotations, storage; work per day; what needs attention; storage by workspace; projects by type; what is running; recent audited actions. Each panel links to its section. |
+| Usage | Work per day over 7 to 365 days, for the install or one workspace, and per workspace: people, accepted and rejected suggestions, accuracy and active annotation time |
+| Users | Every account: workspaces, two-step sign-in, last seen, projects, state. Disable or enable, reset two-step sign-in, make or remove an administrator, sign out everywhere. |
+| Workspaces | Owners, members, projects and disk use of each; personal workspaces together |
 | Projects | Every project's workspace, type, item count, disk use and creator: names and sizes, not data |
 | Access & sign-up | The sign-up policy, the administrators, and admin tokens |
 | Agents & MCP | The install's agents switch, *Agents may use admin tokens*, and the MCP clients holding a token |
 | System & storage | Version, database, disk split, model weights on disk, the click model, background jobs, disk use per project |
 | Incidents | Unexpected errors from the server, background jobs, agents and browsers, grouped, with their tracebacks, latest event and breadcrumbs; resolve, ignore, copy as a redacted GitHub issue. See [Errors and incidents](../deployment/errors-and-incidents.md). |
-| Webhooks | Organisation-wide [webhook](webhooks.md) subscriptions: create, edit, enable, delete, send a test delivery and read the delivery log with redelivery |
+| Webhooks | Workspace-wide [webhook](webhooks.md) subscriptions: create, edit, enable, delete, send a test delivery and read the delivery log with redelivery |
 | Audit log | Invitations, members, sign-ups, account actions, administrators, tokens, policy, projects moved or deleted, with the channel each came through |
 
 **Work per day** counts two things, both recorded as they happen: images and
 video frames a person marked finished (on the day of their last review), and
-model or agent predictions accepted in bulk or by an agent. A prediction a
+suggestions accepted in bulk or by an agent. A suggestion a
 person keeps by saving the frame counts as that person's work, since saving is
 what reviewing it means.
 
@@ -221,7 +217,10 @@ what reviewing it means.
 *Invite only*: only through an invitation link. *Closed*: nobody registers,
 not even with an invitation link (existing accounts can still accept one);
 accounts come from `visiofirm users add` or single sign-on. The first
-account on a new install can always register. *Require two-step sign-in*
+account on a new install can always register: such a server opens on *Create an
+account* ([security](../security.md#the-first-account-and-sign-up)). Registering
+asks for a username, an email address and a password, and signs you in; your name
+and company can be told later under *Account*. *Require two-step sign-in*
 sends every browser without an authenticator to **Settings > Security**, and
 until it is set up the API refuses that account's other requests with
 `403 two_factor_required`, whether they come from the browser, an API key or

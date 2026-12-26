@@ -9,9 +9,10 @@
  *     if (await vfConfirm({ title: 'Delete 12 images?', danger: true, confirm: 'Delete 12 images',
  *                           body: 'Their annotations go too.', items: names })) { ... }
  */
-import { h } from '../dom.js';
-import { uid } from './place.js';
-import { keyCaps } from './keyCaps.js';
+import { h } from '../core/dom.js';
+import { uid } from '../core/place.js';
+import { enhanceSelect } from './select.js';
+import { keyCaps } from './keyboard/keyCaps.js';
 
 type Tone = 'info' | 'warn' | 'danger';
 
@@ -37,6 +38,20 @@ export interface PromptOptions extends DialogText {
     validate?: (value: string) => string | null;
 }
 
+export interface Choice {
+    value: string;
+    text: string;
+    /** Why it cannot be picked. */
+    why?: string;
+}
+
+export interface ChooseOptions extends DialogText {
+    label: string;
+    /** The first that can be picked is, at first. */
+    choices: readonly Choice[];
+    confirm: string;
+}
+
 export interface AlertOptions extends DialogText {
     tone?: Tone;
 }
@@ -50,7 +65,8 @@ interface Built {
     acts: HTMLElement;
 }
 
-function build(text: DialogText, tone: Tone): Built {
+/** A dialog with its title and text; the actions go into `acts`. */
+export function buildDialog(text: DialogText, tone: Tone): Built {
     const titleId = uid('vf-dialog-title');
     const bodyId = uid('vf-dialog-body');
     const list = text.items?.length
@@ -103,7 +119,7 @@ function dismiss(dialog: HTMLDialogElement, label = 'Cancel'): HTMLButtonElement
 
 /** Ask before doing something; resolves true when the person confirms. */
 export async function vfConfirm(options: ConfirmOptions): Promise<boolean> {
-    const { dialog, acts } = build(options, options.danger ? 'danger' : 'info');
+    const { dialog, acts } = buildDialog(options, options.danger ? 'danger' : 'info');
     const cancel = dismiss(dialog, options.cancel);
     const confirm = answer(options.confirm ?? 'OK', options.danger ? 'vf-btn--danger-solid' : 'vf-btn--primary');
     acts.append(cancel, confirm);
@@ -112,7 +128,7 @@ export async function vfConfirm(options: ConfirmOptions): Promise<boolean> {
 
 /** Ask for one line of text; resolves to it, or null when cancelled. */
 export async function vfPrompt(options: PromptOptions): Promise<string | null> {
-    const { dialog, form, acts } = build(options, 'info');
+    const { dialog, form, acts } = buildDialog(options, 'info');
     const error = h('span', { class: 'vf-dialog__error', id: uid('vf-dialog-error'), role: 'alert' });
     const input = h('input', {
         class: 'vf-input', type: 'text', value: options.value ?? '', placeholder: options.placeholder ?? '',
@@ -131,9 +147,26 @@ export async function vfPrompt(options: PromptOptions): Promise<string | null> {
     return (await closed) === 'ok' ? input.value.trim() : null;
 }
 
+/** Ask for one of several; resolves to its value, or null when cancelled. */
+export async function vfChoose(options: ChooseOptions): Promise<string | null> {
+    const { dialog, acts } = buildDialog(options, 'info');
+    const select = h('select', { class: 'vf-select', 'aria-label': options.label }, ...options.choices.map(({ value, text, why }) => {
+        const option = new Option(text, value);
+        option.disabled = why !== undefined;
+        if (why) option.dataset.reason = why;
+        return option;
+    }));
+    select.value = options.choices.find(({ why }) => !why)?.value ?? '';
+    const confirm = answer(options.confirm, 'vf-btn--primary');
+    acts.before(h('div', { class: 'vf-dialog__field' }, options.label, select));
+    acts.append(dismiss(dialog), confirm);
+    enhanceSelect(select);
+    return (await openDialog(dialog, dialog.querySelector<HTMLElement>('.vf-sel button') ?? confirm)) === 'ok' ? select.value : null;
+}
+
 /** Tell the person something that needs acknowledging. */
 export async function vfAlert(options: AlertOptions): Promise<void> {
-    const { dialog, acts } = build(options, options.tone ?? 'info');
+    const { dialog, acts } = buildDialog(options, options.tone ?? 'info');
     const ok = answer('OK', 'vf-btn--primary');
     acts.append(ok);
     await openDialog(dialog, ok);

@@ -1,0 +1,140 @@
+{% set scene = media == 'scene' %}
+<!-- The 3D workspace sits over the canvas rather than
+     beside it: the two show the same image, one lifted.
+     A 3D scene has only this. -->
+<div id="view3d-stage" class="view3d-stage{% if not scene %} hide{% endif %}"{% if scene %} data-tour="scene"{% endif %}>
+    <!-- The selected box seen square-on, drawn by the viewer under these. -->
+    <div class="box-views">
+        <div class="box-view" id="box-view-top" hidden data-tip="Click: look from above. Drag the box, a corner or an edge to resize it, or the round handle to turn it."><span>Top</span></div>
+        <div class="box-view" id="box-view-side" hidden data-tip="Click: look from the side. Drag the box, a corner or an edge to resize it, or the round handle to turn it."><span>Side</span></div>
+        <div class="box-view" id="box-view-front" hidden data-tip="Click: look from the front. Drag the box, a corner or an edge to resize it, or the round handle to turn it."><span>Front</span></div>
+    </div>
+    {% if scene %}
+    <div id="scene-loader" class="scene-loader" hidden>
+        <p class="scene-loader__text"></p>
+        <div class="scene-loader__bar"><span></span></div>
+    </div>
+    {% endif %}
+</div>
+<div id="view3d-panel" data-tour="box-numbers" class="view3d-panel hide">
+    {# Moved by its head and folded down to it: see editor/views/panelPlace.ts. #}
+    <div class="view3d-panel-head" id="view3d-panel-head" role="group" tabindex="0" aria-label="3D box panel: the arrow keys move it" data-tip="Drag to move">
+        <strong>3D box</strong>
+        <span id="view3d-label" class="view3d-chip is-empty">none selected</span>
+        <button type="button" class="view3d-fold" id="view3d-panel-fold" aria-expanded="true" aria-controls="view3d-panel-body" aria-label="3D box numbers"><i class="fas fa-chevron-up" aria-hidden="true"></i></button>
+    </div>
+    <div id="view3d-panel-body">
+    {% if scene %}
+    <div class="view3d-section view3d-depth">
+        <p id="scene-info" class="view3d-camera"></p>
+        <label for="scene-colour">Colour</label>
+        <select id="scene-colour" class="vf-select">
+            <option value="rgb" id="scene-colour-rgb" data-reason="the scene has no colours">As scanned</option>
+            <option value="height">By height</option>
+            <option value="intensity" id="scene-colour-intensity" data-reason="the scene has no intensity">By intensity</option>
+        </select>
+        <label for="scene-point-size">Point size</label>
+        <span class="vf-slider-field">
+            <input type="range" class="vf-slider" id="scene-point-size" min="1" max="8" step="0.5" value="2">
+            <output class="vf-slider-value" id="scene-point-size-value" for="scene-point-size"></output>
+        </span>
+        <p id="view3d-hidden" class="view3d-hidden"></p>
+        <p id="scene-note" class="view3d-hidden" role="status"></p>
+        <label for="scene-up">View up</label>
+        <div class="view3d-actions view3d-inline">
+            <select id="scene-up" class="vf-select"{% if not can_write %} disabled{% endif %}>
+                <option value="auto">From the floor</option>
+                <option value="+z">File +Z</option>
+                <option value="+y">File +Y</option>
+                <option value="-y">File -Y (camera frame)</option>
+                <option value="flip">Flip</option>
+            </select>
+            <button type="button" id="scene-reorient" class="view3d-btn"{% if not can_write %} disabled{% endif %} data-tip="Stand the view on this up. The points and boxes keep the file's coordinates; the corner shows its X, Y and Z.">Level</button>
+        </div>
+    </div>
+    {% else %}
+    <div class="view3d-section view3d-depth">
+        <label for="depth-model">Depth model</label>
+        <select id="depth-model" class="vf-select"{% if not can_write %} disabled{% endif %}></select>
+        <p id="depth-camera" class="view3d-camera"></p>
+        <p id="view3d-hidden" class="view3d-hidden"></p>
+        <div class="view3d-actions">
+            <button type="button" id="depth-reestimate" class="view3d-btn"{% if not can_write %} disabled{% endif %}>Re-estimate depth</button>
+        </div>
+    </div>
+    {% endif %}
+    <div class="view3d-section view3d-numbers" hidden>
+        <span class="view3d-legend">Size &amp; position (metres{% if scene %}, file coordinates{% endif %})</span>
+        <div class="view3d-fields">
+            <label>Length <input type="text" data-stepper="sm" id="box3d-length" step="0.05" min="0.05"></label>
+            <label>Width <input type="text" data-stepper="sm" id="box3d-width" step="0.05" min="0.05"></label>
+            <label>Height <input type="text" data-stepper="sm" id="box3d-height" step="0.05" min="0.05"></label>
+            <label>Centre X <input type="text" data-stepper="sm" id="box3d-cx" step="0.05"></label>
+            <label>Centre Y <input type="text" data-stepper="sm" id="box3d-cy" step="0.05"></label>
+            <label>{% if scene %}Centre Z{% else %}Depth Z{% endif %} <input type="text" data-stepper="sm" id="box3d-cz" step="0.05"{% if not scene %} min="0.05"{% endif %}></label>
+        </div>
+    </div>
+    <div class="view3d-section view3d-numbers" hidden>
+        <span class="view3d-legend">Rotation (degrees{% if scene %}, on the floor{% endif %})</span>
+        <div class="view3d-rotate">
+            <div class="view3d-rotate-row">
+                <span class="view3d-rotate-axis" data-tip="Yaw: about the vertical">Yaw</span>
+                <button type="button" class="view3d-step" data-rotate="yaw" data-step="-15" data-tip="Yaw -15&deg;">&minus;15</button>
+                <input type="text" data-stepper="sm" id="box3d-yaw" step="1" aria-label="Yaw in degrees">
+                <button type="button" class="view3d-step" data-rotate="yaw" data-step="15" data-tip="Yaw +15&deg;">+15</button>
+            </div>
+            <div class="view3d-rotate-row">
+                <span class="view3d-rotate-axis" data-tip="Pitch: nose up or down">Pitch</span>
+                <button type="button" class="view3d-step" data-rotate="pitch" data-step="-15" data-tip="Pitch -15&deg;">&minus;15</button>
+                <input type="text" data-stepper="sm" id="box3d-pitch" step="1" aria-label="Pitch in degrees">
+                <button type="button" class="view3d-step" data-rotate="pitch" data-step="15" data-tip="Pitch +15&deg;">+15</button>
+            </div>
+            <div class="view3d-rotate-row">
+                <span class="view3d-rotate-axis" data-tip="Roll: side over">Roll</span>
+                <button type="button" class="view3d-step" data-rotate="roll" data-step="-15" data-tip="Roll -15&deg;">&minus;15</button>
+                <input type="text" data-stepper="sm" id="box3d-roll" step="1" aria-label="Roll in degrees">
+                <button type="button" class="view3d-step" data-rotate="roll" data-step="15" data-tip="Roll +15&deg;">+15</button>
+            </div>
+        </div>
+        <div class="view3d-actions">
+            {% if scene %}
+            <button type="button" id="box3d-fit" class="view3d-btn" data-tip="Shrink or grow the box to the points inside it">Fit to points</button>
+            {% endif %}
+            <button type="button" id="box3d-delete" class="view3d-btn view3d-btn--danger">Delete box</button>
+        </div>
+    </div>
+    <details class="view3d-hint">
+        <summary>Mouse and keys</summary>
+        {% if scene %}The 3D box tool's <b>Add a shape</b> carries a box to click down;
+        with the one-click tool, click an object to box it. With the 3D box tool, click a box to select it.{% else %}With the 3D box tool, click the cloud to place a box;
+        with the one-click tool, the same. With the select tool, click a box to select it.{% endif %}
+        Drag orbits the view, right-drag pans it; scroll zooms.
+        <span class="vf-keys" data-action="object.nudge_left"></span> and the other arrows nudge the box; <span class="vf-keys" data-action="box3d.turn_left"></span> <span class="vf-keys" data-action="box3d.turn_right"></span> turn it.
+        Click a top, side or front view to look that way; drag in it to fit the box.
+    </details>
+    </div>
+</div>
+<!-- On the photograph the panel stays away (it swallowed clicks
+     meant for the box's handles); this strip is the rotation
+     part of it, docked under the image and only while a box
+     is selected. Shift turns by 1 degree instead of 15. -->
+<div id="box3d-rotate-bar" class="box3d-rotate-bar hide" role="toolbar" aria-label="Rotate the selected 3D box">
+    <span class="box3d-rotate-group" data-tip="Yaw">
+        <span class="box3d-rotate-name">Yaw</span>
+        <button type="button" class="view3d-step" data-rotate="yaw" data-step="-15" data-fine="-1" data-tip="Yaw -15&deg;, or -1&deg; with Shift">&#8634;</button>
+        <span class="box3d-rotate-value" data-angle="yaw">0&deg;</span>
+        <button type="button" class="view3d-step" data-rotate="yaw" data-step="15" data-fine="1" data-tip="Yaw +15&deg;, or +1&deg; with Shift">&#8635;</button>
+    </span>
+    <span class="box3d-rotate-group" data-tip="Pitch">
+        <span class="box3d-rotate-name">Pitch</span>
+        <button type="button" class="view3d-step" data-rotate="pitch" data-step="-15" data-fine="-1" data-tip="Pitch -15&deg;, or -1&deg; with Shift">&#8634;</button>
+        <span class="box3d-rotate-value" data-angle="pitch">0&deg;</span>
+        <button type="button" class="view3d-step" data-rotate="pitch" data-step="15" data-fine="1" data-tip="Pitch +15&deg;, or +1&deg; with Shift">&#8635;</button>
+    </span>
+    <span class="box3d-rotate-group" data-tip="Roll">
+        <span class="box3d-rotate-name">Roll</span>
+        <button type="button" class="view3d-step" data-rotate="roll" data-step="-15" data-fine="-1" data-tip="Roll -15&deg;, or -1&deg; with Shift">&#8634;</button>
+        <span class="box3d-rotate-value" data-angle="roll">0&deg;</span>
+        <button type="button" class="view3d-step" data-rotate="roll" data-step="15" data-fine="1" data-tip="Roll +15&deg;, or +1&deg; with Shift">&#8635;</button>
+    </span>
+</div>

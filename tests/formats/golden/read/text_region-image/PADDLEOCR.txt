@@ -1,0 +1,22 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "unused", "kind": "rect",
+  "box": [1.0, 1.0, 4.0, 3.0],
+  "text": "###", "granularity": "line", "language": "en", "legibility": "illegible",
+  "script": "printed", "reading order": 1
+}
+==== nothing drawn.png
+{
+  "class": "unused", "kind": "rect",
+  "box": [2.0, 3.0, 10.0, 10.0],
+  "text": "alone", "granularity": "line", "language": "en", "legibility": "legible",
+  "script": "printed", "reading order": 1
+}
+==== refused
+det_gt.txt: 2 annotations left out, as several pictures have this name: somewhere\det\plain.png
+det_gt.txt: 2 texts without a class of the project were given its first, 'unused'
+==== log
+det_gt.txt: 2 annotations left out, as several pictures have this name: somewhere\det\plain.png
+det_gt.txt: 2 texts without a class of the project were given its first, 'unused'
+det_gt.txt: skipped 4 of 6 annotations (several pictures have this name: 2, malformed annotation: 1, bad geometry: 1)

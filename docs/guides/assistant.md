@@ -3,19 +3,10 @@
 The assistant is a chat panel inside VisioFirm, backed by a model you choose:
 one running on your own machine (Ollama, LM Studio, vLLM) or one behind an
 API key. You ask in plain words; it works through the same tools an
-[MCP agent](mcp.md) uses, and what it labels arrives as **predictions** for a
+[MCP agent](mcp.md) uses, and what it labels arrives as **suggestions** for a
 person to review.
 
-<video src="../videos/assistant.webm" poster="../videos/assistant.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/assistant.vtt" srclang="en" label="English" default></video>
-
-The screencast connects a model running through Ollama, opens the assistant
-on an image and asks it to find the cars. The model calls VisioFirm's tools
-(detect, then look at the result), and its boxes land as predictions. Asked to
-discard them, it has to wait for approval; rejecting keeps them, and **Undo**
-then puts the image back as it was before the conversation. The model is a
-real one, not a script.
+Watch it in a short film: [The assistant](https://oshai.dev/docs/getting-started/video-tutorials/#the-assistant).
 
 ## Connect a model
 
@@ -51,16 +42,18 @@ button is on every page.
   the first account. Others add public endpoints. Link-local addresses, such
   as a cloud's metadata service, are refused for everyone. Both are checked
   again at each request, on the address it connects to
-  ([how, and behind a proxy](webhooks.md#api)).
+  ([how, and behind a proxy](webhooks.md#api)). An endpoint that was public when
+  it was saved is not called once its name leads to a private address, whoever
+  added it: save its address again if the move is meant.
 
-## Ask it to label
+## Ask it to annotate
 
 Open a project and press **Assistant**. On a project page the panel is
 scoped to that project: tools default to it, and the model is given its
 classes and [labelling guide](settings.md#project-settings) before your first
 message. Elsewhere, name the project in your message.
 
-Ask in plain words: *"label the cars on the unlabelled images and flag
+Ask in plain words: *"annotate the cars on the images that have none and flag
 anything you are unsure of"*. As it works, the panel shows:
 
 - **each tool call** as it happens, with its arguments and, once it returns,
@@ -69,16 +62,18 @@ anything you are unsure of"*. As it works, the panel shows:
   (click one to open it full size);
 - **tokens used** by the conversation.
 
-**Stop** ends a run at once. A run also stops by itself after 30 rounds of
-model replies and tool calls.
+**Stop** ends a run after the model reply or tool call it is on: what that call
+changes is kept, and the calls after it do not run. A run also stops by itself
+after 30 rounds of model replies and tool calls. On an installation with several
+servers it may take ten seconds to be heard: see [Scaling](../deployment/scaling.md#honest-limits).
 The model selector at the top of the panel switches between your endpoints
 for the next message.
 
 The model is told to get geometry from VisioFirm's detector and segmenter
 rather than invent coordinates, to check its work by looking at the result,
 and to flag an image for review rather than guess. What it writes are
-**predictions**, credited to the conversation: in the editor's
-[predictions filter](pre-annotation.md#the-predictions-filter) they are the
+**suggestions**, credited to the conversation: in the editor's
+[suggestions filter](pre-annotation.md#the-suggestions-filter) they are the
 *Assistant* source, beside *Model* for a pre-annotation run, and they are
 reviewed and approved like any other.
 
@@ -89,16 +84,14 @@ overwritten.
 
 ## A whole project, from the grid
 
-<video src="../videos/grid.webm" poster="../videos/grid.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/grid.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [A whole project at once](https://oshai.dev/docs/getting-started/video-tutorials/#a-whole-project-at-once).
 
 The panel works on the image browser as well as in the editor. Ask for the
 whole project at once (*"pre-annotate every unlabelled image for all its
-classes, then tell me how many predictions there are per class"*) and the
+classes, then tell me how many suggestions there are per class"*) and the
 model starts the same job as the [*Pre-annotate*](pre-annotation.md) dialog,
 in the background, and waits for it. The grid updates as it finishes: images
-move to *To review* without a reload.
+move to *With suggestions* without a reload.
 
 Then tidy up in plain words. Each of these is one tool call, and one
 approval:
@@ -106,12 +99,12 @@ approval:
 | You ask | It calls |
 |---|---|
 | *"Reject all the person predictions"* | `discard_predictions` with `classes: ["person"]` |
-| *"Accept the car predictions above 0.6"* | `accept_predictions` with `classes` and `min_confidence` |
+| *"Accept the car suggestions above 0.6"* | `accept_predictions` with `classes` and `min_confidence` |
 | *"On this image, delete the two lowest-confidence cars"* | `delete_annotations` with the two ids |
 | *"Remove the bus boxes from these three images"* | `delete_annotations` with `images`, `classes` and `kind` |
 | *"These trucks are buses"* | `relabel_annotations` with `classes: ["truck"]` and `to: "bus"` |
 
-`kind` chooses predictions, accepted annotations, or both. Unlike
+`kind` chooses suggestions, accepted annotations, or both. Unlike
 `delete_class` and `rename_class`, these touch only what the filters match,
 and the class stays in the project.
 
@@ -128,9 +121,7 @@ to `import_upload`, to add them to an existing project). COCO and YOLO
 annotation files in the upload are attached to their images. The **×** on
 the attachment discards it before you send.
 
-<video src="../videos/chatProjects.webm" poster="../videos/chatProjects.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/chatProjects.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [A project from the chat](https://oshai.dev/docs/getting-started/video-tutorials/#a-project-from-the-chat).
 
 ## Is my dataset balanced?
 
@@ -155,36 +146,64 @@ suggestions, is in each project's **Overview** on the dashboard.
 | 3D Bounding Box | `detect` for the 2D box, then `lift_box3d` stands a metric 3D box in it; `estimate_depth` |
 | Video Detection, Video Segmentation | `view_frame`, `detect_frame` or `segment_frame`, `set_frame_annotations` for a keyframe, then `track_video` (interpolate, OpenCV or SAM 2.1; masks in a segmentation project) |
 
-<video src="../videos/chatImages.webm" poster="../videos/chatImages.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/chatImages.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [Every kind of picture](https://oshai.dev/docs/getting-started/video-tutorials/#every-kind-of-picture).
 
-<video src="../videos/chatVideo.webm" poster="../videos/chatVideo.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/chatVideo.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [3D and video, by asking](https://oshai.dev/docs/getting-started/video-tutorials/#3d-and-video-by-asking).
 
 It also changes how classes are drawn (`set_class_style`: colour, line width,
 fill opacity, outline or fill), exports (`export_dataset` returns a download
-link), and manages tags, flags, organisations, webhooks and background jobs.
+link), and manages tags, flags, workspaces, webhooks and background jobs.
 The [whole list](mcp.md#tools) is the one MCP clients get, with
 [what they are not given](mcp.md#what-agents-are-not-given).
 
 ## Approve, reject, undo
 
-**Anything destructive waits for you.** Deleting annotations or images,
-accepting or discarding predictions, relabelling a set, renaming, merging or
-deleting classes, deleting a tag, saving final annotations, inviting or removing
-a member, changing a webhook, and archiving, transferring or deleting a
-project: before any of these runs, the panel shows **Approve *tool*?** with
+**What takes away or overwrites waits for you.** Asked about first are:
+
+- anything that deletes or replaces, and `cancel_job`;
+- what holds for the whole project: its settings, labelling guide, schema, classes,
+  attributes, tasks and columns;
+- what overwrites something Undo does not bring back: values, metadata, assignments, a review,
+  resolving a flag, a track's class and values, two tracks made one, the reading order, a scene's conversion, and your own preferences;
+- `import_upload`, as a file's annotations replace those of its images;
+- `run_preannotation` on images named one by one, and `track_video`: they replace the
+  suggestions there, those of other models too;
+- `estimate_depth` with `refresh`, which writes over the depth maps there are.
+
+The rest runs at once. **Undo** brings back what `write_predictions` (also where it replaces
+earlier suggestions), `classify_images`, `detect`, `segment`, the 3D box tools,
+`update_annotation` on one object and `split_track` did. Others only add, and Undo leaves what they added: flags,
+comments, the next image and its claim, time, a new project, template, workspace, track, version or tag,
+an evaluation, the similarity index, depth maps, a request for a locked class list, and
+`run_preannotation` on the images that have nothing yet.
+
+A call that only looks (`dry_run`, `validate_only`) is not asked about.
+
+**What deletes or replaces says what would go.** Deleting annotations or images,
+accepting or rejecting suggestions, giving a set another class, renaming, merging or
+deleting classes, deleting a track or a tag, saving final annotations, inviting or removing
+a member, changing a webhook, a change of the schema that drops a class, a field
+or its values, and archiving, transferring or deleting a project: before any of these runs, the panel shows **Approve *tool*?** with
 what the call would do in words (*Would delete 5 annotations on 3 images*,
 *Would remove the class "truck"*, *Would delete the project "Cars": 40
 images and their 212 annotations*), the count per class, which images, the
 arguments, and **Approve** and **Reject**. Nothing changes
-until you answer. **Reject** tells the model the call was refused, and it
-carries on without it.
+until you answer: a model that says `confirm: true` itself is asked about all
+the same, and an answer counts once. **Reject** tells the model the call was refused, and it
+carries on without it. Where there is nothing to count, the panel shows the arguments.
 
-**Undo**, in the panel's header, puts back every image this conversation
-changed, as it was before the conversation. It first says how many images it
+**Only you can answer**: signed in, or with your API key or a personal token that may write. A token of an MCP client
+or an application, a service account and a read-only token are refused, and the question stays. In a service
+account's own conversation nobody can answer: the call lapses with the next message, and does not run.
+
+**Your workspace can choose otherwise.** A rule that sets a tool to *allow* skips the
+question for that tool, also where Undo does not help; one that sets it to *approve*
+always asks, and *deny* refuses the call.
+
+**Undo**, in the panel's header, puts back the annotations and suggestions of every image
+this conversation changed by itself, as they were before the conversation. The rest
+stays: Undo does not touch settings, classes, values, flags, comments or new projects, nor
+what a batch run or tracking stored. It first says how many images it
 would restore and asks you to confirm. An image a person has edited since is
 left as the person left it, and the confirmation says how many were kept.
 
@@ -195,7 +214,7 @@ the same conversation; the **+** in the header starts a new one.
 
 The same as an MCP agent's: creating projects and importing files, listing,
 looking at and deleting images, the class balance, detecting and segmenting,
-writing predictions of every type (boxes, rotated boxes, polygons, class
+writing suggestions of every type (boxes, rotated boxes, polygons, class
 labels, 3D boxes), tracking objects through videos and correcting their
 frames, review flags, classes, their colours and the labelling guide,
 similarity search, display and project settings, exports, versions, jobs,
@@ -210,7 +229,7 @@ and nothing more.
 ## Turning it off
 
 An administrator can turn agents off for the whole install under
-**Settings → Administration**: the *Agents* switch. Off, the panel
+**Admin console → Agents & MCP**: *Agents and MCP enabled*. Off, the panel
 disappears for everyone, the settings page says why, and every MCP client is
 refused as well.
 

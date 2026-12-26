@@ -1,7 +1,7 @@
 """The installed OpenCV must be the contrib build.
 
-``ultralytics`` declares a hard dependency on ``opencv-python``.  That wheel
-and ``opencv-contrib-python-headless`` unpack into the *same* ``cv2``
+docTR and ``ultralytics`` declare a hard dependency on ``opencv-python``, RapidOCR on
+``opencv-python-headless``.  Those wheels and ``opencv-contrib-python-headless`` unpack into the *same* ``cv2``
 directory, so whichever pip installs last wins -- and the non-contrib build has
 no tracking module.  Object tracking then fails at runtime with
 ``AttributeError: module 'cv2' has no attribute 'TrackerCSRT_create'``, far from
@@ -31,7 +31,7 @@ LEGACY_TRACKERS = (
 def test_contrib_trackers_are_available(name: str) -> None:
     assert hasattr(cv2, name), (
         f"cv2.{name} missing -- the non-contrib opencv-python build is shadowing "
-        "opencv-contrib-python-headless; reinstall the contrib build last"
+        "opencv-contrib-python-headless; `visiofirm doctor` has the command that brings it back"
     )
 
 

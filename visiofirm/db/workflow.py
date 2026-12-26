@@ -11,7 +11,7 @@ Next button agree by construction.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -19,8 +19,18 @@ from typing import Literal
 from sqlalchemy import Connection, and_, bindparam, delete, false, func, or_, select, true, update
 from sqlalchemy.sql import ColumnElement
 
+from visiofirm.core.names import full_name, initials
 from visiofirm.db.engine import among, connection, insert_ignore, lock_rows, transaction
-from visiofirm.db.tables import _now, annotation_set, image, image_claim, review_assignment, users
+from visiofirm.db.tables import (
+    _now,
+    annotation_save,
+    annotation_set,
+    frame,
+    image,
+    image_claim,
+    review_assignment,
+    users,
+)
 from visiofirm.domain import QueueKind, RejectRouting, SkipRouting, Stage
 from visiofirm.errors import NotFound
 
@@ -44,6 +54,9 @@ class QueueScope:
     skip: SkipRouting = "requeue"
     reject: RejectRouting = "same"
     self_review: bool = False
+    # Only what is the person's own: images given to them by name, those they have begun, and work of
+    # theirs that came back.
+    own_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,9 +84,10 @@ def _live() -> datetime:
     return _now() - CLAIM_TTL
 
 
-def _holder(user_id: int, first: str, last: str, **extra: object) -> Holder:
-    initials = f"{first[0]}.{last[0]}" if first and last else None
-    return Holder(user_id, f"{first} {last}", initials, **extra)
+def _holder(
+    user_id: int, first: str, last: str, *, kind: QueueKind | None = None, since: datetime | None = None
+) -> Holder:
+    return Holder(user_id, full_name(first, last), initials(first, last), kind, since)
 
 
 # ------------------------------------------------------------------ queues
@@ -120,11 +134,28 @@ def _own_work(user_id: int) -> ColumnElement[bool]:
     return or_(image.c.submitted_by == user_id, _set_of(user_id, annotation_set.c.status == "submitted"))
 
 
+def _begun_by(user_id: int) -> ColumnElement[bool]:
+    """Images not done yet that the person saved something on, or has open now."""
+    saves, claim = annotation_save.c, image_claim.c
+    saved = select(saves.id).where(saves.image_id == image.c.id, saves.user_id == user_id)
+    is_open = select(claim.image_id).where(
+        claim.image_id == image.c.id, claim.user_id == user_id, claim.claimed_at > _live()
+    )
+    return or_(and_(image.c.stage == "in_progress", saved.exists()), is_open.exists())
+
+
 def queue_condition(q: QueueScope) -> ColumnElement[bool]:
-    """The images ``q``'s person may be handed next, in no particular order.
+    """The images ``q``'s person may be handed next, in no particular order; no frame, a video is one piece."""
+    of_a_video = select(frame.c.image_id).where(frame.c.image_id == image.c.id).exists()
+    return and_(~of_a_video, _handed_by_the_rules(q))
+
+
+def _handed_by_the_rules(q: QueueScope) -> ColumnElement[bool]:
+    """What the kind of work and the project's rules leave to ``q``'s person.
 
     Annotating: an image not submitted yet that is assigned to them, or to
-    nobody; a rejected one goes where the project's rule sends it. With
+    nobody (``own_only`` leaves out those they have not begun); a rejected one
+    goes where the project's rule sends it. With
     overlap, each person works on their own set, so another person's claim
     holds back the image only once enough people are on it. Reviewing: a
     submitted image nobody else has open, never one's own work unless the
@@ -137,6 +168,12 @@ def queue_condition(q: QueueScope) -> ColumnElement[bool]:
         image_claim.c.image_id == image.c.id, image_claim.c.user_id != me, image_claim.c.claimed_at > _live()
     )
     claimed_by_other = select(image_claim.c.image_id).where(others_live).exists()
+    # What was given to the person stays theirs while somebody looks at it who was not given it.
+    given = _task(q.kind, review_assignment.c.assignee_id == image_claim.c.user_id, open_task)
+    held = or_(
+        and_(~mine, claimed_by_other),
+        select(image_claim.c.image_id).where(others_live, given).exists(),
+    )
     # A skip never hides an image given to the person since.
     skip = or_(
         mine,
@@ -191,11 +228,12 @@ def queue_condition(q: QueueScope) -> ColumnElement[bool]:
             .scalar_subquery()
         )
         has_mine = _set_of(me)
+        begun = _begun_by(me) if q.own_only else true()
         return and_(
             image.c.stage.in_(TO_ANNOTATE),
             ~_set_of(me, annotation_set.c.status == "submitted"),
             or_(image.c.stage != "rework", has_mine),
-            or_(mine, has_mine, tasks + submitted + working < q.overlap),
+            or_(mine, has_mine, and_(begun, tasks + submitted + working < q.overlap)),
             skip,
         )
     rework = {
@@ -203,25 +241,43 @@ def queue_condition(q: QueueScope) -> ColumnElement[bool]:
         "others": or_(image.c.submitted_by.is_(None), image.c.submitted_by != me),
         "none": false(),
     }[q.reject]
+    came_back = and_(image.c.stage == "rework", rework)
+    unassigned = (
+        or_(and_(came_back, image.c.submitted_by == me), and_(image.c.stage != "rework", _begun_by(me)))
+        if q.own_only
+        else or_(image.c.stage != "rework", came_back)
+    )
     return and_(
         image.c.stage.in_(TO_ANNOTATE),
-        ~claimed_by_other,
-        or_(mine, and_(~_task("annotate", open_task), or_(image.c.stage != "rework", rework))),
+        ~held,
+        or_(mine, and_(~_task("annotate", open_task), unassigned)),
         skip,
     )
 
 
-def queue_priorities(project_id: int, q: QueueScope) -> list[ColumnElement[bool]]:
+def queue_priorities(project_id: int, q: QueueScope, *, ranked: bool = False) -> list[ColumnElement[bool]]:
     """Narrower conditions tried in turn, so the next task is found through an index:
-    what is assigned to the person, then rework, then the rest, and with
-    ``requeue`` what they skipped last of all."""
+    what is assigned to the person, then rework and what they have begun, then the rest, and with
+    ``requeue`` what they skipped last of all. ``ranked``, in an order asked for by name, what they
+    have begun has its place among the rest."""
     tiers = [assigned_to(project_id, q.user_id, q.kind)]
     if q.kind == "annotate":
-        tiers.append(and_(image.c.stage == "rework", ~skipped_by(q.user_id, q.kind)))
+        rework = image.c.stage == "rework"
+        started = rework if ranked else or_(rework, _begun_by(q.user_id))
+        tiers.append(and_(started, ~skipped_by(q.user_id, q.kind)))
     tiers.append(~skipped_by(q.user_id, q.kind))
     if q.skip == "requeue":
         tiers.append(true())
     return tiers
+
+
+def has_assigned(project_id: int, q: QueueScope) -> bool:
+    """Whether an image that is assigned to the person waits in their queue."""
+    waiting = select(image.c.id).where(
+        image.c.project_id == project_id, assigned_to(project_id, q.user_id, q.kind), queue_condition(q)
+    )
+    with connection() as conn:
+        return conn.execute(waiting.limit(1)).first() is not None
 
 
 def queue_counts(project_id: int, q: QueueScope) -> tuple[int, int]:
@@ -252,8 +308,8 @@ def next_image(
         extra, order_by = order_expressions(order, threshold, task_id=task_id, run_id=run_id)
         base = [*base, *extra]
     with connection() as conn:
-        for tier in queue_priorities(project_id, q):
-            found = conn.execute(
+        for tier in queue_priorities(project_id, q, ranked=order != "default"):
+            found: int | None = conn.execute(
                 select(image.c.id).where(*base, tier).order_by(*order_by).limit(1)
             ).scalar_one_or_none()
             if found is not None:
@@ -273,20 +329,26 @@ def tasks_submitted(project_id: int, user_id: int) -> int:
 
 # ------------------------------------------------------------------ stage
 def stage_of(project_id: int, image_id: int) -> StageRecord:
-    with connection() as conn:
-        row = conn.execute(
-            select(image.c.path, image.c.stage, image.c.submitted_by, users.c.first_name, users.c.last_name)
-            .outerjoin(users, users.c.id == image.c.submitted_by)
-            .where(image.c.id == image_id, image.c.project_id == project_id)
-        ).first()
-    if row is None:
+    found = stages_of(project_id, [image_id])
+    if not found:
         raise NotFound("Image not found", image_id=image_id)
-    submitter = f"{row.first_name} {row.last_name}" if row.submitted_by is not None else None
-    return StageRecord(row.path, row.stage, row.submitted_by, submitter)
+    return found[image_id]
+
+
+def stages_of(project_id: int, image_ids: Collection[int]) -> dict[int, StageRecord]:
+    """Where each of these images stands, in the order of their ids."""
+    submitter = func.trim(users.c.first_name + " " + users.c.last_name)
+    stages = (
+        select(image.c.id, image.c.path, image.c.stage, image.c.submitted_by, submitter)
+        .outerjoin(users, users.c.id == image.c.submitted_by)
+        .where(among(image.c.id, image_ids), image.c.project_id == project_id)
+    )
+    with connection() as conn:
+        return {row.id: StageRecord(*row[1:]) for row in conn.execute(stages.order_by(image.c.id))}
 
 
 def set_stage(
-    project_id: int, image_ids: Sequence[int], stage: Stage, *, only_from: Sequence[Stage] = ()
+    project_id: int, image_ids: Collection[int], stage: Stage, *, only_from: Sequence[Stage] = ()
 ) -> None:
     """Move images to ``stage``; with ``only_from``, only those in one of those stages."""
     if not image_ids:
@@ -299,22 +361,12 @@ def set_stage(
         conn.execute(update(image).where(*where).values(stage=stage))
 
 
-def mark_submitted(project_id: int, image_id: int, user_id: int, stage: Stage) -> None:
+def mark_submitted(project_id: int, image_ids: Collection[int], user_id: int, stage: Stage) -> None:
     with transaction() as conn:
         conn.execute(
             update(image)
-            .where(image.c.id == image_id, image.c.project_id == project_id)
+            .where(among(image.c.id, image_ids), image.c.project_id == project_id)
             .values(stage=stage, submitted_by=user_id)
-        )
-
-
-def reopen_sets(image_id: int) -> None:
-    """Submitted sets back to drafts: a rejected image is reworked by the people who made it."""
-    with transaction() as conn:
-        conn.execute(
-            update(annotation_set)
-            .where(annotation_set.c.image_id == image_id, annotation_set.c.status == "submitted")
-            .values(status="draft", submitted_at=None)
         )
 
 
@@ -333,9 +385,9 @@ def claim(image_id: int, user_id: int) -> None:
             )
 
 
-def release(image_id: int, user_id: int | None) -> None:
-    """Give up a claim; with no user, every claim on the image, once the work they were for is done."""
-    query = delete(image_claim).where(image_claim.c.image_id == image_id)
+def release(image_ids: Collection[int], user_id: int | None) -> None:
+    """Give up a claim; with no user, every claim on the images, once the work they were for is done."""
+    query = delete(image_claim).where(among(image_claim.c.image_id, image_ids))
     if user_id is not None:
         query = query.where(image_claim.c.user_id == user_id)
     with transaction() as conn:
@@ -422,7 +474,7 @@ def assign(project_id: int, pairs: Sequence[tuple[int, int]], kind: QueueKind, a
         )
 
 
-def unassign(project_id: int, image_ids: Sequence[int], kind: QueueKind) -> None:
+def unassign(project_id: int, image_ids: Collection[int], kind: QueueKind) -> None:
     """Back to the pool: the images' open tasks of this kind go."""
     with transaction() as conn:
         conn.execute(
@@ -435,16 +487,14 @@ def unassign(project_id: int, image_ids: Sequence[int], kind: QueueKind) -> None
         )
 
 
-def close_task(
-    project_id: int, image_id: int, user_id: int, kind: QueueKind, status: Literal["done", "skipped"]
+def close_tasks(
+    project_id: int,
+    image_ids: Collection[int],
+    user_id: int,
+    kind: QueueKind,
+    status: Literal["done", "skipped"],
 ) -> None:
-    """Record that a person finished (``done``) or skipped an image, assigned or not."""
+    """Record that a person finished (``done``) or skipped these images, assigned or not."""
+    keys = [{"image": image_id, "person": user_id} for image_id in image_ids]
     with transaction() as conn:
-        _upsert_tasks(
-            conn,
-            project_id,
-            kind,
-            [{"image": image_id, "person": user_id}],
-            status=status,
-            completed_at=_now(),
-        )
+        _upsert_tasks(conn, project_id, kind, keys, status=status, completed_at=_now())

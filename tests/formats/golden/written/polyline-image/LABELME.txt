@@ -1,0 +1,51 @@
+Cats & 'dogs', é_LABELME.zip
+==== images/train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== images/train/=1+1..é🚗.json (JSON, indent 2, UTF-8)
+{
+  "version": "5.4.1", "flags": {},
+  "shapes": [
+    {
+      "label": "=2+3",
+      "points": [[2.0, 16.0], [20.0, 18.0], [9.0, 30.0]],
+      "group_id": null, "description": "", "shape_type": "linestrip", "flags": {},
+      "attributes": {"difficult": false}
+    }
+  ],
+  "imagePath": "=1+1..é🚗.png", "imageData": null, "imageHeight": 32, "imageWidth": 24
+}
+==== images/val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== images/val/a & b, 'c'.json (JSON, indent 2, UTF-8)
+{
+  "version": "5.4.1", "flags": {},
+  "shapes": [
+    {
+      "label": "R&D <x>, \"1\"",
+      "points": [[2.0, 3.0], [14.5, 4.123456789], [12.0, 16.0]],
+      "group_id": null, "description": "", "shape_type": "linestrip", "flags": {},
+      "attributes": {
+        "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+        "score": 2.5,
+        "tags": ["x|y", "z, w"]
+      }
+    },
+    {
+      "label": "two\nlines 🚗",
+      "points": [[16.0, 2.0], [30.0, 20.0]],
+      "group_id": null, "description": "", "shape_type": "linestrip", "flags": {}
+    }
+  ],
+  "imagePath": "a & b, 'c'.png", "imageData": null, "imageHeight": 24, "imageWidth": 32
+}
+==== images/hold/plain.png (copy of plain.png)
+==== images/hold/plain.json (JSON, indent 2, ASCII)
+{
+  "version": "5.4.1", "flags": {},
+  "shapes": [
+    {
+      "label": "R&D <x>, \"1\"",
+      "points": [[8.0, 19.0], [26.0, 3.0]],
+      "group_id": null, "description": "", "shape_type": "linestrip", "flags": {}
+    }
+  ],
+  "imagePath": "plain.png", "imageData": null, "imageHeight": 24, "imageWidth": 32
+}

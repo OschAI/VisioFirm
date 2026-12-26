@@ -1,0 +1,79 @@
+/* The side menu, a page of preferences, and the editor's Display menu. */
+
+/* ------------------------------------------------------------ side menu */
+.sidebar {
+    position: fixed; top: 60px; left: 0; bottom: 0; width: 264px; z-index: 1001;
+    display: flex; flex-direction: column; gap: 4px; padding: 14px 12px;
+    background: var(--vf-surface); border-right: 1px solid var(--vf-line); box-shadow: var(--vf-shadow-lg);
+    font-family: var(--vf-font); overflow-y: auto;
+    transform: translateX(-105%); visibility: hidden;
+    transition: transform var(--vf-slow), visibility var(--vf-slow);
+}
+/* Shown at once, so the focus can go in as it slides. */
+.sidebar.open { transform: none; visibility: visible; transition: transform var(--vf-slow); }
+.sidebar-who {
+    display: flex; align-items: center; gap: 10px; padding: 8px; margin-bottom: 6px;
+    border-radius: var(--vf-r); color: var(--vf-ink); text-decoration: none;
+}
+.sidebar-who:hover { background: var(--vf-surface-3); }
+.sidebar-avatar {
+    flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--vf-accent); color: #fff; font-weight: 600; font-size: 15px;
+}
+.sidebar-who__text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.sidebar-who__text span { color: var(--vf-ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-menu { display: flex; flex-direction: column; gap: 1px; }
+.sidebar-menu a {
+    display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--vf-r-sm);
+    color: var(--vf-ink-2); text-decoration: none; font-size: 13.5px; font-weight: 500;
+}
+.sidebar-menu a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-menu a:hover { background: var(--vf-surface-3); color: var(--vf-ink); }
+.sidebar-menu a i { width: 16px; text-align: center; color: var(--vf-ink-3); font-size: 14px; }
+.sidebar-menu a i.vf-crow { background-color: currentColor; width: 16px; height: 16px; }
+.sidebar-menu a.logout:hover { color: var(--vf-danger); background: var(--vf-danger-soft); }
+.sidebar-menu a.logout:hover i { color: var(--vf-danger); }
+.sidebar-heading {
+    margin: 12px 8px 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--vf-ink-3);
+}
+.sidebar-menu a.sidebar-more { color: var(--vf-accent); font-size: 12.5px; padding-left: 34px; }
+.sidebar-empty { padding: 4px 8px 4px 34px; font-size: 12.5px; color: var(--vf-ink-3); }
+.sidebar-menu hr { border: 0; border-top: 1px solid var(--vf-line); margin: 8px 4px; }
+
+/* ------------------------------------------------------------ preferences */
+/* One preference: what it does on the left, its control on the right. */
+.vf-pref {
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    padding: 12px 0; border-top: 1px solid var(--vf-line);
+}
+.vf-card h2 + .vf-pref { border-top: 0; }
+.vf-pref__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vf-pref__label { font-size: 14px; font-weight: 500; color: var(--vf-ink); }
+.vf-pref__hint { font-size: 12.5px; color: var(--vf-ink-3); }
+.vf-pref .vf-slider-field { flex: none; width: 240px; }
+.vf-pref .vb-segmented { flex: none; }
+.vf-pref[hidden] { display: none; }
+.vf-pref .wf-limit { flex: none; width: 120px; }
+
+/* ------------------------------------------------------- editor display menu */
+.vf-display-panel { width: 340px; padding: 6px 14px 10px; right: 0; left: auto; }
+.vf-display-panel__legend {
+    margin: 10px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--vf-ink-3);
+}
+.vf-display-panel .vf-pref { padding: 6px 0; gap: 12px; border: 0; }
+.vf-display-panel .vf-pref__hint { display: none; }
+.vf-display-panel .vf-pref__label { font-size: 13px; font-weight: 400; }
+.vf-display-panel .vf-pref .vf-slider-field { width: 170px; }
+.vf-display-panel .vb-segmented button { padding: 4px 8px; font-size: 12px; }
+.vf-display-panel__links {
+    display: flex; gap: 14px; align-items: center; margin: 8px 0 0; padding-top: 8px;
+    border-top: 1px solid var(--vf-line); font-size: 12.5px;
+}
+.vf-display-panel__links a { color: var(--vf-accent); text-decoration: none; }
+.vf-display-panel__status { margin-left: auto; color: var(--vf-ink-3); }
+.vf-read-only-strip {
+    display: flex; gap: 8px; align-items: center; justify-content: center; padding: 6px 12px;
+    background: var(--vf-warning-soft); color: #92400e; border-bottom: 1px solid #fde68a; font-size: 13px;
+}
+.vf-read-only-strip a { color: inherit; font-weight: 600; }

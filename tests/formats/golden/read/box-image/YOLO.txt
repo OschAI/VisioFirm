@@ -1,0 +1,13 @@
+2 pictures or frames
+==== plain.png
+{"class": "=2+3", "kind": "rect", "box": [12.0, 6.0, 8.0, 12.0], "attributes": {"difficult": false}}
+{"class": "R&D <x>, \"1\"", "kind": "rect", "box": [3.2, 2.4, 3.2, 4.8]}
+==== nothing drawn.png
+{"class": "=2+3", "kind": "rect", "box": [0.0, 0.0, 32.0, 24.0], "attributes": {"difficult": false}}
+==== refused
+labels/plain.txt: classes that the project does not have, left out with their annotations: zebra (1), class 2 (1)
+readme.txt: 1 entry skipped (image not in the project: 1)
+==== log
+labels/plain.txt: classes that the project does not have, left out with their annotations: zebra (1), class 2 (1)
+labels/plain.txt: skipped 6 of 8 rows (no matching class: 2, malformed annotation: 2, bad geometry: 2)
+readme.txt: skipped 1 of 1 rows (image not in the project: 1)

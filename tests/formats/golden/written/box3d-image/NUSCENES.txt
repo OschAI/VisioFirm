@@ -1,0 +1,52 @@
+Cats & 'dogs', é_NUSCENES.zip
+==== train/sample_annotation.json (JSON, indent 2, ASCII)
+[
+  {
+    "sample_token": "=1+1..é🚗", "category_name": "=2+3",
+    "translation": [6.0, -1.0, -0.5],
+    "size": [1.0, 2.0, 1.25],
+    "rotation": [1.0, 0.0, 0.0, 0.0],
+    "num_lidar_pts": 0, "num_radar_pts": 0
+  }
+]
+==== val/sample_annotation.json (JSON, indent 2, ASCII)
+[
+  {
+    "sample_token": "a & b, 'c'", "category_name": "R&D <x>, \"1\"",
+    "translation": [8.0, -0.5124, -1.2],
+    "size": [1.8, 4.2, 1.5],
+    "rotation": [0.988375, -0.01362, -0.023222, -0.149631],
+    "num_lidar_pts": 0, "num_radar_pts": 0
+  },
+  {
+    "sample_token": "a & b, 'c'", "category_name": "two\nlines 🚗",
+    "translation": [14.0, 2.0, -1.0],
+    "size": [2.5, 11.0, 3.2],
+    "rotation": [0.852525, 0.0, 0.0, 0.522687],
+    "num_lidar_pts": 0, "num_radar_pts": 0
+  }
+]
+==== test/sample_annotation.json (JSON, indent 2, ASCII)
+[]
+==== hold/sample_annotation.json (JSON, indent 2, ASCII)
+[
+  {
+    "sample_token": "plain", "category_name": "R&D <x>, \"1\"",
+    "translation": [5.0, -0.0, -0.0],
+    "size": [2.0, 1.0, 3.0],
+    "rotation": [0.070737, 0.0, 0.0, -0.997495],
+    "num_lidar_pts": 0, "num_radar_pts": 0
+  }
+]
+==== README.txt (text)
+nuScenes-style 3D annotations exported from VisioFirm.
+
+One sample_annotation.json per split. `sample_token` is the image's filename
+stem rather than a real nuScenes token -- there is no ego pose or sensor
+calibration here to anchor one.
+
+translation is the box centre in the global frame (+x forward, +y left, +z up),
+size is [width, length, height], and rotation is a quaternion with the real
+part first. It carries the full orientation: yaw, pitch and roll.
+
+Depth is estimated monocularly, so these are metric but not survey-grade.

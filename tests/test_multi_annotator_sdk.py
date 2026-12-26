@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import socket
-import threading
-import time
-
-import httpx
 import numpy as np
 import pytest
+from live_server import serving
 from PIL import Image
 
 pytestmark = pytest.mark.slow
@@ -18,34 +14,16 @@ BOX = {"bbox": [4, 4, 20, 20]}
 
 @pytest.fixture(scope="module")
 def server(cache_dir):
-    import uvicorn
-
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     keys = {}
     for name in ("sdklead", "sdkmate"):
         create_user(name.title(), "Sdk", name, f"{name}@sdk.test", "pw-long-enough", "acme")
         keys[name] = generate_api_key(get_user_by_username(name).id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield url, keys
-    live.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield url, keys
 
 
 def test_two_people_annotate_compare_and_talk(server, tmp_path) -> None:

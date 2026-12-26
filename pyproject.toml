@@ -30,12 +30,16 @@ line-length = 110
 target-version = "py311"
 # Third-party code kept byte-identical to upstream; see
 # visiofirm/inference/moge/VENDOR.md.
-exclude = ["visiofirm/db/migrations/versions", "visiofirm/inference/moge/vendor"]
+exclude = [
+    "visiofirm/db/migrations/frozen",
+    "visiofirm/db/migrations/versions",
+    "visiofirm/inference/moge/vendor",
+]
 
 [tool.ruff.lint]
 # F (pyflakes) and E9 (syntax) are the rules that find real defects; the rest
 # is style this project settles by reading, not by tooling.
-select = ["F", "E9", "B", "UP", "I"]
+select = ["F", "E9", "B", "UP", "I", "TID251"]
 ignore = [
     "B008",  # FastAPI's Depends() default is the framework's own idiom.
     # Every zip() here walks arrays of the same length by construction, and
@@ -46,7 +50,74 @@ ignore = [
     "B027",
 ]
 
-[tool.ruff.lint.per-file-ignores]
-# PEP 562 lazy exports: the TYPE_CHECKING block exists so type checkers see
-# names that __getattr__ resolves at run time.
-"visiofirm/__init__.py" = ["F401"]
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.TypedDict".msg = "pydantic refuses it on Python 3.11: take it from typing_extensions"
+
+# By name: the 1.6.1 generator in tests/v161 imports modules this version no longer has.
+[tool.ruff.lint.isort]
+known-first-party = ["visiofirm"]
+
+# The limits of C901 and PLR0915, which `python -m tools.guards` runs and compares with its list.
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-statements = 50
+
+[tool.vulture]
+paths = ["visiofirm", "tools"]
+exclude = [
+    "*/inference/moge/vendor/*",
+    "*/db/migrations/frozen/*",
+    "*/db/migrations/versions/*",
+    "*/visiofirm/_version.py",
+]
+min_confidence = 80
+
+[tool.mypy]
+strict = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+plugins = ["pydantic.mypy"]
+# The oldest Python supported and the system of CI, so that every machine finds the same.
+python_version = "3.11"
+platform = "linux"
+
+[tool.pydantic-mypy]
+init_typed = true
+init_forbid_extra = true
+warn_required_dynamic_aliases = true
+
+[[tool.mypy.overrides]]
+# Without types of their own, or optional and not part of the development install; ours is written by a build.
+module = [
+    "laspy.*",
+    "opentelemetry.*",
+    "pyarrow.*",
+    "rarfile.*",
+    "sam3.*",
+    "sentry_sdk.*",
+    "ultralytics.*",
+    "visiofirm._version",
+    "visiofirm_mcp.*",
+    "xformers.*",
+]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Third-party, migration and generated files.
+module = [
+    "visiofirm.inference.moge.vendor.*",
+    "visiofirm.db.migrations.frozen.*",
+    "visiofirm.db.migrations.versions.*",
+    "visiofirm._version.*",
+]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+# Today's modules with errors, their number in tools/guards.toml. The list only shrinks:
+# `python -m tools.guards --mypy` names the modules that pass and have to be taken out.
+module = [
+    "visiofirm.inference.moge._utils3d.pt",
+]
+ignore_errors = true

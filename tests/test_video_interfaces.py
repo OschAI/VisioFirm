@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import hashlib
 import io
-import socket
-import threading
 import time
 from pathlib import Path
 
 import httpx
 import numpy as np
 import pytest
+from live_server import serving
 
 cv2 = pytest.importorskip("cv2")
 
@@ -40,58 +39,45 @@ def _x(n: int) -> int:
 
 @pytest.fixture(scope="module")
 def server(cache_dir: Path):
-    import uvicorn
-
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Vid", "User", "viduser", "vid@test.local", "vid-secret", "acme")
     key = generate_api_key(get_user_by_username("viduser").id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    api = httpx.Client(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=60)
+    with serving(visiofirm.create_app()) as url:
+        api = httpx.Client(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=60)
 
-    path = cache_dir / "interfaces-clip.mp4"
-    _clip(path)
-    data = path.read_bytes()
-    upload = api.post("/uploads").json()["upload_id"]
-    api.put(
-        f"/uploads/{upload}/chunks",
-        files={"chunk": ("clip.mp4", data)},
-        data={"file_id": "v", "chunk_index": 0},
-    )
-    api.post(
-        f"/uploads/{upload}/files",
-        data={
-            "file_id": "v",
-            "filename": "clip.mp4",
-            "total_chunks": 1,
-            "checksum": hashlib.md5(data).hexdigest(),
-        },
-    )
-    created = api.post(
-        "/projects",
-        json={"name": "Moves", "setup_type": "Video Detection", "classes": ["square"], "upload_id": upload},
-    )
-    assert created.status_code == 201, created.text
-    video_id = api.get("/projects/Moves/videos").json()[0]["id"]
-    yield {"url": url, "api": api, "key": key, "video_id": video_id, "clip": str(path)}
-    srv.should_exit = True
-    thread.join(timeout=10)
+        path = cache_dir / "interfaces-clip.mp4"
+        _clip(path)
+        data = path.read_bytes()
+        upload = api.post("/uploads").json()["upload_id"]
+        api.put(
+            f"/uploads/{upload}/chunks",
+            files={"chunk": ("clip.mp4", data)},
+            data={"file_id": "v", "chunk_index": 0},
+        )
+        api.post(
+            f"/uploads/{upload}/files",
+            data={
+                "file_id": "v",
+                "filename": "clip.mp4",
+                "total_chunks": 1,
+                "checksum": hashlib.md5(data).hexdigest(),
+            },
+        )
+        created = api.post(
+            "/projects",
+            json={
+                "name": "Moves",
+                "setup_type": "Video Detection",
+                "classes": ["square"],
+                "upload_id": upload,
+            },
+        )
+        assert created.status_code == 201, created.text
+        video_id = api.get("/projects/Moves/videos").json()[0]["id"]
+        yield {"url": url, "api": api, "key": key, "video_id": video_id, "clip": str(path)}
 
 
 @pytest.fixture
@@ -253,7 +239,7 @@ def test_track_video_tool_runs_an_opencv_tracker_as_a_job(server, project):
         )
         .json()
     )
-    assert payload["isError"] and "not available" in payload["content"][0]["text"]
+    assert payload["isError"] and "not in the installed cv2 build" in payload["content"][0]["text"]
 
 
 def test_set_frame_annotations_asks_first_then_corrects_the_frame(server, project):
@@ -279,6 +265,37 @@ def test_set_frame_annotations_asks_first_then_corrects_the_frame(server, projec
     )
     assert done["saved"] == 1
     assert project.video_annotations(video_id)[4].annotations[0].bbox == _box(4)["bbox"]
+
+
+def test_a_frame_changed_since_it_was_read_is_not_replaced(server, project):
+    """By the route, the SDK and the agent's tool alike; a frame without annotations has a tag as well."""
+    from visiofirm.errors import PreconditionFailed
+
+    [video] = project.videos()
+    path = f"/projects/Moves/videos/{video.id}/frames/6/annotations"
+    headers = {"If-Match": video.empty_frame_etag}
+    first = server["api"].put(path, json={"annotations": [_box(6)]}, headers=headers)
+    assert first.status_code == 200 and first.headers["ETag"] == first.json()["etag"]
+    refused = server["api"].put(path, json={"annotations": []}, headers=headers)
+    assert refused.status_code == 412 and refused.json()["error"] == "stale"
+    assert refused.json()["context"]["current_etag"] == first.json()["etag"]
+
+    tag = project.video_annotations(video.id)[6].etag
+    assert tag == first.json()["etag"]
+    saved = project.save_frame_annotations(video.id, 6, [_box(6), _box(1)], if_match=tag)
+    with pytest.raises(PreconditionFailed):
+        project.save_frame_annotations(video.id, 6, [], if_match=tag)
+
+    asked = {"project": "Moves", "video_id": video.id, "frame": 6}
+    seen = _tool(server, "get_frame_annotations", **asked)
+    assert seen["etag"] == saved.etag
+    again = _tool(
+        server, "set_frame_annotations", **asked, annotations=[_box(6)], confirm=True, if_match=seen["etag"]
+    )
+    assert again["etag"] == project.video_annotations(video.id)[6].etag
+    stale = {**asked, "annotations": [], "confirm": True, "if_match": seen["etag"]}
+    refused = server["api"].post("/agent/tools/set_frame_annotations", json={"arguments": stale})
+    assert "changed since you read them" in refused.text
 
 
 # ---------------------------------------------------- tracks, attributes, keypoints

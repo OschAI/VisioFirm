@@ -19,8 +19,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 from visiofirm.config import get_settings
+from visiofirm.core import scratch
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.errors import NotFound
+from visiofirm.schemas.exports import ExportContents, MissingFiles
+from visiofirm.services.exports.archive import contents_in, missing_in
 
 KEEP_SECONDS = 24 * 3600
 KEEP_PER_PROJECT = 5
@@ -36,6 +39,15 @@ class Kept:
     token: str
     archive: Path
     url: str
+
+    @property
+    def missing(self) -> MissingFiles:
+        return missing_in(self.archive)
+
+    @property
+    def contents(self) -> ExportContents | None:
+        """How many images it holds; None for one of videos."""
+        return contents_in(self.archive)
 
 
 def _root() -> Path:
@@ -58,7 +70,8 @@ def _remove(folder: Path) -> None:
 
 
 def sweep() -> None:
-    """Remove what has expired, in every project, and what a build that was killed left."""
+    """Remove what has expired, in every project, and what a build or a run that was killed left."""
+    scratch.sweep()
     for found in _root().glob("*/*"):
         if found.suffix == _BUILDING:
             # What a build writes to may be the archive alone, not its folder.
@@ -74,8 +87,9 @@ def keep(repo: ProjectRepository, build: Callable[[Path], Path]) -> Kept:
     token = uuid.uuid4().hex
     folder = _root() / repo.folder / token
     building = folder.with_name(token + _BUILDING)
-    building.mkdir(parents=True)
     try:
+        with scratch.room_for("this export"):
+            building.mkdir(parents=True)
         name = build(building).name
         os.utime(building)  # its day, and its place among the newest, begin now
         building.rename(folder)

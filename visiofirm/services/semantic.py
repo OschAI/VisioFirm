@@ -22,17 +22,20 @@ from functools import cache
 
 import cv2
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
+from visiofirm.core.pictures import UNREADABLE
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Mask
 from visiofirm.errors import ValidationFailed
 
 # Index 255 of a label PNG is "void" in Pascal VOC and most of its successors.
 VOID = 255
 MAX_CLASSES = 254
+_Index = np.uint8 | np.uint16 | np.int32 | np.int64
 
 
-def encode(pixels: np.ndarray) -> Mask:
+def encode(pixels: NDArray[np.bool_]) -> Mask:
     """A boolean ``(H, W)`` array as COCO's uncompressed RLE, column-major."""
     height, width = pixels.shape
     flat = np.ascontiguousarray(pixels.T).reshape(-1).astype(np.int8)
@@ -43,13 +46,13 @@ def encode(pixels: np.ndarray) -> Mask:
     return Mask(height, width, tuple(int(run) for run in runs))
 
 
-def decode(mask: Mask) -> np.ndarray:
+def decode(mask: Mask) -> NDArray[np.bool_]:
     """The boolean ``(H, W)`` array a mask covers."""
     values = np.arange(len(mask.counts)) % 2 == 1
     return np.repeat(values, mask.counts).reshape(mask.width, mask.height).T
 
 
-def _annotation(pixels: np.ndarray, label: str, confidence: float | None) -> Annotation | None:
+def _annotation(pixels: NDArray[np.bool_], label: str, confidence: float | None) -> Annotation | None:
     if not pixels.any():
         return None
     x, y, width, height = cv2.boundingRect(pixels.astype(np.uint8))
@@ -72,7 +75,9 @@ def _require_size(item: Annotation, height: int, width: int) -> None:
         )
 
 
-def compose(annotations: Sequence[Annotation], height: int, width: int) -> tuple[np.ndarray, list[str]]:
+def compose(
+    annotations: Sequence[Annotation], height: int, width: int
+) -> tuple[NDArray[np.uint16], list[str]]:
     """The label map these masks make, and its classes: index ``i + 1`` is ``labels[i]``.
 
     Annotations first, each keeping the pixels it reaches first; then
@@ -96,7 +101,7 @@ def compose(annotations: Sequence[Annotation], height: int, width: int) -> tuple
 
 
 def split(
-    label_map: np.ndarray,
+    label_map: NDArray[_Index],
     labels: Sequence[str],
     confidences: Mapping[str, float] | None = None,
 ) -> list[Annotation]:
@@ -155,7 +160,7 @@ def coverage(annotations: Sequence[Annotation]) -> dict[str, int]:
 
 # ------------------------------------------------------------ model output
 def from_instances(
-    masks: Sequence[np.ndarray], labels: Sequence[str], scores: Sequence[float]
+    masks: Sequence[NDArray[np.bool_]], labels: Sequence[str], scores: Sequence[float]
 ) -> list[Annotation]:
     """Predictions from instance masks (an open-vocabulary detector's): where
     two overlap the surer one wins, and a class is as sure as its surest object."""
@@ -173,7 +178,7 @@ def from_instances(
 
 
 def from_class_map(
-    class_map: np.ndarray,
+    class_map: NDArray[_Index],
     names: Mapping[int, str],
     scores: Mapping[int, float],
     project_label: Callable[[str], str | None],
@@ -181,7 +186,7 @@ def from_class_map(
     """Predictions from a semantic model's class map, for the classes the
     project has (``project_label`` names a model class in the project's terms)."""
     present = np.unique(class_map)
-    lookup = np.zeros(int(present.max()) + 1, dtype=np.uint16)
+    lookup = np.zeros(int(present[-1]) + 1, dtype=np.uint16)
     labels: list[str] = []
     confidences: dict[str, float] = {}
     for model_class in present:
@@ -228,7 +233,7 @@ def to_png(annotations: Sequence[Annotation], classes: Sequence[str], height: in
     return buffer.getvalue()
 
 
-def read_label_png(data: bytes, height: int, width: int) -> np.ndarray:
+def read_label_png(data: bytes, height: int, width: int) -> NDArray[np.uint8]:
     """A label PNG's ``(height, width)`` class indices, refused unless it is one such channel.
 
     Its size is checked from its header, before a pixel is decoded: a few
@@ -245,7 +250,7 @@ def read_label_png(data: bytes, height: int, width: int) -> np.ndarray:
             if picture.mode not in ("P", "L"):
                 raise ValidationFailed("A label PNG has one channel of class indices", mode=picture.mode)
             return np.asarray(picture)
-    except (OSError, Image.DecompressionBombError) as exc:
+    except UNREADABLE as exc:
         raise ValidationFailed("Not a readable PNG", cause=str(exc)) from exc
 
 

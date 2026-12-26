@@ -64,6 +64,18 @@ one frame over the picture of another. Pausing settles on a whole frame. Clips
 whose first frame is not at time zero, common with H.264, are measured on load
 and handled.
 
+Where the browser shows another picture than that of the frame, as Chrome does
+just before some keyframes of HEVC, the page shows the server's picture of it,
+and nothing can be drawn until it is there. A video that the browser cannot
+play, whose beginning is damaged, or at one of whose frames the browser fails, is
+shown by the server's pictures from then on, and a note says so: going through its
+frames takes longer.
+
+A file can also be damaged inside a picture. Nothing tells of it: the frame shows
+parts of other frames, or grey, until the next keyframe, and the page and an export
+can show it differently. Do not annotate such frames: convert the original file
+again, and add that one.
+
 Seeking never flashes a blank canvas: the frame on screen stays until the
 next one has decoded. One seek runs at a time, so dragging across the
 timeline shows frames as fast as the browser decodes them; where the browser
@@ -90,11 +102,57 @@ settles on the exact frame when you let go.
 Every object in a video is a **track**: one identity across frames, stored in
 `video_track` with its label and its per-track attribute values. Each frame's
 annotation points at it through `track_id`. Drawing a shape creates its track
-when the frame is saved; the tracker, interpolation, *Accept tracked* and every
+when the frame is saved; the tracker, interpolation, *Accept suggestions* and every
 frame save keep it, so the same person gets the same id on every frame.
 
+A track goes with its last object: when that is deleted, put on another track, or replaced by a
+save or another tracking run. Undo of an assistant's session brings both back. What you delete on the
+page is saved as a draft, which keeps the track, so that <kbd>Ctrl</kbd>+<kbd>Z</kbd> can put the object back on it.
+
 The timeline draws one row per track with its keyframes as diamonds and tracked
-spans as bars. A track's label on the canvas is `person #1 · track`.
+spans as bars. A track's name on the canvas is `person #1 · track`.
+
+Click a track's name on the timeline, or go to it with <kbd>Tab</kbd> and the
+arrow keys and press <kbd>Enter</kbd>, to edit all of it at once:
+
+- **Split at frame *n*** makes the rest of the track, from the current frame on,
+  a track of its own: for a tracker that went over to another object;
+- **Merge into another track** makes two tracks of a class one: for an object
+  that left the picture and came back. Tracks with a frame in common are
+  two objects, and are not offered. The track you pick keeps its number and its
+  values, and gets those that only the other one had;
+- **Give it another class** changes the class on every frame. Values that the
+  other class has no place for go;
+- **Delete the track** deletes its shapes and suggestions on every frame.
+
+Undo takes each of them back, from any frame, with the values as they were. A
+track that was merged away or deleted comes back under a new id, after the
+others of its class. On more than 10,000 frames a track cannot be put back at
+once: the page asks before a merge, another class or a deletion that would have
+no undo. A track with objects of an archived task is not changed; bring the task
+back first.
+
+Each is done on all frames or on none, also when the connection breaks or the
+page is closed right after the click. If a colleague saved a frame of the track
+since you opened the video, nothing is changed: the page reads the video again
+and says so. If the answer is lost, it shows what the server has by then.
+
+A script does the same:
+
+| Change | Request | SDK | Command |
+|---|---|---|---|
+| split | `POST .../tracks/{id}/split` with `at_frame` | `split_track` | `visiofirm track-split` |
+| merge | `POST .../tracks/{id}/merge` with `into` | `merge_tracks` | `visiofirm track-merge` |
+| delete | `POST .../tracks/{id}/delete` | `delete_track` | `visiofirm track-delete` |
+| another class | `PATCH .../tracks/{id}` with `label` | `update_track` | `visiofirm track-class` |
+
+Tracks with a frame in common are not merged: `409`, with the numbers in
+`context.frames`. With `etags`, the tag of each frame that the track is on, a
+frame saved since you read it refuses the change (`409 frames_changed`, also
+with `frames`). `PUT .../videos/{id}/annotations` saves several frames, and the
+class and values of their tracks, in one step under the same rule: 10,000 frames
+at most, as the video's `frames_at_once` says; more is refused with `422`. The assistant
+has `split_track`, `merge_tracks` and `delete_track`; it asks before the last two.
 
 `GET /api/v1/projects/{name}/videos/{id}/tracks` lists them,
 `POST .../videos/{id}/tracks` starts one, and `PATCH .../tracks/{id}` changes its
@@ -136,7 +194,7 @@ Under the transport is the timeline: a ruler, then one row per track with one
 lane per attribute.
 
 - a **diamond** is a keyframe: a frame where you drew that track;
-- a **bar** covers frames where a tracker proposed it;
+- a **bar** covers frames where a tracker suggested it;
 - a **lane** shows an attribute (per track or per frame, as above);
 - small dots on the ruler are the frames `target_fps` flagged for annotation;
 - the blue line is the current frame, and a shaded band the selected range.
@@ -148,14 +206,17 @@ lane per attribute.
 | Click without dragging | clear the range |
 | Drag an attribute lane boundary | move when a per-frame value starts |
 | <kbd>Ctrl</kbd>+wheel, or the zoom buttons | zoom about the pointer |
-| Wheel | pan when zoomed |
+| Wheel | scroll the rows when there are more than fit, else pan when zoomed |
+| <kbd>Shift</kbd>+wheel | pan when zoomed |
+| Click a track's name | split it, merge it, change its class or delete it |
 | Double-click | fit the whole video |
 
 **In** and **Out** in the transport bar, or <kbd>I</kbd> and <kbd>O</kbd>, set
 the range to start or end at the current frame when you are not placing a
 pose. The range is what the tracker works through (the whole video when there
-is none) and what the two bin buttons clear: *Annotations* removes your shapes
-from those frames, *Tracked* removes the proposals, each after a confirmation.
+is none) and what **Delete…** clears: *Annotations in the range* removes your
+shapes from those frames, *Suggestions in the range* the tracked boxes and other
+suggestions, each after a confirmation.
 
 ## Annotating a frame
 
@@ -163,17 +224,17 @@ Drawing, selecting, moving and point editing work as described in
 [Annotating](annotating.md), with the differences that come from there being
 no image list and no per-image approve:
 
-- the sidebar lists the videos on top, the labels below and the selected
-  object's panel under them, each scrolling on its own. Click a label or press
-  its number; *Search labels* filters them, <kbd>Enter</kbd> picks the first
-  match and <kbd>Escape</kbd> clears the search. **With no label selected,
-  drawing does nothing**;
+- the sidebar lists the videos on top, the classes below and the selected
+  object's panel under them, each scrolling on its own. Click a class or press
+  its number; *Search classes* filters them, <kbd>Enter</kbd> picks the first
+  match and <kbd>Escape</kbd> clears the search. The first class is picked when
+  the page opens;
 - dragging a shape moves it, its handles resize it, and both stay inside the
   frame. <kbd>Shift</kbd>+drag pans the view, the wheel zooms it;
 - Video Detection draws rectangles, Video Segmentation polygons and Video
   Keypoints skeleton poses;
 - clicking a tracked shape edits it and makes that frame a **keyframe**: its
-  shapes are yours from then on, drawn solid. Tracked proposals are drawn
+  shapes are yours from then on, drawn solid. Tracked suggestions are drawn
   dashed/hollow and labelled with what made them, for example `car · csrt`.
 
 ### Keypoints in video
@@ -181,7 +242,7 @@ no image list and no per-image approve:
 A Video Keypoints project uses the class's skeleton template (see
 [Keypoints and skeletons](keypoints.md)). Pick each joint in template order on
 a frame; <kbd>O</kbd> occludes the point, <kbd>N</kbd> leaves it not labelled,
-<kbd>Tab</kbd> moves to the next joint, and <kbd>Esc</kbd> finishes the pose.
+<kbd>Tab</kbd> moves to the next joint, and <kbd>Enter</kbd> finishes the pose.
 Joints can be dragged with the selection tool; dragging a tracked pose's joint
 makes that frame a keyframe.
 
@@ -196,8 +257,10 @@ each point's V/O/N state.
 
 <kbd>Space</kbd> plays, the arrows step a frame, <kbd>Shift</kbd> with them a
 keyframe, and <kbd>I</kbd> and <kbd>O</kbd> set the range. With a segment task,
-hold <kbd>S</kbd> from the start to the end of a segment. <kbd>Esc</kbd> closes
-the polygon or pose, then drops the selection, then the range. A shape pasted
+hold <kbd>S</kbd> from the start to the end of a segment. <kbd>Enter</kbd>
+finishes the polygon or pose being drawn, and <kbd>Backspace</kbd> or
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> takes its last point back. <kbd>Esc</kbd> drops it (undo
+brings it back), then the selection, then the range. A shape pasted
 on another frame starts a new track.
 
 <kbd>?</kbd> lists them all in the editor, and
@@ -205,16 +268,23 @@ on another frame starts a new track.
 [command palette](annotating.md#command-palette) and
 [attribute mode](annotating.md#attribute-mode), which work here too.
 
-**Saving.** Edits live in the page until you save, and the save chip in the
-toolbar says how many frames are unsaved, then whether the save went through
-(see [the save chip](annotating.md#the-save-chip)). Saving writes only the
-frames you changed, as drafts: proposals on them stay proposals. Changing
-video, or opening the tracker, saves first; frames a save could not send are
-kept and sent again. The page asks before you leave with unsaved frames.
+**Saving.** Your edits save themselves, as drafts, about a second after the last
+one and when you leave the page; undo still goes back past a draft. Only the
+frames you changed are written, and suggestions on them stay suggestions. The save
+chip in the toolbar says how many frames are unsaved, then whether the save went
+through (see [the save chip](annotating.md#the-save-chip)). Frames a save could
+not send are kept and sent again; one the server refused is sent again with your
+own *Save*. When somebody else changed a frame you edited, you are asked whose
+changes stay, and no frame of the video saves itself until you have answered.
 
-**Accept tracked** turns every proposal of this video into an annotation,
-keeping its track id. Review first: the *Tracked* bin button throws out a bad
-run in the selected range.
+A frame that is approved waits for *Save* (<kbd>Ctrl</kbd>+<kbd>S</kbd>). Changing
+video, or opening the tracker, saves every edited frame first, also those. The page
+asks before you leave with unsaved frames. *Autosave*, in your
+[settings](settings.md), turns it off.
+
+**Accept suggestions** turns every suggestion of this video into an annotation,
+keeping its track id. Review first: *Delete…*, *Suggestions in the range* throws
+out a bad run.
 
 ## Tracking
 
@@ -226,24 +296,25 @@ range, or the whole video. All methods share a contract:
   disabled in the dialog, and one the server cannot run is not offered;
 - tracking starts at the first keyframe, not the start of the range, and
   nothing is written before it;
-- results are **proposals** with confidence 1.0 and the origin
+- results are **suggestions** with confidence 1.0 and the origin
   `tracker:<method>` (`tracker:interpolate`, `tracker:csrt`,
   `tracker:sam2`, `tracker:flow`, `tracker:pose`, ...), never written over a
   frame a human annotated; they carry the track id and the per-frame
   attributes of the keyframe before them;
-- a rerun replaces the proposals of the labels it tracks over its whole
+- a rerun replaces the suggestions of the classes it tracks over its whole
   range, so tracking again neither stacks duplicates nor leaves pieces of an
-  earlier run; other labels' proposals stay;
+  earlier run; other classes' suggestions stay;
 - they run as a job: `POST /api/v1/projects/{name}/videos/{id}/tracking`
   returns a job id, polled at `GET /api/v1/jobs/{id}` for progress and
   cancelled with `DELETE /api/v1/jobs/{id}`. *Run* closes the dialog and a
   card in the activity tray follows the job, with the frames done and the
   time left; its *Cancel* stops the job, and a cancelled run stores nothing.
-  The video in view shows the proposals as soon as the run ends.
+  The video in view shows the suggestions as soon as the run ends.
 
 `GET /api/v1/tracking` lists what this server can run: the methods, the
-OpenCV trackers in its build, the SAM 2.1 checkpoints, and whether CUDA is
-available.
+OpenCV trackers in its build and those missing from it (`opencv_missing`, with
+the command that brings them back in `opencv_hint`), the SAM 2.1 checkpoints, and the GPU it has
+(`gpu`: `cuda`, `mps` or none).
 
 Unlike pre-annotation, a tracking job is submitted as a closure rather than a
 payload, so it always runs **in the web process** even when the job backend is
@@ -252,8 +323,8 @@ kind `visiofirm worker` cannot take off your hands.
 
 Seed boxes can be grown before tracking with `bbox_padding_px`, clamped to the
 frame — useful for a tracker that keeps losing a target whose box is cropped
-tight. Objects are matched between keyframes by label, and among several of the
-same label by the nearest centre. An object missing from one of two keyframes is
+tight. Objects are matched between keyframes by class, and among several of the
+same class by the nearest centre. An object missing from one of two keyframes is
 not interpolated between them.
 
 ### Shape methods
@@ -280,7 +351,7 @@ exactly on each keyframe instead of jumping.
 
 | `tracker_type` | Character |
 |---|---|
-| `csrt` (default) | accurate, follows changes of scale |
+| `csrt` (default, if the server has it) | accurate, follows changes of scale |
 | `medianflow` | smooth motion, follows scale; loses flat, textureless objects |
 | `kcf` | fast, keeps the first box's size |
 | `mil` | keeps the first box's size |
@@ -288,7 +359,9 @@ exactly on each keyframe instead of jumping.
 | `boosting` | keeps the first box's size |
 | `tld` | re-finds lost objects, jittery |
 
-The dialog and the API offer only the trackers the installed OpenCV has.
+The dialog and the API offer only the trackers the installed OpenCV has, and take the best of them unless you
+name one. If some are missing, both say so and give the command that
+[brings them back](../getting-started.md#bring-back-the-video-trackers).
 Honours: `tracker_type`, `use_keyframes`, `start_frame`, `end_frame`,
 `bbox_padding_px`. Output is always boxes.
 
@@ -298,7 +371,7 @@ The heaviest method and the only one that can produce polygons. SAM 2.1
 (through `transformers`) starts on the earliest keyframe of the range and
 follows each object's mask frame by frame to the end of it. Every keyframe in
 the range prompts it again: a box on an object it already follows (same
-label, nearest centre) corrects that object there, and any other box starts a
+class, nearest centre) corrects that object there, and any other box starts a
 new object from that frame. Each run is a fresh SAM session, so adding a box
 and tracking again starts over from your keyframes, never from an earlier
 run's output. Each mask becomes its largest region: its bounding box
@@ -326,8 +399,8 @@ tracks to the end of the range. No new dependency: OpenCV is already required.
 
 With the optional `[ultralytics]` extra and a YOLO-pose weight (`pose_model`,
 default `yolo26n-pose.pt`), the model runs on every frame; detections are
-associated to the tracks by OKS (an overlap score for skeletons) and stored as
-proposals with the track id. No new default dependency.
+associated to the tracks by the joints that both frames show and by the box
+around the pose, and stored as suggestions with the track id. No new default dependency.
 
 ### Choosing
 
@@ -342,7 +415,7 @@ proposals with the track id. No new default dependency.
 
 Tracked shapes appear as bars on the timeline and dashed/hollow on the canvas.
 Correct one by dragging it (that frame becomes a keyframe), drop a bad
-segment with the *Tracked* bin button, or keep the lot with *Accept tracked*.
+segment with *Delete…*, *Suggestions in the range*, or keep the lot with *Accept suggestions*.
 
 ## Timeline events and segments
 
@@ -353,12 +426,12 @@ their start to their end frame; clicking a marker selects it and opens the
 item editor in the left sidebar.
 
 - <kbd>M</kbd> marks an event at the current frame on the first event task,
-  using the selected label (or the task's first class) and opens its editor.
+  using the selected class (or the task's first class) and opens its editor.
 - Hold <kbd>S</kbd> at the start frame, move to the end frame and release to
   mark a segment. A status line shows the pending segment while you hold.
 - <kbd>[</kbd> and <kbd>]</kbd> jump between events and segments (wrapping at
   the ends).
-- The item editor edits the label, start/end frames and the label class's
+- The item editor edits the class, start/end frames and the class's
   attributes, and has a **Delete** button (with confirmation). <kbd>Esc</kbd>
   closes it.
 

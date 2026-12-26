@@ -9,21 +9,22 @@ one-click SAM), a 3D Bounding Box project 3D boxes, and a Classification
 project has no drawing tools at all.
 
 Open it by clicking an image in the image browser, or with *Annotate*.
-*Grid* above the strip of images on the left takes you back.
+*Grid* above the strip of images on the left takes you back, and so does your
+browser's Back.
 
 ## The image browser
 
 The project page opens on the image browser: a grid (or a list) of every image
 in the project, with a toolbar above it.
 
-- **Status filter.** *All*, *Annotated* (annotated or reviewed), *To review* (only
-  predictions) and *Not annotated*, each with its count.
+- **Status filter.** *All*, *Annotated* (annotated or reviewed), *With suggestions* (only
+  suggestions) and *Not annotated*, each with its count.
 - **Search** narrows the list to filenames containing the text; the sort menu
   orders by upload date or name, either way.
 - **Select all** ticks every image matching the current filter (up to
   10,000 at a time), for *Download* or *Delete*. *Export* exports the
   selection, or the whole project when nothing is ticked.
-- *Import*, *Pre-annotate*, *Accept predictions*, the display settings and
+- *Import*, *Pre-annotate*, *Accept suggestions*, the display settings and
   *Annotate* sit on the same toolbar.
 
 The browser reads the project a page at a time and only draws the cells on
@@ -45,14 +46,14 @@ video editor:
 | Draw Polyline | polyline tool: an open line of two or more points ([guide](keypoints.md)) |
 | Place Point | point tool: one click marks one location ([guide](keypoints.md)) |
 | One Click Annotation | Segmentation and 3D projects: click an object and a model outlines it — see [One-click annotation](#one-click-annotation) |
-| Select Labels | selection tool: click to select, drag to move or resize |
-| Undo Last Action | step back one state |
-| Delete Selected Annotation | remove the selection |
+| Select | selection tool: click to select, drag to move or resize; drag empty ground to move the picture |
+| Undo Last Action | step back one state, or one point of the shape being drawn |
+| Delete Selected Annotation | remove the selected point, or the selection |
 | Duplicate Selected Annotation | copy the selection, offset from the original |
 | Toggle Grid | snap-to-grid on and off |
 | Reset View | fit the image to the canvas |
 | Zoom In / Zoom Out | zoom in or out by 10% |
-| Save Annotations | the same as *Approve* |
+| Save | store the work as it stands; suggestions stay suggestions — see [Saving](#saving-and-approving) |
 | Previous Image / Next Image | move through the filtered list |
 
 Only the drawing tools of the project's setup type are on the rail, so it
@@ -78,8 +79,19 @@ drag smaller than 5 px in either direction is discarded rather than left as a
 sliver.
 
 **Polygons.** Click to place each point. Clicking within 10 screen pixels of
-the first point closes the ring; so does <kbd>Escape</kbd>, once there are
-more than two points. A polygon that is never closed is discarded.
+the first point closes the ring; so does <kbd>Enter</kbd>, once there are
+more than two points.
+
+**A shape half drawn**, a polygon, a polyline or a pose:
+
+| Key | Does |
+|---|---|
+| <kbd>Enter</kbd> | finishes it |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> or <kbd>Backspace</kbd> | takes its last point back |
+| <kbd>Esc</kbd> | drops it; <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings it back, until your next edit |
+
+It is not saved before it is finished: going to another image drops it, and a
+note says so.
 
 **Oriented boxes.** Draw as a rectangle first, then rotate:
 
@@ -98,8 +110,8 @@ New annotations take the class currently selected in the class list.
 
 With the selection tool, click an annotation to select it. The hit test runs
 from the most recently added annotation backwards, so a shape drawn on top of
-another gets picked first, and hidden classes and proposals the predictions
-filter hides are skipped entirely — you cannot accidentally grab
+another gets picked first, and hidden classes and suggestions the filter
+hides are skipped entirely — you cannot accidentally grab
 something you cannot see.
 
 A selected box shows eight handles: four corners and four edge midpoints.
@@ -109,22 +121,49 @@ box's own rotated frame, holding the opposite corner or edge still, so a
 rotated box does not drift while you resize it. Dragging the body moves the
 shape, and everything is clamped to the image.
 
+The handles of the selected shape work with a drawing tool in hand too: a drag on
+one edits the shape. A click there, or a drag anywhere else, draws.
+
 **Polygon points.** Drag a point to move it. With a polygon selected,
 <kbd>Ctrl</kbd>+click on empty canvas inserts a new point into the edge
-nearest the pointer (appending to the end if no edge is closer). There is no
-point-removal shortcut; undo is the way back.
+nearest the pointer (appending to the end if no edge is closer). Click a point
+and press <kbd>Delete</kbd> to remove it, or <kbd>Alt</kbd>+click it. A polygon
+keeps three points and a polyline two: after that, <kbd>Delete</kbd> removes the
+shape. A joint of a pose becomes *not labelled*.
 
-**Relabelling.** With an annotation selected, clicking a label (or pressing its
-number) changes that annotation's label instead of changing the drawing label.
+**Another class.** With an annotation selected, clicking a class (or pressing its
+number) gives it that class, and the class in hand for drawing stays. An
+annotation is also selected as you draw it, so it can be adjusted or deleted at
+once; a class picked right after that is for the next one. Select the annotation
+to change its class.
 
-**Attributes.** Selecting an object opens its **Object** pane in the right
-panel: the class's attributes, and for a pose its joints. A checkbox with a
+**Attributes.** The selected object is described in the **Objects** pane of the
+right panel: the class's attributes, and for a pose its joints. The panel stands
+open in a project with something to fill in there, and stays as you leave it. A checkbox with a
 hotkey toggles with <kbd>Alt</kbd>+its digit; a required attribute blocks
 **Approve** until filled. See [Attributes](attributes.md).
 
+## The list of objects
+
+The **Objects** pane, the first button of the right panel's rail, lists every
+object on the image with its class and colour.
+
+- Click one, or go to it with <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd>
+  <kbd>End</kbd> and press <kbd>Enter</kbd>, to select it. One that is out of
+  view is brought into it.
+- The **eye** hides one object, as when it covers another. It is saved and
+  approved with the others all the same.
+- The **lock** keeps one from being selected, and so from being moved or
+  deleted by mistake.
+
+What you hide or lock is so in this page only, until you load it again: nobody
+else sees it. Suggestions are listed too, with their confidence, as the
+[filter](#the-filter) shows them.
+
 ## Deleting and undo
 
-<kbd>Delete</kbd> removes the selection; so does the delete button. Undo keeps
+<kbd>Delete</kbd> removes the selection, or the one point of it that is selected;
+so does the delete button. Undo keeps
 up to 50 states **per image**, pushed before each mutating action, and is
 discarded when the page reloads — it is an editing convenience, not a history
 of the project.
@@ -145,8 +184,9 @@ by 30% of its own position and clamping it back inside the image.
 ## Zoom, pan and the grid
 
 The wheel zooms about the pointer by 10% a notch;
-<kbd>Alt</kbd>+wheel zooms by 1% for fine work. <kbd>Shift</kbd>+drag pans.
-<kbd>Space</kbd> or *Reset View* fits the image again. Zoom is bounded: the
+<kbd>Alt</kbd>+wheel zooms by 1% for fine work. To move the picture,
+drag empty ground with the selection tool, or hold <kbd>Space</kbd> or
+<kbd>Shift</kbd> and drag with any tool. A tap on <kbd>Space</kbd> or *Reset View* fits the image again. Zoom is bounded: the
 floor is half the fit-to-window zoom (recomputed whenever the canvas is
 resized) and the ceiling is 20×.
 
@@ -156,44 +196,57 @@ place or drag is rounded to the nearest 5 px. That matters most when several
 annotators are boxing the same kind of object and you want their edges to
 agree.
 
-## Labels
+## Classes
 
-The project's labels are buttons in the bar under the canvas, each with a
-solid band in the colour used to draw it; the picked label is filled with its
+The project's classes are buttons in the bar under the canvas, each with a
+solid band in the colour used to draw it; the picked class is filled with its
 colour.
 
-- Click a label, or press its number (<kbd>1</kbd>–<kbd>9</kbd> for the first
-  nine), to make it the label for the next annotation you draw, or to relabel
-  the current selection. In a Classification project it toggles the image's
-  label.
-- The eye button on each label hides and shows every annotation with that
-  label. Hidden labels are also excluded from hit testing, and selecting one
-  deselects it.
-- *Search labels* filters the bar by name; <kbd>Enter</kbd> picks the first
+- Click a class, or press its number (<kbd>1</kbd>–<kbd>9</kbd> for the first
+  nine), to draw the next annotation with it, or to give it to the selected
+  one. In a Classification project it turns the image's class on and off.
+- The eye button on each class hides and shows every annotation of it. Hidden
+  classes are also excluded from hit testing, and hiding the class of the
+  selected annotation deselects it.
+- *Search classes* filters the bar by name; <kbd>Enter</kbd> picks the first
   match and <kbd>Escape</kbd> clears the search. That is the practical way to
-  work with a project that has a hundred labels.
+  work with a project that has a hundred classes.
 
 A class's colour comes from the project's annotation layout, or else from a
 fixed palette by its position in the class list, so it is the same in the
 image editor, the video editor and the settings pages. Change it in
 [project settings](settings.md#project-settings).
 
-## Predictions and the predictions filter
+## Suggestions
 
-Model and assistant output arrives as **predictions** (proposals), drawn dashed
-and with a lighter fill than annotations a person drew. The button in the
-header above the canvas says how many are shown on this image
-(`5 of 12 predictions`) and opens the filter:
+What a model or the assistant proposes arrives as **suggestions**, drawn dashed
+and with a lighter fill than annotations a person drew. They stay suggestions
+until someone accepts them.
 
-- **Show predictions** hides or shows all of them at once.
-- **Minimum confidence** — a slider, 0 to 1, default 0.40. Predictions scoring
+### One at a time
+
+Select a suggestion and press *Accept* or *Reject* above the canvas, or
+<kbd>Y</kbd> or <kbd>N</kbd>. The others are left alone, and one undo takes the
+decision back. <kbd>U</kbd> selects the next one, so a whole image is decided
+from the keyboard; accept one, press a class, and it is corrected too. On a
+label map the two act on the suggested mask of the class in hand, and in a
+Classification project on the class suggested for the image. The keys can be
+[changed](settings.md#keyboard-shortcuts).
+
+### The filter
+
+The button in the header above the canvas says how many are shown on this image
+(`5 of 12 suggestions`) and opens the filter:
+
+- **Show suggestions** hides or shows all of them at once.
+- **Minimum confidence** — a slider, 0 to 1, default 0.40. Suggestions scoring
   below it are hidden.
 - **Source** — *Model* (a pre-annotation run) and *Assistant* (written by an
   agent), each with its count on this image. Shown when the image has both.
-- **Class** — one entry per predicted class, with its count.
+- **Class** — one entry per suggested class, with its count.
 
 The filter is not only a display filter. See
-[Saving](#saving-and-the-reviewed-state).
+[Approving](#saving-and-approving).
 
 ## One-click annotation
 
@@ -248,8 +301,8 @@ Two layers decide how a shape is drawn:
   settings): each class's colour, line width, fill opacity and render mode.
   It is shared by everyone working on the project.
 - Your **display preferences**, under *Display* above the image: opacity and
-  line thickness for annotations and for predictions, the outline that marks
-  a prediction (dashed, dotted or solid), labels, confidence, crosshair and
+  line thickness for annotations and for suggestions, the outline that marks
+  a suggestion (dashed, dotted or solid), class names, confidence, crosshair and
   dimming. They scale the project's layout for you alone, are saved to your
   account, and take effect at once.
 
@@ -257,29 +310,47 @@ Two layers decide how a shape is drawn:
 size, the zoom an image opens at, autosave and delete confirmation. See
 [Settings](settings.md).
 
-## Saving and the reviewed state
+## Saving and approving
 
-*Approve* (or <kbd>Ctrl</kbd>+<kbd>S</kbd>, or the save button) saves the
-current image. Three things happen, in this order:
+**Your edits save themselves**: as a draft, about a second after the last one, and
+when you leave the image or the page. It is the *Save* below, pressed for you. A
+draft approves and submits nothing, undo still goes back past it, and those of
+one sitting are one line in the image's history. An image that you left before
+its save came through has a dot in the strip. The [video editor](video.md) saves
+the frames you edit in the same way.
 
-1. Predictions the predictions filter hides are **dropped**. What is left —
-   your own shapes plus the predictions you left visible — is promoted to
-   ordinary annotations, losing its confidence.
+What is finished waits for your own *Save*, so that a nudge while you look at it
+changes nothing: an image or a frame that is approved, and
+[your own pass](multiple-annotators.md) once you submitted it. So does a pass with
+suggestions you have not decided on, which a draft has no room for. The save chip
+and the dot in the strip show those edits, and the page asks before you leave with
+them. You can turn all of it off: *Autosave*, in your [settings](settings.md).
+
+*Save* (<kbd>Ctrl</kbd>+<kbd>S</kbd>, or the save button of the tools) stores
+the work as it stands. Suggestions you have not decided on stay suggestions, and
+the image stays open. It means the same for a video.
+
+*Approve* (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) says the image is done.
+Three things happen, in this order:
+
+1. Suggestions the filter hides are **dropped**. What is left — your own shapes
+   plus the suggestions you left visible — becomes ordinary annotations, losing
+   its confidence.
 2. The result is sent with `PUT .../images/{filename}/annotations`, which
-   replaces *everything* on that image, including any prediction rows still
+   replaces *everything* on that image, including any suggestion still
    stored for it.
 3. The image is marked **reviewed**: the server records the time and your
    account id.
 
-So the filter is the accept/reject control. Lowering the confidence before
-approving accepts more of the model's work; unticking a class or a source
-rejects those predictions, and turning *Show predictions* off rejects all of
-them. Nothing is left in an in-between state, because a frame
-with unadjudicated proposals still sitting under an approved annotation set
-would misreport how much of the project is done.
+So the filter decides on all that you did not decide on yourself. Lowering the
+confidence before approving accepts more of the model's work; unticking a class
+or a source rejects those suggestions, and turning *Show suggestions* off rejects
+all of them. Nothing is left in an in-between state, because an image with
+undecided suggestions still under an approved annotation would misreport how much
+of the project is done.
 
-The image's status in the browser switches to *Annotated* as soon as the save
-returns. An image with predictions but no save shows *To review*.
+The image's status in the browser is *Annotated* as soon as it has a saved object, or is
+approved. An image with suggestions only shows *With suggestions*.
 
 ### The save chip
 
@@ -292,6 +363,9 @@ The chip beside *Approve* always says where the image in view stands:
 | *Saving…* | a save is on its way |
 | *Saved · 4 s ago* | the last save went through, a moment ago (*Draft saved* for a draft) |
 | *Offline · will retry · 2 queued* | the server could not be reached; the saves wait and are sent again, a little later each time and as soon as the browser is back online |
+| *No answer · will retry · 1 queued* | the server has taken the save and said nothing for half a minute; it is looked up whether it was stored, and sent again if not |
+| *Server disk full · will retry · 1 queued* | the server has no disk space left for the save; it is sent again in the same way, so keep the page open until there is room |
+| *Not saved · will retry · 1 queued* | the server was reached, and could not take the save now; it is sent again in the same way |
 | *Not saved · Retry* | the server refused the save; a click sends it again |
 
 A click on the chip lists the image's last saves in this session: when, what
@@ -299,25 +373,59 @@ A click on the chip lists the image's last saves in this session: when, what
 refused save also leaves a note in the activity tray, bottom right, with the
 server's reason, a *Retry* and the incident or request id to quote to your
 administrator. Nothing is lost while a save waits or fails: the edits stay in
-the page, and leaving it (closing the tab, or following a link in VisioFirm)
-asks first.
+the page, and leaving it with any of them (closing the tab, or following a link in
+VisioFirm) asks first. The chip also speaks of the answers to the image's or the video's
+fields, and of the events and segments on its timeline: they are saved by
+themselves, apart from the shapes, and kept in the same way.
+
+In a project that you may only look at, there is no chip, and no tool that
+edits: you open, zoom, play and select, in pictures, videos and 3D.
 
 If someone else saved the image after you opened it (a colleague, the
 assistant, a pre-annotation run), your save is refused rather than written
 over theirs: the editor reads the image with its `ETag` and saves with
-`If-Match`. The note offers **Compare & merge**, which adds the objects they
-added since you opened the image beside your edits (what you deleted or moved
-stays so), for you to check and save again, and **Overwrite**, which saves
-your copy as it is. A label map offers Overwrite only.
+`If-Match`. The note offers **Compare & merge**, which makes one of what you
+both did, for you to check, and **Overwrite**, which saves your
+copy as it is. If the image is changed once more before you answer, you are
+asked again.
 
-Drafts go through the chip too: autosave when you move to another image, a 3D
-box you changed, and each brush stroke on a label map.
+What a merge does, on an image, a frame of a video and a label map (there
+pixel by pixel):
+
+- What you left alone is as they have it, whether they moved it, gave it another
+  class, accepted, rejected or deleted it; what they added is there.
+- What they left alone is as you have it, whatever you did.
+- Where you both changed the same thing, each otherwise, what each of you has is
+  there, and a save keeps it, until you answer the note: **Keep theirs** or
+  **Keep mine**. An image has one class and a pixel of a label map one, so there
+  theirs shows until you say otherwise. The note can be answered later as well,
+  once you saved, or came back to the item.
+- Where objects of one class lie close together, it cannot always be told which
+  of theirs was which. Then all of theirs stay, and the note says so.
+
+The note after the merge also says how many objects are gone since they deleted
+them.
+
+In a very crowded image a merge can leave out an object, where one of you moved
+a box exactly to where another one was: what is saved does not tell the two
+apart. In a stress test of 60,000 merges of crowded images, with many edits on
+both sides, it happened in 28. So where objects lie close together, look over
+the crowded part, and compare the number of objects with what
+you expect. Undo takes the merge back; after another save, the image's history has
+the saves before it.
+
+One undo takes the whole merge back, and your next save is then refused as
+before, so that it does not go over their work. When you come back to an image
+that somebody else saved meanwhile, undo starts anew, and a note says so.
+
+Drafts go through the chip too: those made for you, a 3D box you changed, and each
+brush stroke on a label map.
 
 ## Keyboard shortcuts
 
 Every tool, every move through the images and every edit has a key, or can be
 given one. They apply while the editor is open and stop while you type in a
-field, so a comment or a label search never picks a tool.
+field, so a comment or a class search never picks a tool.
 
 - **<kbd>?</kbd>** opens the *Shortcuts* card, with what works on this
   project's tasks.
@@ -335,8 +443,8 @@ On a Mac, <kbd>Cmd</kbd> does what <kbd>Ctrl</kbd> does here.
 place in the list. A class can have a key of its own as well, a letter or
 <kbd>1</kbd>–<kbd>9</kbd>, alone or with <kbd>Shift</kbd>: set it under
 [Tasks & fields](fields-columns.md#class-keys), and everyone on the project
-gets it. The key is written on the class in the label bar. With an object
-selected, picking a class relabels it.
+gets it. The key is written on the class in the class bar. With an object
+selected, picking a class gives it that class.
 
 ### Other keyboard layouts
 
@@ -367,7 +475,8 @@ the command palette.
 Type a few letters of the name, in order (`trlg` finds *traffic light*), move
 with the arrows, press <kbd>Enter</kbd>. Each line shows its key, and an action
 that cannot run now says why. An action whose key is held down, such as
-marking a video segment, lasts until you press <kbd>Enter</kbd>.
+marking a video segment, lasts until you press <kbd>Enter</kbd>. Over the image
+browser it lists what the bars there do: import, export, share, filter.
 
 ### Attribute mode
 
@@ -378,7 +487,7 @@ canvas lists its attributes, each with a digit.
 |---|---|
 | <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | next / previous object |
 | <kbd>1</kbd>–<kbd>9</kbd> | set the attribute with that digit |
-| <kbd>Esc</kbd> | end the shape being drawn, then back from a choice, then out of the mode |
+| <kbd>Esc</kbd> | drop the shape being drawn, then back from a choice, then out of the mode |
 
 A yes or no turns at once. A choice, several choices or a rating then asks for
 the digit of the value. A text, a number or a date moves the focus to the form:
@@ -387,7 +496,7 @@ type it, and <kbd>Enter</kbd> comes back. An attribute's digit is its own
 
 The mode stays on from image to image. In the video editor it stays on the
 same track from frame to frame. Leaving it puts the view back. It goes through
-the objects you can edit: proposals are skipped until they are accepted, and it
+the objects you can edit: suggestions are skipped until they are accepted, and it
 is not available on another person's annotation.
 
 ### History
@@ -399,13 +508,13 @@ is not available on another person's annotation.
   the last 50. Click one to go to that state. What you undid stays in the list,
   and a click does it again, until a new edit takes its place.
 - **Saves** are every draft, submission, approval and send-back of the image,
-  and every change made to it from elsewhere: predictions accepted in bulk or
-  by an assistant, objects edited, relabelled or deleted through the API, a
+  and every change made to it from elsewhere: suggestions accepted in bulk or
+  by an assistant, objects edited, given another class or deleted through the API, a
   class merged or deleted, an import, a merged branch, an assistant's session
   undone. Each says who and when. Where
   [several people](multiple-annotators.md) annotate the image, a click opens
   that annotation in its tab. In blind mode a pass you may not see yet is
-  listed without its content. New predictions are not a save, and a change of
+  listed without its content. New suggestions are not a save, and a change of
   the schema (a class renamed, an attribute removed) is in the
   [schema versions](fields-columns.md#editing-the-schema-on-settings-tasks-fields). Saves made before 2.0 were
   not recorded.
@@ -433,7 +542,8 @@ given a key.
 | Command palette | `Ctrl+K` | images, video |
 | Keyboard shortcuts | `?` | images, video |
 | Labelling guide | `Shift+G` | images, video |
-| Approve and save | `Ctrl+S` | images |
+| Save | `Ctrl+S` | images |
+| Approve the image | `Ctrl+Shift+S` | images |
 | Save | `Ctrl+S` | video |
 | Search the classes | `/` | images, video |
 | Pick a class | `1–9` | images, video |
@@ -464,7 +574,7 @@ given a key.
 | Place the next point as occluded | `O` | images, video: keypoints |
 | Skip the next point (not labelled) | `N` | images, video: keypoints |
 | Next point | `Tab` | images, video: keypoints |
-| Finish the pose | `Esc` | images, video: keypoints |
+| Finish the pose | `Enter` | images, video: keypoints |
 
 #### Timeline
 
@@ -505,8 +615,19 @@ given a key.
 | Nudge down | `Ctrl+Down` | images |
 | Rotate the selected box: hold and move | `R` | images: rotated box, text region |
 | Add a point to the selected shape | `Ctrl+Click` | images: polygon, polyline, text region |
-| Close the polygon | `Esc` | images, video: polygon, semantic mask, text region |
+| Delete a point of the selected shape | `Alt+Click` | images: polygon, polyline, keypoints, text region |
+| Close the polygon | `Enter` | images, video: polygon, semantic mask, text region |
 | Finish the polyline | `Enter` | images: polyline |
+| Take back the last point of the shape being drawn | `Backspace` | images, video: polygon, polyline, keypoints, semantic mask, text region |
+| Drop the shape being drawn | `Esc` | images, video: polygon, polyline, keypoints, semantic mask, text region |
+
+#### Suggestions
+
+| Action | Keys | Where |
+|---|---|---|
+| Accept the selected suggestion | `Y` | images |
+| Reject the selected suggestion | `N` | images |
+| Select the next suggestion | `U` | images |
 
 #### Tools
 
@@ -556,6 +677,7 @@ given a key.
 | Action | Keys | Where |
 |---|---|---|
 | Reset the view | `Space` | images |
+| Move the picture | `Space+Drag` | images |
 | Fit the frame | `F` | video |
 | Toggle the grid | `G` | images, video |
 | Zoom in | `+`, `=` | images |
@@ -595,7 +717,7 @@ Choice and multi-choice fields in the group **Tags** appear as chips in the
 bottom bar; click a chip to set or toggle it. A field with a hotkey can also
 be toggled or cycled with <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd>. Field
 edits are saved as drafts as you work and saved for real with **Approve**
-(<kbd>Ctrl</kbd>+<kbd>S</kbd>). Inline errors and warnings appear under the
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>). Inline errors and warnings appear under the
 field, and the summary chip beside the save chip says whether all required
 fields are set or how many issues remain; clicking it opens the fields pane
 on the first issue. A blocking issue stops **Approve** with a note naming the

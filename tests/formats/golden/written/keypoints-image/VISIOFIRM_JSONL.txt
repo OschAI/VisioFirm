@@ -1,0 +1,122 @@
+Cats & 'dogs', é_VISIOFIRM_JSONL.zip
+==== visiofirm.jsonl (JSON lines with ',' and ':', ASCII)
+{
+  "item": "=1+1..é🚗.png", "split": "train", "width": 24, "height": 32,
+  "objects": [
+    {
+      "task": "keypoints", "type": "keypoints", "label": "=2+3",
+      "geometry": {"points": [[3.0, 18.0, 2], [12.0, 30.0, 2]], "bbox": [1.0, 16.0, 14.0, 15.0]},
+      "bbox": [1.0, 16.0, 14.0, 15.0],
+      "attributes": {"difficult": false}
+    }
+  ]
+}
+{
+  "item": "a & b, 'c'.png", "split": "val", "width": 32, "height": 24,
+  "objects": [
+    {
+      "task": "keypoints", "type": "keypoints", "label": "R&D <x>, \"1\"",
+      "geometry": {"points": [[4.5, 3.0, 2], [2.0, 14.123456789, 1], [0.0, 0.0, 0]], "bbox": null},
+      "bbox": [2.0, 3.0, 2.5, 11.123456789],
+      "attributes": {
+        "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+        "score": 2.5,
+        "tags": ["x|y", "z, w"]
+      }
+    },
+    {
+      "task": "keypoints", "type": "keypoints", "label": "two\nlines 🚗",
+      "geometry": {"points": [[16.0, 2.0, 2], [30.0, 20.0, 2]], "bbox": null},
+      "bbox": [16.0, 2.0, 14.0, 18.0]
+    }
+  ]
+}
+{
+  "item": "plain.png", "split": "hold", "width": 32, "height": 24,
+  "objects": [
+    {
+      "task": "keypoints", "type": "keypoints", "label": "R&D <x>, \"1\"",
+      "geometry": {"points": [[8.0, 3.0, 1], [26.0, 5.0, 2], [17.0, 19.0, 2]], "bbox": null},
+      "bbox": [8.0, 3.0, 18.0, 16.0]
+    }
+  ]
+}
+==== tasks.json (JSON, indent 2, ASCII)
+[
+  {
+    "key": "keypoints", "name": "The keypointss", "type": "keypoints", "type_version": 1,
+    "config": {},
+    "classes": ["R&D <x>, \"1\"", "=2+3", "two\nlines 🚗", "unused"],
+    "class_schemas": {
+      "R&D <x>, \"1\"": {
+        "name": "R&D <x>, \"1\"",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "colour", "type": "select",
+            "options": ["red", "a, \"b\""],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "tags", "type": "multi",
+            "options": ["x|y", "z, w", "=1"],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "score", "type": "number", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "note", "type": "text", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": {
+          "name": "Stick & <co>",
+          "points": [
+            {"name": "top, \"1\"", "color": "#00ff10"},
+            {"name": "left & <l>", "color": null},
+            {"name": "=right 🚗", "color": null}
+          ],
+          "edges": [[0, 1], [0, 2]],
+          "colors": [],
+          "flip": [[1, 2]]
+        },
+        "hotkey": null
+      },
+      "=2+3": {
+        "name": "=2+3",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": false, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": {
+          "name": "Skeleton",
+          "points": [{"name": "a", "color": null}, {"name": "b", "color": null}],
+          "edges": [[1, 0]],
+          "colors": [], "flip": []
+        },
+        "hotkey": null
+      },
+      "two\nlines 🚗": {"name": "two\nlines 🚗", "attributes": [], "skeleton": null, "hotkey": null},
+      "unused": {"name": "unused", "attributes": [], "skeleton": null, "hotkey": null}
+    }
+  }
+]

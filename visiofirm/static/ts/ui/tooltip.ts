@@ -11,8 +11,8 @@
  * One delegated set of listeners serves every page; the module loads from
  * base.html.
  */
-import { keyCaps } from './keyCaps.js';
-import { placeNear, type Side } from './place.js';
+import { keyCaps } from './keyboard/keyCaps.js';
+import { placeNear, sideOf } from '../core/place.js';
 
 const SHOW_DELAY_MS = 400;
 // Moving from one tipped control to the next shows the next at once.
@@ -51,7 +51,7 @@ function render(target: HTMLElement): void {
         tip.replaceChildren(text);
         if (kbd) tip.append(keyCaps(kbd));
     }
-    placeNear(tip, target, (target.dataset.tipSide as Side | undefined) ?? 'top', 8);
+    placeNear(tip, target, sideOf(target.dataset.tipSide), 8);
 }
 
 function describe(target: HTMLElement, on: boolean): void {

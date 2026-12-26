@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, ImageRecord
 from visiofirm.errors import NotFound, ValidationFailed
-from visiofirm.imageremover import match_image_by_name
+from visiofirm.services.media.remover import match_image_by_name
+from visiofirm.storage import local_path
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Matplotlib colours as ``tab10`` hands them out: red, green, blue in 0..1.
-Colour = tuple[float, float, float]
+Colour = tuple[float, float, float, float]
 
 
 class VFImagePlot:
@@ -56,17 +57,17 @@ class VFImagePlot:
             raise ValidationFailed("Provide image_id or image_name")
 
         self.repo = ProjectRepository.of(project)
-        self.project_name = self.repo.info().name
+        self.project_name = self.repo.project.info().name
         self.output_path = output_path
         self.show = show and not output_path
         self.fig: Figure | None = None
 
         self.record = self._find(image_id, image_name)
-        if not os.path.exists(self.record.path):
+        if not self._is_here():
             raise NotFound("Image file missing from disk", path=self.record.path)
 
-        self.annotations = self.repo.annotations(self.record.image_id, predictions=False)
-        self.preannotations = self.repo.annotations(self.record.image_id, predictions=True)
+        self.annotations = self.repo.annotations.of_image(self.record.image_id, predictions=False)
+        self.preannotations = self.repo.annotations.of_image(self.record.image_id, predictions=True)
         logger.info(
             "Loaded %d annotations and %d predictions for %s",
             len(self.annotations),
@@ -74,8 +75,14 @@ class VFImagePlot:
             self.record.path,
         )
 
+    def _is_here(self) -> bool:
+        try:
+            return os.path.exists(local_path(self.record.path))
+        except FileNotFoundError:
+            return False
+
     def _find(self, image_id: int | None, image_name: str | None) -> ImageRecord:
-        images = self.repo.images()
+        images = self.repo.images.all()
         if image_id is not None:
             match = next((image for image in images if image.image_id == image_id), None)
             if match is None:
@@ -123,13 +130,13 @@ class VFImagePlot:
         from PIL import Image as PILImage
 
         figure, axis = plt.subplots(1, figsize=(self.record.width / 100, self.record.height / 100))
-        with PILImage.open(self.record.path) as image:
+        with PILImage.open(local_path(self.record.path)) as image:
             axis.imshow(image)
         axis.set_title(f"{self.project_name} - {os.path.basename(self.record.path)}")
 
-        palette = plt.cm.tab10.colors
+        palette = plt.get_cmap("tab10")
         for index, annotation in enumerate(self.annotations):
-            self._draw(axis, annotation, palette[index % len(palette)])
+            self._draw(axis, annotation, palette(index % palette.N))
 
         axis.axis("off")
         self.fig = figure

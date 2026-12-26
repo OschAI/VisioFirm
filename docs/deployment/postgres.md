@@ -161,7 +161,9 @@ hold:
   `VISIOFIRM_SECRET_KEY` explicitly with more than one replica.
 - **model weights** — re-downloaded on demand, so they need no backup.
 
-A backup is therefore `pg_dump` plus a copy of `projects/`.
+A backup is therefore `pg_dump` plus a copy of `projects/`. If a plugin keeps
+the media in object storage, `projects/` has only the files that were opened
+here: back up the storage itself too.
 
 ### Migrating an existing install
 

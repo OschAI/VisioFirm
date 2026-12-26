@@ -1,5 +1,6 @@
 /* The admin console at /admin, and the page a non-administrator gets there. */
-.adm { display: grid; grid-template-columns: 232px 1fr; min-height: 100%; }
+/* Never squeezed to the window's height: the menu, which stays in view, would leave with the end of its box. */
+.adm { display: grid; grid-template-columns: 232px 1fr; min-height: 100%; flex-shrink: 0; }
 .adm-side {
     background: #0f172a; color: #cbd5e1; padding: 18px 12px; position: sticky; top: 0; align-self: start;
     min-height: calc(100vh - 60px); display: flex; flex-direction: column; gap: 2px;
@@ -135,6 +136,13 @@
 .inc-title:focus-visible { outline: 2px solid var(--vf-accent); outline-offset: 4px; border-radius: 2px; }
 .inc-num { font-variant-numeric: tabular-nums; font-weight: 600; }
 .inc-when { white-space: nowrap; }
+/* A small window: every column stays in view. */
+@media (max-width: 1100px) {
+    .adm-main { padding-inline: 20px; }
+    .adm-table th, .adm-table td { padding-inline: 6px; }
+    .adm-user small { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+    .inc-title small { max-width: 260px; }
+}
 .inc-when small { display: block; color: var(--vf-ink-3); font-size: 12px; }
 .inc-spark { display: flex; align-items: flex-end; gap: 1px; height: 22px; width: 70px; border-bottom: 1px dashed var(--vf-line); }
 .inc-spark i { flex: 1; background: var(--vf-danger); opacity: .55; border-radius: 1px; }

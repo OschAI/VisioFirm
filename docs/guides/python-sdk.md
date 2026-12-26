@@ -119,10 +119,11 @@ pose.class_schema(
         {"key": "activity", "type": "select", "options": ["Standing", "Walking"], "required": True},
         {"key": "note", "type": "text"},
     ],
-    skeleton="coco17",
+    # Or "coco17", a whole person.
+    skeleton={"name": "Arm", "points": ["shoulder", "hand"], "edges": [[0, 1]]},
     task="pose",
 )
-print(pose.class_schema("person", task="pose").skeleton.name)
+print(pose.class_schema("person", task="pose").skeleton)
 
 # Predictions with attributes, keypoints, a polyline and a point.
 pose.save_predictions(
@@ -156,8 +157,8 @@ clips.fields.add(Choice("pick_status", ["P", "X", "N"], required=True))
 clips.fields.add(Count("cases_placed", events="case_placed", mode="must_match", required=True))
 clips.fields.add(Number("packs_on_screen", min=0, max=50, required=True))
 clips.fields.add(Text("device", default_from="meta.device"))
-clips.columns.add(Column.count("Pedestrians", task="pose", cls="person"), show_in_editor=True)
-clips.columns.add(Column.field("Cases placed", "cases_placed"), show_in_editor=True)
+clips.columns.add(Column.count("Placed", task="case_placed", cls="case_placed"), show_in_editor=True)
+clips.columns.add(Column.field("Packs", "packs_on_screen"), show_in_editor=True)
 
 # Item metadata and answers (fields and, on video, timeline events/segments).
 # On a video project they belong to the video, not to its frames.
@@ -173,9 +174,9 @@ clip.validate_response(values={"pick_status": "P"})
 
 # On an image project each item is an image.
 streets = vf.project("Streets")
-item = streets.items(where={"col.pedestrians__gte": 2}, order="-col:vehicles").first()
-print(item.meta, item.columns)
-item.respond(values={"weather": "rain"})
+for item in streets.items(where={"col.pedestrians__gte": 2}, order="-col:vehicles", limit=5):
+    print(item.meta, item.columns)
+    item.respond(values={"weather": "rain"})
 
 # Compare returns a field-by-field table and per-task agreement too.
 compared = streets.compare("a.jpg")
@@ -203,9 +204,15 @@ methods awaited. `Event`/`Segment` accept plain dicts too.
 from visiofirm import Client
 
 vf = Client("http://localhost:8000", api_key="vfp_...")
-vf.health()  # Health(status='ok', version='2.0.0b1')
+vf.health()  # Health(status='ok', version='2.0.0')
 vf.me().username
 ```
+
+The SDK works with servers of its own line: SDK 2.x with VisioFirm 2.x. A 1.x
+server refuses fields that it does not know, in `save_annotations` and
+`create_project` for example, and the error then says that the server is older.
+For such a server install its own SDK, `pip install 'visiofirm<2'`. The SDK of 1.6
+works with a 2.x server, so upgrade the server first, then the scripts.
 
 `api_key` takes either kind of credential, both sent as
 `Authorization: Bearer`:
@@ -225,10 +232,15 @@ print(token.token)  # shown this once
 ```
 
 `Client(base_url, *, api_key=None, timeout=60.0, retries=3, backoff=0.5)`:
-`timeout` is per request, in seconds; `retries` and `backoff` are described in
+`timeout` is how long the server may be silent, in seconds: an answer that keeps
+arriving may take longer. `retries` and `backoff` are described in
 [Retries](#retries). A `Client` holds a connection pool: use it as a context
 manager (`with Client(...) as vf:`), or call `vf.close()`, when a long-lived
-program is done with it.
+program is done with it. Give each process its own, made after a `fork`, and an
+`AsyncClient` to each event loop.
+
+A key is taken without the spaces and line ends around it, as one read from a
+file has them.
 
 ### `Client.from_env()`
 
@@ -328,10 +340,10 @@ filters do:
 
 | Key | Matches |
 |---|---|
-| `status` | `"done"` (reviewed), `"pre_annotated"` (predictions waiting), `"unannotated"` |
+| `status` | `"done"` (reviewed), `"pre_annotated"` (suggestions waiting), `"unannotated"` |
 | `annotated`, `predicted`, `reviewed`, `flagged` | `True` or `False` |
-| `has_class` | images carrying an annotation or prediction of this class |
-| `min_confidence`, `max_confidence` | the best prediction's confidence |
+| `has_class` | images carrying an annotation or suggestion of this class |
+| `min_confidence`, `max_confidence` | the best suggestion's confidence |
 | `min_boxes`, `max_boxes` | how many objects |
 | `origin` | the model or person that proposed them, e.g. `"model:yolo26n"` |
 | `search` | part of the file name |
@@ -349,7 +361,7 @@ its boxes drawn) act on it without repeating the project and the file name.
 
 | Helper | Does |
 |---|---|
-| `project.export("coco", to="cars.zip", progress=True)` | streams the archive to disk (through a `.part` file, renamed when complete and removed however else it ends) and returns the `Path` |
+| `project.export("coco", to="cars.zip", progress=True)` | streams the archive to disk (through a `.part` file of its own, renamed when it is a whole archive and removed however else it ends) and returns the `Path` |
 | `project.download_images(to="originals.zip", images=None)` | the original image files, all of them or those named, as a zip |
 | `project.import_files(["clips/", "labels.json"], progress=True)` | upload and import anything the import dialog takes |
 | `vf.upload(paths, upload_id=None, progress=True)` | stage files for an import: small ones in batches, large ones in 8 MB chunks |
@@ -360,12 +372,29 @@ function `progress(done, total)` gets the numbers instead.
 
 An upload that was cut off resumes. Give the `upload_id` the first call
 returned (it is also in the exception's `context`): files already stored are
-skipped, and a large file restarts from its last chunk.
+skipped, and a large file restarts from its last chunk. Stopped by Ctrl-C or a
+cancelled task, the exception names the id in a note. `create_project(files=)` and
+`import_files` started without an `upload_id` remove what they had sent instead,
+and name it only when that fails or the server is already importing it.
 
 ```python
 staged = vf.upload(["./night-drive"], progress=True)  # stopped half way? run it again with:
 staged = vf.upload(["./night-drive"], upload_id=staged.upload_id, progress=True)
 vf.create_project("Night", setup_type="Bounding Box", classes=["car"]).import_upload(staged.upload_id)
+```
+
+An export of a project makes it again, with the classes and attributes its files have:
+
+```python
+staged = vf.upload(["cars.zip"])
+found = vf.inspect_upload(staged.upload_id).classes
+again = vf.create_project(
+    "Cars again",
+    setup_type="Bounding Box",
+    classes=[item.name for item in found],
+    attributes={item.name: item.attributes for item in found},
+)
+again.import_upload(staged.upload_id)
 ```
 
 ## Batch writes
@@ -386,13 +415,13 @@ writes any, so a wrong file name or a bad box refuses the whole request, and
 it writes them in one transaction: a failure part way leaves every image as it
 was. A write that had to give way to someone else's on the same images is
 refused with `Conflict`, nothing stored: send it again.
-Each request replaces the annotations (or predictions) of the images it
+Each request replaces the annotations (or suggestions) of the images it
 carries, so give an image all of its items before its request leaves:
 adding to an image the batch already sent raises `ValidationFailed` rather
 than replacing what was sent. Leaving the block flushes what is left;
 leaving it on an exception sends nothing more. `project.save_batch(annotations=...,
 predictions=...)` is the same request without the buffering, for up to 500
-images. `batch(origin="model:my-detector")` records where the predictions
+images. `batch(origin="model:my-detector")` records where the suggestions
 came from, as the [review](pre-annotation.md) queue shows it.
 
 ## Retries
@@ -402,7 +431,7 @@ fails or the server answers 502, 503 or 504, as it does while restarting.
 It waits half a second, then a second, then two, with some jitter, or what
 the server's `Retry-After` asks. A write is retried only when the connection
 could not be made at all: once the server has it, sending it again could do
-the work twice (append predictions twice, or refuse an `If-Match` write that
+the work twice (append suggestions twice, or refuse an `If-Match` write that
 landed), so its failure is raised for you to decide. Exports are not sent
 again either, as a large one can take longer than the timeout to build.
 
@@ -435,9 +464,15 @@ when there are any.
 | `TwoFactorRequired` | 403 | the install requires two-step sign-in and this browser session has not set it up |
 | `NotFound` | 404 | no such thing, or one you may not see |
 | `Conflict` | 409 | it exists already, the project is archived, or someone else was changing the same data: try again |
+| `FramesChanged` (a `Conflict`) | 409 | somebody saved some of these frames since you read them: `context["frames"]`; nothing was stored |
 | `Stale` (`PreconditionFailed`) | 412 | the annotations changed since you read them |
 | `StorageFull` | 507 | not enough disk space on the server |
-| `Unreachable` | 503 | the server did not answer, or answered 502-504 to every retry |
+| `Unreachable` | 503 | the server did not answer, or answered 502-504 to every retry; or what answered is not VisioFirm: a redirect, a sign-in page, half an archive |
+
+A name that goes into an address cannot be empty, `.` or `..`, nor hold a slash
+(a tag may): it would lead to something else, so `ValidationFailed` names it and
+nothing is sent. A class that is called so goes with
+`project.merge_classes([".."], "car")`, which sends names in its body.
 
 ```python
 from visiofirm.errors import NotFound, Stale, VisioFirmError
@@ -492,7 +527,7 @@ awaited. `await vf.request("GET", "/...")` reaches any endpoint directly.
 | `from_env()` | a client from the environment or `visiofirm login`; see [above](#clientfrom_env) | none |
 | `sign_in(url, username, password, *, code=None)` | a client signed in with a password, which [making credentials](#tokens-and-sessions) needs | `POST /auth/login` |
 | `health()` | liveness and server version | `GET /health` |
-| `models()` · `devices()` | the detectors and segmenters this server can run, and its GPUs | `GET /models`, `/devices` |
+| `models()` · `devices()` | the models that a job can use, and its GPU; `on="server"`: what the server itself has for a click or one image | `GET /models`, `/devices` |
 | `tracking_options()` | video tracking methods, the OpenCV trackers in the server's cv2 build, SAM 2.1 models | `GET /tracking` |
 | `me()` | the account you are signed in as | `GET /me` |
 | `tokens()` · `create_token(name, *, scopes, projects=None, expires_in_days=90)` † | your access tokens: access, projects, expiry, last use; a new one, its secret shown once | `GET`, `POST /me/tokens` |
@@ -511,20 +546,21 @@ awaited. `await vf.request("GET", "/...")` reaches any endpoint directly.
 | `projects()` | every project you can see, as `Project` objects | `GET /projects` |
 | `project(name)` | one project; raises `NotFound` at once if you cannot see it | `GET /projects/{name}` |
 | `annotation_types()` | the [annotation types](annotation-types.md) a task can have: media, scope, geometry schema, export formats | `GET /annotation-types` |
-| `create_project(name=None, *, setup_type, classes=(), tasks=None, template=None, description="", files=None, target_fps=5.0, up_axis="auto", org=None, ocr_language=None, progress=False)` · `suggest_project_name()` | a new project of any type; `files` (images, videos, zips, folders, COCO/YOLO files) are uploaded and imported; `setup_type="Multi-task"` takes `tasks` (`TaskCreate`) instead of `classes`; no `name` takes a free one | `POST /projects`, `GET /projects/suggest-name` |
+| `create_project(name=None, *, setup_type, classes=(), tasks=None, template=None, description="", files=None, target_fps=5.0, up_axis="auto", org=None, ocr_language=None, attributes=None, progress=False)` · `suggest_project_name()` | a new project of any type; `files` (images, videos, zips, folders, COCO/YOLO files) are uploaded and imported; `setup_type="Multi-task"` takes `tasks` (`TaskCreate`) instead of `classes`; `attributes` gives classes theirs, `{"car": [AttributeDef(...)]}`; no `name` takes a free one | `POST /projects`, `GET /projects/suggest-name` |
+| `sample_project(org=None)` | a small project to practise on, or the one you already have ([the tour](tour.md#sample-project)) | `POST /projects/sample` |
 | `list_templates()` · `get_template(key)` · `create_template(name, *, project=None, document=None)` · `delete_template(key)` · `create_project_from_template(template, name)` | the [templates](templates.md) | `/templates…`, `POST /projects` |
 | `upload(sources, *, upload_id=None, progress=False)` | stage files for an import, resumably; returns `upload_id`, `stored`, `rejected` | `POST /uploads`, `/uploads/{id}/batch`, `/chunks`, `/files` |
-| `upload_status(upload_id)` · `inspect_upload(upload_id)` · `discard_upload(upload_id)` | what an upload holds, the classes in its annotation files, ignored files with their reasons and counts, and dropping it | `/uploads/{id}…` |
+| `upload_status(upload_id)` · `inspect_upload(upload_id)` · `discard_upload(upload_id)` | what an upload holds, the classes in its annotation files, also in archives, with attributes that take their values, ignored files with their reasons and counts, and dropping it | `/uploads/{id}…` |
 | `job(job_id)` | a `Job` handle for an id | none until you call it |
 | `jobs()` | active jobs | `GET /jobs` |
-| `orgs()` · `create_org(name)` | your workspaces: personal and each organisation, your role, member count, logo | `GET`, `POST /orgs` |
-| `members(org)` · `set_member(org, username, role=None)` · `remove_member(org, username)` | an organisation's members; without `role` a member keeps theirs and someone new joins as an editor | `/orgs/{slug}/members…` |
-| `invite(org, *, email=None, role="editor", expires_in_days=7)` | invite into an organisation you own: an existing account joins at once (`member`), anyone else gets a `link` to pass on, shown once; no `email` makes a link anyone may use | `POST /orgs/{slug}/invitations` |
+| `orgs()` · `create_org(name)` | your workspaces: your personal one and each shared one, your role, member count, logo | `GET`, `POST /orgs` |
+| `members(org)` · `set_member(org, username, role=None)` · `remove_member(org, username)` | a workspace's members; without `role` a member keeps theirs and someone new joins as an editor | `/orgs/{slug}/members…` |
+| `invite(org, *, email=None, role="editor", expires_in_days=7)` | invite into a workspace you own: an existing account joins at once (`member`), anyone else gets a `link` to pass on, shown once; no `email` makes a link anyone may use | `POST /orgs/{slug}/invitations` |
 | `invitations(org)` · `cancel_invitation(org, id)` | pending invitations, and cancelling one | `GET`, `DELETE /orgs/{slug}/invitations` |
-| `org_logo(org)` · `set_org_logo(org, png)` · `delete_org_logo(org)` | the organisation's logo | `/orgs/{slug}/logo` |
+| `org_logo(org)` · `set_org_logo(org, png)` · `delete_org_logo(org)` | the workspace's logo | `/orgs/{slug}/logo` |
 | `admin` | the [admin console](#the-admin-console-clientadmin), for install administrators | `/admin/...` |
 | `assistant` | [the assistant](#the-assistant-clientassistant): conversations, LLM endpoints, MCP setup | `/agent/...` |
-| `org_webhooks(org)` | an organisation's own [webhooks](#webhooks) | `/webhooks?org=…` |
+| `org_webhooks(org)` | a workspace's own [webhooks](#webhooks) | `/webhooks?org=…` |
 | `tools()` | the assistant's tool catalogue, as MCP clients see it | `GET /agent/tools` |
 | `call_tool(tool, **arguments)` | run one tool; destructive ones return a dry run unless `confirm=True` | `POST /agent/tools/{tool}` |
 | `request(method, path, **kwargs)` | any endpoint under `/api/v1`: decoded JSON, a file's bytes, or `None`; errors raised as exceptions | the one you name |
@@ -542,48 +578,52 @@ key, so that a leaked one cannot make another.
 | `tasks.list(*, archived=False)` · `tasks.add(key, type, *, name, classes, config)` · `tasks.update(key, **changes)` · `tasks.remove(key, *, archive=False)` | the project's [tasks](tasks.md): list, add one, rename, move or archive one, delete an empty one | `/projects/{name}/tasks…` |
 | `classes(*, task=None)` | the class list, in order: the first task's, or `task`'s | `GET /projects/{name}/classes` |
 | `add_classes(classes, *, task=None)` | add classes | `POST /projects/{name}/classes` |
-| `rename_class(name, new_name, *, dry_run=False, task=None)` | rename a class and relabel everything carrying it | `POST /projects/{name}/classes/{class}/rename` |
+| `rename_class(name, new_name, *, dry_run=False, task=None)` | rename a class and relabel everything carrying it | `POST /projects/{name}/classes/rename` |
 | `merge_classes(sources, target, *, dry_run=False, task=None)` | fold classes into one | `POST /projects/{name}/classes/merge` |
-| `delete_class(name, *, delete_annotations=False, dry_run=False, task=None)` | remove a class (and its annotations, if asked) | `DELETE /projects/{name}/classes/{class}` |
+| `delete_class(name, *, delete_annotations=False, dry_run=False, task=None)` | remove a class (and its annotations, if asked) | `POST /projects/{name}/classes/delete` |
 | `reorder_classes(classes, *, task=None)` | every class, in the new order | `PUT /projects/{name}/classes` |
+| `request_class_change(change)` | where the class list is locked, ask for a change such as `{"action": "add", "classes": ["truck"]}`; a `ClassesLocked` error has them in `changes` | `POST /projects/{name}/classes/requests` |
 | `guide()` · `set_guide(text)` | the labelling guide | `GET`, `PUT /projects/{name}/guide` |
 | `guide_status()` · `acknowledge_guide(version=None)` | the guide with its version and whether you have read it; say that you have. Given the `version` you read, it raises `Conflict` if the guide changed since | `GET /projects/{name}/guide`, `POST /projects/{name}/guide/ack` |
-| `history(filename, *, limit=50)` | an image's saves, newest first: who saved, submitted, approved or sent back which annotation, and what changed it from elsewhere (accepted predictions, edits through the API, imports, merges) | `GET /projects/{name}/images/{filename}/history` |
-| `images(where=None, *, order="id", annotated=None, limit=None, offset=0)` | a lazy [`Page`](#images-lazy-pages) of images | `GET /projects/{name}/images/page` |
-| `image_counts(where=None)` · `image_position(filename, where=None, *, order="id")` · `sample(n, *, where=None, seed=None)` | images per status; an image's place in a filtered list, from 0; `n` at random | `GET /projects/{name}/images/counts`, `/images/position`, `/images` |
+| `history(filename, *, limit=50)` | an image's saves, newest first: who saved, submitted, approved or sent back which annotation, and what changed it from elsewhere (accepted suggestions, edits through the API, imports, merges) | `GET /projects/{name}/images/{filename}/history` |
+| `images(where=None, *, order=None, annotated=None, limit=None, offset=0)` | a lazy [`Page`](#images-lazy-pages) of images, in upload order unless you give another; with a similarity rule the best match first | `GET /projects/{name}/images/page` |
+| `image_counts(where=None)` · `image_position(filename, where=None, *, order=None)` · `sample(n, *, where=None, seed=None)` | images per status; an image's place in a filtered list, from 0; `n` at random | `GET /projects/{name}/images/counts`, `/images/position`, `/images` |
 | `grid_view()` · `set_grid_view(*, columns, per_row, filter, sort)` | your layout of the [image browser](image-browser.md); what you leave out stays | `GET`, `PUT /projects/{name}/grid-view` |
 | `items(where=None, ...)` · `response(id)` · `respond(id, *, values, events, segments)` · `set_meta(id, meta)` · `set_items_meta(items)` | [fields and metadata](#fields-metadata-columns-and-templates) of an image or a video | `/projects/{name}/items…` |
 | `videos()` | videos: `Video` objects with `respond(...)`, `response()` and `set_meta(...)` | `GET /projects/{name}/videos` |
 | `video_frames(video_id)` | every frame: number, timestamp, sampled or not | `GET /projects/{name}/videos/{id}/frames` |
-| `video_annotations(video_id, *, task=None)` | by frame number: `annotations` (keyframes) and `predictions` (tracked, origin `tracker:<method>`) | `GET /projects/{name}/videos/{id}/annotations` |
-| `save_frame_annotations(video_id, frame_number, annotations, *, mark_reviewed=True, draft=False, task=None)` | replace one frame's shapes (each may carry `track_id` and `attributes`), e.g. to correct a tracked one | `PUT /projects/{name}/videos/{id}/frames/{n}/annotations` |
+| `video_annotations(video_id, *, task=None)` | by frame number: `annotations` (keyframes) and `predictions` (tracked, origin `tracker:<method>`), and the frame's `etag` | `GET /projects/{name}/videos/{id}/annotations` |
+| `save_frame_annotations(video_id, frame_number, annotations, *, mark_reviewed=True, draft=False, if_match=None, task=None)` | replace one frame's shapes (each may carry `track_id` and `attributes`), e.g. to correct a tracked one; with `if_match`, only if nobody changed the frame since | `PUT /projects/{name}/videos/{id}/frames/{n}/annotations` |
 | `track(video_id, *, start_frame, end_frame, annotations, method, kind="shape", tracker_type, use_keyframes, output_type, sam_model, pose_model, device, bbox_padding_px=0)` | track from keyframe boxes or (`kind="keypoints"`) poses; methods `cv2`, `interpolate`, `sam2`, and for keypoints `flow` or `pose`; returns a `Job` | `POST /projects/{name}/videos/{id}/tracking` |
 | `track_keypoints(video_id, *, start_frame, end_frame, annotations, method="flow", pose_model, device)` | track skeleton joints with optical flow, interpolation or a pose model | `POST /projects/{name}/videos/{id}/tracking` |
-| `tracks(video_id)` | the video's persistent tracks, each a `Track` with `set(...)` / `update(...)` | `GET /projects/{name}/videos/{id}/tracks` |
-| `create_track(video_id, label, *, attributes=None)` · `update_track(track_id, *, label=None, attributes=None)` | start a track, or change its label and per-track attributes | `POST /projects/{name}/videos/{id}/tracks`, `PATCH /projects/{name}/tracks/{id}` |
+| `tracks(video_id)` | the video's persistent tracks, each a `Track` with `set(...)`, `update(...)`, `split(...)`, `merge(...)` and `delete()` | `GET /projects/{name}/videos/{id}/tracks` |
+| `create_track(video_id, label, *, attributes=None)` · `update_track(track_id, *, label=None, attributes=None, etags=None)` | start a track, or change its label and per-track attributes | `POST /projects/{name}/videos/{id}/tracks`, `PATCH /projects/{name}/tracks/{id}` |
+| `split_track(track_id, at_frame, *, etags=None)` · `merge_tracks(track_id, into, *, etags=None)` · `delete_track(track_id, *, etags=None)` | change a whole track, on all its frames or none; with the `etags` of its frames, only if nobody saved one since | `POST /projects/{name}/tracks/{id}/split`, `/merge`, `/delete` |
+| `save_video_annotations(video_id, frames, *, etags=None, tracks=(), mark_reviewed=True, draft=False, task=None)` | replace the shapes of several frames, by number, all of them or none | `PUT /projects/{name}/videos/{id}/annotations` |
 | `set_track_attribute(track_id, key, value=None, *, from_frame=None, until="next")` | set a track- or frame-scoped attribute; `until` is `next`, `end` or `frame` | `PATCH /projects/{name}/tracks/{id}/attributes` |
 | `upload(source, *, batch_size=25, progress=False)` | one image, or every image in a directory tree | `POST /projects/{name}/images` |
 | `import_files(sources, *, target_fps=5.0, up_axis="auto", upload_id=None, progress=False)` | upload and import anything the import dialog takes: images, videos, zips, folders, annotation files | `POST /uploads…`, then `POST /projects/{name}/imports` |
 | `import_upload(upload_id, *, target_fps=5.0, up_axis="auto")` | import what `Client.upload` staged | `POST /projects/{name}/imports` |
 | `delete_images(filenames, *, dry_run=False)` | delete images with their annotations | `DELETE /projects/{name}/images` |
-| `download_images(to, *, images=None, progress=False)` | the original files as a zip on disk | `POST /projects/{name}/images/archive` |
-| `annotations(filename, *, ref=None, task=None)` | annotations, predictions, reviewed flag and ETag of one image, now or at a version; every task's, or `task`'s | `GET /projects/{name}/images/{file}/annotations` |
+| `download_images(to, *, images=None, progress=False)` | the original files as a zip on disk; warns of files that are gone, as `export` does | `POST /projects/{name}/images/archive` |
+| `annotations(filename, *, ref=None, task=None)` | annotations, suggestions, reviewed flag and ETag of one image, now or at a version; every task's, or `task`'s | `GET /projects/{name}/images/{file}/annotations` |
 | `render(filename, *, overlay="both", max_side=1024, crop=None, numbered=True, ref=None)` · `thumbnail(filename)` | JPEG of the image with its boxes drawn and numbered; its thumbnail | `GET /projects/{name}/images/{file}/render`, `/thumbnail` |
-| `save_annotations(filename, annotations, *, mark_reviewed=True, draft=False, if_match=None, task=None, ref=None)` | replace everything on one image, or only `task`'s; with `if_match`, only if it has not changed; an annotation may name its `task` | `PUT /projects/{name}/images/{file}/annotations` |
-| `save_predictions(filename, predictions, *, replace=True, task=None, run_id=None, origin=None, if_match=None)` | proposals for review; human annotations stay; without `run_id` a new prediction run is recorded | `PUT /projects/{name}/images/{file}/predictions` |
-| `batch(*, size=100, mark_reviewed=True, origin=None)` · `save_batch(*, annotations, predictions, mark_reviewed=True, origin=None, task=None, draft=False, if_match=None, ref=None)` | [many images per request](#batch-writes) | `POST /projects/{name}/annotations/batch` |
-| `update_annotation(annotation_id, *, if_match=None, **changes)` · `delete_annotation(annotation_id, *, if_match=None)` | edit or delete one annotation or prediction | `PATCH`, `DELETE /projects/{name}/annotations/{id}` |
-| `delete_annotations(*, images, annotation_ids, classes, kind="all", origin, run_id, task, dry_run=False)` | delete what the filters match | `POST /projects/{name}/annotations/delete` |
+| `save_annotations(filename, annotations, *, mark_reviewed=True, draft=False, if_match=None, task=None, ref=None, stage=None)` | replace everything on one image, or only `task`'s; with `if_match`, only if it has not changed; `stage`, the one you read the image at, keeps an approval sent twice from accepting its own submission; an annotation may name its `task` | `PUT /projects/{name}/images/{file}/annotations` |
+| `save_predictions(filename, predictions, *, replace=True, task=None, run_id=None, origin=None, if_match=None)` | suggestions for review; human annotations stay; without `run_id` a new model run is recorded | `PUT /projects/{name}/images/{file}/predictions` |
+| `batch(*, size=100, mark_reviewed=True, origin=None)` · `save_batch(*, annotations, predictions, mark_reviewed=True, origin=None, task=None, draft=False, if_match=None, ref=None, stage=None)` | [many images per request](#batch-writes) | `POST /projects/{name}/annotations/batch` |
+| `update_annotation(annotation_id, *, if_match=None, **changes)` · `delete_annotation(annotation_id, *, if_match=None)` | edit or delete one annotation or suggestion | `PATCH`, `DELETE /projects/{name}/annotations/{id}` |
+| `delete_annotations(*, images, annotation_ids, classes, kind="all", origin, run_id, task, dry_run=False)` | delete what the filters match; on more than one image this needs the review permission | `POST /projects/{name}/annotations/delete` |
 | `relabel(to, *, images, annotation_ids, classes, kind="all", origin, run_id, task, dry_run=False)` | give what the filters match the class `to` | `POST /projects/{name}/annotations/relabel` |
-| `export(fmt, *, to=None, tasks=None, ref=None, images=None, videos=None, splits=None, extract_frames=False, semantic=False, progress=False)` | the dataset as a zip: streamed to `to`, or bytes; `tasks` gives each task its format, `visiofirm_jsonl` / `visiofirm_parquet` carry every task in one file | `POST /projects/{name}/exports` |
+| `export_contents(*, format=None, tasks=None, images=None, ref=None, unannotated=False)` | how many images an export would hold: `images`, `annotated`, `empty`, `unannotated`, and `left_out` | `POST /projects/{name}/exports/contents` |
+| `export(fmt, *, to=None, tasks=None, ref=None, images=None, videos=None, splits=None, extract_frames=False, semantic=False, unannotated=False, progress=False)` | the dataset as a zip, with `unannotated` also the images that nobody annotated: streamed to `to`, or bytes; `tasks` gives each task its format, `visiofirm_jsonl` / `visiofirm_parquet` carry every task in one file; a `MissingFilesWarning` names files that are gone, listed in the archive's `missing_files.txt` | `POST /projects/{name}/exports` |
 | `preannotate(*, mode, model, device, box_threshold, segmenter, images, classes, prompt_map, task=None, engine="auto", languages=None, granularity="line")` | start pre-annotation, for the first task or `task`; returns a `Job` | `POST /projects/{name}/predictions` |
 | `ocr(*, engine="auto", languages=None, granularity="line", images=None, task=None)` | OCR pre-annotation on a `text_region` task: a `Job`, so `.wait()` reads every pending image; see [OCR projects](ocr.md) | `POST /projects/{name}/predictions` (`mode="ocr"`) |
 | `read_text(filename, *, region=None, engine="auto", languages=None, granularity="line", task=None)` | read an image, or one region ([x, y, w, h] or geometry), synchronously: `OcrResult` with `text` and `regions` | `POST /projects/{name}/images/{file}/ocr` |
-| `search_text(q, *, limit=200, task=None)` | every annotation and prediction whose transcription contains `q`: `TextSearch` | `GET /projects/{name}/text` |
+| `search_text(q, *, limit=200, task=None)` | every annotation and suggestion whose transcription contains `q`: `TextSearch` | `GET /projects/{name}/text` |
 | `set_reading_order(filename, annotation_ids, *, task=None)` | number text regions 1..n in the order given | `POST /projects/{name}/images/{file}/reading-order` |
-| `accept_predictions(*, min_confidence=0.5, video_id, images, annotation_ids, classes, origin, run_id, task, dry_run=False)` | turn predictions into annotations | `POST /projects/{name}/predictions/accept` |
-| `discard_predictions(*, images, annotation_ids, classes, origin, run_id, max_confidence, task, dry_run=False)` | throw predictions away | `DELETE /projects/{name}/predictions` |
-| `runs(*, task=None, kind=None, limit=100)` · `run(run_id)` | [prediction runs](evaluation.md): `Run` objects with `.evaluate(...)` | `GET /projects/{name}/runs`, `/runs/{id}` |
+| `accept_predictions(*, min_confidence=0.5, video_id, images, annotation_ids, classes, origin, run_id, task, dry_run=False)` | turn suggestions into annotations | `POST /projects/{name}/predictions/accept` |
+| `discard_predictions(*, images, annotation_ids, classes, origin, run_id, max_confidence, task, dry_run=False)` | throw suggestions away; on more than one image this needs the review permission | `DELETE /projects/{name}/predictions` |
+| `runs(*, task=None, kind=None, limit=100)` · `run(run_id)` | [model runs](evaluation.md): `Run` objects with `.evaluate(...)` | `GET /projects/{name}/runs`, `/runs/{id}` |
 | `evaluate_run(run_id, *, task=None, baseline_run_id=None, iou_threshold=0.5, confidence_threshold=0.0)` | evaluate a run against the Final set, optionally beside a baseline: `EvaluationOut` | `POST /projects/{name}/runs/{id}/evaluate` |
 | `evaluations(*, run_id=None, limit=50)` · `evaluation(evaluation_id)` | saved evaluations | `GET /projects/{name}/evaluations…` |
 | `uncertainty(*, order="least_confident", threshold=0.5, run_id=None, task=None, limit=50, offset=0)` | images to label next by uncertainty (`least_confident`, `margin`, `no_predictions_above`) | `GET /projects/{name}/uncertainty` |
@@ -600,15 +640,15 @@ key, so that a leaked one cannot make another.
 | `build_similarity_index()` · `similar(*, image, text, k=10)` | CLIP index (a `Job`), and search by image or text | `/projects/{name}/similarity/…` |
 | `annotation_sets(filename)` · `start_annotation_set(filename, *, start="blank")` | [several annotators](multiple-annotators.md): the image's passes, and starting yours (`blank`, `predictions` or `final`) | `GET`, `POST /projects/{name}/images/{file}/sets` |
 | `annotation_set(set_id)` · `save_annotation_set(set_id, annotations, *, submit=False)` · `delete_annotation_set(set_id)` | one pass; replace yours and submit it | `/projects/{name}/sets/{id}…` |
-| `compare(filename, *, ai=False, run_id=None)` | the submitted passes matched object by object, pairwise F1 and the agreement; `run_id` picks one prediction run for the model participant | `GET /projects/{name}/images/{file}/compare` |
+| `compare(filename, *, ai=False, run_id=None)` | the submitted passes matched object by object, pairwise F1 and the agreement; `run_id` picks one model run for the model participant | `GET /projects/{name}/images/{file}/compare` |
 | `comments(filename=None, *, unresolved=False, mentions_me=False, issues=False)` · `comment(filename, body, *, parent_id=None, issue=None, at=None)` · `resolve_comment(comment_id, *, resolved=True)` · `edit_comment(comment_id, *, body=None, resolved=None)` · `delete_comment(comment_id)` | comments on an image or across the project | `/projects/{name}/images/{file}/comments`, `/projects/{name}/comments…` |
 | `assign(images, to=(), *, kind="annotate", split=False)` · `queue(kind)` · `next_task(kind, *, order, threshold, task, run_id)` · `claim(filename)` · `release(filename)` · `skip(filename, reason)` · `review(filename, decision, comment)` | the [team workflow](teams-and-review.md): hand images out, take your next one, accept or reject | `/projects/{name}/assignments`, `/queue`, `/queue/next`, `/images/{file}/claim`, `/skip`, `/review` |
 | `version_status(branch)` · `commit(message)` · `log()` · `get_commit(sha)` · `refs()` · `tag(name, ref)` · `delete_tag(name)` · `diff(base, target)` | [dataset versions](versions.md) | `/projects/{name}/versions/…` |
 | `undo_agent_session(session_id, *, dry_run=False, force=False)` | put back what an agent session changed | `POST /projects/{name}/agent-sessions/{id}/undo` |
 | `settings()` | name, description, guide, classes, layout, pre-annotation defaults, visibility, archived | `GET /projects/{name}/settings` |
 | `update_settings(**changes)` · `set_annotation_style(style)` | change `name`, `description`, `labeling_guide`, `annotation_style` or `preannotation`; the canvas's colours and line widths alone | `PATCH /projects/{name}/settings`, `PUT /projects/{name}/style` |
-| `set_visibility("organisation" \| "private")` | who in the organisation sees it | `PUT /projects/{name}/visibility` |
-| `transfer(*, org=None, user=None)` | hand it to an organisation you own, or to a person | `POST /projects/{name}/transfer` |
+| `set_visibility("organisation" \| "private")` | who in the workspace sees it | `PUT /projects/{name}/visibility` |
+| `transfer(*, org=None, user=None)` | hand it to a workspace you own, or to a person | `POST /projects/{name}/transfer` |
 | `archive()` · `unarchive()` | make it read-only, or writable again | `POST /projects/{name}/archive`, `/unarchive` |
 | `delete()` | delete it, its media and its history | `DELETE /projects/{name}` |
 
@@ -617,14 +657,14 @@ matches everything. `kind` is `predictions`, `annotations` or `all`. A
 `dry_run` changes nothing and counts what would change.
 
 Visibility, transfer, archive and delete are for owners of the project's
-organisation. See [Settings](settings.md#danger-zone).
+workspace. See [Settings](settings.md#danger-zone).
 
 `track` takes `method="interpolate"` (linear boxes between consecutive
 keyframes), `"cv2"` (an OpenCV tracker; `tracker_type` from
-`tracking_options()`, `use_keyframes=True` to restart it on every keyframe),
+`tracking_options()`, by default the best the server has, `use_keyframes=True` to restart it on every keyframe),
 `"sam2"` (SAM 2.1), or — with `kind="keypoints"` — `"flow"` (Lucas-Kanade
 optical flow per joint) or `"pose"` (YOLO-pose, optional). `track_keypoints`
-is the same for poses. Results arrive as predictions carrying their persistent
+is the same for poses. Results arrive as suggestions carrying their persistent
 `track_id` and the per-frame attributes of the keyframe before them; see
 [Video annotation](video.md).
 
@@ -643,6 +683,12 @@ project.track(video, start_frame=0, end_frame=50, method="interpolate", annotati
 tracks = project.tracks(video)
 tracks[0].set("role", "Driver")  # per track: the whole track
 tracks[0].set("activity", "Walking", from_frame=20, until="next")  # per frame
+
+# Whole tracks, on all their frames or none; `etags` refuses it if somebody saved one of them since
+etags = {number: frame.etag for number, frame in project.video_annotations(video).items() if frame.etag}
+rest = project.split_track(tracks[0].id, 30, etags=etags).track
+if rest:
+    project.merge_tracks(rest.id, into=tracks[0].id)
 ```
 
 ### Webhooks
@@ -650,7 +696,7 @@ tracks[0].set("activity", "Walking", from_frame=20, until="next")  # per frame
 `project.webhooks` lists, creates, edits and deletes project-scoped
 subscriptions, sends a test delivery, redelivers a past one and reads the
 delivery log; the signing secret is returned once by `create`.
-`client.org_webhooks(org)` does the same for an organisation's own
+`client.org_webhooks(org)` does the same for a workspace's own
 subscriptions, which hear all its projects. See
 [Webhooks](webhooks.md).
 
@@ -688,7 +734,8 @@ The async client has the same methods awaited (`await project.webhooks.list()`).
 runs, `counts` says how far it got (`done=84, total=200, items="images"`) and
 `eta_s` how many seconds are left. A failed job says why in `detail`, in words
 safe to show, with an `error_code` (`cuda_oom` when the GPU ran out of memory:
-start it again with `device="cpu"`) and, for an unexpected error, the
+start it again with `device="cpu"`; `all_left_out` when every image had to be
+left out, where a run that left out some is `completed` and says so in `detail`) and, for an unexpected error, the
 `incident` it was filed under. The `VisioFirmError` that `wait()` raises
 carries them, with the `request_id` that started the job.
 
@@ -728,11 +775,11 @@ scope. Everyone else gets `AdminRequired`, a subclass of `AuthorizationFailed`.
 
 | Method | Does | REST call |
 |---|---|---|
-| `overview(*, days=30)` | the console's first page: counts, work per day, storage by organisation, live jobs, what needs attention, recent audit entries | `GET /admin/overview` |
-| `usage(*, days=30, org=None)` | work per day by people and by accepted predictions, and per organisation | `GET /admin/usage` |
-| `users(search=None)` | every account: administrator, disabled, two-step sign-in, organisations, last seen | `GET /admin/users` |
-| `orgs(*, include_bytes=True)` / `projects()` | every organisation (`include_bytes=False` skips measuring their disk use), and every project's workspace, type and size | `GET /admin/orgs`, `/admin/projects` |
-| `storage()` / `live()` | disk use per organisation and project; jobs, sessions, agents, the click model | `GET /admin/storage`, `/admin/live` |
+| `overview(*, days=30)` | the console's first page: counts, work per day, storage by workspace, live jobs, what needs attention, recent audit entries | `GET /admin/overview` |
+| `usage(*, days=30, org=None)` | work per day by people and by accepted suggestions, and per workspace | `GET /admin/usage` |
+| `users(search=None)` | every account: administrator, disabled, two-step sign-in, workspaces, last seen | `GET /admin/users` |
+| `orgs(*, include_bytes=True)` / `projects()` | every workspace (`include_bytes=False` skips measuring their disk use), and every project's workspace, type and size | `GET /admin/orgs`, `/admin/projects` |
+| `storage()` / `live()` | disk use per workspace and project; jobs, sessions, agents, the click model | `GET /admin/storage`, `/admin/live` |
 | `audit(*, days=None, channel=None, search=None, limit=200)` | the audit trail, newest first | `GET /admin/audit` |
 | `act(user_id, action)` | `disable`, `enable`, `reset_two_factor`, `make_admin`, `remove_admin` or `sign_out_everywhere` | `POST /admin/users/{id}` |
 | `set_signup(mode, *, require_two_factor=None)` | `open`, `invite` or `closed`; whether two-step sign-in is required stays as it is unless you say | `PUT /admin/signup` |
@@ -783,17 +830,17 @@ whose name is already in the project is left as it is, with its annotations.
 ```python
 job = project.preannotate(mode="custom-model", model="yolo26n.pt", box_threshold=0.3)
 done = job.wait(progress=True)
-done.result  # {'processed': 8, 'skipped': 0, 'predictions': 24, 'by_class': {'car': 20, 'cat': 4}}
+done.result  # {'processed': 8, 'skipped': 0, 'predictions': 24, 'left_out': 0, 'by_class': {'car': 20, 'cat': 4}}
 ```
 
 By default every image with nothing on it yet is processed, for every class.
 `images=[...]` and `classes=[...]` narrow it; `prompt_map={"cat": "a small
 house cat"}` gives an open-vocabulary detector a better phrase for a class.
-`vf.models()` lists the models this server can run; the modes and models are
+`vf.models()` lists the models a run can use; the modes and models are
 described in [AI pre-annotation](pre-annotation.md). YOLO weights need the
 `ultralytics` extra on the server.
 
-### Review and accept predictions
+### Review and accept suggestions
 
 ```python
 for image in project.images(where={"status": "pre_annotated"}).list(3):
@@ -817,16 +864,16 @@ project.delete_annotations(images=["road_03.jpg"], kind="predictions")
 page = project.annotations("road_01.jpg")
 page.annotations[0]
 # AnnotationOut(id=5, image_id=5, label='car', type='rect', bbox=[352.9, 361.2, 100.1, 96.1],
-#               rotation=0.0, confidence=None, user_id=1, origin='model:yolo', ...)
+#               rotation=0.0, confidence=None, user_id=1, origin='model:yolo26n.pt', ...)
 
 project.save_annotations("road_01.jpg", [Box("car", 40, 60, 120, 80)], if_match=page.etag)
 ```
 
 A box is `bbox: [x, y, width, height]` in pixels. A polygon is
-`segmentation: [x1, y1, x2, y2, ...]`. A prediction is an annotation with a
+`segmentation: [x1, y1, x2, y2, ...]`. A suggestion is an annotation with a
 `confidence`.
 
-`save_annotations` replaces everything on the image, pending predictions
+`save_annotations` replaces everything on the image, pending suggestions
 included, and marks it reviewed (`mark_reviewed=False` leaves it unreviewed).
 With `if_match`, it is refused with `Stale` if someone changed the image since
 you read it.
@@ -867,7 +914,7 @@ The preferences and settings are listed in [Settings](settings.md).
 ```python
 from visiofirm.errors import Conflict
 
-project.set_visibility("private")  # only you and the organisation's owners
+project.set_visibility("private")  # only you and the workspace's owners
 project.archive()
 try:
     project.add_classes(["bus"])
@@ -883,7 +930,7 @@ draft.delete()
 ```
 
 After a transfer you may no longer see the project; that depends on your role
-in the organisation that received it.
+in the workspace that received it.
 
 ### Workspaces and invitations
 
@@ -893,10 +940,11 @@ in the organisation that received it.
 made = vf.invite("robotics-lab", role="viewer", expires_in_days=7)
 print(made.link)  # https://labels.example/auth/invite/... : pass it on; the app sends no email
 vf.invite("robotics-lab", email="maria@example.org")  # an existing account joins at once
-vf.cancel_invitation("robotics-lab", made.invitation.id)
+for invitation in vf.invitations("robotics-lab"):
+    vf.cancel_invitation("robotics-lab", invitation.id)
 ```
 
-### Prediction runs, evaluation and uncertainty
+### Model runs, evaluation and uncertainty
 
 ```python
 project = vf.project("Cars")
@@ -911,7 +959,8 @@ print([(c.label, c.ap) for c in task.classes])
 # Side by side: pass a baseline run id, or evaluate it directly.
 older = project.run(run_id)
 compared = project.evaluate_run(evaluation.run_id, baseline_run_id=older.id)
-print(compared.result.tasks[0].map50, compared.baseline.tasks[0].map50)
+if compared.baseline:  # None when that run cannot be compared
+    print(compared.result.tasks[0].map50, compared.baseline.tasks[0].map50)
 
 # Label next by uncertainty; the same orders work for next_task(order=...).
 queue = project.uncertainty(order="least_confident", limit=10)
@@ -920,7 +969,7 @@ print([item.filename for item in queue.items])
 print(project.compare("p0.png", ai=True, run_id=evaluation.run_id).participants)
 ```
 
-See [Prediction runs and evaluation](evaluation.md) for the metrics and rules.
+See [Model runs and evaluation](evaluation.md) for the metrics and rules.
 
 ### Several annotators and comments
 
@@ -1005,9 +1054,13 @@ pets.accept_predictions(min_confidence=0.6)
 
 # 3D: a 2D box from the detector, stood up in 3D from the depth map.
 rooms = vf.create_project("Rooms", setup_type="3D Bounding Box", classes=["chair"], files=["./rooms"])
-x, y, w, h = rooms.detect("room_01.jpg", prompt="chair").detections[0].bbox
-box3d = rooms.lift_box3d("room_01.jpg", (x, y, w, h))
-rooms.save_predictions("room_01.jpg", [{"label": "chair", "bbox": [x, y, w, h], "box3d": box3d.model_dump()}])
+for chair in rooms.detect("room_01.jpg", prompt="chair").detections:
+    if chair.bbox:
+        x, y, w, h = chair.bbox
+        box3d = rooms.lift_box3d("room_01.jpg", (x, y, w, h))
+        rooms.save_predictions(
+            "room_01.jpg", [{"label": "chair", "bbox": [x, y, w, h], "box3d": box3d.model_dump()}]
+        )
 
 # Semantic segmentation: a scene model labels every pixel; read the result as a label PNG.
 streets = vf.create_project(
@@ -1150,6 +1203,10 @@ VFProjects.get_project_overview("LocalCars")  # counts and class distribution
 VFExporter(project="Streets", path="./out", format="COCO").export()  # 'out/Streets_COCO.zip'
 VFProjects.delete_project("LocalCars")
 ```
+
+`delete_project` takes the project's exact name, and gives `False` when there is none. It removes the project's own
+folder only: for a folder without a project, or files kept in another folder than the one given, it raises an error and
+changes nothing.
 
 Local projects belong to the first account on the install, in its personal
 workspace. With no account at all, `new_project` refuses with a message

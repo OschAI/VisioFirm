@@ -8,11 +8,16 @@ module was never copied into the container image, and shipping a module called
 from __future__ import annotations
 
 import argparse
+import contextlib
+import signal
 import socket
+import sys
 import threading
 import webbrowser
+from contextlib import AbstractContextManager
 
 from visiofirm.cli import console
+from visiofirm.cli.arguments import Commands
 
 BANNER = r"""
 WELCOME TO
@@ -110,6 +115,14 @@ def serve(args: argparse.Namespace) -> int:
     return run(host=host, port=port, open_browser=open_browser, log_level=args.log_level or "info")
 
 
+def _end_when_the_terminal_is_closed() -> None:
+    """Like ``kill``: what is being done is finished first. Left alone where it is ignored, as with nohup."""
+    if sys.platform == "win32" or threading.current_thread() is not threading.main_thread():
+        return
+    if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, lambda *_: signal.raise_signal(signal.SIGTERM))
+
+
 def run(
     *,
     host: str,
@@ -128,24 +141,47 @@ def run(
     if open_browser:
         threading.Timer(1.5, lambda: webbrowser.open(_url(host, port))).start()
 
-    uvicorn.Server(
-        # No reload option: uvicorn's reloader needs an import string, and
-        # passing it a built app silently does nothing at all.
-        uvicorn.Config(app=app, host=host, port=port, access_log=False, log_level=log_level)
-    ).run()
+    # No reload option: uvicorn's reloader needs an import string, and
+    # passing it a built app silently does nothing at all.
+    config = uvicorn.Config(app=app, host=host, port=port, access_log=False, log_level=log_level)
+    _end_when_the_terminal_is_closed()
+    with contextlib.suppress(KeyboardInterrupt):  # how a server is stopped, not a failure
+        uvicorn.Server(config).run()
     return 0
 
 
 def worker(args: argparse.Namespace) -> int:
     """Claim and execute queued jobs; ``main`` reports a VisioFirmError."""
+    import visiofirm
     from visiofirm.config import get_settings
     from visiofirm.observability.logs import configure_logging
-    from visiofirm.services.queue import run_worker
+    from visiofirm.services.jobs import JobBackend
+    from visiofirm.services.worker import run_worker
 
     settings = get_settings()
     configure_logging(settings.logs_dir, settings.log_level)
 
+    def plugins(jobs: JobBackend) -> AbstractContextManager[None]:
+        """Their hooks take the application, so a worker has one too, which serves nobody."""
+        app = visiofirm.create_app()
+        from visiofirm.create_app import plugins_running  # after the function of that name was looked up
+
+        app.state.settings, app.state.jobs, app.state.worker = settings, jobs, True
+        return plugins_running(app)
+
+    _end_when_the_terminal_is_closed()
     try:
-        return run_worker(args.redis_url, pool=args.pool)
+        return run_worker(args.redis_url, pool=args.pool, around=plugins)
     except KeyboardInterrupt:  # how a worker is stopped, not a failure
         return 0
+
+
+def add_commands(sub: Commands) -> None:
+    serve_parser = sub.add_parser("serve", help="Start the web application.")
+    add_serve_arguments(serve_parser)
+    serve_parser.set_defaults(run=serve)
+
+    worker_parser = sub.add_parser("worker", help="Claim and execute queued jobs.")
+    worker_parser.add_argument("--redis-url", help="Queue URL (default: from settings).")
+    worker_parser.add_argument("--pool", default="default", help="Queue to take jobs from, e.g. gpu.")
+    worker_parser.set_defaults(run=worker)

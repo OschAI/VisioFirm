@@ -1,0 +1,11 @@
+{% extends "_auth.html" %}
+{% block title %}Signed in{% endblock %}
+{% block heading %}You are signed in{% endblock %}
+{% block card %}
+    <p class="auth-lead">As <strong>{{ signed_in.username }}</strong>. You can close this tab. What {{ signed_in.username }} was working on in
+        another tab goes on where it was.</p>
+{% endblock %}
+{% block links %}<p><a href="/dashboard/">Open the dashboard</a></p>{% endblock %}
+{% block scripts %}
+{{ script('signedInAgain') }}
+{% endblock %}

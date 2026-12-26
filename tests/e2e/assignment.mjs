@@ -10,7 +10,7 @@
  * fails the run. With VF_SHOTS set, screenshots are saved in that folder.
  */
 import { mkdirSync } from 'node:fs';
-import { chromium } from 'playwright';
+import { eventually, launch, settled } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
@@ -28,7 +28,7 @@ function step(name, ok, detail = '') {
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const shot = (page, name) => SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png` }) : null;
 
-const browser = await chromium.launch();
+const browser = await launch();
 
 async function login(username) {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -102,6 +102,7 @@ try {
     await owner.goto(`${BASE}/annotation/${PROJECT}`);
     await owner.click('#list-toggle-btn');
     await owner.waitForSelector('#image-grid-head');
+    await settled(owner);
     const head = (await owner.locator('#image-grid-head > *').allTextContents()).join('|');
     step('a shared project shows Stage, Assignee, Editing and Issues',
         ['Stage', 'Assignee', 'Editing', 'Issues'].every((c) => head.includes(c)), head);
@@ -111,7 +112,7 @@ try {
     await owner.click('#assign-btn');
     await owner.locator('#assign-people [data-username="mate"]').click();
     await owner.waitForSelector('#assign-people [data-username="mate"][aria-pressed="true"]');
-    await owner.waitForTimeout(300);  // the chip's colour eases in
+    await settled(owner);  // the chip's colour eases in
     await shot(owner, 'grid-assign-popover');
     await owner.click('#assign-form button[type="submit"]');
     await owner.locator('#image-grid .vb-cell', { hasText: 'a.png' }).locator('.wf-person', { hasText: 'Mate' }).waitFor();
@@ -138,8 +139,8 @@ try {
     // ------------------------------------------------------- the soft claim
     const mate = await login('mate');
     await mate.goto(`${BASE}/annotation/${PROJECT}`);
-    await mate.locator('#status-filter [data-queue="annotate"] [data-queue-count]', { hasText: '4' }).waitFor();
-    step('My queue counts the assigned images and the pool', true);
+    await mate.locator('#status-filter [data-queue="annotate"] [data-queue-count]', { hasText: '3' }).waitFor();
+    step('My queue counts the assigned images only', true);
     await mate.click('#status-filter [data-queue="annotate"]');
     await mate.locator('#image-grid .vb-cell').first().click();
     await mate.waitForFunction(() => document.querySelector('.image-info-text').textContent.includes('.png'));
@@ -183,7 +184,7 @@ try {
         return cells.length === 1 && !cells[0].classList.contains('is-loading');
     });
     await owner.locator('#image-grid .vb-cell', { hasText: 'a.png' }).click();
-    await owner.waitForFunction(() => document.getElementById('approve-btn').textContent === 'Accept & next');
+    await owner.waitForFunction(() => document.getElementById('approve-btn').textContent === 'Approve & next');
     step('a reviewer in the review queue accepts and moves on', true);
     await owner.locator('#task-chips .wf-chip', { hasText: 'In review' }).waitFor();
     step('opening it puts it in review', true, (await chips(owner)).join(' · '));
@@ -229,11 +230,7 @@ try {
         .find((i) => i.filename === 'a.png').claims.length;
     const heldBefore = await claimsOnA();
     await mate.click('#viewport-btn-annotation');
-    let heldAfter = heldBefore;
-    for (let tries = 0; tries < 20 && heldAfter; tries += 1) {
-        await mate.waitForTimeout(100);
-        heldAfter = await claimsOnA();
-    }
+    const heldAfter = await eventually(claimsOnA, (held) => held === 0);
     step('back in the image browser, the claim is given up', heldBefore === 1 && heldAfter === 0,
         `${heldBefore} -> ${heldAfter}`);
 

@@ -10,8 +10,8 @@
  * VF_SHOTS names a folder for screenshots.
  */
 
-import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = 'PoseGallery';
@@ -28,7 +28,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 page.on('pageerror', (e) => pageErrors.push(e.message));
 page.on('console', (msg) => {
@@ -57,35 +57,26 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 const state = () => page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     const copy = (value) => JSON.parse(JSON.stringify(value ?? null));
     return {
-        task: g.activeTask?.key,
-        mode: g.mode,
+        task: g.task,
+        mode: g.tool,
         annotations: copy(g.annotations.map((a) => ({
             id: a.id, type: a.type, label: a.label, task: a.task, points: a.points,
             keypoints: a.keypoints, attributes: a.attributes, geometry: a.geometry,
         }))),
-        selected: copy(g.selectedAnnotation && {
-            type: g.selectedAnnotation.type, label: g.selectedAnnotation.label,
-            keypoints: g.selectedAnnotation.keypoints, attributes: g.selectedAnnotation.attributes,
-            points: g.selectedAnnotation.points,
+        selected: copy(g.selected && {
+            type: g.selected.type, label: g.selected.label,
+            keypoints: g.selected.keypoints, attributes: g.selected.attributes,
+            points: g.selected.points,
         }),
-        placing: copy(g.currentAnnotation?.type === 'keypoints' ? g.currentAnnotation.keypoints : null),
+        placing: copy(g.draft?.type === 'keypoints' ? g.draft.keypoints : null),
     };
 });
-const eventually = async (read, accept) => {
-    let value = await read();
-    for (let i = 0; i < 100 && !accept(value); i++) {
-        await page.waitForTimeout(150);
-        value = await read();
-    }
-    return value;
-};
-
 /** Canvas coordinates (page pixels) of an image pixel. */
 const screenAt = (x, y) => page.evaluate(async ([x, y]) => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     const rect = g.canvas.getBoundingClientRect();
     return [rect.left + g.viewport.x + x * g.viewport.zoom, rect.top + g.viewport.y + y * g.viewport.zoom];
 }, [x, y]);
@@ -123,15 +114,15 @@ const reset = await api(`/projects/${PROJECT}/classes/person/schema?task=pose`, 
 step('the pose class schema resets to the seeded one', reset?.skeleton?.name === 'COCO person' && reset.attributes.length === 4,
      JSON.stringify(reset).slice(0, 160));
 for (const image of ['posegallery0.png', 'posegallery1.png']) {
-    await api(`/projects/${PROJECT}/images/${image}/annotations`, json('PUT', { annotations: [] }));
+    await api(`/projects/${PROJECT}/images/${image}/annotations`, json('PUT', { draft: true, annotations: [] }));
 }
 
 // --------------------------------------------------------------------- the editor
-await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/annotation/${PROJECT}`);
 await page.locator(`#image-grid .vb-cell[data-tip="${IMAGE}"]`).click();
-await eventually(() => page.evaluate(async () => (await import('/static/js/globals.js')).currentImageKey),
+await eventually(() => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.url),
                  (key) => key?.endsWith(IMAGE));
-await page.waitForLoadState('networkidle');
+await settled(page);
 
 let now = await state();
 step('the pose task is active, with the keypoints tool in hand',
@@ -170,6 +161,7 @@ step('a finished pose is selected, and the hint goes away',
 
 // The object panel: header, attributes and keypoint list.
 await page.locator('#pane-object .ma-kp-row').first().waitFor();
+await settled(page);
 const panelText = await page.locator('#pane-object').innerText();
 step('the panel shows the object, its count and template',
      panelText.includes('person #1') && panelText.includes('15 / 17 points')
@@ -260,9 +252,8 @@ const note = await eventually(() => page.locator('.vf-note--error').first().inne
                               (text) => text.includes('Required attributes are missing'));
 step('a required attribute blocks Approve with a clear message',
      note.includes('Required attributes are missing') && note.includes('activity'), note.slice(0, 140));
-const unsaved = await api(`/projects/${PROJECT}/images/${IMAGE}/annotations`);
-step('nothing was saved while the required attribute is empty', unsaved.annotations.length === 0,
-     String(unsaved.annotations.length));
+const draft = await api(`/projects/${PROJECT}/images/${IMAGE}/annotations`);
+step('nothing was approved while the required attribute is empty', draft.reviewed === false);
 const missingMarked = await page.locator('#pane-object .ma-attr[data-attr="activity"].is-missing').count();
 step('the missing attribute is marked and focused', missingMarked === 1);
 
@@ -351,10 +342,11 @@ await eventually(() => api(`/projects/${PROJECT}/images/${IMAGE}/annotations`), 
 step('Approve saves every task at once', (await api(`/projects/${PROJECT}/images/${IMAGE}/annotations`)).annotations.length === 4);
 
 // ------------------------------------------------------ settings schema editor
-await page.goto(`${BASE}/projects/${PROJECT}/settings#classes`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/projects/${PROJECT}/settings#classes`);
 await page.locator('#class-task button', { hasText: 'Pose' }).click();
 await page.locator('#class-list button[aria-label="Edit attributes and skeleton for person"]').click();
 await page.locator('.vf-schema-dialog[open]').waitFor();
+await settled(page);
 const dialogRows = await page.locator('.vf-schema-dialog tbody tr').count();
 const skeletonValue = await page.locator('.vf-schema-dialog select[aria-label="Skeleton template"]').inputValue();
 step('the class schema editor lists the attributes and the COCO-17 preset',
@@ -364,8 +356,8 @@ await axe('the class schema editor', '.vf-schema-dialog');
 await page.locator('.vf-schema-dialog button', { hasText: 'Add attribute' }).click();
 const newRow = page.locator('.vf-schema-dialog tbody tr').last();
 await newRow.locator('select[aria-label="Attribute type"]').selectOption('select');
-await newRow.locator('input[aria-label="Key"]').fill('verified');
-await newRow.locator('input[aria-label="Options"]').fill('checked, unchecked');
+await newRow.locator('input[aria-label="Name"]').fill('verified');
+await newRow.locator('input[aria-label="Values"]').fill('checked, unchecked');
 await page.locator('.vf-schema-dialog button[type="submit"]').click();
 await eventually(() => api(`/projects/${PROJECT}/classes/person/schema?task=pose`),
                  (schema) => schema.attributes?.some((a) => a.key === 'verified'));

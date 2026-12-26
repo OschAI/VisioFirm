@@ -18,17 +18,22 @@ from collections.abc import Mapping
 from pydantic import ValidationError
 
 from visiofirm import events
-from visiofirm.annotypes import AnnotationType, all_types, get_type
+from visiofirm.annotypes import AnnotationType, ExportSource, ProjectTask, all_types, get_type, is_builtin
+from visiofirm.annotypes.formats import formats_of
+from visiofirm.db.class_guard import ClassEdit, ask
+from visiofirm.db.engine import at_one_moment, connection
+from visiofirm.db.project_schema import build_document, record_change
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.domain import Media, ProjectTask
-from visiofirm.errors import Conflict, ValidationFailed
-from visiofirm.schemas import AnnotationTypeOut, ClassSchemaOut, TaskCreate, TaskOut, TaskUpdate
+from visiofirm.db.tasks import holds_work
+from visiofirm.domain import Media
+from visiofirm.errors import ValidationFailed
+from visiofirm.schema.document import TaskDoc
+from visiofirm.schema.hotkeys import check_class_hotkeys
+from visiofirm.schemas.classes import AnnotationTypeOut, ClassSchemaOut, TaskCreate, TaskOut, TaskUpdate
 from visiofirm.services.class_schema import schema_out
 
 
 def type_out(kind: AnnotationType) -> AnnotationTypeOut:
-    from visiofirm.annotypes.builtin import BUILTIN_TYPES
-
     return AnnotationTypeOut(
         key=kind.key,
         version=kind.version,
@@ -39,12 +44,12 @@ def type_out(kind: AnnotationType) -> AnnotationTypeOut:
         geometry_schema=kind.geometry.model_json_schema(),
         config_schema=kind.config.model_json_schema(),
         agreement=kind.agreement.name if kind.agreement else None,
-        export_formats={name: sorted(exporter.media) for name, exporter in kind.exporters.items()},
+        export_formats=formats_of(kind),
         import_formats=sorted(kind.importers),
         preannotators=list(kind.preannotators),
         interpolates=kind.interpolates,
         shares=sorted(kind.shares),
-        builtin=bool(getattr(kind, "builtin", False)) or any(kind is builtin for builtin in BUILTIN_TYPES),
+        builtin=is_builtin(kind),
     )
 
 
@@ -73,24 +78,25 @@ def task_out(
 
 def _one(repo: ProjectRepository, task: ProjectTask) -> TaskOut:
     bound = repo.for_task(task)
-    schemas = {name: schema_out(schema) for name, schema in bound.class_schemas().items()}
-    return task_out(task, bound.classes(), schemas)
+    schemas = {name: schema_out(schema) for name, schema in bound.classes.schemas().items()}
+    return task_out(task, bound.classes.names(), schemas)
 
 
-def list_tasks(repo: ProjectRepository, *, archived: bool = False) -> list[TaskOut]:
-    classes = repo.classes_by_task()
-    schemas = repo.class_schemas_by_task()
+@at_one_moment()
+def list_tasks(repo: ExportSource, *, archived: bool = False) -> list[TaskOut]:
+    classes = repo.classes.names_by_task()
+    schemas = repo.classes.schemas_by_task()
     return [
         task_out(
             task,
             classes.get(task.task_id, []),
             {name: schema_out(schema) for name, schema in schemas.get(task.task_id, {}).items()},
         )
-        for task in repo.tasks(archived=archived)
+        for task in repo.tasks.all(archived=archived)
     ]
 
 
-def _options(kind: AnnotationType, config: dict[str, object]) -> str:
+def _options(kind: AnnotationType, config: Mapping[str, object]) -> str:
     try:
         return kind.config.model_validate(config).model_dump_json()
     except ValidationError as exc:
@@ -122,66 +128,51 @@ def check_combination(media: Media, kinds: list[AnnotationType]) -> None:
 
 def add_task(repo: ProjectRepository, body: TaskCreate) -> TaskOut:
     kind = get_type(body.type)
-    current = [task.type for task in repo.tasks()]
-    check_combination(repo.setup_type.media, [*current, kind])
-    _check_keys(repo, kind.key)
-    task = repo.add_task(body.key, kind.key, body.name or kind.label, _options(kind, body.config))
-    repo.for_task(task).add_classes(body.classes, record=False)
-    events.emit("task.added", project_id=repo.project_id, target=task.key, type=kind.key)
-    _bump(repo, f"task added: {task.key}")
+    with repo.project_scope.changing() as conn:
+        current = [task.type for task in repo.tasks.all()]
+        check_combination(repo.setup_type.media, [*current, kind])
+        _check_keys(repo, kind.key)
+        if body.classes:
+            ask(repo.project_scope, lambda: [ClassEdit("add_task", task=body.key)])
+        task = repo.tasks.add(body.key, kind.key, body.name or kind.label, _options(kind, body.config))
+        repo.for_task(task).classes.add(body.classes, record=False)
+        events.emit("task.added", project_id=repo.project_id, target=task.key, type=kind.key)
+        record_change(conn, repo.project_scope, note=f"task added: {task.key}")
     return _one(repo, task)
 
 
 def update_task(repo: ProjectRepository, key: str, body: TaskUpdate) -> TaskOut:
-    task = repo.task_named(key)
-    if body.archived is not None and body.archived != task.archived:
-        if not body.archived:
-            check_combination(repo.setup_type.media, [*(t.type for t in repo.tasks()), task.type])
-            _check_keys(repo, task.type_key)
-        repo.archive_task(key, body.archived)
-    config = None if body.config is None else _options(task.type, body.config)
-    task = repo.update_task(key, name=body.name, config=config, position=body.position)
-    events.emit("task.updated", project_id=repo.project_id, target=key)
-    _bump(repo, f"task updated: {key}")
+    with repo.project_scope.changing() as conn:
+        task = repo.tasks.named(key)
+        if body.archived is not None and body.archived != task.archived:
+            if not body.archived:
+                active = [other.type for other in repo.tasks.all()]
+                check_combination(repo.setup_type.media, [*active, task.type])
+                _check_keys(repo, task.type_key)
+            repo.tasks.archive(key, body.archived)
+        config = None if body.config is None else _options(task.type, body.config)
+        task = repo.tasks.update(key, name=body.name, config=config, position=body.position)
+        events.emit("task.updated", project_id=repo.project_id, target=key)
+        record_change(conn, repo.project_scope, note=f"task updated: {key}")
     return _one(repo, task)
-
-
-def holds_work(usage: Mapping[str, int]) -> bool:
-    """Whether a task's usage counts anything a deletion would lose."""
-    return any(usage[key] for key in ("annotations", "predictions", "set_objects", "timeline_items"))
 
 
 def remove_task(repo: ProjectRepository, key: str, *, archive: bool = False) -> TaskOut | None:
     """Delete an empty task. One holding annotations is refused (409, with what it holds)
     unless ``archive``, which hides it and keeps its work; it then returns the archived task."""
-    usage = repo.task_usage(key)
-    if holds_work(usage) and not archive:
-        raise Conflict("This task holds annotations: archive it instead (archive=true)", task=key, **usage)
-    if holds_work(usage):
-        task = repo.archive_task(key)
-        events.emit("task.archived", project_id=repo.project_id, target=key)
-        _bump(repo, f"task archived: {key}")
-        return _one(repo, task)
-    if len(repo.tasks()) == 1 and not repo.task_named(key).archived:
-        raise ValidationFailed("A project keeps at least one task", task=key)
-    repo.remove_task(key)
-    events.emit("task.removed", project_id=repo.project_id, target=key)
-    _bump(repo, f"task removed: {key}")
-    return None
+    with repo.project_scope.changing() as conn:
+        kept = repo.tasks.archive(key) if archive and holds_work(repo.tasks.usage(key)) else None
+        if kept is None:
+            repo.tasks.remove(key)
+        done = "removed" if kept is None else "archived"
+        events.emit(f"task.{done}", project_id=repo.project_id, target=key)
+        record_change(conn, repo.project_scope, note=f"task {done}: {key}")
+    return None if kept is None else _one(repo, kept)
 
 
 def _check_keys(repo: ProjectRepository, type_key: str) -> None:
     """Refuse a task whose editor keys a class already has: a video has every task in hand at once."""
-    from visiofirm.schema.document import TaskDoc
-    from visiofirm.schema.hotkeys import check_class_hotkeys
-    from visiofirm.schema.service import build_document
-
-    stored = build_document(repo)
+    with connection() as conn:
+        stored = build_document(conn, repo.project_scope)
     tasks = [*stored.tasks, TaskDoc(key="new", type=type_key)]
     check_class_hotkeys(stored.model_copy(update={"tasks": tasks}), repo.setup_type.media, stored=stored)
-
-
-def _bump(repo: ProjectRepository, note: str) -> None:
-    from visiofirm.schema.service import record_change
-
-    record_change(repo, note=note)

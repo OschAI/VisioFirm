@@ -16,5 +16,5 @@
 <input type="search" class="vf-input" id="shortcuts-search" placeholder="Search an action or a key&hellip;" aria-label="Search an action or a key">
 <div id="shortcuts-list"></div>
 <script id="vf-shortcuts" type="application/json">{{ vf_shortcuts(user).model_dump()|tojson }}</script>
-<script type="module" src="/static/js/settingsShortcuts.js"></script>
+{{ script('settingsShortcuts') }}
 {% endblock %}

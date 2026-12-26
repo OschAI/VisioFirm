@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": ["../ts/core/latest.ts"],
+  "mappings": "AAmBO,SAAS,QAAiB,CAC7B,IAAI,KAAO,EACL,MAAQ,IAAgB,CAC1B,IAAM,KAAO,KACb,MAAO,IAAM,OAAS,IAC1B,EACA,MAAO,CACH,MAAO,KACH,OACO,MAAM,GAEjB,KACJ,CACJ",
+  "names": []
+}

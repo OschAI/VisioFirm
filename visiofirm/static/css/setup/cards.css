@@ -1,0 +1,107 @@
+/* The cards of the dashboard, before the theme draws them. */
+.dashboard {
+    flex: 1;
+    padding: 24px;
+    overflow-y: auto;
+    height: 100%;
+}
+
+.dashboard .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+}
+
+.dashboard .header h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+.projects-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 20px;
+}
+
+.project-card {
+    position: relative;
+    background: var(--card-bg);
+    border-radius: 12px;
+    overflow: visible;
+    box-shadow: var(--shadow);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+    cursor: pointer;
+    perspective: 1000px; /* Added for potential 3D effects */
+}
+
+.project-card:hover {
+    transform: scale(1.05) translateY(-4px);
+    box-shadow: var(--shadow-hover);
+}
+
+.project-card:hover .project-images img {
+    transform: scale(1.05);
+}
+
+.project-images {
+    height: 160px;
+    overflow: hidden;
+    display: flex;
+}
+
+.project-images img {
+    width: 33.33%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.3s ease;
+}
+
+.project-info {
+    padding: 16px;
+    position: relative;
+}
+
+.project-name {
+    font-size: 1rem;
+    font-weight: 600;
+    margin-bottom: 4px;
+    color: var(--text-color);
+}
+
+.menu-btn {
+    position: absolute;
+    right: 16px;
+    top: 16px;
+    background: none;
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+    color: var(--text-light);
+    transition: var(--transition);
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+}
+
+.menu-btn:hover {
+    background: rgba(0, 0, 0, 0.05);
+    color: var(--text-color);
+}
+
+.menu-dropdown {
+    position: absolute;
+    right: 15%;
+    bottom: 0%;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    z-index: 100;
+    box-shadow: var(--shadow-hover);
+    min-width: 160px;
+    overflow: hidden;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}

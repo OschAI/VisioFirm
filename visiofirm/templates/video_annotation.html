@@ -1,10 +1,13 @@
 {% extends "base.html" %}
-{% block title %}{{ project_name }} - Video Annotation{% endblock %}
+{% block title %}{{ project_title }} - Video Annotation{% endblock %}
+{% set tours = ["video"] %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/video.css">
-{% include "_archived_strip.html" %}
-<h1 class="vf-sr-only">{{ project_name }}</h1>
-<div class="vv-shell">
+{% set draws = 'box' in task_types or 'polygon' in task_types or 'keypoints' in task_types %}
+{{ style('video') }}
+{% include "_read_only_strip.html" %}
+<h1 class="vf-sr-only">{{ project_title }}</h1>
+{% set looks_only = not can_write|default(true) %}
+<div class="vv-shell{% if looks_only %} is-readonly{% endif %}">
     <aside class="vv-sidebar">
         <section class="vv-panel" aria-labelledby="videos-heading">
             <h2 class="vv-heading" id="videos-heading">Videos <span class="vv-count">{{ videos|length }}</span></h2>
@@ -16,13 +19,15 @@
                     <span class="video-item__name">{{ video.filename }}</span>
                     <span class="video-item__meta">{{ video.frame_count }} frames &middot; {{ '%.0f' % video.fps }} fps &middot; {{ video.width }}&times;{{ video.height }}</span>
                 </button>
+                {% else %}
+                <p class="vf-list-state">No videos yet: add some in the project's settings.</p>
                 {% endfor %}
             </div>
         </section>
         <section class="vv-panel" aria-labelledby="labels-heading">
-            <h2 class="vv-heading" id="labels-heading">Labels <span class="vv-count">{{ classes|length }}</span></h2>
-            <input type="search" id="class-search-input" class="vf-input" placeholder="Search labels&hellip;" aria-label="Search labels">
-            <div class="classes-bottom label-list" aria-label="Labels">
+            <h2 class="vv-heading" id="labels-heading">Classes <span class="vv-count">{{ classes|length }}</span></h2>
+            <input type="search" id="class-search-input" class="vf-input" placeholder="Search classes&hellip;" aria-label="Search classes">
+            <div class="classes-bottom label-list"{% if draws %} data-tour="classes"{% endif %} aria-label="Classes"{% if looks_only %} inert{% endif %}>
                 {% for cls in classes %}
                 <div class="class-tag" data-class="{{ cls }}">
                     <button type="button" class="class-tag-label">{{ cls }}</button>
@@ -30,9 +35,9 @@
                 {% endfor %}
             </div>
         </section>
-        {# The selected timeline event or segment: see timelineItems.ts. #}
+        {# The selected timeline event or segment: see video/items/itemPanel.ts. #}
         <section class="vv-panel vv-timeline-item" id="timeline-item-panel" tabindex="0" hidden aria-label="Timeline item"></section>
-        {# Item fields and columns shown in the editor: see timelineItems.ts / fieldPanel.ts. #}
+        {# Item fields and columns shown in the editor: see video/items/fields.ts / editor/shared/itemFields.ts. #}
         <section class="vv-panel vv-fields" id="video-fields-panel" tabindex="0" hidden aria-label="Fields">
             <div id="video-columns"></div>
             <div id="video-fields"></div>
@@ -51,29 +56,36 @@
                 </button>
             </div>
             <div class="vv-actions">
-                <button type="button" class="vf-btn vf-btn--sm" id="export-btn"><i class="fas fa-file-export" aria-hidden="true"></i> Export</button>
-                <button type="button" class="vf-btn vf-btn--sm" id="accept-btn" data-tip="Turn every tracked box of this video into an annotation"><i class="fas fa-check-double" aria-hidden="true"></i> Accept tracked</button>
-                <button type="button" class="vf-btn vf-btn--sm vf-btn--primary" id="vf-tracker-btn" data-action="video.track" data-tip="Track or interpolate through the selected range"><i class="fas fa-route" aria-hidden="true"></i> Track</button>
+                {% if can_export %}
+                <button type="button" class="vf-btn vf-btn--sm" id="export-btn" data-tour="export" data-tip="Export the annotations"><i class="fas fa-file-export" aria-hidden="true"></i> <span class="editor-btn__text">Export</span></button>
+                {% endif %}
+                <button type="button" class="vf-btn vf-btn--sm" data-share="{{ project_name }}" data-title="{{ project_title }}" data-tip="Share this project with other people"><i class="fas fa-share-nodes" aria-hidden="true"></i> <span class="editor-btn__text">Share</span></button>
+                {% if can_decide %}
+                <button type="button" class="vf-btn vf-btn--sm" id="accept-btn" data-tip="Turn every suggestion of this video into an annotation"><i class="fas fa-check-double" aria-hidden="true"></i> <span class="editor-btn__text">Accept suggestions</span></button>
+                {% endif %}
+                <button type="button" class="vf-btn vf-btn--sm vf-btn--primary" id="vf-tracker-btn"{% if draws %} data-tour="track"{% endif %} data-action="video.track" data-tip="Track or interpolate through the selected range"><i class="fas fa-route" aria-hidden="true"></i> Track</button>
                 {% include "_display_popover.html" %}
                 {% include "_keyboard_tools.html" %}
             </div>
         </div>
 
         <div class="vv-stage">
-            <canvas id="video-canvas"></canvas>
+            <canvas id="video-canvas"
+                {%- if 'box' in task_types %} data-tour="box-canvas"
+                {%- elif 'polygon' in task_types or 'keypoints' in task_types %} data-tour="other-canvas"{% endif %}></canvas>
             <div id="keypoints-hint" class="keypoints-hint" role="status" hidden></div>
             <div id="loading-overlay" class="vv-loading" hidden>Loading video&hellip;</div>
             <div class="canvas-controls">
                 {% if 'box' in task_types %}
-                <button class="control-btn" id="rect-mode" data-action="tool.rect" data-tip="Rectangle" data-tip-side="left"><img src="/static/img/logos/rect-mode.svg" alt="Draw Rectangle"></button>
+                <button class="control-btn" id="rect-mode" data-tour="draw-tool" data-action="tool.rect" data-tip="Rectangle" data-tip-side="left"><img src="/static/img/logos/rect-mode.svg" alt="Draw Rectangle"></button>
                 {% endif %}
                 {% if 'polygon' in task_types %}
-                <button class="control-btn" id="polygon-mode" data-action="tool.polygon" data-tip="Polygon" data-tip-side="left"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
+                <button class="control-btn" id="polygon-mode" data-tour="draw-tool" data-action="tool.polygon" data-tip="Polygon" data-tip-side="left"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
                 {% endif %}
                 {% if 'keypoints' in task_types %}
-                <button class="control-btn" id="keypoints-mode" data-action="tool.video_keypoints" data-tip="Keypoints" data-tip-side="left"><img src="/static/img/logos/keypoints-mode.svg" alt="Keypoints"></button>
+                <button class="control-btn" id="keypoints-mode" data-tour="draw-tool" data-action="tool.video_keypoints" data-tip="Keypoints" data-tip-side="left"><img src="/static/img/logos/keypoints-mode.svg" alt="Keypoints"></button>
                 {% endif %}
-                <button class="control-btn" id="select-mode" data-action="tool.select" data-tip="Select" data-tip-side="left"><img src="/static/img/logos/select-mode.svg" alt="Select Labels"></button>
+                <button class="control-btn" id="select-mode" data-action="tool.select" data-tip="Select" data-tip-side="left"><img src="/static/img/logos/select-mode.svg" alt="Select"></button>
                 <button class="control-btn vf-group-start" id="undo-btn" data-action="edit.undo" data-tip="Undo" data-tip-side="left"><img src="/static/img/logos/undo-btn.svg" alt="Undo"></button>
                 <button class="control-btn" id="redo-btn" data-action="edit.redo" data-tip="Redo" data-tip-side="left"><img class="vf-mirrored" src="/static/img/logos/undo-btn.svg" alt="Redo"></button>
                 <button class="control-btn" id="delete-btn" data-action="edit.delete" data-tip="Delete selected" data-tip-side="left"><img src="/static/img/logos/delete-btn.svg" alt="Delete"></button>
@@ -82,13 +94,14 @@
                 <button class="control-btn vf-group-start" id="reset-view" data-action="video.fit" data-tip="Reset view" data-tip-side="left"><img src="/static/img/logos/reset-view.svg" alt="Reset View"></button>
                 <button class="control-btn" id="zoom-in-btn" data-action="video.zoom_in" data-tip="Zoom in" data-tip-side="left"><img src="/static/img/logos/zoom-in-btn.svg" alt="Zoom In"></button>
                 <button class="control-btn" id="zoom-out-btn" data-action="video.zoom_out" data-tip="Zoom out" data-tip-side="left"><img src="/static/img/logos/zoom-out-btn.svg" alt="Zoom Out"></button>
-                <button class="control-btn vf-group-start" id="save-btn" data-action="video.save" data-tip="Save" data-tip-side="left"><img src="/static/img/logos/save-btn.svg" alt="Save"></button>
+                <button class="control-btn vf-group-start" id="save-btn" data-tour="save" data-action="video.save" data-tip="Save" data-tip-side="left"><img src="/static/img/logos/save-btn.svg" alt="Save"></button>
                 <button class="control-btn vf-group-start" id="prev-video-btn" data-action="video.previous" data-tip="Previous video" data-tip-side="left"><img src="/static/img/logos/prev-image-btn.svg" alt="Previous video"></button>
                 <button class="control-btn" id="next-video-btn" data-action="video.next" data-tip="Next video" data-tip-side="left"><img src="/static/img/logos/next-image-btn.svg" alt="Next video"></button>
             </div>
         </div>
 
         <div class="vv-transport" role="toolbar" aria-label="Playback">
+            <div class="vv-transport__row">
             <div class="vv-group">
                 <button aria-label="First frame" type="button" class="vv-icon" id="first-frame" data-action="video.first" data-tip="First frame"><i class="fas fa-backward-step" aria-hidden="true"></i></button>
                 <button aria-label="Previous keyframe" type="button" class="vv-icon" id="prev-keyframe" data-action="video.keyframe_previous" data-tip="Previous keyframe"><i class="fas fa-angles-left" aria-hidden="true"></i></button>
@@ -109,24 +122,32 @@
                 <label for="frame-input">Frame</label>
                 <input type="text" id="frame-input" data-stepper="sm" inputmode="numeric" min="0" step="1" value="0">
                 <span class="vv-muted">/ <span id="frame-total">0</span></span>
-                <span id="current-time" class="vv-muted"></span>
+                <span class="vv-muted"><span id="current-time"></span><span id="clip-length"></span></span>
             </div>
             <div class="vv-group vv-range">
                 <span id="range-label" class="vv-muted" data-tip="Shift-drag across the timeline, or use In and Out">No range</span>
                 <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" id="mark-in" data-action="range.start" data-tip="Range starts here">In</button>
                 <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" id="mark-out" data-action="range.end" data-tip="Range ends here">Out</button>
                 <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" id="clear-range" data-action="range.clear" aria-label="Clear the range" data-tip="Clear the range"><i class="fas fa-xmark" aria-hidden="true"></i></button>
-                <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost vv-danger" id="remove-segment-annotations" data-tip="Delete the annotations in the range"><i class="fas fa-trash" aria-hidden="true"></i> Annotations</button>
-                <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost vv-danger" id="remove-segment-preannotations" data-tip="Delete the tracked boxes and predictions in the range"><i class="fas fa-trash" aria-hidden="true"></i> Tracked</button>
+                <div class="vf-popover vv-delete" id="delete-in-range">
+                    <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost vv-danger" aria-haspopup="menu" aria-expanded="false"
+                            data-tip="Delete what is in the range">Delete&hellip;</button>
+                    <div class="vf-popover__panel" role="menu" aria-label="Delete in the range" hidden>
+                        <button type="button" role="menuitem" id="remove-segment-annotations">Annotations in the range</button>
+                        <button type="button" role="menuitem" id="remove-segment-preannotations">Suggestions in the range</button>
+                    </div>
+                </div>
             </div>
             <div class="vv-group">
                 <button aria-label="Zoom the timeline out" type="button" class="vv-icon" id="tl-zoom-out" data-action="timeline.zoom_out" data-tip="Zoom the timeline out"><i class="fas fa-magnifying-glass-minus" aria-hidden="true"></i></button>
                 <button aria-label="Zoom the timeline in" type="button" class="vv-icon" id="tl-zoom-in" data-action="timeline.zoom_in" data-tip="Zoom the timeline in"><i class="fas fa-magnifying-glass-plus" aria-hidden="true"></i></button>
             </div>
+            </div>
         </div>
         <div class="vv-timeline-hint" id="timeline-hint" role="status" hidden></div>
-        <div class="timeline-frames">
+        <div class="timeline-frames" data-tour="timeline">
             <canvas id="timeline-canvas" aria-label="Timeline: click or drag to scrub, Shift-drag to select a range"></canvas>
+            <div class="vv-tracks" id="track-names" role="group" aria-label="Rows of the timeline" tabindex="0"></div>
         </div>
     </section>
 </div>
@@ -136,6 +157,7 @@
         <h2 class="modal-title" id="tracker-title">Track through the range</h2>
         <div class="vf-modal-body">
             <p id="tracker-range" class="vv-muted"></p>
+            <div id="tracker-state"></div>
             <div class="vv-methods" role="radiogroup" aria-label="Method">
                 <button type="button" class="method-option" data-method="interpolate" role="radio" aria-checked="false">
                     <strong>Interpolate</strong>
@@ -162,6 +184,7 @@
                 <label class="vv-field">Tracker
                     <select id="tracker-type" class="vf-select"></select>
                 </label>
+                <p id="tracker-missing" class="vv-muted" hidden></p>
                 <label class="vv-check"><input type="checkbox" class="vf-check" id="use-keyframes" checked> Restart on every keyframe and pull the track onto it</label>
             </div>
             <div class="vv-options" data-for="sam2" hidden>
@@ -171,7 +194,7 @@
                 <label class="vv-field">Device
                     <select id="sam-device" class="vf-select">
                         <option value="auto">Automatic</option>
-                        <option value="cuda">GPU (CUDA)</option>
+                        <option id="sam-gpu" value="cuda" data-reason="This server has none">GPU</option>
                         <option value="cpu">CPU</option>
                     </select>
                 </label>
@@ -193,17 +216,21 @@
             <label class="vv-check"><input type="checkbox" class="vf-check" id="extract-frames"> Include the annotated frames as images</label>
             <h3 class="vv-subhead">Format</h3>
             <div class="vv-formats" id="format-options">
-                {% if 'box' in task_types %}
-                <button type="button" class="format-option" data-value="COCO_VIDEO"><img src="/static/img/coco_logo.png" alt=""><span>COCO</span></button>
-                <button type="button" class="format-option" data-value="MOT"><img src="/static/img/csv_logo.png" alt=""><span>MOT</span></button>
-                {% elif 'keypoints' in task_types %}
-                <button type="button" class="format-option" data-value="COCO_VIDEO"><img src="/static/img/coco_logo.png" alt=""><span>COCO</span></button>
-                {% else %}
-                <button type="button" class="format-option" data-value="COCO_SEG_VIDEO"><img src="/static/img/coco_logo.png" alt=""><span>COCO</span></button>
-                <button type="button" class="format-option" data-value="MASK_SEQUENCE"><i class="fas fa-images" aria-hidden="true"></i><span>Mask sequence</span></button>
-                <button type="button" class="format-option" data-value="MASK_VIDEO"><i class="fas fa-film" aria-hidden="true"></i><span>Mask video</span></button>
-                {% endif %}
-                <button type="button" class="format-option" data-value="CVAT_XML"><i class="fas fa-file-code" aria-hidden="true"></i><span>CVAT XML</span></button>
+                {# What a format is called here; one without a line, as of a plugin, by its own name. #}
+                {% set shown = {
+                    "COCO_VIDEO": ("COCO", "fa-object-group"),
+                    "COCO_SEG_VIDEO": ("COCO segmentation", "fa-draw-polygon"),
+                    "MOT": ("MOT", "fa-file-csv"),
+                    "MASK_SEQUENCE": ("Mask sequence", "fa-images"),
+                    "MASK_VIDEO": ("Mask video", "fa-film"),
+                    "CVAT_XML": ("CVAT XML", "fa-file-code"),
+                    "VISIOFIRM_JSONL": ("VisioFirm JSONL", "fa-file-lines"),
+                } %}
+                {# VisioFirm's own has every task, also those without a format in common, as boxes and events. #}
+                {% for format in export_formats|sort + ["VISIOFIRM_JSONL"] %}
+                {% set name, icon = shown.get(format, (format, "fa-file")) %}
+                <button type="button" class="format-option" data-value="{{ format }}"><i class="fas {{ icon }}" aria-hidden="true"></i><span>{{ name }}</span></button>
+                {% endfor %}
             </div>
         </div>
         <div class="vf-modal-actions">
@@ -213,9 +240,9 @@
     </div>
 </div>
 
-<script type="module" src="/static/js/main_video.js"></script>
+{{ script('videoEditor') }}
 <script id="app-config" type="application/json">
-    {{ {"media": media, "tasks": tasks, "projectName": project_name, "classes": classes, "classTask": class_task,
-        "annotationStyleConfig": annotation_style_config|default(None), "canWrite": can_write|default(true)}|tojson }}
+    {{ {"media": media, "tasks": tasks, "projectName": project_name, "projectTitle": project_title, "classes": classes, "classTask": class_task,
+        "annotationStyleConfig": annotation_style_config|default(None), "canWrite": can_write|default(true), "canExport": can_export, "canAdminister": can_administer}|tojson }}
 </script>
 {% endblock %}

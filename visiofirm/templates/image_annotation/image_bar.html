@@ -1,0 +1,68 @@
+<div class="image-info">
+    <span class="image-info-text"></span>
+    {% if workflow %}
+    {# The image's stage, who else has it open, and the queue being worked: see editor/workflow.ts. #}
+    <span class="wf-chips" id="task-chips"></span>
+    {% endif %}
+    {% if annotation_sets %}
+    {# Final, your own pass and everyone else's: see editor/tabs.ts. #}
+    <div class="ma-tabs" id="annotation-tabs" role="tablist" aria-label="Annotations"></div>
+    {% endif %}
+    {% if 'box3d' in task_types and media == 'image' %}
+    <div class="view-switch" id="view-switch" data-tour="view-switch" role="group" aria-label="View mode">
+        <button type="button" class="view-switch-btn active" aria-pressed="true" data-view="image">Image</button>
+        <button type="button" class="view-switch-btn" aria-pressed="false" data-view="depth">Depth</button>
+        <button type="button" class="view-switch-btn" aria-pressed="false" data-view="3d">3D</button>
+    </div>
+    {% endif %}
+    <span class="image-info__spacer"></span>
+    {# For the suggestion chosen, one at a time: see editor/suggestions.ts. #}
+    <div class="suggestion-actions" id="suggestion-actions" role="group" aria-label="The chosen suggestion" hidden>
+        <button type="button" class="vf-btn vf-btn--sm" id="accept-suggestion" data-action="suggestion.accept" data-tip="Accept this suggestion" disabled>
+            <i class="fas fa-check" aria-hidden="true"></i> <span class="editor-btn__text">Accept</span></button>
+        <button type="button" class="vf-btn vf-btn--sm" id="reject-suggestion" data-action="suggestion.reject" data-tip="Reject this suggestion" disabled>
+            <i class="fas fa-xmark" aria-hidden="true"></i> <span class="editor-btn__text">Reject</span></button>
+    </div>
+    {% if object_tasks %}
+    <button type="button" class="vf-btn vf-btn--sm" id="reveal-predictions-btn" hidden>
+        <i class="fas fa-eye" aria-hidden="true"></i> Reveal suggestions
+    </button>
+    <div class="vf-popover" id="prediction-filter" data-tour="suggestions">
+        <button type="button" class="vf-btn vf-btn--sm" id="prediction-filter-toggle"
+                aria-haspopup="true" aria-expanded="false" aria-controls="prediction-filter-panel">
+            <i class="fas fa-robot" aria-hidden="true"></i>
+            <span id="annotation-summary">No suggestions</span>
+            <i class="fas fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        <div class="vf-popover__panel pf-panel" id="prediction-filter-panel" hidden>
+            <label class="pf-row pf-show">
+                <span>Show suggestions</span>
+                <span class="vf-switch vf-switch--sm"><input type="checkbox" id="pf-show" checked><span></span></span>
+            </label>
+            <div class="pf-section" id="pf-runs-section" hidden>
+                <label class="pf-legend" for="pf-run">Model run</label>
+                <select id="pf-run" class="vf-select" data-size="sm" aria-label="Model run"></select>
+                <div id="pf-runs-state"></div>
+            </div>
+            <div class="pf-section">
+                <label class="pf-legend" for="pf-confidence">Minimum confidence</label>
+                <span class="vf-slider-field">
+                    <input type="range" class="vf-slider" id="pf-confidence" min="0" max="1" step="0.01" value="{{ preannotation.review_threshold }}">
+                    <output class="vf-slider-value" id="pf-confidence-value" for="pf-confidence"></output>
+                </span>
+            </div>
+            <div class="pf-section" id="pf-sources-section" hidden>
+                <span class="pf-legend">Source</span>
+                <div id="pf-sources"></div>
+            </div>
+            <div class="pf-section" id="pf-classes-section" hidden>
+                <span class="pf-legend">Classes</span>
+                <div id="pf-classes" class="pf-classes"></div>
+            </div>
+            <p class="pf-help">Approve keeps the suggestions shown and drops the rest.</p>
+        </div>
+    </div>
+    {% endif %}
+    {% include "_display_popover.html" %}
+    {% include "_keyboard_tools.html" %}
+</div>

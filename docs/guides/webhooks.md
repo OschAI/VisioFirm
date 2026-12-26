@@ -2,8 +2,8 @@
 
 A webhook subscription POSTs a JSON document to your URL whenever a documented
 event happens in VisioFirm. Subscriptions are **project-scoped** (events of
-that project) or **organisation-scoped** (events of every project in the
-organisation, plus organisation events such as members and invitations).
+that project) or **workspace-scoped** (events of every project in the
+workspace, plus workspace events such as members and invitations).
 
 Deliveries are signed with **HMAC-SHA256** in `X-VisioFirm-Signature`, retried
 with exponential backoff on network failures, 5xx and 429, and recorded in a
@@ -14,8 +14,8 @@ latency.
 
 - **Project:** *Project settings → Webhooks → New subscription*. Owners and
   editors can create, edit, disable, test and delete subscriptions.
-- **Organisation:** *Admin console → Webhooks* (install administrators) or
-  `POST /api/v1/webhooks` with `org` (organisation owners).
+- **Workspace:** *Admin console → Webhooks* (install administrators) or
+  `POST /api/v1/webhooks` with `org` (workspace owners).
 
 A subscription names one or more events: exact names such as
 `annotations.saved`, globs such as `annotations.*`, or `*` for every
@@ -24,18 +24,29 @@ catalogue the panel shows:
 
 | Group | Events |
 |---|---|
-| Annotations and predictions | `annotations.saved`, `annotations.deleted`, `annotations.relabelled`, `annotation.updated`, `annotation.deleted`, `predictions.written`, `predictions.accepted`, `predictions.discarded`, `flag.raised`, `flag.resolved` |
+| Annotations and suggestions | `annotations.saved`, `annotations.deleted`, `annotations.relabelled`, `annotation.updated`, `annotation.deleted`, `predictions.written`, `predictions.accepted`, `predictions.discarded`, `flag.raised`, `flag.resolved` |
 | Items and workflow | `images.added`, `images.deleted`, `image.assigned`, `image.submitted`, `image.accepted`, `image.rejected`, `image.skipped` |
 | Comments and issues | `comment.created`, `comment.resolved`, `comment.reopened`, `issue.created`, `issue.resolved`, `issue.reopened` |
 | Classes, tasks and schema | `class.schema_updated`, `class.renamed`, `class.merged`, `class.deleted`, `task.added`, `task.updated`, `task.archived`, `task.removed`, `schema.updated`, `column.created`, `column.updated`, `column.deleted`, `response.updated`, `meta.updated` |
-| Video and OCR | `track.created`, `track.updated`, `ocr.completed` |
+| Video and model runs | `track.created`, `track.updated`, `track.deleted`, `tracking.completed`, `preannotation.completed`, `ocr.completed`, `depth.completed` |
 | Projects and versions | `project.archived`, `project.unarchived`, `project.visibility`, `project.transferred`, `project.deleted`, `guide.updated`, `commit.created`, `branch.created`, `branch.merged`, `tag.created`, `annotation_set.submitted` |
-| Organisation | `org.created`, `org.logo_changed`, `member.added`, `member.role_changed`, `member.removed`, `invitation.created`, `invitation.cancelled`, `invitation.accepted` |
+| Workspace | `org.created`, `org.logo_changed`, `member.added`, `member.role_changed`, `member.removed`, `invitation.created`, `invitation.cancelled`, `invitation.accepted` |
 
 A project-scoped subscription receives the events whose `project_id` is its
-project. An organisation-scoped subscription receives every event in that
-organisation. Internal events (agent tool calls, token use) are not delivered
+project. A workspace-scoped subscription receives every event in that
+workspace. Internal events (agent tool calls, token use) are not delivered
 even to `*`.
+
+A model run over a project or a video tells when it has ended, with what it did in `data`:
+
+| Event | After | `data` |
+|---|---|---|
+| `preannotation.completed` | pre-annotation: detection, segmentation, a scene model or CLIP | `run_id`, `model`, `processed`, `skipped`, `predictions` |
+| `ocr.completed` | OCR pre-annotation | `run_id`, `engine`, `processed`, `skipped`, `predictions` |
+| `depth.completed` | depth maps for the project | `model`, `processed`, `skipped` |
+| `tracking.completed` | tracking in a video, whose id is the `target` | `run_id`, `video`, `model`, `frames`, `predictions` |
+
+A run that fails, is cancelled or finds nothing to do sends none of them.
 
 The **signing secret** (`whsec_…`) is returned once, when the subscription is
 created, and stored sealed with `secretbox` (Fernet, derived from the install's
@@ -65,6 +76,24 @@ that does not exist.
   "data": {"count": 4, "reviewed": true}
 }
 ```
+
+One save sends one `annotations.saved`, also a save of many frames of a video. Only a batch
+of images (`POST .../annotations/batch`) sends one for each image:
+
+| Saved | `target` | `data` |
+|---|---|---|
+| an image | the image's id | `count` of its annotations, `reviewed` |
+| one frame of a video | the frame's image id | the same, `video_id`, `frame_number` |
+| several frames together | the video's id | `count` for all of them, `reviewed`, `video_id`, and `frames`: how many as `count`, `first`, `last`, and up to 100 of them each in `numbers` |
+
+A draft (`reviewed` false: *Save*, and what the editors save by themselves after each
+edit) is sent up to 30 seconds later. Drafts of one image, or one frame, in that time are one
+delivery, with the last count; an approval is sent at once, in place of the drafts before it.
+The `goes_on` that [plugins](../architecture.md#plugins) read in the event is not in `data`: of the
+drafts you get only the last, whichever that one went on from.
+
+A track split, merged or given another class is told by the `track.*` events
+alone; one deleted by `track.deleted` and `annotations.deleted`.
 
 | Header | Meaning |
 |---|---|
@@ -130,7 +159,7 @@ delivery.
 | Endpoint | Does |
 |---|---|
 | `GET /api/v1/webhooks/events` | the documented event names |
-| `GET /api/v1/webhooks?project=&org=` | list subscriptions (newest first); no filter lists those you can see |
+| `GET /api/v1/webhooks?project=&org=` | list subscriptions (newest first); no filter lists those you can see. With `project`, also its workspace's own subscriptions, which hear it too: `scope` is `org`, and the address is cut to its host for whoever may not change them |
 | `POST /api/v1/webhooks` | create: `{url, events, name?, enabled?, project?}` or `org?`; returns `secret` once |
 | `GET /api/v1/webhooks/{id}` | one subscription (never its secret) |
 | `PATCH /api/v1/webhooks/{id}` | change `url`, `events`, `name` or `enabled` |
@@ -150,7 +179,11 @@ the webhook is created or changed, and again at each attempt, retries included.
 An attempt looks the name up once, checks every address it has, and connects to
 one of those, so a name that changes in between leads nowhere else. Loopback and
 private-network receivers are allowed: VisioFirm is local-first and self-hosted
-receivers often run beside it.
+receivers often run beside it. A name that led elsewhere when the webhook was
+saved may not move there: its deliveries fail with *disallowed address* until
+somebody saves the URL again. A name that does not resolve yet may lead to a
+private address later only when an install administrator saves it. Webhooks of before 2.0
+are looked up once, when the server starts.
 
 If the server reaches the network through a proxy (`HTTP_PROXY`, `HTTPS_PROXY`),
 the proxy looks the name up again and makes the connection itself: refuse
@@ -179,10 +212,10 @@ print(project.webhooks.rotate_secret(hook.id).secret)  # a new secret, shown onc
 project.webhooks.delete(hook.id)
 ```
 
-An organisation's own subscriptions hear every one of its projects. Its owners
+A workspace's own subscriptions hear every one of its projects. Its owners
 manage them through `vf.org_webhooks("field-lab")`, which has the same methods.
 The async client has them all awaited. The CLI, with `--org field-lab` in place
-of `--project` for an organisation:
+of `--project` for a workspace:
 
 ```
 visiofirm webhooks list --project Harbour

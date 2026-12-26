@@ -1,0 +1,20 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "obbox",
+  "box": [2.0, 3.0, 10.0, 10.0],
+  "attributes": {"difficult": true}
+}
+{
+  "class": "=2+3", "kind": "obbox",
+  "box": [1.171573, 1.171573, 5.656854, 5.656854],
+  "rotation": 45.0,
+  "attributes": {"difficult": true}
+}
+==== refused
+labelTxt/elsewhere.txt and 1 more: classes that the project does not have, left out with their annotations: zebra (2)
+labelTxt/elsewhere.txt: 4 entries skipped (image not in the project: 2, no matching class: 1, malformed annotation: 1)
+==== log
+labelTxt/elsewhere.txt and 1 more: classes that the project does not have, left out with their annotations: zebra (2)
+labelTxt/elsewhere.txt: skipped 4 of 4 annotations (image not in the project: 2, no matching class: 1, malformed annotation: 1)
+labelTxt/plain.txt: skipped 2 of 4 annotations (no matching class: 1, malformed annotation: 1)

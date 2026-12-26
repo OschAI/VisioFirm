@@ -87,7 +87,8 @@ main { flex: 1 1 auto; overflow: hidden; }
     border-bottom: 1px solid var(--vf-line);
 }
 .vv-toolbar { container: editor-header / inline-size; }
-.vv-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+/* On one line: a wrap when the chip says more would move the picture under a drag. */
+.vv-title { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
 .vv-title strong { overflow: hidden; font-size: 14px; color: var(--vf-ink); text-overflow: ellipsis; white-space: nowrap; }
 .vv-actions { display: flex; align-items: center; gap: 6px; }
 .vv-muted { font-size: 12.5px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
@@ -106,22 +107,51 @@ main { flex: 1 1 auto; overflow: hidden; }
     background: color-mix(in srgb, var(--vf-canvas) 80%, transparent);
 }
 .vv-loading[hidden] { display: none; }
+/* Says that the picture on the canvas is not yet that of the frame in hand. */
+.vv-waiting {
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    z-index: 5;
+    padding: 4px 10px;
+    border: 1px solid var(--vf-line);
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+.vv-waiting button { margin-left: 8px; pointer-events: auto; }
 
 /* ----------------------------------------------------------- transport */
 .vv-transport {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 14px;
-    padding: 6px 12px;
+    container: transport / inline-size;
     background: var(--vf-surface);
     border-top: 1px solid var(--vf-line);
 }
+.vv-transport__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; }
 .vv-group { display: flex; align-items: center; gap: 2px; }
+/* Above the button: the timeline is below. */
+.vv-delete .vf-popover__panel { top: auto; bottom: calc(100% + 6px); width: max-content; padding: 6px; }
+:is(.vv-delete, .vv-track-menu) [role="menuitem"] {
+    display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--vf-r-sm);
+    background: none; color: var(--vf-ink); font: inherit; text-align: left; cursor: pointer;
+}
+.vv-delete [role="menuitem"]:is(:hover, :focus-visible) { color: var(--vf-danger); background: var(--vf-danger-soft); }
+/* A small window keeps the icons, and their names for a screen reader and the tooltip: one row. */
+@container transport (max-width: 960px) {
+    .vv-transport__row { gap: 6px; padding: 6px 8px; }
+    .vv-transport__row .vv-icon:not(.vv-play) { width: 24px; }
+    .vv-transport__row .vv-play { width: 32px; height: 32px; margin: 0 2px; }
+    .vv-range { gap: 0; }
+    .vv-range .vf-btn { padding-inline: 6px; }
+    .vv-transport__row :is(#clip-length, label[for="frame-input"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
 .vv-clock { gap: 6px; font-size: 12.5px; color: var(--vf-ink-2); }
 .vv-range { gap: 4px; margin-left: auto; }
 .vv-range #range-label { margin-right: 4px; }
-.vv-danger i { color: var(--vf-danger); }
+.vv-danger { color: var(--vf-danger); }
 .vv-danger:hover:not(:disabled) { color: var(--vf-danger); background: var(--vf-danger-soft); }
 .vv-icon {
     display: grid;
@@ -153,6 +183,34 @@ main { flex: 1 1 auto; overflow: hidden; }
     border-top: 1px solid var(--vf-line);
 }
 .timeline-frames canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+
+/* The names of the rows: the 104 px left of the frames, below the ruler. They scroll, and the canvas with them. */
+.vv-tracks {
+    position: absolute; top: 22px; bottom: 0; left: 0; width: 103px;
+    overflow: hidden auto; scrollbar-width: thin; overscroll-behavior: contain;
+}
+.vv-tracks__extent { position: relative; }
+.vv-tracks__row { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; }
+.vv-tracks__name {
+    display: flex; align-items: center; gap: 4px; box-sizing: border-box; width: 100%; height: 18px; padding: 0 4px 0 9px; overflow: hidden;
+    border: 0; background: none; color: var(--vf-ink-2); font: 600 11px/18px var(--vf-font, inherit); text-align: left; white-space: nowrap;
+}
+button.vv-tracks__name { cursor: pointer; }
+button.vv-tracks__name:hover, .vv-tracks__row.is-selected .vv-tracks__name { background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+button.vv-tracks__name:focus-visible { outline: 2px solid var(--vf-accent); outline-offset: -2px; }
+.vv-tracks__row--items .vv-tracks__name { height: 22px; }
+.vv-tracks__dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
+.vv-tracks__text { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.vv-tracks__name small { flex: 0 1000 auto; overflow: hidden; font-size: 10px; font-weight: 500; }
+.vv-tracks__lane { height: 15px; padding: 0 4px 0 23px; overflow: hidden; color: var(--vf-ink-3); font-size: 10px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
+
+.vv-track-menu {
+    position: fixed; inset: auto; width: max-content; max-width: 320px; margin: 0; padding: 6px;
+    background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-lg); box-shadow: var(--vf-shadow-lg); font-size: 13px;
+}
+.vv-track-menu [role="menuitem"]:is(:hover, :focus-visible) { background: var(--vf-accent-soft); }
+.vv-track-menu [aria-disabled="true"] { color: var(--vf-ink-3); cursor: not-allowed; }
+.vv-track-menu small { display: block; font-size: 12px; }
 
 /* -------------------------------------------------------------- dialogs */
 .modal {
@@ -209,7 +267,6 @@ main { flex: 1 1 auto; overflow: hidden; }
     border-radius: var(--vf-r-lg);
     cursor: pointer;
 }
-.format-option img { height: 32px; }
 .format-option i { font-size: 24px; color: var(--vf-accent); }
 .format-option.selected { background: var(--vf-accent-soft); border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
 
@@ -276,4 +333,6 @@ main { flex: 1 1 auto; overflow: hidden; }
 .vv-joints { margin-top: 6px; font-size: 11.5px; }
 .vv-joints summary { cursor: pointer; color: var(--vf-ink-2); }
 .vv-joints .ma-kp-list { margin-top: 4px; }
+.vv-object__refused { margin: 6px 0; font-size: 12px; font-weight: 600; color: var(--vf-danger-ink); }
+.vv-object__waits { margin: 6px 0; font-size: 12px; color: var(--vf-ink-2); }
 .vv-object__empty { margin: 0; font-size: 12px; }

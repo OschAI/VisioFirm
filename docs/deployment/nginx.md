@@ -23,7 +23,7 @@ to `/projects/<folder>/<file>` VisioFirm still:
 1. resolves the path and checks containment *after* resolution, so `..`,
    symlinks and percent-encoded separators cannot escape the projects root;
 2. requires a session cookie;
-3. checks that the account belongs to the organisation owning that project
+3. checks that the account belongs to the workspace owning that project
    folder, answering 404 — not 403 — when it does not.
 
 Only then does it reply. With the accel prefix unset it streams the file
@@ -95,16 +95,16 @@ per-upload ceiling (`VISIOFIRM_MAX_UPLOAD_BYTES`, 20 MiB by default). The
 ```nginx
     location /static/ {
         proxy_pass http://visiofirm;
-        proxy_set_header Host $host;
-        expires 1h;
-        add_header Cache-Control "public, must-revalidate";
+        proxy_set_header Host $http_host;
     }
 ```
 
-The built JavaScript is not fingerprinted — `static/ts` compiles to
-`static/js`, filenames and all — so a long immutable cache would serve stale
-code after an upgrade. An hour plus revalidation gives cheap 304s without
-that.
+VisioFirm says itself how long a file may be kept, and compresses it. The scripts
+and styles under `/static/dist/` have a hash of their content in their names, so
+browsers keep them for a year and an upgrade gives them new names; everything else
+is checked before it is used again, which costs a 304. An `expires` or a
+`Cache-Control` of nginx's own would undo that: take them out of a configuration
+made for an earlier version.
 
 ```nginx
     location /_media/ {
@@ -116,7 +116,7 @@ that.
 ```
 
 The internal location described above. `private` matters: these are one
-organisation's pixels and must not land in a shared cache. The application
+workspace's pixels and must not land in a shared cache. The application
 sends its own `Cache-Control: private, max-age=<VISIOFIRM_MEDIA_MAX_AGE>` and
 an `ETag`, and honours `If-None-Match` with a 304.
 
@@ -124,7 +124,7 @@ an `ETag`, and honours `If-None-Match` with a 304.
     location / {
         proxy_pass http://visiofirm;
         proxy_http_version 1.1;
-        proxy_set_header Host              $host;
+        proxy_set_header Host              $http_host;
         proxy_set_header X-Real-IP         $remote_addr;
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -132,15 +132,27 @@ an `ETag`, and honours `If-None-Match` with a 304.
 
         proxy_read_timeout 300s;
         proxy_buffering off;
+
+        location ~ ^/api/v1/projects/[^/]+/(exports|images/archive)$ {
+            proxy_pass http://visiofirm;
+            proxy_read_timeout 1h;
+        }
     }
 }
 ```
 
 `proxy_http_version 1.1` with an empty `Connection` header is what makes the
-upstream keepalive pool work. The long read timeout is for exports: starting
-pre-annotation returns a job id immediately, but an export downloads as one
-streamed response that can take a while. Buffering is off so that stream
-reaches the browser as it is produced.
+upstream keepalive pool work. The read timeout is how long the app may be
+silent: pre-annotation, tracking and bulk work return a job id immediately. An
+export started in the editor or by the SDK, and a download of chosen images,
+are built whole before their first byte is sent, so these two addresses have an
+hour; past it nginx answers `504` and the export has to be asked for again.
+Raise it there, not for every address, if your exports take longer. Buffering is
+off so that the finished archive goes to the browser as nginx reads it, and not
+through nginx's disk.
+
+`$http_host` is the address as the browser sent it, with its port. nginx's `$host` leaves the
+port out, and behind any port but 80 the redirect after signing in would lead nowhere.
 
 ## TLS
 
@@ -163,6 +175,13 @@ may believe for `X-Forwarded-For`: set `FORWARDED_ALLOW_IPS` to nginx's
 address (in Compose, the `nginx` container's network, for example
 `172.16.0.0/12`). Never set it to `*` while the app's port is reachable
 without going through nginx, or any client can claim any address.
+
+The [limit on wrong passwords](../security.md#guessing-passwords) counts by
+this address too, so set it wherever people sign in through a proxy.
+
+Set `VISIOFIRM_PUBLIC_URL` to the address people open, such as
+`https://label.example.com`: invitation links and passkeys then have it even
+where the proxy does not pass the original host and scheme on.
 
 ## Running it
 

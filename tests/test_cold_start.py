@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import socket
+import re
 import subprocess
 import sys
 import threading
@@ -15,19 +15,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests import test_webhooks
-from tests.test_webhooks import _project
+from tests import webhooking
+from tests.webhooking import new_project
 from visiofirm import annotypes, config, plugins
 from visiofirm.db import engine
 
 pytestmark = pytest.mark.slow
-install = test_webhooks.install
+install = webhooking.install
 
 AT_ONCE = 12
-SERVER = (
-    "import sys, uvicorn, visiofirm; "
-    "uvicorn.run(visiofirm.create_app(), host='127.0.0.1', port=int(sys.argv[1]), log_level='warning')"
-)
+SERVER = "import uvicorn, visiofirm; uvicorn.run(visiofirm.create_app(), host='127.0.0.1', port=0)"
 
 
 def _together(call) -> list:
@@ -43,28 +40,21 @@ def _together(call) -> list:
 
 
 def test_the_first_saves_of_a_new_server_all_succeed(install, tmp_path):
-    folder = _project(install["client"])
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
+    folder = new_project(install["client"])
     with (tmp_path / "server.log").open("w") as log:
         server = subprocess.Popen(
-            [sys.executable, "-c", SERVER, str(port)],
+            [sys.executable, "-c", SERVER],
             cwd=Path(annotypes.__file__).parents[2],
             env=dict(os.environ),
             stdout=log,
             stderr=log,
         )
     try:
-        base = f"http://127.0.0.1:{port}/api/v1"
         deadline = time.monotonic() + 90
-        while True:
-            try:
-                httpx.get(f"{base}/health").raise_for_status()
-                break
-            except httpx.HTTPError:
-                assert server.poll() is None and time.monotonic() < deadline, log.name
-                time.sleep(0.1)
+        while not (running := re.search(r"running on (http://\S+)", Path(log.name).read_text())):
+            assert server.poll() is None and time.monotonic() < deadline, log.name
+            time.sleep(0.1)
+        base = f"{running[1]}/api/v1"
         headers = {"Authorization": install["client"].headers["Authorization"]}
         body = {"annotations": [{"label": "car", "bbox": [2, 2, 10, 10]}]}
 

@@ -5,9 +5,7 @@ agents use, all under **Settings > Security** (the menu at the top left, then
 *Security*). This page is the how-to; the reasoning behind each mechanism is
 in [Security](../security.md).
 
-<video src="../videos/security.webm" poster="../videos/security.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/security.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [Secure your account](https://oshai.dev/docs/getting-started/video-tutorials/#secure-your-account).
 
 Everything on this page needs a signed-in browser. A request made with an
 access token or an API key cannot change a password, add a passkey, turn
@@ -48,7 +46,10 @@ name, or at `localhost`. At an IP address such as `http://127.0.0.1:8000` or
 says so. On your own machine, open `http://localhost:8000` instead; on a
 server, put it behind a proxy with TLS ([nginx](../deployment/nginx.md)). A
 passkey made at one address does not work at another, so add passkeys at the
-address people will use.
+address people will use. With
+[`VISIOFIRM_PUBLIC_URL`](../configuration.md#server) set, they work at that
+address only: passkeys made at another host name stop working, so set it before
+people add them, or ask them to sign in with their password and add a new one.
 
 ## Two-step sign-in
 
@@ -67,8 +68,9 @@ authenticator app (Google Authenticator, 1Password, Authy or any TOTP app).
 **Signing in.** After the username and password, a second page asks for the
 code. Type the app's current code, or one of your recovery codes. Each code
 works once: the same app code cannot be used twice, and a used recovery code
-is gone. You have five minutes to enter it; after that, start over. Ten wrong
-codes in a row lock the second step for 15 minutes.
+is gone. You have five minutes to enter it; after that, start over. After a
+few wrong codes, as after wrong passwords, each further one makes you wait
+longer; see [Guessing passwords](../security.md#guessing-passwords).
 
 **While it is on**, the section shows how many recovery codes are left.
 *New recovery codes* replaces all of them (the old ones stop working) and asks
@@ -118,13 +120,13 @@ stored only as a hash and cannot be shown again. Use it as
 A token never has more rights than you: on a project where you are a viewer,
 even an *Everything* token only reads. A read-only token is refused every
 write, and may only revoke itself. A *Read and annotate* token can draw, edit, save and add classes, but
-cannot accept predictions, edit the labelling guide, reorder classes, change
-visibility, archive, transfer or delete a project, or administer an
-organisation or the server: those need *Everything you can do*. A token
+cannot accept suggestions, delete annotations or suggestions on more than one image in one step, edit the labelling guide, reorder classes, change
+visibility, archive, transfer or delete a project, or administer a
+workspace or the server: those need *Everything you can do*. A token
 limited to some projects cannot see the others, nor a later project that takes
 the name of a deleted one: it gets `404 Not found` for them, and lists leave them
-out, with their jobs, templates and organisations. It cannot read who is in an
-organisation, manage one or administer the server.
+out, with their jobs, templates and workspaces. It cannot read who is in a
+workspace, manage one or administer the server.
 
 **Keep track.** Each token is listed with its access, its projects, when it
 was created, when it expires and when it was last used. A token that was never
@@ -163,6 +165,7 @@ it with `docker compose exec visiofirm`.
 |---|---|---|
 | Forgotten password | `visiofirm users passwd alice` | asks for a new password (or `--password`), and signs alice out everywhere |
 | Lost phone and recovery codes | `visiofirm users reset-2fa alice` | turns two-step sign-in off; alice signs in with her password and sets it up again |
+| Account was disabled | `visiofirm users enable alice` | lets alice sign in again |
 | Lost or stolen laptop | `visiofirm users sign-out alice` | ends every browser session of alice |
 | Leaked API key | `visiofirm users api-key alice` | issues a new key and prints it; the old one stops working |
 

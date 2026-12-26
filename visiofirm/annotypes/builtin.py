@@ -1,32 +1,32 @@
 """The six annotation types VisioFirm has always had, as registry types.
 
 Each is an adapter over code that already existed: the checks a project's
-setup type used to make when an annotation arrived, the writers its exports
-used, the overlap that compares two passes. Nothing here changes what any of
-them does; it only lets a project ask its task's type instead of its preset.
+setup type used to make when an annotation arrived, the overlap that compares
+two passes. Nothing here changes what any of them does; it only lets a project
+ask its task's type instead of its preset.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from io import BytesIO
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from visiofirm.annotypes.base import Agreement, ExportJob, NoOptions, Scope, TaskExporter
+from visiofirm.annotypes.agreement import iou
+from visiofirm.annotypes.base import Agreement, NoOptions, Scope, TaskExporter
+from visiofirm.annotypes.formats import exporters_of
+from visiofirm.annotypes.keypoints import KEYPOINTS_TYPE
+from visiofirm.annotypes.point import POINT_TYPE
+from visiofirm.annotypes.polyline import POLYLINE_TYPE
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Media, Polygon
 from visiofirm.errors import ValidationFailed
-from visiofirm.schemas import Box3DIn, MaskIn
-from visiofirm.utils.formats import CVAT_XML, DOTA, LABEL_STUDIO, LABELME, format_exporter
+from visiofirm.schemas.annotations import Box3DIn, MaskIn
 
-if TYPE_CHECKING:  # pragma: no cover
-    from visiofirm.db.repository import ProjectRepository
-    from visiofirm.schemas import AnnotationIn
-    from visiofirm.utils.export_utils import Splits
+if TYPE_CHECKING:
+    from visiofirm.schemas.annotations import AnnotationIn
 
 _IMAGE: frozenset[Media] = frozenset({"image"})
-_VIDEO: frozenset[Media] = frozenset({"video"})
 _IMAGE_VIDEO: frozenset[Media] = frozenset({"image", "video"})
 
 
@@ -81,55 +81,7 @@ def builtin_geometry(annotation: Annotation) -> BaseModel:
     return ClassGeometry()
 
 
-# ------------------------------------------------------------------ exports
-def _images(
-    writer: Callable[[ProjectRepository, Splits], BytesIO], media: frozenset[Media] = _IMAGE
-) -> TaskExporter:
-    def write(job: ExportJob) -> BytesIO:
-        return writer(job.repo, dict(job.splits or {}))
-
-    return TaskExporter(media=media, write=write)
-
-
-def _lazy(module: str, name: str) -> Callable[[ProjectRepository, Splits], BytesIO]:
-    """A writer imported when first used: the writers pull in PIL, numpy and the repository."""
-
-    def writer(repo: ProjectRepository, splits: Splits) -> BytesIO:
-        from importlib import import_module
-
-        found: Callable[[ProjectRepository, Splits], BytesIO] = getattr(import_module(module), name)
-        return found(repo, splits)
-
-    return writer
-
-
-_UTILS = "visiofirm.utils.export_utils"
-_3D = "visiofirm.utils.export_3d"
-
-
-def _video(name: str, *, polygons: bool) -> TaskExporter:
-    def write(job: ExportJob) -> BytesIO:
-        from visiofirm.utils import video_export_utils as writers
-
-        options = writers.ExportOptions(job.extract_frames, job.semantic, polygons=polygons)
-        return writers.WRITERS[name](job.repo, list(job.videos or []), options)
-
-    return TaskExporter(media=_VIDEO, write=write)
-
-
-def _classification_csv(repo: ProjectRepository, splits: Splits) -> BytesIO:
-    from visiofirm.utils.export_utils import generate_classification_labels
-
-    return generate_classification_labels(repo, splits, output_format="csv")
-
-
-def _iou(a: Annotation, b: Annotation) -> float:
-    from visiofirm.services.agreement import iou
-
-    return iou(a, b)
-
-
-_OVERLAP = Agreement("iou", _iou)
+_OVERLAP = Agreement("iou", iou)
 
 
 # ------------------------------------------------------------------ types
@@ -163,6 +115,7 @@ class _BuiltinType:
 class _Shape(_BuiltinType):
     """Boxes, rotated boxes and polygons: each keeps the other's shape when that is all a client sends."""
 
+    kind: AnnotationKind
     rotated = False
 
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
@@ -189,6 +142,7 @@ class _Shape(_BuiltinType):
 
 class BoxType(_Shape):
     key = "box"
+    exporters: Mapping[str, TaskExporter] = exporters_of("box")
     label = "Box"
     icon = "square"
     media: frozenset[Media] = _IMAGE_VIDEO
@@ -196,24 +150,10 @@ class BoxType(_Shape):
     shares: frozenset[Media] = frozenset({"image", "video"})
     kind = AnnotationKind.RECT
     geometry: type[BaseModel] = BoxGeometry
-    agreement = _OVERLAP
-    importers = frozenset({"COCO", "YOLO", CVAT_XML, LABEL_STUDIO, LABELME})
-    preannotators = ("detector", "segmenter")
+    agreement: Agreement | None = _OVERLAP
+    importers = frozenset({"COCO", "YOLO", "CVAT_XML", "LABEL_STUDIO", "LABELME"})
+    preannotators: Sequence[str] = ("detector", "segmenter")
     interpolates = True
-    exporters = {
-        "COCO": _images(_lazy(_UTILS, "generate_coco_export")),
-        "YOLO": _images(_lazy(_UTILS, "generate_yolo_export")),
-        "PASCAL_VOC": _images(_lazy(_UTILS, "generate_pascal_voc_export")),
-        "CSV": _images(_lazy(_UTILS, "generate_csv_export")),
-        # Long-standing: a box project's MASK export is its boxes, filled.
-        "MASK": _images(_lazy(_UTILS, "generate_mask_export")),
-        CVAT_XML: format_exporter(CVAT_XML),
-        LABEL_STUDIO: format_exporter(LABEL_STUDIO),
-        LABELME: format_exporter(LABELME),
-        "COCO_VIDEO": _video("COCO_VIDEO", polygons=False),
-        "COCO_SEG_VIDEO": _video("COCO_VIDEO", polygons=False),
-        "MOT": _video("MOT", polygons=False),
-    }
 
     def from_import(
         self, label: str, *, box: BBox | None, polygon: Sequence[float] | None, rotation: float
@@ -223,6 +163,7 @@ class BoxType(_Shape):
 
 class RotatedBoxType(BoxType):
     key = "obb"
+    exporters: Mapping[str, TaskExporter] = exporters_of("obb")
     label = "Rotated box"
     icon = "square-rotated"
     media: frozenset[Media] = _IMAGE_VIDEO
@@ -230,15 +171,9 @@ class RotatedBoxType(BoxType):
     kind = AnnotationKind.OBBOX
     geometry: type[BaseModel] = RotatedBoxGeometry
     rotated = True
-    importers = frozenset({"YOLO", DOTA, LABEL_STUDIO})
-    preannotators = ("detector",)
+    importers = frozenset({"YOLO", "DOTA", "CVAT_XML", "LABEL_STUDIO"})
+    preannotators: Sequence[str] = ("detector",)
     interpolates = False
-    exporters = {
-        "CSV": _images(_lazy(_UTILS, "generate_csv_export")),
-        "YOLO": _images(_lazy(_UTILS, "generate_yolo_export")),
-        DOTA: format_exporter(DOTA),
-        LABEL_STUDIO: format_exporter(LABEL_STUDIO),
-    }
 
     def from_import(
         self, label: str, *, box: BBox | None, polygon: Sequence[float] | None, rotation: float
@@ -250,39 +185,29 @@ class RotatedBoxType(BoxType):
 
 class PolygonType(_Shape):
     key = "polygon"
+    exporters: Mapping[str, TaskExporter] = exporters_of("polygon")
     label = "Polygon"
     icon = "polygon"
     media: frozenset[Media] = _IMAGE_VIDEO
     shares: frozenset[Media] = frozenset({"image", "video"})
     kind = AnnotationKind.POLYGON
     geometry: type[BaseModel] = PolygonGeometry
-    agreement = _OVERLAP
-    importers = frozenset({"COCO", "YOLO", CVAT_XML, LABEL_STUDIO, LABELME})
-    preannotators = ("segmenter",)
+    agreement: Agreement | None = _OVERLAP
+    importers = frozenset({"COCO", "YOLO", "CVAT_XML", "LABEL_STUDIO", "LABELME"})
+    preannotators: Sequence[str] = ("segmenter",)
     interpolates = True
-    exporters = {
-        "COCO": _images(_lazy(_UTILS, "generate_coco_export")),
-        "YOLO": _images(_lazy(_UTILS, "generate_yolo_export")),
-        "MASK": _images(_lazy(_UTILS, "generate_mask_export")),
-        CVAT_XML: format_exporter(CVAT_XML),
-        LABEL_STUDIO: format_exporter(LABEL_STUDIO),
-        LABELME: format_exporter(LABELME),
-        "COCO_VIDEO": _video("COCO_VIDEO", polygons=True),
-        "COCO_SEG_VIDEO": _video("COCO_VIDEO", polygons=True),
-        "MASK_SEQUENCE": _video("MASK_SEQUENCE", polygons=True),
-        "MASK_VIDEO": _video("MASK_VIDEO", polygons=True),
-    }
 
     def from_import(
         self, label: str, *, box: BBox | None, polygon: Sequence[float] | None, rotation: float
     ) -> Annotation | None:
         if polygon is None:
             return None
-        return Annotation(label=label, kind=self.kind, polygon=Polygon.from_flat(polygon))
+        return Annotation(label=label, kind=self.kind, polygon=Polygon.from_flat(polygon).enclosing(label))
 
 
 class ClassificationType(_BuiltinType):
     key = "classification"
+    exporters: Mapping[str, TaskExporter] = exporters_of("classification")
     label = "Image classification"
     icon = "tag"
     media: frozenset[Media] = _IMAGE
@@ -290,10 +215,9 @@ class ClassificationType(_BuiltinType):
     kind = AnnotationKind.CLASSIFICATION
     geometry: type[BaseModel] = ClassGeometry
     # An image's class always "overlaps" itself: passes agree when the labels do.
-    agreement = _OVERLAP
-    importers = frozenset({LABEL_STUDIO})
-    preannotators = ("classifier",)
-    exporters = {"CSV": _images(_classification_csv), LABEL_STUDIO: format_exporter(LABEL_STUDIO)}
+    agreement: Agreement | None = _OVERLAP
+    importers = frozenset({"LABEL_STUDIO"})
+    preannotators: Sequence[str] = ("classifier",)
 
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
         return Annotation(
@@ -309,27 +233,25 @@ class MaskType(_BuiltinType):
 
     shares: frozenset[Media] = frozenset()
     key = "mask"
+    exporters: Mapping[str, TaskExporter] = exporters_of("mask")
     label = "Semantic mask"
     icon = "brush"
     media: frozenset[Media] = _IMAGE
     kind = AnnotationKind.MASK
     geometry: type[BaseModel] = MaskGeometry
     importers = frozenset({"COCO", "MASK"})
-    preannotators = ("semantic",)
-    exporters = {
-        "MASK": _images(_lazy(_UTILS, "generate_label_map_export")),
-        "COCO": _images(_lazy(_UTILS, "generate_coco_export")),
-    }
+    preannotators: Sequence[str] = ("semantic",)
 
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
         if item.mask is None:
             raise ValidationFailed("A semantic segmentation project needs a mask", label=item.label)
-        # The bounds the editor sends ride along; a mask without them gets none.
+        # The bounds the editor sends ride along; without them they are worked out.
+        mask = item.mask.to_domain()
         return Annotation(
             label=item.label,
             kind=self.kind,
-            box=BBox.from_sequence(item.bbox) if item.bbox else None,
-            mask=item.mask.to_domain(),
+            box=BBox.from_sequence(item.bbox) if item.bbox else mask.bbox,
+            mask=mask,
             confidence=item.confidence,
             origin=item.origin if item.confidence is not None else None,
         )
@@ -340,18 +262,13 @@ class Box3DType(_BuiltinType):
 
     shares: frozenset[Media] = frozenset()
     key = "box3d"
+    exporters: Mapping[str, TaskExporter] = exporters_of("box3d")
     label = "3D box"
     icon = "cube"
     media: frozenset[Media] = frozenset({"image", "scene"})
     kind = AnnotationKind.BOX3D
     geometry: type[BaseModel] = Box3DGeometry
-    preannotators = ("segmenter",)
-    exporters = {
-        "KITTI_3D": _images(_lazy(_3D, "generate_kitti_export"), media),
-        "NUSCENES": _images(_lazy(_3D, "generate_nuscenes_export"), media),
-        # The footprint on the photograph; a scene has none.
-        "CSV": _images(_lazy(_UTILS, "generate_csv_export")),
-    }
+    preannotators: Sequence[str] = ("segmenter",)
 
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
         if item.box3d is None:
@@ -369,11 +286,6 @@ class Box3DType(_BuiltinType):
             confidence=item.confidence,
         )
 
-
-# Image-space registry types beyond the built-in six: keypoints, polyline and point.
-from visiofirm.annotypes.keypoints import KEYPOINTS_TYPE  # noqa: E402
-from visiofirm.annotypes.point import POINT_TYPE  # noqa: E402
-from visiofirm.annotypes.polyline import POLYLINE_TYPE  # noqa: E402
 
 BUILTIN_TYPES = (
     BoxType(),

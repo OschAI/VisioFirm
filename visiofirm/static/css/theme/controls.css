@@ -1,0 +1,189 @@
+/* The controls a form is made of: fields, buttons, chips, sliders, switches. */
+
+/* ----------------------------------------------------------------- forms */
+.form-group { margin-bottom: 20px; }
+
+.form-group label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--vf-ink-2);
+    margin-bottom: 6px;
+    letter-spacing: -.005em;
+}
+
+/* The qualifier that used to live inside the label's parentheses. */
+.vf-hint {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--vf-ink-3);
+    margin: -2px 0 8px;
+    line-height: 1.5;
+}
+
+.form-group input[type="text"],
+.form-group input[type="number"],
+.form-group input[type="email"],
+.form-group input[type="password"],
+.form-group textarea,
+.form-group select,
+.vf-input {
+    width: 100%;
+    padding: 9px 12px;
+    font-family: inherit;
+    font-size: 14px;
+    color: var(--vf-ink);
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line-strong);
+    border-radius: var(--vf-r);
+    transition: border-color var(--vf-fast), box-shadow var(--vf-fast);
+}
+
+.form-group input::placeholder,
+.vf-input::placeholder { color: var(--vf-ink-3); }
+
+.form-group input:hover,
+.form-group textarea:hover,
+.vf-input:hover { border-color: var(--vf-ink-4); }
+
+.form-group input:focus,
+.form-group textarea:focus,
+.form-group select:focus,
+.vf-input:focus {
+    outline: none;
+    border-color: var(--vf-accent);
+    box-shadow: var(--vf-ring);
+}
+
+.form-group textarea { min-height: 76px; resize: vertical; line-height: 1.55; }
+
+/* --------------------------------------------------------------- buttons */
+.vf-btn {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 9px 16px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface);
+    border: 1px solid var(--vf-line-strong);
+    border-radius: var(--vf-r);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background var(--vf-fast), border-color var(--vf-fast),
+                color var(--vf-fast), box-shadow var(--vf-fast);
+}
+
+.vf-btn:hover:not(:disabled) { background: var(--vf-surface-3); border-color: var(--vf-ink-4); }
+.vf-btn:active:not(:disabled) { transform: translateY(.5px); }
+.vf-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.vf-btn--primary {
+    color: #fff;
+    background: var(--vf-accent);
+    border-color: var(--vf-accent);
+    box-shadow: var(--vf-shadow-sm);
+}
+.vf-btn--primary:hover:not(:disabled) {
+    background: var(--vf-accent-hover);
+    border-color: var(--vf-accent-hover);
+}
+
+.vf-btn--danger { color: #b91c1c; border-color: #fecaca; background: var(--vf-danger-soft); }
+.vf-btn--danger:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
+
+.vf-btn--ghost { background: transparent; border-color: transparent; }
+.vf-btn--ghost:hover:not(:disabled) { background: var(--vf-surface-3); border-color: transparent; }
+
+/* ----------------------------------------------------------------- chips */
+.vf-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--vf-ink-2);
+    background: var(--vf-surface-3);
+    border: 1px solid transparent;
+    border-radius: var(--vf-r-pill);
+    cursor: pointer;
+    transition: background var(--vf-fast), border-color var(--vf-fast), color var(--vf-fast);
+}
+.vf-chip:hover { background: var(--vf-accent-soft); border-color: var(--vf-accent-border); color: var(--vf-accent-hover); }
+
+/* --------------------------------------------------------------- sliders */
+/* One slider everywhere: the native range input, so keyboard and forms work,
+   with every part drawn here so Chrome, Firefox and Safari agree. ui/slider.ts
+   keeps --vf-slider-fill (0 to 1) on it for the filled part of the track. */
+.vf-slider {
+    --vf-slider-thumb: 14px;
+    /* The fill ends under the thumb's centre, which travels inset by half a thumb. */
+    --vf-slider-stop: calc(var(--vf-slider-thumb) / 2 + var(--vf-slider-fill, 0) * (100% - var(--vf-slider-thumb)));
+    -webkit-appearance: none; appearance: none;
+    flex: 1 1 auto; width: 100%; min-width: 64px; height: 18px; margin: 0; padding: 0;
+    background: transparent; border: 0; cursor: pointer;
+}
+.vf-slider::-webkit-slider-runnable-track {
+    height: 4px; border-radius: var(--vf-r-pill);
+    background: linear-gradient(to right, var(--vf-accent) 0 var(--vf-slider-stop), var(--vf-line-strong) var(--vf-slider-stop) 100%);
+}
+.vf-slider::-moz-range-track {
+    height: 4px; border-radius: var(--vf-r-pill);
+    background: linear-gradient(to right, var(--vf-accent) 0 var(--vf-slider-stop), var(--vf-line-strong) var(--vf-slider-stop) 100%);
+}
+.vf-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; box-sizing: border-box;
+    width: var(--vf-slider-thumb); height: var(--vf-slider-thumb); margin-top: calc((4px - var(--vf-slider-thumb)) / 2);
+    border: 2px solid var(--vf-accent); border-radius: 50%; background: var(--vf-surface);
+    box-shadow: var(--vf-shadow-sm); transition: transform var(--vf-fast), box-shadow var(--vf-fast);
+}
+.vf-slider::-moz-range-thumb {
+    box-sizing: border-box; width: var(--vf-slider-thumb); height: var(--vf-slider-thumb);
+    border: 2px solid var(--vf-accent); border-radius: 50%; background: var(--vf-surface);
+    box-shadow: var(--vf-shadow-sm); transition: transform var(--vf-fast), box-shadow var(--vf-fast);
+}
+.vf-slider:hover::-webkit-slider-thumb, .vf-slider:active::-webkit-slider-thumb { transform: scale(1.15); }
+.vf-slider:hover::-moz-range-thumb, .vf-slider:active::-moz-range-thumb { transform: scale(1.15); }
+.vf-slider:focus-visible { outline: none; }
+.vf-slider:focus-visible::-webkit-slider-thumb { box-shadow: var(--vf-ring); }
+.vf-slider:focus-visible::-moz-range-thumb { box-shadow: var(--vf-ring); }
+.vf-slider:disabled { cursor: not-allowed; opacity: .45; }
+/* A slider and its value side by side; the value keeps its width as it changes. */
+.vf-slider-field { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.vf-slider-value {
+    flex: none; min-width: 4.5ch;
+    font-size: 12.5px; font-weight: 500; color: var(--vf-ink-2); font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------- switches */
+/* The checkbox stays on top, invisible, so a click and a test both reach it. */
+.vf-switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
+.vf-switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.vf-switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--vf-line-strong); transition: background var(--vf-fast); }
+.vf-switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: #fff; box-shadow: var(--vf-shadow-sm); transition: transform var(--vf-fast); }
+.vf-switch input:checked + span { background: var(--vf-accent); }
+.vf-switch input:checked + span::before { transform: translateX(18px); }
+.vf-switch input:focus-visible + span { box-shadow: var(--vf-ring); }
+.vf-switch input:disabled { cursor: default; }
+.vf-switch input:disabled + span { opacity: .5; }
+.vf-switch--sm { width: 30px; height: 17px; }
+.vf-switch--sm span::before { width: 13px; height: 13px; left: 2px; top: 2px; }
+.vf-switch--sm input:checked + span::before { transform: translateX(13px); }
+
+/* A class's colour belongs on a dot, not across the whole chip: six saturated
+   fills side by side are unreadable, and the colour still has to be legible
+   against the annotation it marks. */
+.vf-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .18);
+}

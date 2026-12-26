@@ -4,8 +4,8 @@ Core emits what happened (``annotations.saved``, ``predictions.accepted``,
 ``commit.created`` ...); plugins subscribe, so core code never imports them
 and pays nothing when they are absent.
 
-Subscribers run synchronously and in order, and a failing subscriber is logged
-and skipped: an audit sink that is down must not fail an annotator's save.
+Subscribers run synchronously and in order, and a failing subscriber is an
+incident and skipped: an audit sink that is down must not fail an annotator's save.
 Inside :func:`visiofirm.db.engine.atomic` they run once the block is stored,
 so nothing is announced that was rolled back.
 """
@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import fnmatch
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from visiofirm import actor as actor_context
-from visiofirm.db.engine import after_commit, connection
+from visiofirm.core import actor as actor_context
+from visiofirm.db import projects
+from visiofirm.db.engine import after_commit
+from visiofirm.observability.incidents.places import Where
+from visiofirm.observability.incidents.recording import record_exception
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +42,7 @@ class Event:
     ts: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
-Subscriber = Callable[[Event], None]
+Subscriber = Callable[[Event], object]
 _subscribers: list[tuple[str, Subscriber]] = []
 
 
@@ -62,7 +65,7 @@ def emit(
 ) -> Event:
     who = actor_context.current()
     if org_id is None and project_id is not None:
-        org_id = _org_of(project_id)
+        org_id = projects.organisation_of(project_id)
     event = Event(
         action=action,
         project_id=project_id,
@@ -79,19 +82,19 @@ def emit(
     return event
 
 
+def emit_each(action: str, told: Mapping[str, Mapping[str, object]], *, project_id: int) -> None:
+    """:func:`emit` for several targets in one project, each with its own details."""
+    org_id = projects.organisation_of(project_id) if told else None
+    for target, details in told.items():
+        emit(action, project_id=project_id, org_id=org_id, target=target, **details)
+
+
 def _deliver(event: Event) -> None:
     for pattern, handler in list(_subscribers):
         if fnmatch.fnmatchcase(event.action, pattern):
             try:
                 handler(event)
-            except Exception:  # noqa: BLE001 - one broken sink must not break a save
+            except Exception as exc:  # one broken sink must not break a save
                 logger.exception("Event subscriber %r failed on %s", handler, event.action)
-
-
-def _org_of(project_id: int) -> int | None:
-    from sqlalchemy import select
-
-    from visiofirm.db.tables import project
-
-    with connection() as conn:
-        return conn.execute(select(project.c.org_id).where(project.c.id == project_id)).scalar_one_or_none()
+                where = Where(user_id=event.user_id, project_id=event.project_id)
+                record_exception("server", exc, culprit=f"event {event.action}", where=where)

@@ -11,19 +11,36 @@ pip install -U 'visiofirm[ultralytics]'   # plus the YOLO models, which `all` le
 ```
 
 The extras are separate because they are different weight classes: the
-platform is around 120 MB of dependencies, the model stack around 1.9 GB.
+platform takes about 300 MB on disk (500 MB on Linux), with the model stack about
+1.6 GB, and some gigabytes more with CUDA on Linux.
 Install `visiofirm` on a server that only serves annotation work, and
 `visiofirm[inference]` wherever models actually run.
 
 | Extra | Adds | For |
 |---|---|---|
-| `inference` | torch, transformers, docTR | pre-annotation, tracking, segmentation, depth, the docTR OCR engine |
+| `inference` | torch, transformers | pre-annotation, tracking, segmentation, depth |
 | `ocr` | rapidocr, onnxruntime | local OCR: RapidOCR with PP-OCRv5 ONNX (the default engine) |
-| `ultralytics` | the above plus ultralytics (AGPL-3.0) | the YOLO models; not part of `all` |
+| `doctr` | `inference` plus docTR | a second OCR engine, for documents; not part of `all` |
+| `ultralytics` | `inference` plus ultralytics (AGPL-3.0) | the YOLO models; not part of `all` |
 | `postgres` | psycopg | PostgreSQL instead of the default SQLite file |
 | `queue` | redis | spreading jobs across worker processes |
 | `plots` | matplotlib | the plotting helpers in the Python SDK |
-| `all` | all of the above | a workstation |
+| `all` | all of the above except `doctr` and `ultralytics` | a workstation |
+
+### Bring back the video trackers
+
+After installing or upgrading with `ocr`, `doctr`, `ultralytics` or `all`, run one more command:
+
+```bash
+pip install --force-reinstall --no-deps opencv-contrib-python-headless
+uv pip install --reinstall --no-deps opencv-contrib-python-headless      # the same with uv
+```
+
+docTR, RapidOCR and Ultralytics bring an OpenCV of their own, which can overwrite the one VisioFirm installs, and
+`pip` cannot be told otherwise. Without this command six of the seven OpenCV trackers for video can be missing,
+CSRT among them. With `doctr` or `ultralytics` on a Linux server without a desktop, VisioFirm may not start (`libxcb.so.1` or `libGL.so.1`:
+*cannot open shared object file*). `visiofirm doctor` says whether it is needed, and prints the command for the
+environment VisioFirm is in, also for `uv tool install`. The Docker images need nothing.
 
 Or run the published image, with nothing to install but Docker:
 
@@ -43,16 +60,19 @@ visiofirm
 On a fresh install this starts the [setup wizard](cli.md#visiofirm-setup):
 it asks where to listen, where the data lives, which device to run models on,
 and offers to create your first account. Then it starts the server and opens
-a browser at `http://localhost:8000`.
+a browser at `http://localhost:8000`. Without an account yet, the page asks for a
+username, an email address and a password, and signs you in.
 
 Everything it asks is also a flag or an environment variable; skip it with
 Ctrl-C and run `visiofirm setup` whenever you like.
 
+New here? The empty dashboard offers a short tour and a
+[sample project](guides/tour.md) to try things on before you bring your own
+files.
+
 ## Annotate something
 
-<video src="videos/create.webm" poster="videos/create.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="videos/create.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [Create a project](https://oshai.dev/docs/getting-started/video-tutorials/#create-a-project).
 
 1. **Create a project.** *New project* on the dashboard. Pick a setup
    type — this fixes what the editor lets you draw, so it cannot be changed
@@ -65,7 +85,7 @@ Ctrl-C and run `visiofirm setup` whenever you like.
    | Segmentation | polygons |
    | Semantic Segmentation | a class for every pixel, with a brush, a fill and one-click SAM |
    | Text Recognition (OCR) | text boxes, rotated boxes or polygons transcribed in reading order; see [OCR projects](guides/ocr.md) |
-   | Classification | one label per image, no geometry |
+   | Classification | one class per image, no geometry |
    | Video Detection / Video Segmentation / Video Keypoints | boxes, polygons or skeleton poses, on video frames |
    | 3D Bounding Box | boxes in metres, on a depth map from the photo |
    | 3D Scene | boxes in point clouds and meshes you import (needs `visiofirm[scenes]`) |
@@ -81,16 +101,19 @@ Ctrl-C and run `visiofirm setup` whenever you like.
    50 files or 8 MB, large ones in 8 MB chunks, three requests at a time; a
    failed request is retried, the progress bar counts files and bytes,
    *Cancel* stops the upload, and the summary lists any file that was skipped
-   and why.
+   and why. The project then opens on its pictures.
 
 4. **Let a model have the first pass.** *Pre-annotate*, pick a model, and
    review what it proposes. See [AI pre-annotation](guides/pre-annotation.md).
 
 5. **Correct.** Click an image to open the editor. Drag to draw, click to
    select, drag a handle to resize; *Shortcuts* above the canvas lists the
-   keyboard map. Saving marks the image reviewed.
+   keyboard map. *Save* keeps the picture as it stands: from its first saved
+   object on it counts as annotated, whether or not you have decided on the
+   suggestions. *Approve* says it is done: the suggestions you left visible
+   become annotations, and the picture is marked as reviewed.
 
-6. **Export.** *Export* on the dashboard, choose a format and your splits, and
+6. **Export.** *Export* above the pictures: choose a format and your splits, and
    a zip downloads. See [Exporting](guides/exporting.md).
 
 ## Where things are kept
@@ -116,7 +139,7 @@ resolved paths.
 
 ## Next
 
-- [Concepts](concepts.md): projects, predictions, organisations and roles.
+- [Concepts](concepts.md): projects, suggestions, workspaces and roles.
 - [Account security](guides/account-security.md): passkeys, two-step sign-in
   and access tokens.
 - [Command line](cli.md) and [Python SDK](guides/python-sdk.md), to script it.

@@ -8,8 +8,7 @@
 
 Detection and persistence live in :mod:`visiofirm.services.preannotate`; this
 is the user-facing wrapper that adds status tracking and an optional
-background thread.  It previously drove a separate ``PreAnnotator`` class that
-owned its own sqlite connection and embedded the pre-1.4 table layout.
+background thread.
 """
 
 from __future__ import annotations
@@ -17,21 +16,37 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, get_args
 
+from pydantic import JsonValue
+from typing_extensions import TypedDict
+
+from visiofirm.config import DevicePreference
 from visiofirm.errors import ValidationFailed
-from visiofirm.schemas import PreannotateRequest
+from visiofirm.schemas.base import BOX_THRESHOLD
+from visiofirm.schemas.predictions import PreannotateRequest
+
+if TYPE_CHECKING:
+    from visiofirm.db.repository import ProjectRepository
 
 logger = logging.getLogger(__name__)
 
-VALID_MODES = ("zero-shot", "custom-model", "clip")
+Mode = Literal["zero-shot", "custom-model", "clip"]
+VALID_MODES: tuple[Mode, ...] = get_args(Mode)
+
+
+class Status(TypedDict):
+    status: str
+    progress: float
+    result: dict[str, JsonValue] | None
 
 
 class VFPreAnnotator:
     """Run AI pre-annotation over a project's un-annotated images.
 
     Args:
-        project: a Project from ``VFProjects.get_project()``.
+        project: a Project from ``VFProjects.get_project()``, or its folder.
         mode: ``'zero-shot'``, ``'custom-model'`` or ``'clip'``.
         device: ``'auto'``, ``'cpu'``, ``'cuda'`` or ``'mps'``.
         box_threshold: detection confidence floor.
@@ -41,10 +56,10 @@ class VFPreAnnotator:
 
     def __init__(
         self,
-        project: Any,
-        mode: str,
-        device: str = "auto",
-        box_threshold: float = 0.2,
+        project: ProjectRepository | str | Path,
+        mode: Mode,
+        device: DevicePreference = "auto",
+        box_threshold: float = BOX_THRESHOLD,
         dino_model: str = "tiny",
         model_path: str = "yolov10x.pt",
     ) -> None:
@@ -59,7 +74,7 @@ class VFPreAnnotator:
         self.model_path = model_path
         self.status = "not_started"
         self.progress = 0.0
-        self.result: dict[str, int] | None = None
+        self.result: dict[str, JsonValue] | None = None
         self.thread: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -72,39 +87,36 @@ class VFPreAnnotator:
 
     def _run_core(self) -> None:
         from visiofirm.db.repository import ProjectRepository
-        from visiofirm.services.jobs import Job, JobHandle, JobState
-        from visiofirm.services.preannotate import run_preannotation
+        from visiofirm.services.jobs import Job, JobCancelled, JobHandle, JobState
+        from visiofirm.services.preannotate.running import run_preannotation
 
-        job = Job(id="inline", kind="preannotate", key=self.project.name, state=JobState.RUNNING)
+        repo = ProjectRepository.of(self.project)
+        name = repo.project.info().name
+        job = Job(id="inline", kind="preannotate", key=name, state=JobState.RUNNING)
         job._cancel = self._stop
-        handle = JobHandle(job)
 
         self.status = "running"
         self.progress = 0.0
         try:
-            repo = ProjectRepository.of(self.project)
-            self.result = run_preannotation(repo, self._request, handle)
-            self.progress = job.progress if self._stop.is_set() else 100.0
-            self.status = "stopped" if self._stop.is_set() else "completed"
-            logger.info("Pre-annotation %s for %s: %s", self.status, self.project.name, self.result)
-        except Exception:  # noqa: BLE001 - reported through status
-            logger.exception("Pre-annotation failed for %s", self.project.name)
+            self.result = run_preannotation(repo, self._request, JobHandle(job))
+        except JobCancelled:
+            self.status, self.progress = "stopped", job.progress
+        except Exception:  # reported through the status
+            logger.exception("Pre-annotation failed for %s", name)
             self.status = "failed"
-            self.progress = 0.0
+        else:
+            self.status, self.progress = "completed", 100.0
+            logger.info("Pre-annotation completed for %s: %s", name, self.result)
 
-    def run(self) -> dict[str, Any]:
+    def run(self) -> Status:
         """Run synchronously, blocking until finished."""
         if self.status == "running":
             raise RuntimeError("Pre-annotation already running")
         self._run_core()
         return self.get_status()
 
-    def run_threaded(self, callback: Callable[[dict], None] | None = None) -> threading.Thread:
-        """Run in a background thread.
-
-        ``callback`` receives the final status; the previous implementation
-        spawned a second thread purely to poll progress once a second.
-        """
+    def run_threaded(self, callback: Callable[[Status], None] | None = None) -> threading.Thread:
+        """Run in a background thread; ``callback`` receives the final status."""
         if self.status == "running":
             raise RuntimeError("Pre-annotation already running")
 
@@ -113,11 +125,11 @@ class VFPreAnnotator:
             if callback:
                 callback(self.get_status())
 
-        self.thread = threading.Thread(target=worker, name=f"preannotate-{self.project.name}")
+        self.thread = threading.Thread(target=worker, name="preannotate")
         self.thread.start()
         return self.thread
 
-    def get_status(self) -> dict[str, Any]:
+    def get_status(self) -> Status:
         return {"status": self.status, "progress": round(self.progress, 1), "result": self.result}
 
     def stop(self) -> None:

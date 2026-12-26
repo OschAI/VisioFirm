@@ -1,0 +1,958 @@
+class AsyncAdmin
+    The admin console, for install administrators: ``client.admin.overview()``.
+
+    Anyone else gets :class:`~visiofirm.errors.AdminRequired` (a subclass of
+    ``AuthorizationFailed``) whose ``context["reason"]`` is ``not_admin``,
+    ``token_scope`` (the token lacks the ``admin`` scope), ``token_projects`` (it
+    is limited to some projects) or ``agents_off``.
+  __init__(self, client: 'AsyncClient') -> 'None'
+  async act(self, user_id: 'int', action: 'UserActionName') -> 'AdminUser'
+      Disable or enable an account, reset its two-step sign-in, change administrators, or sign it out.
+  async audit(self, *, days: 'int | None' = None, channel: 'Via | None' = None, search: 'str | None' = None, limit: 'int' = 200) -> 'list[AuditOut]'
+  async create_token(self, name: 'str', *, expires_in_days: 'int | None' = 90) -> 'TokenCreated'
+      Make yourself a token with the ``admin`` scope, shown this once; needs :meth:`AsyncClient.sign_in`.
+  async github_issue(self, incident_id: 'str') -> 'GithubIssue'
+      A redacted bug report: ``title``, ``body`` and a new-issue ``url``.
+  async incident(self, incident_id: 'str') -> 'AsyncIncident'
+      One incident, with its latest event in ``latest``.
+  async incident_events(self, incident_id: 'str', *, limit: 'int' = 50) -> 'list[IncidentEvent]'
+  async incident_settings(self) -> 'IncidentSettings'
+  async incidents(self, *, status: 'IncidentStatus | None' = None, source: 'IncidentSource | None' = None, since: 'datetime | None' = None, search: 'str | None' = None, release: 'str | None' = None, project: 'str | None' = None, limit: 'int' = 200) -> 'list[AsyncIncident]'
+      Unexpected errors from the server, jobs, agents and browsers, most recently seen first.
+  async incidents_summary(self) -> 'IncidentSummary'
+      Open incidents, events and people in 24 hours, browser and job errors, the error rate.
+  async live(self) -> 'Live'
+  async orgs(self, *, include_bytes: 'bool' = True) -> 'list[AdminOrg]'
+      Every workspace, with its members and, unless left out, its size on disk.
+  async overview(self, *, days: 'int' = 30, tz: 'str | None' = None) -> 'Overview'
+      Counts, usage per day, storage per workspace, live jobs, and what needs attention.
+  async projects(self) -> 'list[AdminProject]'
+      Every project's name, workspace, type and size; opening one still needs membership.
+  async revoke_token(self, token_id: 'int') -> 'AdminToken'
+  async set_admins(self, user_ids: 'Iterable[int]') -> 'list[int]'
+      Choose the install administrators (at least one); returns who they are now.
+  async set_agents(self, enabled: 'bool') -> 'AgentsState'
+      Turn the assistant and MCP on or off for the whole install.
+  async set_agents_may_administer(self, allowed: 'bool') -> 'AdminSettings'
+      Whether agents may use administrator tools; off by default.
+  async set_incident_settings(self, *, retention_days: 'int | None' = None, max_events: 'int | None' = None) -> 'IncidentSettings'
+      Change how long incidents are kept, and how many events of each; one left out stays.
+  async set_incident_status(self, incident_id: 'str', status: 'IncidentStatus') -> 'AsyncIncident'
+  async set_signup(self, mode: 'SignupMode', *, require_two_factor: 'bool | None' = None) -> 'AdminSettings'
+      Who may sign up. Two-step sign-in stays required, or not, unless ``require_two_factor`` says.
+  async settings(self) -> 'AdminSettings'
+  async storage(self) -> 'Storage'
+  async support_bundle(self, to: 'str | Path') -> 'Path'
+      Save the server's redacted support zip (versions, settings, open incidents, logs) to ``to``.
+  async tokens(self) -> 'list[AdminToken]'
+      Live tokens with the admin scope; one stops working for the console when its owner stops being an admin.
+  async usage(self, *, days: 'int' = 30, org: 'str | None' = None, tz: 'str | None' = None) -> 'Usage'
+      Work per day, the days being those of ``tz`` (an IANA name; UTC by default).
+  async users(self, search: 'str | None' = None) -> 'list[AdminUser]'
+
+class AsyncAssistant
+    The in-app assistant from a script: ``client.assistant``. Each account has its own
+    conversations and LLM endpoints.
+
+        chat = client.assistant
+        talk = await chat.start(project="Cars")
+        sent = await chat.say(talk.id, "How balanced are the classes?")
+        reply = await chat.messages(talk.id, after=sent.seq, wait=30)
+
+    To run the assistant's tools without a model, use :meth:`AsyncClient.call_tool`.
+  __init__(self, client: 'AsyncClient') -> 'None'
+  async add_provider(self, name: 'str', base_url: 'str', model: 'str', *, api_key: 'str | None' = None, vision: 'bool' = True) -> 'AgentProvider'
+      Add an OpenAI-compatible endpoint (Ollama, vLLM, OpenRouter...); its key is stored encrypted.
+  async connect_mcp(self, clients: 'Iterable[str]', *, project: 'str | None' = None) -> 'list[McpConnected]'
+      Register visiofirm-mcp with agents on the server's own machine, each with its own token;
+      needs :meth:`AsyncClient.sign_in`.
+  async decide(self, session_id: 'str', tool_call_id: 'str', *, approve: 'bool', provider_id: 'int | None' = None) -> 'None'
+      Approve or refuse the tool call a conversation waits on.
+  async delete(self, session_id: 'str') -> 'None'
+  async delete_provider(self, provider_id: 'int') -> 'None'
+  async disconnect_mcp(self, client_id: 'str') -> 'McpDisconnected'
+      Remove visiofirm-mcp from an agent and revoke its tokens.
+  async install_mcp_server(self) -> 'McpInstalled'
+      Install visiofirm-mcp beside the server: administrators, from the server's own machine.
+  async mcp(self) -> 'McpStatus'
+      The MCP server: whether it is installed and allowed, and which agents are connected.
+  async mcp_snippets(self, *, project: 'str | None' = None, remote_url: 'str | None' = None, token_name: 'str' = 'MCP') -> 'McpSnippetsOut'
+      What to paste into each agent, with a new access token filled in; needs :meth:`AsyncClient.sign_in`.
+  async messages(self, session_id: 'str', *, after: 'int' = 0, wait: 'float' = 0) -> 'AgentConversation'
+      The messages numbered above ``after``, with the session's state; ``wait`` holds the
+      request up to that many seconds (60 at most) for something new while it is working.
+  async provider_models(self, provider_id: 'int') -> 'list[str]'
+      The models the endpoint says it serves.
+  async providers(self) -> 'list[AgentProvider]'
+      The LLM endpoints you can chat through.
+  async say(self, session_id: 'str', text: 'str', *, provider_id: 'int | None' = None, upload_id: 'str | None' = None) -> 'AgentMessageSent'
+      Send a message; the reply arrives in :meth:`messages`. ``upload_id`` attaches files
+      staged with :meth:`AsyncClient.upload`.
+  async session(self, session_id: 'str') -> 'AgentSession'
+  async sessions(self) -> 'list[AgentSession]'
+      Your conversations, latest first, MCP clients' runs included.
+  async set_mcp(self, enabled: 'bool') -> 'bool'
+      Let your MCP clients in, or shut them out at once; needs :meth:`AsyncClient.sign_in`.
+  async start(self, *, project: 'str | None' = None, title: 'str' = '', channel: 'AgentChannel' = 'chat', provider_id: 'int | None' = None, ref: 'str | None' = None) -> 'AgentSession'
+      Open a conversation, about ``project`` when given.
+  async status(self) -> 'AgentStatus'
+      Whether agents are on, an endpoint is set up and MCP is allowed.
+  async stop(self, session_id: 'str') -> 'bool'
+      Interrupt a working conversation; False when it was not working.
+  async test_provider(self, provider_id: 'int') -> 'AgentProviderTest'
+      Ask the endpoint for one word.
+  async update_provider(self, provider_id: 'int', *, name: 'str | None' = None, base_url: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, vision: 'bool | None' = None) -> 'AgentProvider'
+      Change some of an endpoint; ``api_key=""`` forgets its key.
+  async usage(self, *, days: 'int' = 30) -> 'LlmUsage'
+      Your LLM tokens, per model.
+
+class AsyncBatch
+    Annotation writes buffered and sent ``size`` images per request; see :meth:`AsyncProject.batch`.
+
+    Each image's annotations (or suggestions) are replaced by everything the
+    batch was given for it, so give an image's items before the request that
+    carries it leaves: adding to an image already sent is refused rather than
+    replacing what was sent. Leaving the ``with`` block sends the rest; an
+    exception in it sends nothing more.
+  async __aexit__(self, kind: 'type[BaseException] | None', error: 'BaseException | None', trace: 'TracebackType | None') -> 'None'
+  __init__(self, project: 'AsyncProject', *, size: 'int', mark_reviewed: 'bool', origin: 'str | None') -> 'None'
+  async annotate(self, image: 'str', *annotations: 'AnnotationInput') -> 'None'
+  async flush(self) -> 'None'
+  async predict(self, image: 'str', *predictions: 'AnnotationInput') -> 'None'
+
+class AsyncClient
+    Connection to a VisioFirm server.
+
+    ``api_key`` is an access token (``vfp_...``) or an account's API key.
+    Reads, and writes that are safe to repeat, are retried ``retries`` times
+    on a dropped connection or a 502, 503 or 504, waiting longer each time.
+  async __aenter__(self) -> 'Self'
+  async __aexit__(self, kind: 'type[BaseException] | None', error: 'BaseException | None', trace: 'TracebackType | None') -> 'None'
+  __init__(self, base_url: 'str' = 'http://localhost:8000', *, api_key: 'str | None' = None, timeout: 'float' = 60.0, retries: 'int' = 3, backoff: 'float' = 0.5, user_agent: 'str' = 'visiofirm-sdk/VERSION') -> 'None'
+  __repr__(self) -> 'str'
+  async aclose(self) -> 'None'
+  property admin(self) -> 'AsyncAdmin'
+      The admin console, for install administrators.
+  async annotation_types(self) -> 'list[AnnotationTypeOut]'
+      What a task can be: each annotation type's media, scope, geometry schema and export formats.
+  property assistant(self) -> 'AsyncAssistant'
+      The in-app assistant: its conversations, LLM endpoints and MCP setup.
+  async call_tool(self, tool: 'str', /, **arguments: 'JsonValue') -> 'dict[str, JsonValue]'
+      Run one assistant tool, e.g. ``call_tool("class_balance", project="Cars")``.
+
+      Destructive tools answer with a dry run unless ``confirm=True``.
+  async cancel_invitation(self, org: 'str', invitation_id: 'int') -> 'None'
+  async change_password(self, current: 'str', new: 'str') -> 'None'
+      Every other session is signed out; needs :meth:`sign_in`.
+  async confirm_two_factor(self, code: 'str') -> 'list[str]'
+      Turn two-step sign-in on with the app's first code; returns the recovery codes, shown once.
+  async create_api_key(self) -> 'str'
+      A new account-wide API key, shown this once; the old one stops working at once.
+
+      Prefer :meth:`create_token`, which can be narrowed and expires.
+  async create_org(self, name: 'str') -> 'OrganisationOut'
+      A new workspace, owned by you; its ``slug`` names it everywhere else.
+  async create_project(self, name: 'str | None' = None, *, setup_type: 'str | None' = None, template: 'str | None' = None, classes: 'Iterable[str]' = (), tasks: 'Iterable[TaskCreate | Mapping[str, object]] | None' = None, description: 'str' = '', files: 'Iterable[str | Path] | None' = None, target_fps: 'float' = 5.0, up_axis: 'UpAxis' = 'auto', org: 'str | None' = None, progress: 'Progress' = False, ocr_language: 'str | None' = None, attributes: 'Mapping[str, Iterable[AttributeDef | Mapping[str, object]]] | None' = None) -> 'AsyncProject'
+      Create a project; with ``files`` (images, videos, zips, folders, COCO/YOLO files) import them too.
+
+      ``refused`` of the project then has the files the server did not take, each with the reason.
+
+      A preset (``setup_type="Bounding Box"``...) takes ``classes``
+      and their ``attributes``, a list for each class that has some; ``setup_type="Multi-task"``
+      takes ``tasks`` instead: ``[TaskCreate(key="objects", type="box", classes=["car"]), ...]``.
+      An OCR project takes optional entity ``classes`` and a default ``ocr_language`` (BCP-47).
+      ``template=`` creates it from a template key (see :meth:`list_templates`).
+  async create_project_from_template(self, template: 'str | TemplateOut', name: 'str | None' = None, *, description: 'str' = '', files: 'Iterable[str | Path] | None' = None, target_fps: 'float' = 5.0, up_axis: 'UpAxis' = 'auto', org: 'str | None' = None, progress: 'Progress' = False) -> 'AsyncProject'
+      Create a project from a template key (or a :class:`TemplateOut`), applying its tasks, fields and columns.
+  async create_template(self, name: 'str', *, description: 'str' = '', project: 'str | None' = None, document: 'ProjectSchemaDocument | dict[str, JsonValue] | None' = None, key: 'str | None' = None) -> 'TemplateOut'
+      Save a template from a project's schema (``project=``) or from a ``project.json`` document.
+  async create_token(self, name: 'str', *, scopes: 'Iterable[TokenScope]' = ('read', 'write', 'review', 'admin'), projects: 'Iterable[str] | None' = None, expires_in_days: 'int | None' = 90) -> 'TokenCreated'
+      Make an access token; its ``token`` is shown this once.
+
+      Like everything that changes how an account signs in, this needs a
+      client signed in with :meth:`sign_in`: a token cannot make another,
+      so a leaked one never mints a broader one.
+  async delete_org_logo(self, org: 'str') -> 'OrganisationOut'
+      Back to the generated emblem.
+  async delete_passkey(self, passkey_id: 'int') -> 'None'
+      Needs :meth:`sign_in`.
+  async delete_template(self, key: 'str') -> 'None'
+      Delete a saved template; built-in templates cannot be deleted.
+  async devices(self, *, on: 'ModelsOn' = 'jobs') -> 'DeviceInfo'
+      What a job, or with ``on="server"`` the server itself, runs models on: CPU, CUDA or MPS.
+  async disable_two_factor(self, password: 'str') -> 'TwoFactorStatus'
+  async discard_upload(self, upload_id: 'str') -> 'None'
+  async enrol_two_factor(self) -> 'TwoFactorEnrolment'
+      Start two-step sign-in: put ``secret`` (or ``uri``) in an authenticator app, then
+      :meth:`confirm_two_factor`. Needs :meth:`sign_in`, as the next three do.
+  classmethod from_env(cls, *, timeout: 'float' = 60.0, retries: 'int' = 3) -> 'Self'
+      ``VISIOFIRM_URL`` and ``VISIOFIRM_API_KEY``, else the server and token ``visiofirm login`` stored.
+  async get_template(self, key: 'str') -> 'TemplateOut'
+  async health(self) -> 'Health'
+  async inspect_upload(self, upload_id: 'str', *, classes: 'Iterable[str]' = ()) -> 'AnnotationSummary'
+      The COCO and YOLO files in an upload, the classes they name, how those map onto ``classes``,
+      and any annotation files (or entries) that were skipped, with the reason and count per file.
+
+      ``classes`` of the result are the files' own, in their order, with attributes that take their values:
+      what :meth:`create_project` needs to take all of it.
+  async invitations(self, org: 'str') -> 'list[InvitationOut]'
+  async invite(self, org: 'str', *, email: 'str | None' = None, role: "Literal['owner', 'editor', 'viewer']" = 'editor', expires_in_days: 'int' = 7) -> 'InvitationCreated'
+      Invite someone into ``org`` (its slug); without ``email``, make a link anyone holding it may use.
+
+      An address that already has an account joins at once (``member``);
+      otherwise the answer carries the ``link`` to pass on, shown once.
+  job(self, job_id: 'str') -> 'AsyncJob'
+  async jobs(self) -> 'list[AsyncJob]'
+      Your jobs still queued or running.
+  async list_templates(self) -> 'list[TemplateOut]'
+      The five built-in ``project.json`` templates and every saved custom one.
+  property me(self) -> 'AsyncMe'
+      The account this client is signed in as, ``await vf.me()``, and its keys, ``vf.me.shortcuts``.
+  async members(self, org: 'str') -> 'list[MemberOut]'
+  async models(self, *, on: 'ModelsOn' = 'jobs') -> 'ModelCatalog'
+      The models that a job can use, such as a pre-annotation, or with ``on="server"`` the server itself.
+  async new_recovery_codes(self, password: 'str') -> 'list[str]'
+      Replace the recovery codes; the earlier ones stop working.
+  async org_logo(self, org: 'str') -> 'bytes'
+  org_webhooks(self, org: 'str') -> 'AsyncWebhooks'
+      A workspace's own subscriptions, for events in any of its projects (owners only to change).
+  async orgs(self) -> 'list[OrganisationOut]'
+      The workspaces you belong to: your personal one and each shared one, with your role.
+  async passkeys(self) -> 'list[PasskeyOut]'
+      Your passkeys. Adding one needs the browser or device that will hold it.
+  async preferences(self) -> 'Preferences'
+      Your display preferences: opacity, line thickness, labels, handles, zoom, autosave...
+  async project(self, name: 'str') -> 'AsyncProject'
+  async projects(self) -> 'list[AsyncProject]'
+  async remove_member(self, org: 'str', username: 'str') -> 'None'
+  async rename_passkey(self, passkey_id: 'int', name: 'str') -> 'None'
+  async request(self, method: 'str', path: 'str', *, params: 'Query | None' = None, json: 'JsonValue' = None, data: 'Form | None' = None, files: 'Files | None' = None, headers: 'Mapping[str, str] | None' = None, timeout: 'float | None' = None) -> 'JsonValue | bytes'
+      Any endpoint under ``/api/v1``, e.g. ``request("GET", "/projects")``.
+
+      Returns the decoded JSON, a file's bytes, or None for an empty reply;
+      refusals raise their typed exception.
+  async reset_preferences(self) -> 'Preferences'
+  async revoke_token(self, token_id: 'int') -> 'TokenOut'
+  async sample_project(self, *, org: 'str | None' = None) -> 'AsyncProject'
+      A small project to practise on: drawings, some labelled, some with suggestions to check.
+
+      Made in the workspace ``org`` names, else the one you are working in. Asked for
+      again there, it is the one you already have.
+  async sessions(self) -> 'list[SessionOut]'
+      Browsers signed in to your account.
+  async set_member(self, org: 'str', username: 'str', role: "Literal['owner', 'editor', 'viewer'] | None" = None) -> 'MemberOut'
+      Add an existing account to ``org`` (owners only), or change its role.
+
+      Without ``role`` a member keeps theirs, and someone new joins as an editor.
+  async set_org_logo(self, org: 'str', image: 'bytes | str | Path', *, filename: 'str' = 'logo.png') -> 'OrganisationOut'
+      Upload ``org``'s logo (PNG, JPEG or WebP; owners only).
+  async set_preferences(self, **changes: 'JsonValue') -> 'Preferences'
+      Change some preferences and keep the rest, e.g. ``set_preferences(prediction_opacity=0.5)``.
+
+      They scale each project's annotation layout rather than replace it:
+      ``annotation_thickness=2`` doubles the line width the project sets.
+  classmethod async sign_in(cls, base_url: 'str', username: 'str', password: 'str', *, code: 'str | None' = None, timeout: 'float' = 60.0) -> 'Self'
+      A client signed in with a password, as a browser is, instead of with an access token.
+
+      Only such a client can make tokens and change how the account signs
+      in::
+
+          async with await AsyncClient.sign_in(url, "ada", password) as me:
+              await me.create_token("CI")
+
+      ``code`` is the authenticator's, when two-step sign-in is on.
+  async sign_out(self, session_id: 'int') -> 'None'
+      End one browser session.
+  async sign_out_others(self) -> 'int'
+      End every session but this one, and say how many; needs :meth:`sign_in`.
+  async suggest_project_name(self) -> 'str'
+      A name no project has yet, as the new-project form offers.
+  async tokens(self) -> 'list[TokenOut]'
+      Your access tokens: scopes, projects, expiry and last use (never the secret).
+  async tools(self) -> 'list[dict[str, JsonValue]]'
+      The assistant's tool catalogue, as MCP clients see it.
+  async tracking_options(self) -> 'TrackingOptions'
+      Video tracking this server can run: methods, OpenCV trackers in its cv2 build, SAM 2.1 models.
+  async two_factor(self) -> 'TwoFactorStatus'
+      Whether two-step sign-in is on, and how many recovery codes are left.
+  async upload(self, sources: 'Iterable[str | Path]', *, upload_id: 'str | None' = None, progress: 'Progress' = False) -> 'Staged'
+      Stage files (folders are walked) for a project to import, as the browser does.
+
+      Small files travel in batches, large ones in 8 MB chunks the server
+      reassembles. Pass the ``upload_id`` of an upload that was cut off to
+      resume it: files already stored are skipped, a large file restarts
+      from its last chunk. Import the result with :meth:`create_project`
+      or :meth:`AsyncProject.import_upload`.
+  async upload_status(self, upload_id: 'str') -> 'UploadStatus'
+      What an upload holds: files assembled, and chunks received of files still arriving.
+
+class AsyncColumns
+    A project's custom grid columns: ``project.columns.add(...)``, ``.update()``, ``.remove()``.
+  __init__(self, project: 'AsyncProject') -> 'None'
+  async add(self, column: 'ColumnDoc | Mapping[str, JsonValue]', **changes: 'JsonValue') -> 'ProjectColumnOut'
+      Add a custom column (at most 10); e.g. ``project.columns.add(Column.count("Pedestrians", task="pose", cls="person"), show_in_editor=True)``.
+  async list(self) -> 'list[ProjectColumnOut]'
+  async remove(self, key: 'str') -> 'None'
+  async update(self, key: 'str', **changes: 'JsonValue') -> 'ProjectColumnOut'
+
+class AsyncFields
+    A project's item fields, edited through its ``project.json`` document: ``project.fields``.
+  __init__(self, project: 'AsyncProject') -> 'None'
+  async add(self, field: 'AttributeDef | Mapping[str, JsonValue]', *, position: 'int | None' = None, confirm: 'bool' = False, strategy: "Literal['archive', 'map']" = 'archive') -> 'AttributeDef'
+      Add (or replace) an item field; e.g. ``Choice("time_of_day", ["day", "night"], required=True)``.
+  async list(self) -> 'list[AttributeDef]'
+  async remove(self, key: 'str', *, confirm: 'bool' = False, strategy: "Literal['archive', 'map']" = 'archive') -> 'SchemaApplyResult'
+      Remove an item field; with data it answers a 409 impact preview until ``confirm=True``.
+
+class AsyncImage
+    One image of a project, as the image browser lists it, and what you can do with it.
+
+    In a video project these are frames, and the questions are about the video:
+    answer those through :meth:`AsyncProject.videos`.
+  __bool__(self) -> 'bool'
+  __contains__(self, key: 'object') -> 'bool'
+  __eq__(self, other: 'object') -> 'bool'
+  __getitem__(self, key: 'str') -> 'JsonValue'
+  __iter__(self) -> 'Iterator[str]'
+  __len__(self) -> 'int'
+  async accept(self) -> 'ImageTask'
+  async annotations(self, *, ref: 'str | None' = None, task: 'str | None' = None) -> 'AnnotationPage'
+  bind(self, project: 'AsyncProject') -> 'Self'
+  async claim(self) -> 'ImageTask'
+  get(self, key: 'str', default: 'JsonValue' = None) -> 'JsonValue'
+  items(self) -> 'list[tuple[str, JsonValue]]'
+  keys(self) -> 'list[str]'
+  property async meta(self) -> 'dict[str, JsonValue]'
+      Read-only item metadata (device, site, shift...), read with the item's response.
+  property project(self) -> 'AsyncProject'
+  async read_text(self, *, region: 'Mapping[str, JsonValue] | Sequence[float] | None' = None, engine: 'str' = 'auto', languages: 'Sequence[str] | None' = None, granularity: 'str' = 'line', task: 'str | None' = None) -> 'OcrResult'
+      OCR this image (or one region of it) now: ``image.read_text(region=[x, y, w, h])``.
+  async reject(self, reason: 'str', *, category: 'IssueCategory | None' = None, assignee: 'str | None' = None) -> 'ImageTask'
+      Send it back for rework, to ``assignee`` if given; ``reason`` becomes an issue on the image.
+  async render(self, *, overlay: 'str' = 'both', max_side: 'int' = 1024, crop: 'Sequence[float] | None' = None, numbered: 'bool' = True, ref: 'str | None' = None) -> 'PILImage'
+      The image with its annotations drawn and numbered, as a PIL image; those of a version with ``ref``.
+  async respond(self, *, values: 'Mapping[str, JsonValue] | None' = None, events: 'Sequence[object] | None' = None, segments: 'Sequence[object] | None' = None, set: 'int | None' = None, set_id: 'int | None' = None, draft: 'bool' = False, if_match: 'str | None' = None, schema_version: 'int | None' = None, origin: 'str | None' = None, confidence: 'float | None' = None, run_id: 'str | None' = None) -> 'ItemResponseOut'
+      Write the item's answers (item fields and, on video, timeline events/segments).
+  async response(self, *, set: 'int | None' = None, set_id: 'int | None' = None) -> 'ItemResponseOut'
+      The item's answers (item fields, video events and segments) for the final set or a pass.
+  async save_annotations(self, annotations: 'Sequence[AnnotationInput]', *, mark_reviewed: 'bool' = True, draft: 'bool' = False, if_match: 'str | None' = None, task: 'str | None' = None, ref: 'str | None' = None, stage: 'Stage | None' = None) -> 'SaveResult'
+  async save_predictions(self, predictions: 'Sequence[AnnotationInput]', *, replace: 'bool' = True, task: 'str | None' = None, run_id: 'str | None' = None, origin: 'str | None' = None, if_match: 'str | None' = None) -> 'SaveResult'
+  async set_meta(self, meta: 'Mapping[str, JsonValue]', *, replace: 'bool' = False) -> 'ItemMetaOut'
+  async skip(self, reason: 'str' = '', *, kind: 'QueueKind' = 'annotate') -> 'ImageTask'
+  async text(self) -> 'str'
+      OCR: the image's transcriptions in reading order, joined by newlines.
+
+      Accepted annotations are used when they carry text; otherwise the
+      predictions' transcriptions are.
+  async track_time(self, seconds: 'float') -> 'TimeRecorded'
+      Report active seconds spent on this image visit.
+  async validate_response(self, *, values: 'Mapping[str, JsonValue] | None' = None, events: 'Sequence[object] | None' = None, segments: 'Sequence[object] | None' = None, set: 'int | None' = None, set_id: 'int | None' = None) -> 'ResponseValidation'
+  values(self) -> 'list[JsonValue]'
+
+class AsyncIncident
+    An unexpected error, grouped by where it happens, and what an administrator does with it:
+    ``incident.resolve()``. ``latest`` is filled when it was read on its own.
+  __bool__(self) -> 'bool'
+  __contains__(self, key: 'object') -> 'bool'
+  __eq__(self, other: 'object') -> 'bool'
+  __getitem__(self, key: 'str') -> 'JsonValue'
+  __iter__(self) -> 'Iterator[str]'
+  __len__(self) -> 'int'
+  property admin(self) -> 'AsyncAdmin'
+  bind(self, admin: 'AsyncAdmin') -> 'Self'
+  async events(self, *, limit: 'int' = 50) -> 'list[IncidentEvent]'
+  get(self, key: 'str', default: 'JsonValue' = None) -> 'JsonValue'
+  async github_issue(self) -> 'GithubIssue'
+  async ignore(self) -> 'AsyncIncident'
+  items(self) -> 'list[tuple[str, JsonValue]]'
+  keys(self) -> 'list[str]'
+  async reopen(self) -> 'AsyncIncident'
+  async resolve(self) -> 'AsyncIncident'
+      Mark it fixed; it reopens if it happens again on a newer release.
+  values(self) -> 'list[JsonValue]'
+
+class AsyncJob
+    A background job. Poll with :meth:`status`, follow with :meth:`events`, or block with :meth:`wait`.
+  TERMINAL = ['cancelled', 'completed', 'failed']
+  __init__(self, client: 'AsyncClient', job_id: 'str') -> 'None'
+  __repr__(self) -> 'str'
+  async cancel(self) -> 'JobStatus'
+  events(self, *, timeout: 'float' = 3600.0, poll: 'float' = 1.0) -> 'AsyncIterator[JobStatus]'
+      Each new status of the job, as it changes, until it finishes; the final one included.
+
+      ``async for status in job.events(): print(status.counts)`` shows a run as it
+      goes. A failed job ends the stream with its failed status; it does not raise.
+  async status(self) -> 'JobStatus'
+  async wait(self, *, timeout: 'float' = 3600.0, poll: 'float' = 1.0, progress: 'JobProgress' = False) -> 'JobStatus'
+      Block until the job finishes and return its final status.
+
+      A failed job raises, so callers do not have to remember to check
+      ``state``. ``progress=True`` draws a bar; a function is called with
+      each status polled.
+
+class AsyncMe
+    The signed-in account: ``await vf.me()`` reads it, ``vf.me.shortcuts`` is its keyboard.
+  async __call__(self) -> 'Account'
+  __init__(self, client: 'AsyncClient') -> 'None'
+
+class AsyncMyShortcuts
+    Your keys for the editors' actions, by action id (``tool.rect``, ``image.next``...).
+  __init__(self, client: 'AsyncClient') -> 'None'
+  async get(self) -> 'Shortcuts'
+      Every action with its keys and default, your own changes, and where a class takes one of them.
+  async reset(self, *actions: 'str') -> 'Shortcuts'
+      Put the actions named back on their default keys; every action when none is named.
+  async set(self, changes: 'Mapping[str, Keys]') -> 'Shortcuts'
+      Change some actions and keep the rest: ``set({"tool.rect": "x", "image.next": ["right", "d"]})``.
+
+      ``[]`` leaves an action without a key, ``None`` puts its default back.
+      A key another action has, or one the browser keeps, is refused.
+
+class AsyncPage
+    ``async for`` over it, or ``await .first()``, ``.list(n)``, ``.count()``.
+  __aiter__(self) -> 'AsyncIterator[T]'
+  __init__(self, fetch: 'AsyncFetch[T]', count: 'Callable[[], Awaitable[int]]', *, limit: 'int | None' = None, offset: 'int' = 0, size: 'int') -> 'None'
+  async count(self) -> 'int'
+  async first(self) -> 'T | None'
+  async list(self, n: 'int | None' = None) -> 'list[T]'
+
+class AsyncProject
+    A project on the server: ``client.project("Cars")``. Methods map onto its API endpoints.
+  __init__(self, client: 'AsyncClient', name: 'str') -> 'None'
+  __repr__(self) -> 'str'
+  async accept_predictions(self, *, min_confidence: 'float | None' = None, video_id: 'int | None' = None, images: 'Iterable[str] | None' = None, annotation_ids: 'Iterable[int] | None' = None, classes: 'Iterable[str] | None' = None, origin: 'str | None' = None, run_id: 'str | None' = None, task: 'str | None' = None, dry_run: 'bool' = False) -> 'Accepted'
+      Accept suggestions: ``annotation_ids`` however unsure, else from ``min_confidence`` (0.5) up.
+  async acknowledge_guide(self, version: 'int | None' = None) -> 'GuideOut'
+      Record that you read the guide. Given the ``version`` you read, it is refused
+      (:class:`~visiofirm.errors.Conflict`) when the guide changed since.
+  async add_classes(self, classes: 'Iterable[str]', *, task: 'str | None' = None) -> 'ClassesResult'
+  overload async analytics(self, *, from_date: 'str | None' = None, to_date: 'str | None' = None, days: 'int' = 30, tz: 'str | None' = None, format: "Literal['json']" = 'json') -> 'ProjectAnalytics'
+  overload async analytics(self, *, from_date: 'str | None' = None, to_date: 'str | None' = None, days: 'int' = 30, tz: 'str | None' = None, format: "Literal['csv']") -> 'str'
+  async analytics(self, *, from_date: 'str | None' = None, to_date: 'str | None' = None, days: 'int' = 30, tz: 'str | None' = None, format: "Literal['json', 'csv']" = 'json') -> 'ProjectAnalytics | str'
+      Per person and per day: images, objects, time per image, accept/reject rates, agreement,
+      accuracy and throughput. ``format="csv"`` returns the CSV text. ``tz`` is the time zone
+      of the days (an IANA name, UTC by default).
+  async annotation_set(self, set_id: 'int') -> 'AnnotationSetPage'
+      One pass and its objects.
+  async annotation_sets(self, filename: 'str') -> 'AnnotationSets'
+      Who annotated the image on their own, and each pass's state. In blind mode a
+      pass is ``hidden`` from you until you submit your own.
+  async annotations(self, filename: 'str', *, ref: 'str | None' = None, task: 'str | None' = None) -> 'AnnotationPage'
+      Human annotations and model suggestions for one image: every task's, or ``task``'s only;
+      ``ref`` reads a tag, branch or commit.
+  async archive(self) -> 'ProjectSettings'
+      Make the project read-only and hide it from the dashboard. Owners only.
+  async assign(self, images: 'Iterable[str]', to: 'Iterable[str]' = (), *, kind: 'QueueKind' = 'annotate', split: 'bool' = False) -> 'AssignmentResult'
+      Give images to people (usernames) to annotate or review; no one returns them to the
+      pool. ``split`` shares them evenly instead of giving each person all of them.
+  batch(self, *, size: 'int' = 100, mark_reviewed: 'bool' = True, origin: 'str | None' = None) -> 'AsyncBatch'
+      Buffer annotation writes and send them ``size`` images per request::
+
+      async with project.batch() as batch:
+          for name, boxes in detections.items():
+              await batch.predict(name, *boxes)
+  async build_similarity_index(self) -> 'AsyncJob'
+      Compute CLIP embeddings for every image, for :meth:`similar`.
+  async bulk(self, action: 'str', *, images: 'Iterable[str] | None' = None, filter: 'Mapping[str, JsonValue] | None' = None, **params: 'JsonValue') -> 'AsyncJob'
+      Start a background job over selected ``images`` or every image the structured ``filter`` matches.
+
+      ``action`` is assign, status, accept_predictions, discard_predictions, split, tag, flag,
+      export or delete; the action's arguments are keywords: ``to``, ``kind``, ``split_evenly``,
+      ``stage``, ``min_confidence``, ``split``, ``field``, ``value``, ``mode``, ``reason``,
+      ``format``... Returns the job; ``job.wait(progress=True)`` returns its final status.
+  async cached_depth(self, filename: 'str') -> 'DepthOut'
+      The depth map already estimated for an image, without running a model; NotFound if none.
+  async camera(self, filename: 'str', *, hfov: 'float | None' = None) -> 'CameraOut'
+      The image's camera: focal length and principal point, from its depth map, or from
+      ``hfov``, its horizontal field of view in degrees.
+  async claim(self, filename: 'str') -> 'ImageTask'
+      Say you have the image open; renew it within ten minutes to keep it. It never blocks a save.
+  async class_balance(self, *, task: 'str | None' = None) -> 'ClassBalance'
+      Per class: annotations, images, share, sizes (COCO small/medium/large), whether it is
+      under-represented, and for video frames and tracks; plus the imbalance ratio and suggestions.
+  async class_schema(self, class_name: 'str', attributes: 'Iterable[JsonValue | Mapping[str, JsonValue]] | Mapping[str, JsonValue] | None' = None, *, skeleton: 'JsonValue | None | Unset' = UNSET, hotkey: 'str | None | Unset' = UNSET, task: 'str | None' = None, if_match: 'str | None' = None) -> 'ClassSchemaOut'
+      A class's attribute schema, skeleton template and key.
+
+      With none of them given it reads them. Passing ``attributes=[...]``
+      replaces the list (``[]`` clears it); passing ``skeleton="coco17"``,
+      an object or ``None`` sets or clears the keypoint template;
+      ``hotkey="c"`` (or ``"shift+3"``, or ``None``) the key that picks the
+      class in the editors. Omitted fields keep their value.
+      ``if_match``, the ``version`` of :meth:`schema`, refuses the change (:class:`Stale`) if someone
+      changed the project's schema since.
+  async classes(self, *, task: 'str | None' = None) -> 'list[str]'
+      A task's classes; the first task's when ``task`` is omitted.
+  async click_box(self, filename: 'str', point: 'tuple[float, float, float]') -> 'Box3DIn'
+      The box one click at ``point``, in the scene file's coordinates, makes round the object there.
+  property columns(self) -> 'AsyncColumns'
+      The project's custom grid columns: ``project.columns.add(Column.count("Pedestrians", task="pose"))``.
+  async comment(self, filename: 'str', body: 'str', *, parent_id: 'int | None' = None, issue: 'IssueCategory | None' = None, at: 'tuple[float, float] | None' = None) -> 'CommentOut'
+      Comment on an image, or reply in a thread; ``@username`` asks a member. ``issue``
+      files it as an issue under that category, and ``at`` pins it to a point, in pixels.
+  async comments(self, filename: 'str | None' = None, *, unresolved: 'bool' = False, mentions_me: 'bool' = False, issues: 'bool' = False) -> 'list[CommentOut]'
+      One image's comments, or the project's: ``unresolved`` ones, those that @mention you,
+      or only the ``issues``.
+  async commit(self, message: 'str', *, branch: 'str' = 'main', allow_empty: 'bool' = False) -> 'CommitOut'
+      Snapshot the annotations as a dataset version.
+  async compare(self, filename: 'str', *, ai: 'bool' = False, run_id: 'str | None' = None) -> 'Comparison'
+      The submitted passes matched object by object, with the image's agreement;
+      ``ai`` counts the suggestions as one more participant, ``run_id`` picks one run.
+  async convert_scene(self, filename: 'str', *, up: 'UpAxis' = 'auto') -> 'AsyncJob'
+      Convert a scene again, e.g. after it failed, levelled on another ``up`` axis.
+  async copy_schema_from(self, other: 'str', *, confirm: 'bool' = False, strategy: "Literal['archive', 'map']" = 'archive') -> 'SchemaApplyResult'
+      Copy another project's schema (tasks, fields, columns) into this one.
+  async create_track(self, video_id: 'int', label: 'str', *, attributes: 'Mapping[str, JsonValue] | None' = None) -> 'AsyncTrack'
+      Start a persistent track on a video for one class.
+  async delete(self) -> 'None'
+      Delete the project, its media and every annotation, for good. Owners only.
+  async delete_annotation(self, annotation_id: 'int', *, if_match: 'str | None' = None) -> 'AnnotationOut'
+  async delete_annotation_set(self, set_id: 'int') -> 'None'
+  async delete_annotations(self, *, images: 'Iterable[str] | None' = None, annotation_ids: 'Iterable[int] | None' = None, classes: 'Iterable[str] | None' = None, kind: 'str' = 'all', origin: 'str | None' = None, run_id: 'str | None' = None, task: 'str | None' = None, dry_run: 'bool' = False, image: 'str | None' = None, video_id: 'int | None' = None, start_frame: 'int | None' = None, end_frame: 'int | None' = None, predictions: 'bool | None' = None, mine_only: 'bool' = False) -> 'BulkChange | Deleted'
+      Delete annotations matching every filter given (``kind``: predictions, annotations or all;
+      ``origin`` takes a ``*``).
+
+      With ``dry_run`` nothing changes and the reply counts the matches per class.
+      The 1.4 keywords (``image``, ``video_id`` with a frame range,
+      ``predictions``, ``mine_only``) still work, and are not combined with the others.
+  async delete_class(self, name: 'str', *, delete_annotations: 'bool' = False, dry_run: 'bool' = False, task: 'str | None' = None) -> 'ClassChange'
+      Remove a class; refused while annotations use it, unless ``delete_annotations``.
+  async delete_comment(self, comment_id: 'int') -> 'None'
+  async delete_images(self, filenames: 'Iterable[str]', *, dry_run: 'bool' = False) -> 'Deleted'
+      Delete images with their annotations, for good; ``dry_run`` counts them.
+  async delete_tag(self, name: 'str') -> 'Deleted'
+  async delete_track(self, track_id: 'int', *, etags: 'Mapping[int, str] | None' = None) -> 'TrackChanged'
+      Delete a track with all its objects, on every frame. ``etags`` as in :meth:`split_track`.
+  async depth(self, filename: 'str', *, model: 'str | None' = None, refresh: 'bool' = False, device: 'str' = 'auto') -> 'DepthOut'
+      Estimate (or read the cached) depth map of an image.
+  async depth_models(self) -> 'list[DepthModelOut]'
+      The depth models this server can run, and which is the default.
+  async depth_preview(self, filename: 'str') -> 'bytes'
+      An image's depth map as a coloured PNG; NotFound until :meth:`depth` estimated it.
+  async detail(self) -> 'ProjectDetail'
+  async detect(self, filename: 'str', *, prompt: 'str | None' = None, classes: 'Iterable[str] | None' = None, prompt_map: 'Mapping[str, str] | None' = None, mode: "Literal['zero-shot', 'custom-model', 'clip']" = 'zero-shot', model: 'str' = 'tiny', box_threshold: 'float' = 0.2, save_as_predictions: 'bool' = False, device: 'str' = 'auto', task: 'str | None' = None) -> 'DetectOut'
+      Run the detector on one image now (CLIP on a classification project); nothing is kept unless asked.
+  async diff(self, base: 'str | None' = None, target: 'str | None' = None, *, limit: 'int' = 200) -> 'VersionDiff'
+      What changed between two versions (default: the last commit and now).
+  async discard_predictions(self, *, images: 'Iterable[str] | None' = None, annotation_ids: 'Iterable[int] | None' = None, classes: 'Iterable[str] | None' = None, origin: 'str | None' = None, run_id: 'str | None' = None, max_confidence: 'float | None' = None, task: 'str | None' = None, dry_run: 'bool' = False) -> 'Deleted'
+      Throw suggestions away, e.g. ``discard_predictions(classes=["person"])``.
+
+      An empty ``images``, ``annotation_ids`` or ``classes`` matches nothing, as with the other
+      bulk calls; ``None`` matches everything. ``run_id`` limits it to one run, ``origin``
+      to one source (``*`` is a wildcard).
+  async download_images(self, to: 'str | Path', *, images: 'Iterable[str] | None' = None, progress: 'Progress' = False) -> 'Path'
+      The original image files as one zip at ``to``: ``images``, or every image.
+  async edit_comment(self, comment_id: 'int', *, body: 'str | None' = None, resolved: 'bool | None' = None) -> 'CommentOut'
+      Change your comment's text, or resolve or reopen its thread.
+  async estimate_depths(self, *, model: 'str | None' = None, refresh: 'bool' = False, device: 'str' = 'auto') -> 'AsyncJob'
+      Estimate the depth of every image as a background job.
+  async evaluate_run(self, run_id: 'str', *, task: 'str | None' = None, baseline_run_id: 'str | None' = None, iou_threshold: 'float' = 0.5, confidence_threshold: 'float' = 0.0) -> 'EvaluationOut'
+      Evaluate a run against the Final annotations, optionally beside a baseline run.
+  async evaluation(self, evaluation_id: 'int') -> 'EvaluationOut'
+      One stored evaluation by id.
+  async evaluations(self, *, run_id: 'str | None' = None, limit: 'int' = 50) -> 'list[EvaluationOut]'
+      Stored evaluations, newest first.
+  overload async export(self, fmt: 'str | None' = None, /, *, to: 'None' = None, format: 'str' = 'YOLO', tasks: 'Mapping[str, str] | None' = None, ref: 'str | None' = None, images: 'Iterable[str] | None' = None, videos: 'Iterable[str] | None' = None, splits: 'Mapping[str, float] | None' = None, extract_frames: 'bool' = False, semantic: 'bool' = False, unannotated: 'bool' = False, progress: 'Progress' = False) -> 'bytes'
+  overload async export(self, fmt: 'str | None' = None, /, *, to: 'str | Path', format: 'str' = 'YOLO', tasks: 'Mapping[str, str] | None' = None, ref: 'str | None' = None, images: 'Iterable[str] | None' = None, videos: 'Iterable[str] | None' = None, splits: 'Mapping[str, float] | None' = None, extract_frames: 'bool' = False, semantic: 'bool' = False, unannotated: 'bool' = False, progress: 'Progress' = False) -> 'Path'
+  async export(self, fmt: 'str | None' = None, /, *, to: 'str | Path | None' = None, format: 'str' = 'YOLO', tasks: 'Mapping[str, str] | None' = None, ref: 'str | None' = None, images: 'Iterable[str] | None' = None, videos: 'Iterable[str] | None' = None, splits: 'Mapping[str, float] | None' = None, extract_frames: 'bool' = False, semantic: 'bool' = False, unannotated: 'bool' = False, progress: 'Progress' = False) -> 'bytes | Path'
+      The dataset as a zip archive: ``export("coco", to="cars.zip")`` streams it to disk and returns the path.
+
+      The format is YOLO, COCO, PASCAL_VOC, CSV, MASK..., for every task (a
+      folder each when there are several), or VISIOFIRM_JSONL / VISIOFIRM_PARQUET
+      for every task in one file; ``tasks`` exports only those tasks,
+      each its own way, e.g. ``{"objects": "COCO", "weather": "CSV"}``. ``ref``
+      exports a tag, branch or commit instead of the live annotations;
+      ``images`` narrows it, and :meth:`export_contents` says how many it has: those annotated or found empty,
+      and with ``unannotated`` the others too; ``splits`` divides it, e.g. ``{"train": 80, "val": 20}``. Without
+      ``to`` it comes back as bytes. A :class:`MissingFilesWarning` names files that are gone.
+  async export_contents(self, *, format: 'str | None' = None, tasks: 'Mapping[str, str] | None' = None, images: 'Iterable[str] | None' = None, ref: 'str | None' = None, unannotated: 'bool' = False) -> 'ExportContents'
+      How many images :meth:`export` would hold, and how many it leaves out as nobody annotated them.
+
+      With ``tasks``, those that none of these tasks annotated.
+  property fields(self) -> 'AsyncFields'
+      The project's item fields: ``project.fields.add(Choice("time_of_day", ["day", "night"]))``.
+  async fit_box(self, filename: 'str', box3d: 'Mapping[str, float] | Box3DIn') -> 'Box3DIn'
+      ``box3d`` shrunk or grown to the scene's points inside it, keeping its orientation.
+  async flag(self, filename: 'str', reason: 'str', *, annotation_id: 'int | None' = None) -> 'FlagOut'
+      Ask a person to look at an image or one annotation.
+  async flags(self, *, include_resolved: 'bool' = False, image: 'str | None' = None) -> 'list[FlagOut]'
+  async get_commit(self, sha: 'str') -> 'CommitOut'
+  async grid_view(self) -> 'GridView'
+      Your own layout of this project's image browser: columns, cards per row, filter and sort.
+  async guide(self) -> 'str'
+      The labelling guide: class definitions and edge cases.
+  async guide_status(self) -> 'GuideOut'
+      The guide with its version, and whether you acknowledged that version.
+  async history(self, filename: 'str', *, limit: 'int' = 50) -> 'list[SavedAnnotation]'
+      The image's saves, newest first: who saved, submitted, approved or returned which annotation.
+  async image_counts(self, where: 'Filters | None' = None, *, annotated: 'bool | None' = None) -> 'ImageCountsOut'
+      Totals by status, and how many images ``where`` matches.
+  async image_position(self, filename: 'str', where: 'Filters | None' = None, *, order: 'Order | None' = None) -> 'int | None'
+      Where an image stands, from 0, among those ``where`` matches in ``order``; None if it is not one.
+  images(self, where: 'Filters | None' = None, *, order: 'Order | None' = None, columns: 'Iterable[str] | None' = None, annotated: 'bool | None' = None, limit: 'int | None' = None, offset: 'int' = 0, page_size: 'int' = 200) -> 'AsyncPage[AsyncImage]'
+      The project's images, fetched lazily a page at a time as you iterate.
+
+      ``where`` narrows them like the image browser's filters
+      (``{"status": "done", "has_class": "car"}``); ``order`` is ``id``
+      (upload order) or ``name``, reversed with a leading ``-``; without one
+      a similarity rule gives the best match first, else ``id``. ``len()``
+      counts on the server; ``.first()`` and ``.list(n)`` fetch only what
+      they return.
+  async import_files(self, sources: 'Iterable[str | Path]', *, target_fps: 'float' = 5.0, up_axis: 'UpAxis' = 'auto', upload_id: 'str | None' = None, progress: 'Progress' = False) -> 'ImportResult'
+      Upload and import files or folders: images, videos, zips, COCO/YOLO annotations.
+
+      Chunked and resumable: pass the ``upload_id`` an interrupted run
+      printed (``Staged.upload_id``) to send only what is missing.
+  async import_upload(self, upload_id: 'str', *, target_fps: 'float' = 5.0, up_axis: 'UpAxis' = 'auto') -> 'ImportResult'
+      Add what :meth:`AsyncClient.upload` staged: media, archives, and annotation files for them.
+  items(self, where: 'Filters | None' = None, *, order: 'Order | None' = None, columns: 'Iterable[str] | None' = None, annotated: 'bool | None' = None, limit: 'int | None' = None, offset: 'int' = 0, page_size: 'int' = 200) -> 'AsyncPage[AsyncImage]'
+      The project's images with custom column filters and sorting::
+
+          project.items(where={"col.pedestrians__gte": 2}, order="-col:vehicles")
+
+      On a video project these are frames; what is answered and stored per
+      item belongs to the videos, which :meth:`videos` lists.
+  async label_map(self, filename: 'str', *, predictions: 'bool' = False) -> 'bytes'
+      A Semantic Segmentation image's label map as an indexed PNG: index ``i + 1`` is
+      ``classes[i]``, 0 unlabelled; ``predictions`` for the model's instead.
+  async lift_box3d(self, filename: 'str', bbox: 'tuple[float, float, float, float]', *, polygon: 'Sequence[tuple[float, float]] | None' = None, model: 'str | None' = None, device: 'str' = 'auto') -> 'Box3DIn'
+      A metric 3D box standing in the 2D box ``(x, y, w, h)``, fitted to ``polygon`` when given.
+  async log(self, *, ref: 'str | None' = None, limit: 'int' = 20) -> 'list[CommitOut]'
+  async log_time(self, filename: 'str', seconds: 'float') -> 'TimeRecorded'
+      Report active seconds spent on one image visit; idle gaps above a minute are left out.
+  async merge_classes(self, sources: 'Iterable[str]', target: 'str', *, dry_run: 'bool' = False, task: 'str | None' = None) -> 'ClassChange'
+      Fold ``sources`` into ``target`` ("van" -> "car"), across every annotation.
+  async merge_tracks(self, track_id: 'int', into: 'int', *, etags: 'Mapping[int, str] | None' = None) -> 'TrackChanged'
+      Put all of a track on another one of its class; the first is gone. Two that share a frame raise
+      :class:`~visiofirm.errors.Conflict`, with the ``frames``. ``etags`` as in :meth:`split_track`, for the
+      frames of both.
+  async next_task(self, kind: 'QueueKind' = 'annotate', *, order: 'str' = 'default', threshold: 'float' = 0.5, task: 'str | None' = None, run_id: 'str | None' = None) -> 'NextTask'
+      Claim the next image of your queue; ``image`` is None when there is none for you.
+      ``order`` picks it by uncertainty: least_confident, margin or no_predictions_above.
+  async ocr(self, *, engine: 'str' = 'auto', languages: 'Iterable[str] | None' = None, granularity: 'str' = 'line', images: 'Iterable[str] | None' = None, task: 'str | None' = None) -> 'AsyncJob'
+      Pre-annotate the project's images with text regions, as suggestions.
+
+      ``project.ocr(languages=["fr"]).wait()`` reads every pending image with
+      ``engine`` (RapidOCR by default) and stores the regions in reading order.
+  async point_cloud(self, filename: 'str', *, stride: 'int' = 2, hfov: 'float | None' = None, max_depth: 'float | None' = None) -> 'PointCloud'
+      An image's depth map as coloured points, every ``stride``-th pixel, in metres.
+  async preannotate(self, *, mode: 'str' = 'zero-shot', model: 'str' = 'tiny', device: 'str' = 'auto', box_threshold: 'float' = 0.2, segmenter: 'str' = 'auto', images: 'Iterable[str] | None' = None, classes: 'Iterable[str] | None' = None, prompt_map: 'Mapping[str, str] | None' = None, task: 'str | None' = None, engine: 'str' = 'auto', languages: 'Iterable[str] | None' = None, granularity: 'str' = 'line') -> 'AsyncJob'
+      Queue AI pre-annotation and return the job handle.
+
+      By default it covers every image the first task (or ``task``) has
+      nothing on yet, for every class of it; ``images`` and ``classes``
+      narrow that, and ``prompt_map`` gives the detector a better phrase for a class.
+      On an OCR task ``mode="ocr"`` reads text with ``engine`` and ``languages``
+      (see :meth:`ocr`).
+  async queue(self, kind: 'QueueKind' = 'annotate') -> 'AsyncQueue'
+      Your queue: ``project.queue().next()`` claims and returns your next image.
+  async read_text(self, filename: 'str', *, region: 'Mapping[str, JsonValue] | Sequence[float] | None' = None, engine: 'str' = 'auto', languages: 'Iterable[str] | None' = None, granularity: 'str' = 'line', task: 'str | None' = None) -> 'OcrResult'
+      Read text on one image, or inside ``region`` ([x, y, w, h] or a geometry), now.
+
+      Nothing is stored; returns the regions and their joined text.
+  async refs(self, kind: "Literal['branch', 'tag'] | None" = None) -> 'list[RefOut]'
+      Branches and tags.
+  async relabel(self, to: 'str', *, images: 'Iterable[str] | None' = None, annotation_ids: 'Iterable[int] | None' = None, classes: 'Iterable[str] | None' = None, kind: 'str' = 'all', origin: 'str | None' = None, run_id: 'str | None' = None, task: 'str | None' = None, dry_run: 'bool' = False) -> 'BulkChange'
+      Give matching annotations the class ``to``, e.g. ``relabel("car", classes=["van"])``.
+  async release(self, filename: 'str') -> 'None'
+  async rename_class(self, name: 'str', new_name: 'str', *, dry_run: 'bool' = False, task: 'str | None' = None) -> 'ClassChange'
+      Rename a class and relabel everything carrying it.
+  async render(self, filename: 'str', *, overlay: 'str' = 'both', max_side: 'int' = 1024, crop: 'Sequence[float] | None' = None, numbered: 'bool' = True, ref: 'str | None' = None) -> 'bytes'
+      The image as JPEG with its annotations drawn and numbered, as an agent sees it.
+      ``crop`` is ``(x, y, width, height)``; ``ref`` draws a branch, tag or commit.
+  async reorder_classes(self, classes: 'Iterable[str]', *, task: 'str | None' = None) -> 'list[str]'
+      Every class, in the order that numbers them in a YOLO export.
+  async request_class_change(self, change: 'Mapping[str, JsonValue]') -> 'ClassRequestOut'
+      Ask for a change of a locked class list: one of the ``changes`` of ``ClassesLocked``, or its like.
+  async resolve_comment(self, comment_id: 'int', *, resolved: 'bool' = True) -> 'CommentOut'
+      Resolve a thread, or reopen it with ``resolved=False``.
+  async resolve_flag(self, flag_id: 'int', resolution: 'str' = '') -> 'FlagOut'
+  async respond(self, item_id: 'int', *, values: 'Mapping[str, JsonValue] | None' = None, events: 'Sequence[object] | None' = None, segments: 'Sequence[object] | None' = None, set: 'int | None' = None, set_id: 'int | None' = None, draft: 'bool' = False, if_match: 'str | None' = None, schema_version: 'int | None' = None, origin: 'str | None' = None, confidence: 'float | None' = None, run_id: 'str | None' = None) -> 'ItemResponseOut'
+      Write an item's answers; blocking validation issues raise ValidationFailed with ``context.issues``.
+  async response(self, item_id: 'int', *, set: 'int | None' = None, set_id: 'int | None' = None) -> 'ItemResponseOut'
+      One item's answers: field values and, on video, timeline events and segments.
+  async review(self, filename: 'str', decision: "Literal['accept', 'reject']", comment: 'str' = '', *, category: 'IssueCategory | None' = None, assignee: 'str | None' = None) -> 'ImageTask'
+      Accept a submitted image, or reject it: ``comment`` becomes an issue on it, and the
+      rework goes where the project says, or to ``assignee``.
+  async run(self, run_id: 'str') -> 'AsyncRun'
+      One model run by id.
+  async runs(self, *, task: 'str | None' = None, kind: 'str | None' = None, limit: 'int' = 100) -> 'list[AsyncRun]'
+      Model runs of the project, newest first.
+  async sample(self, n: 'int', *, where: 'Filters | None' = None, seed: 'int | None' = None) -> 'list[AsyncImage]'
+      ``n`` images drawn at random from those ``where`` matches; the same ``seed`` draws the same ones.
+  async save_annotation_set(self, set_id: 'int', annotations: 'Sequence[AnnotationInput]', *, submit: 'bool' = False) -> 'AnnotationSetOut'
+      Replace your pass's objects; ``submit`` marks it done, so it counts in the agreement.
+  async save_annotations(self, filename: 'str', annotations: 'Sequence[AnnotationInput]', *, mark_reviewed: 'bool' = True, draft: 'bool' = False, if_match: 'str | None' = None, task: 'str | None' = None, ref: 'str | None' = None, stage: 'Stage | None' = None) -> 'SaveResult'
+      Replace everything on one image, or with ``task`` that task's only; ``if_match`` (an ETag
+      you read) refuses it if someone changed it since. An annotation may name its own ``task``.
+      ``draft`` keeps work in progress: the image stays unreviewed and items with a confidence
+      stay suggestions. ``ref`` writes to that branch instead of main. With ``stage``, the one you
+      read the image at, an approval sent twice does not accept its own submission. Classes must exist.
+  async save_as_template(self, name: 'str', *, description: 'str' = '', key: 'str | None' = None) -> 'TemplateOut'
+      Save this project's schema as a reusable template.
+  async save_batch(self, *, annotations: 'Mapping[str, Sequence[AnnotationInput]] | None' = None, predictions: 'Mapping[str, Sequence[AnnotationInput]] | None' = None, mark_reviewed: 'bool' = True, origin: 'str | None' = None, task: 'str | None' = None, draft: 'bool' = False, if_match: 'Mapping[str, str] | None' = None, ref: 'str | None' = None, stage: 'Mapping[str, Stage] | None' = None) -> 'BatchSaved'
+      Several images in one request: each image's annotations, or suggestions, replaced by those given.
+
+      ``draft`` and ``ref`` are those of :meth:`save_annotations`; ``if_match``
+      gives the ETag each image was read with, and one changed since refuses them all;
+      ``stage`` the stage each was read at.
+  async save_frame_annotations(self, video_id: 'int', frame_number: 'int', annotations: 'Sequence[AnnotationInput]', *, mark_reviewed: 'bool' = True, draft: 'bool' = False, if_match: 'str | None' = None, task: 'str | None' = None) -> 'SaveResult'
+      Replace one frame's annotations, e.g. to correct a tracked box; that frame becomes a keyframe,
+      unless it is a ``draft``. ``if_match`` refuses it if someone changed the frame since you read its
+      ``etag`` with :meth:`video_annotations`; a frame not in there has the video's ``empty_frame_etag``.
+  async save_predictions(self, filename: 'str', predictions: 'Sequence[AnnotationInput]', *, replace: 'bool' = True, task: 'str | None' = None, run_id: 'str | None' = None, origin: 'str | None' = None, if_match: 'str | None' = None) -> 'SaveResult'
+      Suggestions for a person to review; human annotations are never touched. With ``task``,
+      they are that task's, and only its earlier suggestions are replaced. Without ``run_id``
+      a new model run is recorded. ``origin`` names who proposed them, e.g. ``model:mine``.
+  async save_video_annotations(self, video_id: 'int', frames: 'Mapping[int, Sequence[AnnotationInput]]', *, etags: 'Mapping[int, str] | None' = None, tracks: 'Sequence[TrackPutBack]' = (), mark_reviewed: 'bool' = True, draft: 'bool' = False, task: 'str | None' = None) -> 'VideoSaved'
+      :meth:`save_frame_annotations` for several frames, by number, all of them or none.
+
+      ``etags`` has the tags you read, by frame number: where one is another by now, it raises
+      :class:`~visiofirm.errors.FramesChanged` and stores nothing. ``tracks`` get their class and values in
+      the same step; one whose ``was`` is None is made anew, for the objects that name its ``id``.
+  async scene(self, filename: 'str', *, timeout: 'float' = 600.0, poll: 'float' = 1.0) -> 'SceneOut'
+      A 3D scene once it is converted: its points, bounds, and the up its view stands on.
+
+      A scene is converted in the background after it is imported; this
+      waits for that, and raises with the reason when the file could not be read.
+  async scene_points(self, filename: 'str') -> 'PointCloud'
+      Every point of a converted 3D scene, and a mesh's triangles, in the file's coordinates.
+  async schema(self, version: 'int | None' = None) -> 'ProjectSchemaDocument'
+      The project's ``project.json``: tasks, item fields, custom columns and field weights.
+  async schema_versions(self) -> 'list[SchemaVersionOut]'
+  async search_text(self, q: 'str', *, limit: 'int' = 200, task: 'str | None' = None) -> 'TextSearch'
+      Find every annotation or suggestion whose transcription contains ``q``.
+  async segment(self, filename: 'str', *, points: 'Sequence[tuple[float, float]] | None' = None, labels: 'Sequence[int] | None' = None, box: 'tuple[float, float, float, float] | None' = None, box3d: 'bool' = False, mask: 'bool' = False, whole_object: 'bool' = False, model: 'str | None' = None) -> 'SegmentOut'
+      The object under clicks (``labels`` 1 keep, 0 exclude) or in a box ``(x1, y1, x2, y2)``;
+      with ``box3d`` also its metric 3D box from the depth map, with ``mask`` its pixels as RLE.
+      ``whole_object`` prefers the whole object to its best-scored part; ``model`` is the depth
+      model ``box3d`` uses.
+  async set_annotation_style(self, style: 'AnnotationStyleConfig | Mapping[str, JsonValue]') -> 'None'
+      Change how annotations are drawn, for everyone who may write: the editor's style panel.
+      A part left out stays: ``defaults``, ``selected``, ``preannotation`` or ``classes``.
+      ``update_settings(annotation_style=...)`` does the same for a project's administrators.
+  async set_grid_view(self, *, columns: 'Iterable[str] | Unset' = UNSET, per_row: 'int | None | Unset' = UNSET, filter: 'Mapping[str, JsonValue] | None | Unset' = UNSET, sort: 'str | None | Unset' = UNSET) -> 'GridView'
+      Change your layout of the image browser; what is left out stays, ``[]`` or ``None`` is the default.
+  async set_guide(self, guide: 'str') -> 'str'
+  async set_items_meta(self, items: 'Mapping[str, Mapping[str, JsonValue]] | Iterable[tuple[str, Mapping[str, JsonValue]]]', *, merge: 'bool' = True) -> 'MetaApplied'
+      Set metadata on many items by filename.
+  async set_label_map(self, filename: 'str', png: 'bytes | str | Path', *, draft: 'bool' = False, if_match: 'str | None' = None) -> 'SaveResult'
+      Replace a Semantic Segmentation image's annotations with a label PNG (indexed or
+      greyscale, the image's size; 0 and 255 unlabelled). ``draft`` keeps it unreviewed.
+  async set_meta(self, item_id: 'int', meta: 'Mapping[str, JsonValue]', *, replace: 'bool' = False) -> 'ItemMetaOut'
+      Change an item's read-only metadata; a null value removes a key.
+  async set_reading_order(self, filename: 'str', annotation_ids: 'Iterable[int]', *, task: 'str | None' = None) -> 'ReadingOrderResult'
+      Number one image's text regions 1..n in the order given.
+  async set_scene_up(self, filename: 'str', up: 'SceneUp') -> 'SceneOut'
+      Stand the scene's view on a file axis, on its floor again (``auto``), or ``flip`` it.
+
+      Only the view turns: its points and boxes keep their coordinates.
+  async set_schema(self, document: 'ProjectSchemaDocument | Mapping[str, JsonValue]', *, dry_run: 'bool' = False, confirm: 'bool' = False, strategy: "Literal['archive', 'map']" = 'archive', note: 'str | None' = None, if_match: 'str | None' = None) -> 'SchemaApplyResult'
+      Apply a new ``project.json``. Additive changes apply at once; destructive ones return a 409
+      carrying the impact preview unless ``confirm=True`` (then ``strategy`` keeps old data or maps it).
+      ``if_match``, the ``version`` of the document you read, refuses it (:class:`Stale`) if someone
+      changed the schema since: without it, what they added is taken away again.
+  async set_track_attribute(self, track_id: 'int', key: 'str', value: 'JsonValue' = None, *, from_frame: 'int | None' = None, until: "Literal['next', 'end', 'frame']" = 'next', task: 'str | None' = None) -> 'TrackAttributeOut'
+      Set one attribute on a track; per-frame ones need ``from_frame`` and ``until``.
+  async set_visibility(self, visibility: "Literal['organisation', 'private']") -> 'ProjectSettings'
+      ``private``: only you and the workspace's owners; ``organisation``: every member.
+  async settings(self) -> 'ProjectSettings'
+      Name, description, guide, classes, annotation layout, pre-annotation defaults, visibility.
+  async similar(self, *, image: 'str | None' = None, text: 'str | None' = None, k: 'int' = 10) -> 'list[SimilarImage]'
+      Images like ``image``, or matching ``text`` ("a forklift carrying pallets").
+  async skip(self, filename: 'str', reason: 'str' = '', *, kind: 'QueueKind' = 'annotate') -> 'ImageTask'
+      Leave an image for now; the reason is posted as a comment.
+  async split_track(self, track_id: 'int', at_frame: 'int', *, etags: 'Mapping[int, str] | None' = None) -> 'TrackChanged'
+      Put what a track has from ``at_frame`` on to a new track, which is the answer's ``track``.
+
+      ``etags`` has the tag of each frame that the track is on, by number, as :meth:`video_annotations` gave
+      them: where somebody saved one since, it raises :class:`~visiofirm.errors.FramesChanged` and changes
+      nothing. The answer has the new tags.
+  async start_annotation_set(self, filename: 'str', *, start: 'str' = 'blank') -> 'AnnotationSetOut'
+      Start your own pass on an image: ``blank``, from the ``predictions`` or from the ``final`` one.
+  async statistics(self) -> 'ProjectStatisticsOut'
+  async tag(self, name: 'str', ref: 'str | None' = None, *, protected: 'bool' = False) -> 'RefOut'
+      Name a version (default: main's head) so it can be exported reproducibly.
+  property tasks(self) -> 'AsyncTasks'
+      The project's tasks: ``project.tasks.list()``, ``project.tasks.add("signs", "polygon", ...)``.
+  async thumbnail(self, filename: 'str') -> 'bytes'
+      The image's small WebP preview, at most 256 pixels a side; one empty pixel while a 3D scene is converted.
+  async track(self, video_id: 'int', *, start_frame: 'int', end_frame: 'int', annotations: 'Sequence[AnnotationInput]', method: "Literal['cv2', 'interpolate', 'sam2', 'flow', 'pose']" = 'cv2', kind: "Literal['shape', 'keypoints']" = 'shape', tracker_type: 'str | None' = None, use_keyframes: 'bool' = False, output_type: "Literal['bbox', 'mask']" = 'bbox', sam_model: 'str' = 'facebook/sam2.1-hiera-tiny', pose_model: 'str' = 'yolo26n-pose.pt', device: 'str' = 'auto', bbox_padding_px: 'int' = 0) -> 'AsyncJob'
+      Track objects across ``start_frame``..``end_frame`` and return the job.
+
+      Each annotation is a keyframe box with ``label``, ``bbox`` and ``keyframe_frame``
+      (the frame it was drawn on), or a :class:`Keypoints` with ``kind="keypoints"``.
+      ``interpolate`` blends boxes or joints between keyframes; ``cv2`` follows boxes
+      with an OpenCV tracker, ``tracker_type`` or the best the server has (see
+      :meth:`AsyncClient.tracking_options`); ``sam2`` with SAM 2.1; for keypoints,
+      ``flow`` follows joints with Lucas-Kanade optical flow and ``pose`` runs a
+      YOLO-pose model. Results land as suggestions.
+  async track_keypoints(self, video_id: 'int', *, start_frame: 'int', end_frame: 'int', annotations: 'Sequence[AnnotationInput]', method: "Literal['interpolate', 'flow', 'pose']" = 'flow', pose_model: 'str' = 'yolo26n-pose.pt', device: 'str' = 'auto') -> 'AsyncJob'
+      Track skeleton joints with interpolation, optical flow or a pose model.
+  async tracks(self, video_id: 'int') -> 'list[AsyncTrack]'
+      A video's persistent tracks: id, label and per-track attributes.
+  async transfer(self, *, org: 'str | None' = None, user: 'str | None' = None) -> 'ProjectOwner'
+      Hand the project to a workspace you own (its slug) or to a person (username or email).
+  async unarchive(self) -> 'ProjectSettings'
+  async uncertainty(self, *, order: 'str' = 'least_confident', threshold: 'float' = 0.5, run_id: 'str | None' = None, task: 'str | None' = None, limit: 'int' = 50, offset: 'int' = 0) -> 'UncertaintyOut'
+      Images ordered by uncertainty: least_confident, margin or no_predictions_above.
+  async undo_agent_session(self, session_id: 'str', *, dry_run: 'bool' = False, force: 'bool' = False) -> 'UndoResult'
+      Put back every image an agent session changed (images a person edited since are kept, unless ``force``).
+  async update_annotation(self, annotation_id: 'int', *, if_match: 'str | None' = None, **changes: 'JsonValue') -> 'AnnotationOut'
+      Change one annotation or suggestion: ``label``, ``bbox``, ``rotation``, ``segmentation``, ``box3d``.
+  async update_settings(self, **changes: 'JsonValue') -> 'ProjectSettings'
+      Change some settings: ``name``, ``description``, ``labeling_guide``,
+      ``annotation_style``, ``preannotation``, ``annotators`` or ``workflow``. What is
+      left out stays, in each of the last four too, and so does the folder (the URL).
+  async update_track(self, track_id: 'int', *, label: 'str | None' = None, attributes: 'Mapping[str, JsonValue] | None' = None, etags: 'Mapping[int, str] | None' = None, task: 'str | None' = None) -> 'AsyncTrack'
+      Change a track's label, which all its objects get, and/or its per-track attribute values.
+      ``etags`` as in :meth:`split_track`.
+  async upload(self, source: 'str | Path', *, batch_size: 'int' = 25, progress: 'Progress' = False) -> 'Uploaded'
+      Upload a single image, or every image in a directory tree.
+
+      ``reasons`` says why any was refused. For other files, or to resume, use :meth:`import_files`.
+  async validate_response(self, item_id: 'int', *, values: 'Mapping[str, JsonValue] | None' = None, events: 'Sequence[object] | None' = None, segments: 'Sequence[object] | None' = None, set: 'int | None' = None, set_id: 'int | None' = None) -> 'ResponseValidation'
+      Validate an item's answers without saving them (blocking and warning issues).
+  async version_status(self, branch: 'str' = 'main') -> 'VersionStatus'
+  async video_annotations(self, video_id: 'int', *, task: 'str | None' = None) -> 'Frames'
+      Every frame that has something on it, by frame number: ``annotations`` (keyframes a
+      person drew) and ``predictions`` (tracked boxes carry origin ``tracker:<method>``).
+  async video_frames(self, video_id: 'int') -> 'list[FrameOut]'
+      Every registered frame of a video: number, timestamp, and whether it is a sampled frame.
+  async videos(self) -> 'list[AsyncVideo]'
+      The project's videos. Item fields, events and metadata belong to a video, not to its
+      frames: ``video.respond(values=...)``, ``video.set_meta(...)``.
+  property webhooks(self) -> 'AsyncWebhooks'
+      The project's webhook subscriptions and delivery log: ``project.webhooks.create(url, events=["annotations.*"])``.
+
+class AsyncQueue
+    Your queue in a project: ``project.queue().next()``.
+  __bool__(self) -> 'bool'
+  __contains__(self, key: 'object') -> 'bool'
+  __eq__(self, other: 'object') -> 'bool'
+  __getitem__(self, key: 'str') -> 'JsonValue'
+  __iter__(self) -> 'Iterator[str]'
+  __len__(self) -> 'int'
+  bind(self, project: 'AsyncProject') -> 'Self'
+  get(self, key: 'str', default: 'JsonValue' = None) -> 'JsonValue'
+  items(self) -> 'list[tuple[str, JsonValue]]'
+  keys(self) -> 'list[str]'
+  async next(self) -> 'ImageTask | None'
+      Claim the next image of the queue; None when there is none for you.
+  property project(self) -> 'AsyncProject'
+  values(self) -> 'list[JsonValue]'
+
+class AsyncRun
+    A model run: ``project.runs()``; evaluate it with :meth:`evaluate`.
+  __bool__(self) -> 'bool'
+  __contains__(self, key: 'object') -> 'bool'
+  __eq__(self, other: 'object') -> 'bool'
+  __getitem__(self, key: 'str') -> 'JsonValue'
+  __iter__(self) -> 'Iterator[str]'
+  __len__(self) -> 'int'
+  bind(self, project: 'AsyncProject') -> 'Self'
+  async evaluate(self, *, task: 'str | None' = None, baseline_run_id: 'str | None' = None, iou_threshold: 'float' = 0.5, confidence_threshold: 'float' = 0.0) -> 'EvaluationOut'
+      Measure this run against the Final annotations (optionally beside a baseline run).
+  get(self, key: 'str', default: 'JsonValue' = None) -> 'JsonValue'
+  items(self) -> 'list[tuple[str, JsonValue]]'
+  keys(self) -> 'list[str]'
+  property project(self) -> 'AsyncProject'
+  values(self) -> 'list[JsonValue]'
+
+class AsyncTasks
+    A project's tasks, what each asks of its annotators: ``project.tasks``.
+  __init__(self, project: 'AsyncProject') -> 'None'
+  async add(self, key: 'str', type: 'str', *, name: 'str | None' = None, classes: 'Iterable[str]' = (), config: 'Mapping[str, JsonValue] | None' = None) -> 'TaskOut'
+      Add a task of an annotation type (see :meth:`AsyncClient.annotation_types`), e.g.
+      ``project.tasks.add("weather", "classification", classes=["sunny", "rain"])``.
+  async list(self, *, archived: 'bool' = False) -> 'list[TaskOut]'
+      In their order, each with its type, options and classes; a preset has one.
+  async remove(self, key: 'str', *, archive: 'bool' = False) -> 'TaskOut | None'
+      Delete an empty task. One holding annotations raises Conflict, with what it holds,
+      unless ``archive``: then it is archived, its work kept, and returned.
+  async update(self, key: 'str', **changes: 'JsonValue') -> 'TaskOut'
+      Change ``name``, ``config`` or ``position``, or set ``archived``.
+
+class AsyncTrack
+    A persistent video track: ``video.tracks()``; change it with ``set`` or ``update``.
+  __bool__(self) -> 'bool'
+  __contains__(self, key: 'object') -> 'bool'
+  __eq__(self, other: 'object') -> 'bool'
+  __getitem__(self, key: 'str') -> 'JsonValue'
+  __iter__(self) -> 'Iterator[str]'
+  __len__(self) -> 'int'
+  bind(self, project: 'AsyncProject') -> 'Self'
+  async delete(self, *, etags: 'Mapping[int, str] | None' = None) -> 'TrackChanged'
+      Delete it with all its objects, on every frame.
+  get(self, key: 'str', default: 'JsonValue' = None) -> 'JsonValue'
+  items(self) -> 'list[tuple[str, JsonValue]]'
+  keys(self) -> 'list[str]'
+  async merge(self, into: 'int', *, etags: 'Mapping[int, str] | None' = None) -> 'TrackChanged'
+      Put all of it on the track with the id ``into``; this one is gone.
+  property project(self) -> 'AsyncProject'
+  async set(self, attr: 'str', value: 'JsonValue' = None, *, from_frame: 'int | None' = None, until: "Literal['next', 'end', 'frame']" = 'next', task: 'str | None' = None) -> 'TrackAttributeOut'
+      Set one attribute on this track.
+
+      A track-scoped attribute changes every frame. A frame-scoped one changes
+      from ``from_frame`` for this frame only (``until="frame"``), until the
+      next change (``"next"``, the default), or to the track's end (``"end"``).
+  async split(self, at_frame: 'int', *, etags: 'Mapping[int, str] | None' = None) -> 'TrackChanged'
+      Put what it has from ``at_frame`` on to a new track, which is the answer's ``track``.
+  async update(self, *, label: 'str | None' = None, attributes: 'Mapping[str, JsonValue] | None' = None, etags: 'Mapping[int, str] | None' = None, task: 'str | None' = None) -> 'AsyncTrack'
+      Change its label and/or per-track attribute values; ``task`` holds its class (default: the first).
+  values(self) -> 'list[JsonValue]'
+
+class AsyncVideo
+    One video of a project: its frames, tracks and annotations, and what was answered about it::
+
+    for video in project.videos():
+        video.respond(values={"weather": "rain"})
+  __bool__(self) -> 'bool'
+  __contains__(self, key: 'object') -> 'bool'
+  __eq__(self, other: 'object') -> 'bool'
+  __getitem__(self, key: 'str') -> 'JsonValue'
+  __iter__(self) -> 'Iterator[str]'
+  __len__(self) -> 'int'
+  async accept_predictions(self, *, min_confidence: 'float' = 0.5, classes: 'Iterable[str] | None' = None, origin: 'str | None' = None, run_id: 'str | None' = None, task: 'str | None' = None, dry_run: 'bool' = False) -> 'Accepted'
+      Keep the tracked boxes of this video at or above ``min_confidence`` as annotations.
+  async annotations(self, *, task: 'str | None' = None) -> 'dict[int, FrameAnnotations]'
+  bind(self, project: 'AsyncProject') -> 'Self'
+  async frames(self) -> 'list[FrameOut]'
+  get(self, key: 'str', default: 'JsonValue' = None) -> 'JsonValue'
+  items(self) -> 'list[tuple[str, JsonValue]]'
+  keys(self) -> 'list[str]'
+  property async meta(self) -> 'dict[str, JsonValue]'
+      Read-only item metadata (device, site, shift...), read with the item's response.
+  property project(self) -> 'AsyncProject'
+  async respond(self, *, values: 'Mapping[str, JsonValue] | None' = None, events: 'Sequence[object] | None' = None, segments: 'Sequence[object] | None' = None, set: 'int | None' = None, set_id: 'int | None' = None, draft: 'bool' = False, if_match: 'str | None' = None, schema_version: 'int | None' = None, origin: 'str | None' = None, confidence: 'float | None' = None, run_id: 'str | None' = None) -> 'ItemResponseOut'
+      Write the item's answers (item fields and, on video, timeline events/segments).
+  async response(self, *, set: 'int | None' = None, set_id: 'int | None' = None) -> 'ItemResponseOut'
+      The item's answers (item fields, video events and segments) for the final set or a pass.
+  async set_meta(self, meta: 'Mapping[str, JsonValue]', *, replace: 'bool' = False) -> 'ItemMetaOut'
+  async tracks(self) -> 'list[AsyncTrack]'
+  async validate_response(self, *, values: 'Mapping[str, JsonValue] | None' = None, events: 'Sequence[object] | None' = None, segments: 'Sequence[object] | None' = None, set: 'int | None' = None, set_id: 'int | None' = None) -> 'ResponseValidation'
+  values(self) -> 'list[JsonValue]'
+
+class AsyncWebhooks
+    The webhook subscriptions of a project (``project.webhooks``) or of a workspace
+    (``client.org_webhooks("field-lab")``), and their delivery log.
+
+    ``create`` and ``rotate_secret`` return the signing secret once; the other methods read or
+    change subscriptions, send a test delivery, redeliver a past one, and list the log.
+  __init__(self, client: 'AsyncClient', scope: "Mapping[Literal['project', 'org'], str]") -> 'None'
+  async create(self, url: 'str', *, events: 'Iterable[str]' = ('*',), name: 'str' = '', enabled: 'bool' = True) -> 'WebhookCreated'
+      Subscribe ``url``; the answer carries its signing ``secret`` once.
+  async delete(self, webhook_id: 'int') -> 'None'
+  async deliveries(self, webhook_id: 'int | None' = None, *, status: 'str | None' = None, limit: 'int' = 100) -> 'list[WebhookDelivery]'
+      The delivery log of one subscription, or of all of them when ``webhook_id`` is omitted.
+  async events(self) -> 'list[str]'
+      Every documented event name a subscription may subscribe to.
+  async get(self, webhook_id: 'int') -> 'WebhookOut'
+  async list(self) -> 'list[WebhookOut]'
+      Newest first; a workspace's include those of its projects you can see.
+  async redeliver(self, webhook_id: 'int', delivery_id: 'int') -> 'WebhookDelivery'
+      Deliver a past event again as a new delivery (scheduled; poll ``deliveries`` for the result).
+  async rotate_secret(self, webhook_id: 'int') -> 'WebhookCreated'
+      Replace a lost or leaked signing secret; the answer carries the new one once.
+  async test(self, webhook_id: 'int') -> 'WebhookDelivery'
+      Send a synthetic ``webhook.test`` event once, synchronously, and return its log row.
+  async update(self, webhook_id: 'int', *, url: 'str | None' = None, events: 'Iterable[str] | None' = None, name: 'str | None' = None, enabled: 'bool | None' = None) -> 'WebhookOut'

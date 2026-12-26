@@ -8,8 +8,8 @@
  * `pwuser`, `mate` and `outsider` (password `pw-secret`).
  */
 
-import { chromium } from 'playwright';
 
+import { launch, settled, visit } from './waits.mjs';
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PASSWORD = 'pw-secret';
 // Names are unique per run so the script can be re-run against a live server.
@@ -27,7 +27,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 
 async function login(username) {
     const page = await (await browser.newContext()).newPage();
@@ -42,14 +42,15 @@ async function login(username) {
     await page.fill('input[name="identifier"]', username);
     await page.fill('input[name="password"]', PASSWORD);
     await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit"]')]);
+    await settled(page);
     return page;
 }
 
 // ---------------------------------------------------------------- workspaces
 const owner = await login('pwuser');
-await owner.goto(`${BASE}/settings/organisations`, { waitUntil: 'networkidle' });
+await visit(owner, `${BASE}/settings/organisations`);
 await owner.waitForSelector('.ws-card');
-step('Settings > Organisations lists the personal workspace',
+step('Settings > Workspaces lists the personal workspace',
     (await owner.locator('.ws-badge').first().textContent()) === 'personal');
 
 await owner.fill('.ws-create input', WORKSPACE);
@@ -68,15 +69,16 @@ await owner.waitForFunction((name) => {
 step('a member can be invited', (await shared.locator('.ws-member-name').allTextContents()).join(',') === 'pwuser,mate');
 
 // ------------------------------------------------------------------ projects
-await owner.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
+await visit(owner, `${BASE}/dashboard/`);
 await owner.click('#new-project-btn');
 await owner.waitForSelector('#project-org-group', { state: 'visible' });
+await settled(owner);
 const options = await owner.locator('#project-org option').allTextContents();
 step('the create form offers every workspace', options.includes(WORKSPACE), options.join(' | '));
 const slug = await owner.locator('#project-org option').filter({ hasText: WORKSPACE }).getAttribute('value');
 
 const created = await owner.evaluate(async ([project, org]) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     const d = await api.projects.create({
         name: project, description: '', setup_type: 'Bounding Box',
         classes: ['widget'], upload_id: null, target_fps: 5, org,
@@ -85,11 +87,11 @@ const created = await owner.evaluate(async ([project, org]) => {
 }, [PROJECT, slug]);
 step('a project can be created in the shared workspace', created === `${slug}/owner`, created);
 
-await owner.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
+await visit(owner, `${BASE}/dashboard/`);
 const ownerCard = owner.locator(`.project-card[data-project="${PROJECT}"]`);
 step('the owner sees the workspace badge', (await ownerCard.locator('.project-org').textContent()) === WORKSPACE);
 const dangerOpen = async (page) => {
-    await page.goto(`${BASE}/projects/${PROJECT}/settings`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/projects/${PROJECT}/settings`);
     return page.locator('.vf-danger [data-action="delete"]').isEnabled();
 };
 step('the owner may delete it', await dangerOpen(owner));
@@ -106,14 +108,14 @@ step('the invitee is refused the private project',
     (await mate.goto(`${BASE}/annotation/PlaywrightDemo`)).status() === 404);
 
 const mateWrites = await mate.evaluate(async (project) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     try { await api.projects.addClasses(project, ['bolt']); return 'allowed'; }
     catch (e) { return `refused: ${e.message}`; }
 }, PROJECT);
 step('the invitee can add a class', mateWrites === 'allowed', mateWrites);
 
 const mateDeletes = await mate.evaluate(async (project) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     try { await api.projects.remove(project); return 'allowed'; }
     catch (e) { return 'refused'; }
 }, PROJECT);
@@ -126,7 +128,7 @@ step('an outsider does not see the project',
 step('an outsider is refused the shared project',
     (await outsider.goto(`${BASE}/annotation/${PROJECT}`)).status() === 404);
 const outsiderReads = await outsider.evaluate(async (project) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     try { await api.projects.classes(project); return 'leaked'; }
     catch (e) { return e.message; }
 }, PROJECT);
@@ -135,7 +137,7 @@ step('an outsider is refused the media route',
     (await outsider.goto(`${BASE}/projects/${PROJECT}/images/x.png`)).status() === 404);
 
 // ----------------------------------------------------------------- viewers
-await owner.goto(`${BASE}/settings/organisations`, { waitUntil: 'networkidle' });
+await visit(owner, `${BASE}/settings/organisations`);
 await owner.waitForSelector('.ws-card');
 const lab = owner.locator('.ws-card').filter({ has: owner.locator('.ws-name', { hasText: WORKSPACE }) });
 await lab.locator('.ws-invite input[name="member"]').fill('outsider');
@@ -151,7 +153,7 @@ step('a viewer now sees the project', (await viewer.locator(`.project-card[data-
 step('a viewer gets no edit actions',
     (await viewer.locator(`.project-card[data-project="${PROJECT}"] [data-action="classes"]`).count()) === 0);
 const viewerWrites = await viewer.evaluate(async (project) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     try { await api.projects.addClasses(project, ['nope']); return 'allowed'; }
     catch (e) { return 'refused'; }
 }, PROJECT);

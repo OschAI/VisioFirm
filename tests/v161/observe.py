@@ -37,6 +37,9 @@ FORMATS: dict[str, tuple[str, ...]] = {
 }
 # When the archive was made, which no two exports share.
 _STAMP = re.compile(r'"(date_created|date_captured)": *"[^"]*"|"year": *\d+')
+# The same two in a data.yaml, and their values the day of the recording, whose hashes are of those.
+_YAML_STAMP = re.compile(r"^( +(date_created|year): ).*$", re.MULTILINE)
+_RECORDED = {"date_created": "'2026-12-17'", "year": "2026"}
 
 
 def get(client: TestClient, path: str, **params: str | int | bool) -> JSON:
@@ -131,6 +134,8 @@ def _digest(name: str, data: bytes) -> str:
         return "video"
     if suffix == ".png":
         data = pixels(data)
+    if suffix == ".yaml":
+        data = _YAML_STAMP.sub(lambda m: m[1] + _RECORDED[m[2]], data.decode()).encode()
     if suffix == ".json":
         data = json.dumps(json.loads(_STAMP.sub('"stamp": 0', data.decode())), sort_keys=True).encode()
     return hashlib.sha256(data).hexdigest()[:16]

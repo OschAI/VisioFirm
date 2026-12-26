@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query, Response, status
 from visiofirm.api.deps import CurrentUser, Projects
 from visiofirm.api.v1.annotations import image_id_of
 from visiofirm.domain import QueueKind
-from visiofirm.schemas import (
+from visiofirm.schemas.workflow import (
     AssignmentCreate,
     AssignmentResult,
     ImageTask,
@@ -33,7 +33,9 @@ def assign_images(name: str, body: AssignmentCreate, user: CurrentUser, repo: Pr
 @router.get("/queue", response_model=QueueOut, summary="Your queue")
 def my_queue(name: str, user: CurrentUser, repo: Projects, kind: QueueKind = KindQuery) -> QueueOut:
     """How many images your queue holds, how many are assigned to you by name, and the
-    project's task limit."""
+    project's task limit. While images are assigned to you to annotate, your queue is those, what you have
+    begun and what came back to you; the pool, assigned to nobody, follows once they are done. The same
+    queue is behind `/queue/next`, `/images?queue=annotate` and a bulk action's `queue`."""
     return workflow.queue(repo, user.id, kind)
 
 
@@ -51,13 +53,15 @@ def next_task(
         default=0.5, ge=0.0, le=1.0, description="Confidence floor for no_predictions_above."
     ),
     task: str | None = Query(
-        default=None, description="Task whose predictions rank uncertainty; all when omitted."
+        default=None, description="Task whose suggestions rank uncertainty; all when omitted."
     ),
-    run_id: str | None = Query(default=None, description="Rank only this prediction run's predictions."),
+    run_id: str | None = Query(default=None, description="Rank only this model run's suggestions."),
 ) -> NextTask:
     """The next image of your queue, claimed for you: what is assigned to you first, then
-    rework, then the pool. ``image`` is null when the queue is empty or you reached the limit.
-    ``order`` picks the next image by uncertainty (active learning lite)."""
+    rework and what you have begun, and once nothing is assigned to you, the pool. ``image`` is null
+    when the queue is empty or you reached the limit. ``order`` picks by uncertainty instead (active
+    learning lite): what is assigned to you and rework still come first, and what you have begun is
+    ranked among the rest."""
     return workflow.next_task(repo, user.id, kind, order=order, threshold=threshold, task=task, run_id=run_id)
 
 

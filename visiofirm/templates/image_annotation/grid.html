@@ -1,0 +1,152 @@
+<!-- Grid View -->
+<div id="grid-view" class="view-container grid-view">
+    <div class="vb-toolbar">
+        <label class="vb-select-all" data-tip="Select every image matching the filter">
+            <input type="checkbox" class="vf-check" id="select-all-btn" aria-label="Select all">
+            <span id="selection-count">Select all</span>
+        </label>
+        <span class="vb-bulk">
+            {% if can_export %}
+            <button type="button" class="vf-btn vf-btn--sm" id="download-btn" data-tip="Download the selected images" disabled>
+                <i class="fas fa-download" aria-hidden="true"></i> <span class="vb-toolbar__text">Download</span></button>
+            {% endif %}
+            {% if can_import %}
+            <button type="button" class="vf-btn vf-btn--sm vf-btn--danger" id="delete-images-btn" data-tip="Delete the selected images" disabled>
+                <i class="fas fa-trash" aria-hidden="true"></i> <span class="vb-toolbar__text">Delete</span></button>
+            {% endif %}
+            {% if workflow and can_review %}
+            <span class="vf-popover wf-assign" id="assign-popover">
+                <button type="button" class="vf-btn vf-btn--sm" id="assign-btn" data-tip="Give the selected images to people" disabled
+                        aria-haspopup="true" aria-expanded="false" aria-controls="assign-form">
+                    <i class="fas fa-user-plus" aria-hidden="true"></i> <span class="vb-toolbar__text">Assign</span></button>
+                <form class="vf-popover__panel wf-panel" id="assign-form" hidden>
+                    <span class="pf-legend">Give the selected images to</span>
+                    <div class="wf-people" id="assign-people" role="group" aria-label="People"></div>
+                    <span class="pf-legend">To</span>
+                    <div class="vb-segmented" id="assign-kind" role="group" aria-label="Task">
+                        <button type="button" class="is-active" data-kind="annotate">Annotate</button>
+                        <button type="button" data-kind="review">Review</button>
+                    </div>
+                    <label class="pf-row">
+                        <span>Share them out between the people</span>
+                        <span class="vf-switch vf-switch--sm"><input type="checkbox" id="assign-split"><span></span></span>
+                    </label>
+                    <div class="wf-panel__actions">
+                        <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" id="unassign-btn">Back to the pool</button>
+                        <button type="submit" class="vf-btn vf-btn--sm vf-btn--primary">Assign</button>
+                    </div>
+                </form>
+            </span>
+            {% endif %}
+            {% if can_write %}
+            <span class="vf-popover vb-bulk" id="bulk-popover">
+                <button type="button" class="vf-btn vf-btn--sm" id="bulk-btn" aria-haspopup="true"
+                        aria-expanded="false" aria-controls="bulk-panel" data-tip="Act on selected or all matching images">
+                    <i class="fas fa-list-check" aria-hidden="true"></i> Bulk actions</button>
+                <div class="vf-popover__panel vb-bulk__panel" id="bulk-panel" hidden role="dialog" aria-label="Bulk actions"></div>
+            </span>
+            {% endif %}
+        </span>
+        <span class="vb-toolbar__spacer"></span>
+        {% if can_import %}
+        <button type="button" class="vf-btn vf-btn--sm" id="import-images-btn" data-tip="Import images and annotations">
+            <i class="fas fa-upload" aria-hidden="true"></i> <span class="vb-toolbar__text vb-toolbar__text--longer">Import</span></button>
+        {% endif %}
+        {% if can_export %}
+        <button type="button" class="vf-btn vf-btn--sm" id="export-btn" data-tour="export" data-tip="Export the dataset">
+            <i class="fas fa-file-export" aria-hidden="true"></i> <span class="vb-toolbar__text vb-toolbar__text--longer">Export</span></button>
+        {% endif %}
+        {% if media != 'scene' and can_write %}
+        <button type="button" class="vf-btn vf-btn--sm" id="ai-preannotator-btn">
+            <i class="fas fa-robot" aria-hidden="true"></i> Pre-annotate</button>
+        {% endif %}
+        {% if can_decide %}
+        <button type="button" class="vf-btn vf-btn--sm" id="ai-blind-trust" data-tour="accept-suggestions" data-tip="Accept every suggestion above a confidence">
+            <i class="fa-solid fa-check-double" aria-hidden="true"></i> Accept suggestions</button>
+        {% endif %}
+        <button type="button" class="vf-btn vf-btn--sm" data-share="{{ project_name }}" data-title="{{ project_title }}" data-tip="Share this project with other people">
+            <i class="fas fa-share-nodes" aria-hidden="true"></i> <span class="vb-toolbar__text">Share</span></button>
+        <a class="vf-btn vf-btn--sm vf-btn--ghost" href="/projects/{{ project_name|segment }}/analytics" id="project-analytics-link" data-tour="analytics" aria-label="Project analytics" data-tip="Project analytics">
+            <i class="fas fa-chart-column" aria-hidden="true"></i></a>
+        <a class="vf-btn vf-btn--sm vf-btn--ghost" href="/projects/{{ project_name|segment }}/settings" id="project-settings-link" aria-label="Project settings" data-tip="Project settings">
+            <i class="fas fa-gear" aria-hidden="true"></i></a>
+        <button type="button" class="vf-btn vf-btn--sm vf-btn--primary" id="viewport-btn-grid">
+            <i class="fas fa-pen" aria-hidden="true"></i> Annotate</button>
+    </div>
+    <div class="vb-filters">
+        <div class="vb-segmented" id="status-filter" data-tour="status" role="group" aria-label="Show">
+            <button type="button" class="is-active" aria-pressed="true" data-status="all">All <span data-count="total"></span></button>
+            <button type="button" aria-pressed="false" data-status="done">Annotated <span data-count="done"></span></button>
+            <button type="button" aria-pressed="false" data-status="pre_annotated">With suggestions <span data-count="pre_annotated"></span></button>
+            <button type="button" aria-pressed="false" data-status="unannotated">Not annotated <span data-count="unannotated"></span></button>
+            {% if workflow %}
+            {# The signed-in person's queues: see editor/workflow.ts. #}
+            <button type="button" aria-pressed="false" data-status="all" data-queue="annotate">My queue <span data-queue-count="annotate"></span></button>
+            {% if can_review %}
+            <button type="button" aria-pressed="false" data-status="all" data-queue="review">Needs review <span data-queue-count="review"></span></button>
+            {% endif %}
+            {% endif %}
+        </div>
+        <input type="search" class="vf-input vb-search" id="image-search" placeholder="Search filenames&hellip;" aria-label="Search filenames">
+        {% if 'text_region' in task_types %}
+        <input type="search" class="vf-input vb-search" id="text-search" placeholder="Search text&hellip;" aria-label="Search transcriptions">
+        {% endif %}
+        <span class="vb-match-count" id="matching-count" hidden><span data-count="matching"></span> match</span>
+        <div class="vf-popover vb-fb" id="filter-builder">
+            <button type="button" class="vf-btn vf-btn--sm" id="filter-btn" aria-haspopup="dialog"
+                    aria-expanded="false" aria-controls="filter-panel" data-tip="Filter builder">
+                <i class="fas fa-filter" aria-hidden="true"></i> Filters
+                <span class="vb-fb__count" id="filter-count" hidden></span>
+            </button>
+            <div class="vf-popover__panel vb-fb__panel" id="filter-panel" hidden role="dialog" aria-label="Filter images"></div>
+        </div>
+        <span class="vb-rule-chips" id="rule-chips" hidden></span>
+        <span class="vb-col-filters" id="column-filters" hidden></span>
+        <select class="vf-select vb-order" data-size="sm" id="image-order" aria-label="Sort">
+            <option value="id">Oldest first</option>
+            <option value="-id">Newest first</option>
+            <option value="name">Name A&ndash;Z</option>
+            <option value="-name">Name Z&ndash;A</option>
+            <option value="-updated">Updated: newest first</option>
+            <option value="updated">Updated: oldest first</option>
+            <option value="-confidence">Confidence: highest first</option>
+            <option value="confidence">Confidence: lowest first</option>
+            <option value="-min_confidence">Min confidence: highest first</option>
+            <option value="min_confidence">Min confidence: lowest first</option>
+            <option value="-agreement">Agreement: highest first</option>
+            <option value="agreement">Agreement: lowest first</option>
+            <option value="-uncertainty">Uncertainty: highest first</option>
+            <option value="uncertainty">Uncertainty: lowest first</option>
+            <option value="-objects">Most objects</option>
+            <option value="objects">Fewest objects</option>
+            <option value="-comments">Most comments</option>
+            <option value="comments">Fewest comments</option>
+        </select>
+        <div class="vf-popover vb-columns" id="columns-popover">
+            <button type="button" class="vf-btn vf-btn--sm" aria-expanded="false" id="columns-btn" data-tip="Columns">
+                <i class="fas fa-table-columns" aria-hidden="true"></i> Columns <span class="vb-columns__count" id="columns-count"></span></button>
+            <div class="vf-popover__panel vb-columns__panel" id="columns-panel" hidden>
+                <input type="search" class="vf-input" id="columns-search" placeholder="Search columns" aria-label="Search columns">
+                <ul class="vb-columns__list" id="columns-list" aria-label="Columns, drag to reorder"></ul>
+                <div class="vb-columns__row" id="per-row-row">
+                    <span>Cards per row</span>
+                    <span class="vb-stepper">
+                        <button type="button" id="per-row-less" aria-label="Fewer per row">&minus;</button>
+                        <output id="per-row">Auto</output>
+                        <button type="button" id="per-row-more" aria-label="More per row">+</button>
+                    </span>
+                </div>
+                <div class="vb-columns__row">
+                    <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" id="columns-reset">Reset to default</button>
+                    <span class="vb-columns__note">Saved for you, in this project</span>
+                </div>
+            </div>
+        </div>
+        <div class="vb-segmented" role="group" aria-label="Layout">
+            <button type="button" class="is-active" id="grid-toggle-btn" aria-label="Grid" data-tip="Grid"><i class="fas fa-th" aria-hidden="true"></i></button>
+            <button type="button" id="list-toggle-btn" aria-label="List" data-tip="List"><i class="fas fa-list" aria-hidden="true"></i></button>
+        </div>
+    </div>
+    <div class="vb-scroller" id="image-grid" role="region" tabindex="0" aria-label="Images"></div>
+    <p class="vb-empty" id="image-grid-empty" role="status">Loading images&hellip;</p>
+</div>

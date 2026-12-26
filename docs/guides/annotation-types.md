@@ -27,11 +27,15 @@ A type is an object with the attributes and methods of
 | `kind` | `AnnotationKind.GEOMETRY` for a type of your own |
 | `geometry`, `config` | pydantic models: one object's geometry, a task's options (`NoOptions` for none) |
 | `agreement` | how two people's objects compare (`Agreement(name, score)`), or `None` |
-| `exporters` | format name to `TaskExporter(media, write)`; `write(job)` returns the zip |
+| `exporters` | format name to `TaskExporter(media, write)`; `write(job)` returns the zip as a binary file, such as a `BytesIO`; a subclass of one of VisioFirm's types has that type's, and `get_type("box").exporters["COCO"]` can be taken into another |
 | `importers`, `preannotators`, `interpolates` | what can fill a task of it |
 | `from_payload(item, media)` | the `Annotation` a client sent, checked; raise `ValidationFailed` |
 | `from_import(label, box=, polygon=, rotation=)` | a shape read from a dataset file, or `None` |
 | `geometry_of(annotation)`, `extent(annotation)` | a stored object's geometry, and the box it covers |
+
+In `write(job)`, `job.repo` is an `ExportSource` (`visiofirm.annotypes`): the project as it is, or as a tag or a commit
+has it, with that moment's tasks, classes and annotations. What no version holds, such as videos, tracks and custom
+columns, is on `job.repo.live`, which is always the project of today.
 
 Storage is VisioFirm's: an object of your type is stored with the kind
 `geometry` and its geometry as canonical JSON (`Annotation.geometry`), which
@@ -102,7 +106,7 @@ those tasks' annotations with a clear error, and keeps them.
 ## In the editor
 
 The editor's half of a type lives in
-`visiofirm/static/ts/annotypes/registry.ts` (`AnnotationTypeUI`): its tools,
+`visiofirm/static/ts/core/annotypes/registry.ts` (`AnnotationTypeUI`): its tools,
 what it stores, whether it turns, paints or lifts, and its model family. Its
 keys are in the editors' one list of actions, `visiofirm/shortcuts.py`. A type the editor does not know is listed, counted and exported,
 but offers no drawing tool yet.

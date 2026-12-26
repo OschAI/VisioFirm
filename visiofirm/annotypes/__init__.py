@@ -27,14 +27,18 @@ from visiofirm.annotypes.base import (
     Scope,
     TaskExporter,
 )
-from visiofirm.domain import Media
+from visiofirm.annotypes.export_source import ExportSource
+from visiofirm.annotypes.formats import export_formats
+from visiofirm.annotypes.task import ProjectTask
 from visiofirm.errors import ValidationFailed
 
 __all__ = [
     "Agreement",
     "AnnotationType",
     "ExportJob",
+    "ExportSource",
     "NoOptions",
+    "ProjectTask",
     "Scope",
     "TaskExporter",
     "all_types",
@@ -78,12 +82,16 @@ def _load() -> dict[str, AnnotationType]:
     return _types
 
 
-def _fill() -> None:
+def _own_types() -> tuple[AnnotationType, ...]:
     from visiofirm.annotypes.builtin import BUILTIN_TYPES
     from visiofirm.annotypes.ocr import OCR_TYPES
     from visiofirm.annotypes.timeline import TIMELINE_TYPES
 
-    for builtin in (*BUILTIN_TYPES, *OCR_TYPES, *TIMELINE_TYPES):
+    return (*BUILTIN_TYPES, *OCR_TYPES, *TIMELINE_TYPES)
+
+
+def _fill() -> None:
+    for builtin in _own_types():
         if builtin.key not in _types:
             register_type(builtin)
     for ep in entry_points(group=ENTRY_POINT_GROUP):
@@ -91,7 +99,7 @@ def _fill() -> None:
             loaded = ep.load()
             for found in loaded if isinstance(loaded, Iterable) else (loaded,):
                 register_type(found)
-        except Exception:  # noqa: BLE001 - a broken plugin must not stop the app
+        except Exception:  # a broken plugin must not stop the app
             logger.exception("Could not load annotation type %s", ep.name)
 
 
@@ -106,9 +114,9 @@ def all_types() -> list[AnnotationType]:
     return list(_load().values())
 
 
-def export_formats(kind: AnnotationType, media: Media) -> list[str]:
-    """The formats a task of ``kind`` exports to on ``media``."""
-    return sorted(name for name, exporter in kind.exporters.items() if media in exporter.media)
+def is_builtin(kind: AnnotationType) -> bool:
+    """Whether it is VisioFirm's own, and not a plugin's."""
+    return any(kind is own for own in _own_types())
 
 
 def listed_task(types: Sequence[str]) -> int:

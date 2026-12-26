@@ -10,7 +10,7 @@
  * that sets `input.max` keeps working. Every change fires `input`; a
  * finished one (a click, a key, leaving the field) also fires `change`.
  */
-import { h } from '../dom.js';
+import { h, targetOf } from '../core/dom.js';
 
 const SCRUB_PX = 4;
 // Each stepper's refresh of its ARIA values and buttons, for values set from code.
@@ -110,7 +110,7 @@ export function enhanceStepper(input: HTMLInputElement): void {
     if (scrubber) {
         scrubber.classList.add('vf-step-scrub');
         scrubber.addEventListener('pointerdown', (event) => {
-            if (event.button !== 0 || wrap.contains(event.target as Node)) return;
+            if (event.button !== 0 || wrap.contains(targetOf(event))) return;
             const startX = event.clientX;
             const start = current();
             let moved = false;

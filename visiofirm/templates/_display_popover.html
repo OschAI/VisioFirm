@@ -8,10 +8,10 @@
         <div class="vf-display-panel__rows"></div>
         <p class="vf-display-panel__links">
             <a href="/settings/preferences">All display settings</a>
-            <a href="/projects/{{ project_name }}/settings#layout">Project layout</a>
+            <a href="/projects/{{ project_name|segment }}/settings#layout">Project layout</a>
             <span class="vf-display-panel__status" aria-live="polite"></span>
         </p>
     </div>
 </div>
-<a class="vf-btn vf-btn--sm vf-btn--ghost" href="/projects/{{ project_name }}/settings" aria-label="Project settings" data-tip="Project settings">
+<a class="vf-btn vf-btn--sm vf-btn--ghost" href="/projects/{{ project_name|segment }}/settings" aria-label="Project settings" data-tip="Project settings">
     <i class="fas fa-gear" aria-hidden="true"></i></a>

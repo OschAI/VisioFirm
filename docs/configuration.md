@@ -21,7 +21,8 @@ upper case.
 |---|---|---|
 | `VISIOFIRM_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` to accept connections from elsewhere. |
 | `VISIOFIRM_PORT` | `0` | `0` picks the first free port from 8000. |
-| `VISIOFIRM_SECRET_KEY` | generated | Signs session cookies. Generated once and persisted to `secret.key` with owner-only permissions. **Set it explicitly with more than one replica**, or sessions break as requests move between them. |
+| `VISIOFIRM_PUBLIC_URL` | the address of each request | The address people open VisioFirm at, e.g. `https://label.example.com`, without a path. Invitation links, passkeys, the MCP setup and plugins use it. Passkeys made at another host name stop working once it is set. Set it behind a proxy and wherever the server answers at several names. |
+| `VISIOFIRM_SECRET_KEY` | generated | Signs session cookies. Generated once and persisted to `secret.key` with owner-only permissions. **Set the same one explicitly for every replica and worker** that does not share the cache folder, or sessions break as requests move between them and workers cannot sign webhooks. |
 | `VISIOFIRM_TOKEN_TTL_DAYS` | `15` | How long a session cookie stays valid. |
 | `VISIOFIRM_SECURE_COOKIES` | `false` | `true` behind TLS, so cookies carry the `Secure` flag. |
 | `VISIOFIRM_MAX_UPLOAD_BYTES` | `20971520` | Largest file sent whole (direct and batched uploads), and largest chunk of a chunked one. A larger file is skipped and listed in the upload summary. |

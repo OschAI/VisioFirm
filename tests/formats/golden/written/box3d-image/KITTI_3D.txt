@@ -1,0 +1,22 @@
+Cats & 'dogs', é_KITTI_3D.zip
+==== train/label_2/=1+1..é🚗.txt (text)
+=2+3 0.0 0 -10.0 1.0 20.0 9.0 26.0 1.25 1.0 2.0 1.0 1.125 6.0 0.0
+==== val/label_2/a & b, 'c'.txt (text)
+R&D_<x>,_"1" 0.0 0 -10.0 3.25 5.0 13.75 12.0 1.5 1.8 4.2 0.512 1.95 8.0 0.3
+two_lines_🚗 0.0 0 -10.0 0.0 0.0 0.0 0.0 3.2 2.5 11.0 -2.0 2.6 14.0 -1.1
+==== hold/label_2/plain.txt (text)
+R&D_<x>,_"1" 0.0 0 -10.0 7.0 3.0 27.0 14.0 3.0 2.0 1.0 0.0 1.5 5.0 3.0
+==== README.txt (text)
+KITTI 3D object labels exported from VisioFirm.
+
+One file per image under <split>/label_2/, named after the image.
+Fields: type truncated occluded alpha bbox(4) dimensions(h w l) location(x y z) rotation_y
+
+Coordinates are the camera frame: +x right, +y down, +z forward, in metres.
+`location` is the centre of the BOTTOM face, which is KITTI's convention.
+`alpha` is -10 (unset): VisioFirm does not compute the observation angle.
+The 2D bbox is the footprint drawn on the image, or zeros when none was.
+`rotation_y` is the yaw. KITTI has no field for pitch or roll, so a box
+tilted in VisioFirm is written level here; export nuScenes to keep the tilt.
+
+Depth is estimated monocularly, so these are metric but not survey-grade.

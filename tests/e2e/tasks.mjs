@@ -9,8 +9,8 @@
  * class: sunny, rain). VF_SHOTS names a folder for screenshots.
  */
 
-import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = 'Corners';
@@ -25,7 +25,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 page.on('pageerror', (e) => pageErrors.push(e.message));
 const snap = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -52,11 +52,11 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
 }, [path, init]);
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const state = () => page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     const shown = (id) => { const b = document.getElementById(id); return Boolean(b) && !b.hidden; };
     return {
-        task: g.activeTask?.key,
-        mode: g.mode,
+        task: g.task,
+        mode: g.tool,
         classes: [...document.querySelectorAll('#class-tags-container .class-tag')].map((t) => t.dataset.class),
         title: document.getElementById('class-bar-task')?.textContent,
         rect: shown('rect-mode'),
@@ -65,26 +65,17 @@ const state = () => page.evaluate(async () => {
         annotations: g.annotations.map((a) => ({ task: a.task, type: a.type, label: a.label })),
     };
 });
-const eventually = async (read, accept) => {
-    let value = await read();
-    for (let i = 0; i < 120 && !accept(value); i++) {
-        await page.waitForTimeout(250);
-        value = await read();
-    }
-    return value;
-};
-
 // Start from nothing, so the suite can run again on the same server.
 for (const image of ['corner0.png', 'corner1.png']) {
     await api(`/projects/${PROJECT}/images/${image}/annotations`, json('PUT', { annotations: [] }));
 }
 
 // --------------------------------------------------------------------- the editor
-await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/annotation/${PROJECT}`);
 await page.locator('#image-grid .vb-cell[data-tip="corner0.png"]').click();
-await eventually(() => page.evaluate(async () => (await import('/static/js/globals.js')).currentImageKey),
+await eventually(() => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.url),
                  (key) => key?.endsWith('corner0.png'));
-await page.waitForLoadState('networkidle');
+await settled(page);
 
 const chips = await page.locator('#task-strip .task-chip').allTextContents();
 step('the switcher shows the three tasks', chips.length === 3 && /Objects/.test(chips[0]) && /Weather/.test(chips[2]),
@@ -118,9 +109,9 @@ now = await state();
 step('a polygon drawn is filed under Outlines',
      now.annotations.some((a) => a.task === 'outlines' && a.type === 'polygon'), JSON.stringify(now.annotations));
 const dimmed = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     const box = g.annotations.find((a) => a.task === 'objects');
-    return { visible: g.isAnnotationVisible(box), pickable: g.isAnnotationPickable(box) };
+    return { visible: g.isVisible(box), pickable: g.isPickable(box) };
 });
 step('other tasks are dimmed by default: shown, not pickable', dimmed.visible && !dimmed.pickable,
      JSON.stringify(dimmed));
@@ -140,8 +131,8 @@ step('the chips count each task\'s objects, and show the class', JSON.stringify(
 
 await page.locator('#task-strip [data-other-tasks="hidden"]').click();
 const hidden = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
-    return g.annotations.filter((a) => a.task !== 'weather').some((a) => g.isAnnotationVisible(a));
+    const { editor: g } = await import('/dev/js/editor.js');
+    return g.annotations.filter((a) => a.task !== 'weather').some((a) => g.isVisible(a));
 });
 step('Hidden hides the other tasks', hidden === false);
 
@@ -165,11 +156,10 @@ step('Approve saves every task at once, each under its own',
      JSON.stringify(saved.annotations.map((a) => `${keyOf[a.task_id]}:${a.type}:${a.label}`)));
 
 // After a reload the image's class is back on the Weather task.
-await page.reload({ waitUntil: 'networkidle' });
-await page.locator('#image-grid .vb-cell[data-tip="corner0.png"]').click();
-await page.waitForLoadState('networkidle');
+await page.reload();
+await settled(page);
 await page.keyboard.press('Alt+3');
-const label = await eventually(() => page.evaluate(async () => (await import('/static/js/globals.js')).selectedLabel),
+const label = await eventually(() => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.imageClass),
                                (value) => value === 'rain');
 step('the class is back after a reload', label === 'rain', String(label));
 await page.keyboard.press('Alt+1');
@@ -193,7 +183,7 @@ const exported = await page.evaluate(async (project) => {
 step('each task exports its own way in one archive', exported === 200, String(exported));
 
 // ------------------------------------------------------------------ the settings' Tasks card
-await page.goto(`${BASE}/projects/${PROJECT}/settings#tasks`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/projects/${PROJECT}/settings#tasks`);
 const rows = await eventually(() => page.locator('#task-list li').count(), (n) => n === 3);
 step('Settings lists the three tasks', rows === 3, String(rows));
 await page.click('#task-add');
@@ -207,17 +197,19 @@ await page.click('#task-picker [data-type="obb"]');
 await page.fill('#task-picker input[aria-label="Task name"]', 'Lanes');
 await page.fill('#task-picker input[aria-label="Classes"]', 'lane, kerb');
 await page.click('#task-picker button[type="submit"]');
-const added = await eventually(() => api(`/projects/${PROJECT}/tasks`), (list) => list.length === 4);
+// Read only once the page has its answer: a list read while the task is stored may have it without its classes.
+await settled(page);
+const added = await api(`/projects/${PROJECT}/tasks`);
 step('a Rotated box task is added from the picker',
      added.some((t) => t.key === 'lanes' && t.type === 'obb' && t.classes.join() === 'lane,kerb'),
-     JSON.stringify(added.map((t) => t.key)));
+     JSON.stringify(added.map((t) => [t.key, t.type, t.classes])));
 
 await page.click('#task-list li[data-task="lanes"] button[aria-label="Delete Lanes"]');
-// The dialog's confirm reloads the page with a flash message.
-await Promise.all([page.waitForURL(/flash=success/), page.click('#danger-confirm')]);
-await page.waitForLoadState('networkidle');
-const left = await eventually(() => api(`/projects/${PROJECT}/tasks`), (list) => list.length === 3);
-step('an empty task is deleted, after the page\'s own dialog', left.length === 3,
+// The page stays, and its list is without the task.
+await page.click('#danger-confirm');
+await settled(page);
+const left = await api(`/projects/${PROJECT}/tasks`);
+step('an empty task is deleted, after the page\'s own dialog', left.length === 3 && await page.locator('#task-list li[data-task="lanes"]').count() === 0,
      JSON.stringify(left.map((t) => t.key)));
 
 // ------------------------------------------------------------------ presets: one task, no switcher
@@ -228,9 +220,9 @@ const presets = [
 ];
 for (const preset of presets) {
     await api(`/projects/${preset.project}/images/one.png/annotations`, json('PUT', { annotations: [] }));
-    await page.goto(`${BASE}/annotation/${preset.project}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${preset.project}`);
     await page.locator('#image-grid .vb-cell[data-tip="one.png"]').click();
-    await eventually(() => page.evaluate(async () => (await import('/static/js/globals.js')).currentImageKey),
+    await eventually(() => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.url),
                      (key) => key?.endsWith('one.png'));
     now = await state();
     const strip = await page.locator('#task-strip').isVisible();
@@ -259,9 +251,10 @@ for (const preset of presets) {
 }
 
 // ------------------------------------------------------------------ the new-project picker
-await page.goto(`${BASE}/projects/new`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/projects/new`);
 await page.locator('.np-row[data-type="Multi-task"]').click();
 await page.locator('#tasks-option:not([hidden]) .np-task').first().waitFor();
+await settled(page);
 const taskRows = await page.locator('#task-rows .np-task').count();
 const enhanced = await page.locator('#task-rows .vf-sel select.vf-select').count();
 step('Multi-task asks for tasks, each with a VisioFirm type select',

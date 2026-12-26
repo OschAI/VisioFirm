@@ -4,25 +4,21 @@ read_text, search_text and set_reading_order (sync and async)."""
 from __future__ import annotations
 
 import asyncio
-import socket
-import threading
-import time
 from pathlib import Path
 
-import httpx
 import numpy as np
 import pytest
+from fake_models import FakeReader, read_with
+from live_server import serving
 from PIL import Image
 
-from visiofirm.inference.ocr import OcrEngine, TextBox
+from visiofirm.inference.ocr.reading import TextBox
 
 pytestmark = pytest.mark.slow
 
 
-class _FakeOcr(OcrEngine):
-    name = "rapidocr"
-
-    def _read(self, image: Image.Image, *, languages, granularity):
+class _FakeOcr(FakeReader):
+    def read(self, image: Image.Image, *, languages, granularity):
         width, height = image.size
         w, h = max(1.0, width - 4.0), max(1.0, min(height - 4.0, height / 2))
         return [
@@ -32,37 +28,15 @@ class _FakeOcr(OcrEngine):
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
-    import visiofirm.services.ocr as ocr_service
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Sdk", "Ocr", "sdkocr", "sdkocr@sdk.test", "pw-long-enough", "acme")
     key = generate_api_key(get_user_by_username("sdkocr").id)
-    fake = _FakeOcr()
-    original = ocr_service.load_engine
-    ocr_service.load_engine = lambda name="auto": fake
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "key": key}
-    live.should_exit = True
-    thread.join(timeout=10)
-    ocr_service.load_engine = original
+    with pytest.MonkeyPatch.context() as patch, serving(visiofirm.create_app()) as url:
+        read_with(patch, _FakeOcr())
+        yield {"url": url, "key": key}
 
 
 def _png(path: Path, shade: int = 128) -> Path:

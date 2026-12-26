@@ -46,6 +46,7 @@ nav:
   - Concepts: concepts.md
   - Video tutorials: videos.md
   - Guides:
+      - The tour and the sample project: guides/tour.md
       - Importing data: guides/importing.md
       - The image browser: guides/image-browser.md
       - Analytics and time tracking: guides/analytics.md
@@ -94,3 +95,4 @@ nav:
       - Architecture: architecture.md
       - Security: security.md
       - Contributing: contributing.md
+      - Speed: development/performance.md

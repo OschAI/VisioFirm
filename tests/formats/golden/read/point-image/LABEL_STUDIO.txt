@@ -1,0 +1,20 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "point",
+  "geometry": {"x": 8.0, "y": 12.0},
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+==== plain.png, proposed
+{"class": "R&D <x>, \"1\"", "kind": "point", "geometry": {"x": 8.0, "y": 12.0}, "confidence": 1.0}
+{"class": "R&D <x>, \"1\"", "kind": "point", "geometry": {"x": 8.0, "y": 12.0}, "confidence": 0.25}
+==== nothing drawn.png
+{"class": "R&D <x>, \"1\"", "kind": "point", "geometry": {"x": 8.0, "y": 12.0}}
+==== refused
+export.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+==== log
+export.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+export.json: skipped 5 of 10 annotations (malformed annotation: 4, image not in the project: 1)

@@ -1,14 +1,10 @@
 {% extends "settings_base.html" %}
-{% block title %}Organisations{% endblock %}
+{% block title %}Workspaces{% endblock %}
 {% block settings %}
-<h1>Organisations</h1>
-<p class="vf-muted">Projects belong to an organisation. Your personal workspace is yours alone; create a shared one to
-    label with other people on this server, invite them by name, by email or with a link, and give each member a role: <strong>owner</strong> (manages members and
-    projects), <strong>editor</strong> (labels) or <strong>viewer</strong> (reads and exports).</p>
-<div id="workspaces" class="workspaces"></div>
-<script type="module">
-import { mountWorkspaces } from '/static/js/workspaces.js';
-
-mountWorkspaces(document.getElementById('workspaces'), {{ user.username|tojson }});
-</script>
+<h1>Workspaces</h1>
+<p class="vf-muted">Projects belong to a workspace. Your personal workspace is yours alone; create a shared one to
+    annotate with other people on this server, invite them by name, by email or with a link, and give each member a role: <strong>owner</strong> (manages members and
+    projects), <strong>editor</strong> (annotates) or <strong>viewer</strong> (reads and exports).</p>
+<div id="workspaces" class="workspaces" data-username="{{ user.username }}"></div>
+{{ script('workspaces') }}
 {% endblock %}

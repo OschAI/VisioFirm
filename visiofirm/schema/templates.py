@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from visiofirm.core.skeletons import COCO17
 from visiofirm.domain import Media
 from visiofirm.schema.document import ProjectSchemaDocument
-from visiofirm.skeletons import COCO17
 
 
 @dataclass(frozen=True, slots=True)

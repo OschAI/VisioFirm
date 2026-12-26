@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -21,7 +20,8 @@ from visiofirm.db.tables import metadata
 VERSIONS = Path(__file__).resolve().parents[1] / "visiofirm" / "db" / "migrations" / "versions"
 _TEXT = next(VERSIONS.glob("*_webhooks.py")).read_text(encoding="utf-8")
 DOWN = re.search(r'down_revision = "([^"]+)"', _TEXT).group(1)  # type: ignore[union-attr]
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
+# As text: a statement of raw SQL has no column type to turn a datetime into what SQLite keeps.
+NOW = "2026-01-01 00:00:00+00:00"
 LONG_SECRET = "gAAAA" + "x" * 200
 
 

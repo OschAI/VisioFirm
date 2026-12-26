@@ -29,7 +29,7 @@ def test_the_licence_check_allows_ultralytics_only_under_its_own_extra() -> None
 
 
 def test_the_default_segmenter_needs_no_ultralytics() -> None:
-    sam2 = next(spec for spec in registry.describe() if spec.name == "sam2")
+    sam2 = next(spec for spec in registry.SEGMENTERS if spec.name == "sam2")
     assert "ultralytics" not in sam2.requires
     assert all(name.startswith("rtdetr-v2-") for name in registry.DETECTORS)
 
@@ -46,17 +46,17 @@ def test_legacy_sam_weight_names_map_to_hub_checkpoints() -> None:
 def test_yolo_depth_models_are_hidden_without_the_extra(monkeypatch) -> None:
     from visiofirm.inference import depth
 
-    monkeypatch.setattr(registry, "ultralytics_installed", lambda: False)
+    monkeypatch.setattr(depth, "ultralytics_installed", lambda: False)
     names = [spec.name for spec in depth.available_models()]
     assert names and all(name.startswith("moge-") for name in names)
     assert depth.DEFAULT_MODEL in names
 
-    monkeypatch.setattr(registry, "ultralytics_installed", lambda: True)
+    monkeypatch.setattr(depth, "ultralytics_installed", lambda: True)
     assert len(depth.available_models()) == len(depth.DEPTH_MODELS)
 
 
 def test_the_ocr_engines_are_permissively_licensed_with_rapidocr_default() -> None:
-    engines = {spec.name: spec for spec in registry.ocr_engines()}
+    engines = {spec.name: spec for spec in registry.OCR_ENGINES}
     assert set(engines) == {"rapidocr", "doctr", "tesseract"}
     assert engines["rapidocr"].default and "rapidocr" in engines["rapidocr"].requires
     assert "onnxruntime" in engines["rapidocr"].requires
@@ -66,17 +66,37 @@ def test_the_ocr_engines_are_permissively_licensed_with_rapidocr_default() -> No
     # EasyOCR (CRAFT weights unlicensed) and Surya (OpenRAIL-M weights) are not shipped.
     assert not {"easyocr", "surya", "surya-ocr"} & set(engines)
     assert registry.resolve_ocr("rapidocr") == "rapidocr"
-    from visiofirm.errors import InferenceFailed
+    from visiofirm.errors import ValidationFailed
 
-    with pytest.raises(InferenceFailed):
+    with pytest.raises(ValidationFailed):
         registry.resolve_ocr("surya")
+
+
+@pytest.mark.parametrize(
+    ("engine", "remedy"),
+    [
+        ("rapidocr", "pip install 'visiofirm[ocr]'"),
+        ("doctr", "pip install 'visiofirm[doctr]'"),
+        ("tesseract", "install tesseract (e.g. apt install tesseract-ocr)"),
+    ],
+)
+def test_an_ocr_engine_that_is_not_there_names_what_installs_it(
+    engine: str, remedy: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = next(spec for spec in registry.OCR_ENGINES if spec.name == engine)
+    monkeypatch.setattr(registry.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(registry.shutil, "which", lambda name: None)
+    assert spec.hint() == remedy
+    monkeypatch.setattr(registry.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(registry.shutil, "which", lambda name: name)
+    assert spec.hint() is None
 
 
 def test_the_model_catalogue_lists_the_ocr_engines() -> None:
     from fastapi.testclient import TestClient
 
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Ocr", "Lic", "ocrlic", "ocrlic@test.local", "pw", "acme")
@@ -94,7 +114,7 @@ def test_tracking_names_only_known_sam2_checkpoints():
     import pytest
 
     from visiofirm.errors import ValidationFailed
-    from visiofirm.tracker import TrackSettings
+    from visiofirm.inference.tracking.methods import TrackSettings
 
     assert TrackSettings(method="sam2", sam_model="sam2.1_s.pt").sam_model == "sam2.1_s.pt"
     for unknown in ("someone/huge-model", "/srv/other/model"):

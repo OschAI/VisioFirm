@@ -4,44 +4,23 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
-import time
 
-import httpx
 import pytest
+from live_server import serving
 
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     keys = {}
     for name in ("sdkowner", "sdkfriend"):
         create_user("Sdk", "User", name, f"{name}@test.local", "pw", "acme")
         keys[name] = generate_api_key(get_user_by_username(name).id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "keys": keys}
-    srv.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "keys": keys}
 
 
 def test_sdk_preferences(server):
@@ -107,23 +86,23 @@ def test_cli_preferences(cli, capsys):
     assert "crosshair" in shown and "18" in shown and '"solid"' in shown
     assert cli(["prefs"]) == 0 and "18" in capsys.readouterr().out
     assert cli(["prefs", "set", "label_font_size=200"]) == 1
-    assert cli(["prefs", "set", "nonsense"]) == 1
+    assert cli(["prefs", "set", "nonsense"]) == 2
     assert cli(["prefs", "reset"]) == 0 and "12" in capsys.readouterr().out
 
 
 def test_cli_archives_a_project_locally(server, capsys):
     from visiofirm import Client
     from visiofirm.cli import main
-    from visiofirm.db.accounts import get_account_store
+    from visiofirm.db.organisations import get_organisation_store
 
     Client(server["url"], api_key=server["keys"]["sdkowner"]).create_project(
         "CliArchive", setup_type="Bounding Box", classes=["a"]
     )
     assert main(["projects", "archive", "CliArchive"]) == 0
-    assert get_account_store().project_record("CliArchive").archived
+    assert get_organisation_store().project_record("CliArchive").archived
     assert main(["projects", "show", "CliArchive"]) == 0 and "yes" in capsys.readouterr().out
     assert main(["projects", "unarchive", "CliArchive"]) == 0
-    assert not get_account_store().project_record("CliArchive").archived
+    assert not get_organisation_store().project_record("CliArchive").archived
     assert main(["projects", "archive", "NoSuchProject"]) == 1
 
 

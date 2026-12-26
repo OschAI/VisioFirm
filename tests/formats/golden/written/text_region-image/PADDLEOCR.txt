@@ -1,0 +1,19 @@
+Cats & 'dogs', é_PADDLEOCR.zip
+==== det/images/train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== rec/crops/train/=1+1..é🚗_1.jpg (JPEG 8x6, the part of picture 2 around (4.5, 22.5))
+==== det/images/val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== rec/crops/val/a & b, 'c'_1.jpg (JPEG 15x13, the part of picture 1 around (20, 9))
+==== rec/crops/val/a & b, 'c'_2.jpg (JPEG 10x7, the part of picture 1 around (7.5, 8))
+==== rec/crops/val/a & b, 'c'_3.jpg (JPEG 14x20, the part of picture 1 around (22.5, 11.5))
+==== det/images/hold/plain.png (copy of plain.png)
+==== rec/crops/hold/plain_1.jpg (JPEG 20x11, the part of picture 3 around (16.5, 8))
+==== det/det_gt.txt (text)
+det/images/train/=1+1..é🚗.png<U+0009>[{"transcription": "###", "points": [[1.0, 20.0], [9.0, 20.0], [9.0, 26.0], [1.0, 26.0]]}]
+det/images/val/a & b, 'c'.png<U+0009>[{"transcription": "=a\tb, c", "points": [[16.437822173508927, 3.901923788646684], [28.562177826491073, 10.901923788646684], [25.562177826491073, 16.098076211353316], [13.437822173508929, 9.098076211353316]]}, {"transcription": "=1+1, \"q\" & <z>; é\nnext 🚗", "points": [[3.25, 5.126], [13.75, 5.126], [13.75, 12.126000000000001], [3.25, 12.126000000000001]]}, {"transcription": "no order", "points": [[16.0, 2.0], [30.0, 2.0], [30.0, 22.0], [16.0, 22.0]]}]
+det/images/hold/plain.png<U+0009>[{"transcription": "", "points": [[7.0, 3.0], [27.0, 3.0], [27.0, 14.0], [7.0, 14.0]]}]
+==== rec/rec_gt.txt (text)
+rec/crops/train/=1+1..é🚗_1.jpg<U+0009>###
+rec/crops/val/a & b, 'c'_1.jpg<U+0009>=a b, c
+rec/crops/val/a & b, 'c'_2.jpg<U+0009>=1+1, "q" & <z>; é next 🚗
+rec/crops/val/a & b, 'c'_3.jpg<U+0009>no order
+rec/crops/hold/plain_1.jpg<U+0009>

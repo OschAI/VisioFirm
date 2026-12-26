@@ -6,7 +6,7 @@
  * password change. A single console error fails the session.
  */
 import { createHmac } from 'node:crypto';
-import { chromium } from 'playwright';
+import { launch, settled, visit } from './waits.mjs';
 
 // WebAuthn refuses IP addresses as the site identity: passkeys need a name.
 const BASE = (process.env.VF_BASE ?? 'http://127.0.0.1:8940').replace('127.0.0.1', 'localhost');
@@ -34,7 +34,7 @@ function totp(secret, offset = 0) {
   return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 
 async function newPage() {
   const context = await browser.newContext({ viewport: { width: 1300, height: 950 } });
@@ -63,7 +63,7 @@ async function confirmDialog(page) {
 }
 
 async function signIn(page, code) {
-  await page.goto(`${BASE}/auth/login`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/auth/login`);
   await page.fill('input[name="identifier"]', USER);
   await page.fill('input[name="password"]', password);
   await page.click('button[type="submit"]');
@@ -76,7 +76,7 @@ async function signIn(page, code) {
 }
 
 async function openSecurity(page) {
-  await page.goto(`${BASE}/settings/security`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/settings/security`);
   await page.locator('#sessions-list .vf-row').first().waitFor();
 }
 
@@ -88,6 +88,7 @@ try {
   await page.click('a.security-settings');
   await page.waitForURL(/settings\/security/);
   await page.locator('#sessions-list .vf-row').first().waitFor();
+  await settled(page);
   step('security page opens from the sidebar', await page.locator('h1', { hasText: 'Security' }).count() === 1);
   step('this browser is listed as signed in',
        (await page.locator('#sessions-list').innerText()).includes('this browser'));
@@ -163,7 +164,7 @@ try {
                isUserVerified: true, automaticPresenceSimulation: true },
   });
   await otherCdp.send('WebAuthn.addCredential', { authenticatorId: second.authenticatorId, credential: credentials[0] });
-  await other.goto(`${BASE}/auth/login`, { waitUntil: 'networkidle' });
+  await visit(other, `${BASE}/auth/login`);
   await other.click('#passkey-sign-in');
   await other.waitForURL(/dashboard/);
   step('signs in with the passkey alone, no password', true);
@@ -172,7 +173,8 @@ try {
        (await other.locator('#sessions-list .vf-row', { hasText: 'this browser' }).innerText()).includes('passkey'));
   await other.context().close();
 
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload();
+  await settled(page);
   const used = page.locator('#passkeys-list .vf-row', { hasText: 'Virtual key' });
   step('the passkey shows when it was last used', /last used/.test(await used.innerText()));
   await used.locator('button', { hasText: 'Rename' }).click();
@@ -198,6 +200,7 @@ try {
   await page.click('#twofactor button[type="submit"]');
   const codes = page.locator('[data-testid="recovery-codes"] span');
   await codes.first().waitFor();
+  await settled(page);
   const recovery = await codes.allInnerTexts();
   step('turns on and shows 10 recovery codes once', recovery.length === 10 && (await page.locator('#twofactor').innerText()).includes('On'));
 
@@ -211,14 +214,14 @@ try {
   step('a recovery code also signs you in', true);
   await viaRecovery.context().close();
   const reused = await newPage();
-  await reused.goto(`${BASE}/auth/login`, { waitUntil: 'networkidle' });
+  await visit(reused, `${BASE}/auth/login`);
   await reused.fill('input[name="identifier"]', USER);
   await reused.fill('input[name="password"]', password);
   await reused.click('button[type="submit"]');
   await reused.waitForURL(/auth\/2fa/);
   await reused.fill('input[name="code"]', recovery[0]);
   await reused.click('button[type="submit"]');
-  await reused.waitForLoadState('networkidle');
+  await settled(reused);
   step('the same recovery code does not work twice', /auth\/2fa/.test(reused.url()));
   await reused.context().close();
 
@@ -237,13 +240,15 @@ try {
   // ----------------------------------------------------------------- sessions
   const elsewhere = await newPage();
   await signIn(elsewhere);
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload();
+  await settled(page);
   const before = await page.locator('#sessions-list .vf-row').count();
   await page.click('#sign-out-others');
   await page.locator('#sessions-feedback .vf-flash-ok').waitFor();
+  await settled(page);
   const after = await page.locator('#sessions-list .vf-row').count();
   step('signs out everywhere else', before > 1 && after === 1, `${before} -> ${after}`);
-  await elsewhere.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
+  await visit(elsewhere, `${BASE}/dashboard/`);
   step('the other browser is sent back to sign in', /auth\/login/.test(elsewhere.url()));
   await elsewhere.context().close();
 
@@ -254,7 +259,7 @@ try {
   await page.click('#password-form button[type="submit"]');
   await page.locator('#password-feedback .vf-flash-ok').waitFor();
   password = 'a-new-pass-123';
-  await page.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/dashboard/`);
   step('changing the password keeps this browser signed in', /dashboard/.test(page.url()));
   const fresh = await newPage();
   await signIn(fresh);

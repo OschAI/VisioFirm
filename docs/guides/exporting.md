@@ -1,14 +1,15 @@
 # Exporting
 
-An export builds a ZIP in memory and streams it back. The archive carries the
-media as well as the labels, so what you download trains a model without
+An export builds a ZIP on the server and streams it back. The archive carries the
+media as well as the annotations, so what you download trains a model without
 needing the server afterwards.
 
-From the browser: *Export Annotations* in the project header (image projects)
-or *Export* above the timeline (video projects). The export is built while
-the page stays usable: a card in the activity tray, bottom right, follows it
+From the browser: *Export* in the project header (image projects) or above the
+timeline (video projects). The export is built while the page stays usable: a card in the activity tray, bottom right, follows it
 and can cancel it, and when the file is ready it downloads and the card offers
-*Download* again. *Download* on a selection of images works the same way. From
+*Download* again. The dialog says how many images the archive will hold and how
+many are left out, and the card says it of the finished one. The dataset is split
+only when you switch that on. *Download* on a selection of images works the same way. From
 a script:
 
 ```
@@ -33,18 +34,77 @@ a copy of data they can already see. See
 |---|---|---|
 | `format` | — | one of the formats below; with several tasks, one every task can use, or a unified format |
 | `tasks` | — | instead of `format`, a format per task key, e.g. `{"objects": "COCO", "weather": "CSV"}` |
-| `images` | every annotated image | absolute paths or filenames to include; matched by basename |
+| `images` | every image | absolute paths or filenames to choose from; matched by basename |
+| `unannotated` | `false` | also the images that nobody annotated |
 | `videos` | every annotated video | absolute video paths; video projects only |
 | `split_choices` | `["train"]` | which splits to produce |
-| `split_ratios` | `{"train": 100}` | percentage per split, summing to 100 |
+| `split_ratios` | `{"train": 100}` | percentage per split, summing to 100; the same images always give the same splits |
 | `extract_frames` | `false` | video only: also write decoded frame JPEGs |
 | `semantic` | `false` | `MASK_SEQUENCE` only: fill with class id instead of instance id |
 
-Only **annotated** images are exported — an image with nothing on it, or with
-only unaccepted proposals, is not in the archive. If the selection ends up
-empty the export fails with *"No annotated images to export"* rather than
-producing an empty ZIP. Annotated images whose file has gone missing from disk
-are skipped with a warning.
+### Which images are in it
+
+- The **annotated** ones.
+- Those **approved as empty**: with no annotation in any task, and approved or at the
+  stage `done`. A model learns from them where there is nothing.
+- With `unannotated`, the others too: nobody has looked at them, or they have only
+  suggestions. COCO marks each `"annotated": false`; YOLO has no label file for
+  it, as an empty one stands for an image that was checked.
+
+An export of some `tasks` counts for these alone. An image that only another task annotated
+is not annotated here, and nobody said that it has nothing for this one: it is left out, or with
+`unannotated` marked as above. The same goes for a version. An export of several tasks counts an
+image as annotated when one of them did; each task's folder has its own images.
+
+If nothing is left the export fails with *"No annotated images to export"* rather
+than producing an empty ZIP. A saved version (`ref`) holds its annotated images only:
+it does not know which were approved, and `unannotated` is refused for one. So it has
+the same images as before, but for an export of one of several tasks (below).
+
+`POST /api/v1/projects/{name}/exports/contents` with `images`, `unannotated`,
+`format`, `tasks` and `ref` counts them without building anything:
+
+```json
+{"images": 3, "annotated": 2, "empty": 1, "unannotated": 0, "left_out": 17}
+```
+
+The export itself answers with the same, of what is really in the archive, as JSON in
+the header `X-Export-Contents`. It is also the comment of the ZIP file, and in
+the result of a bulk export and of the assistant's `export_dataset` (`contents`).
+A project of videos has no such count.
+
+### Files that are gone
+
+An annotated image whose file is neither on the server nor in its storage
+cannot be in the archive. The
+export goes on without that image and its annotations, and says so everywhere:
+
+- `missing_files.txt` in the archive names every one, a name per line, with a
+  line break, quote or backslash in a name escaped as in JSON. It is there only
+  when something is missing.
+- The response has the header `X-Missing-Files`, with their number and the first
+  names as JSON: `{"count": 2, "names": ["a.jpg", "b.jpg"]}`.
+- The card in the activity tray, the result of a bulk export (`missing`) and the
+  assistant's `export_dataset` tool (`missing`) show the same.
+- The Python SDK gives a `MissingFilesWarning`, and `visiofirm clone` and
+  `visiofirm pull` print it.
+
+If none of the images or videos is left, the export fails and names them. An image
+without annotations, or one you left out yourself, is not missing. An export of
+a tag or commit also names the annotated images that were deleted from the
+project since. If only some of the videos are gone, the export goes on: their annotations
+stay in the archive, but not their mask videos and frames, and for COCO video
+with frames not their annotations either. A mask video whose source ends early is
+named with the frames it lacks. An administrator can put a lost file back into the
+storage; deleting the image from the project deletes its annotations too. The formats that carry no pictures need no files:
+`VISIOFIRM_JSONL`, `VISIOFIRM_PARQUET` (they read a video that is there, to number its frames), and the 3D formats for photographs.
+*Download* on a selection of images works the same way.
+
+Where a plugin keeps the media in object storage, an export fetches the files it
+needs one after another and keeps no second copy of the project on the server.
+When the storage does not answer, the export fails with status 503
+(`storage_unavailable`): export again once it does. When the server's disk is
+full, it fails with 507 (`insufficient_storage`).
 
 ## Image formats
 
@@ -60,15 +120,17 @@ annotations/instances_<split>.json
 ```
 
 One JSON per split, with `info`, `licenses`, `images`, `annotations` and
-`categories`. Category ids start at 1 in class order; a label the project does
+`categories`. `licenses` is empty: a project does not say under which its pictures are. Category ids start at 1 in class order; a label the project does
 not know becomes category 0. A Bounding Box project writes `bbox` and the box
 area. Anything else writes `segmentation` as a single ring — the polygon's
 points, or an oriented box's four rotated corners — plus the axis-aligned
-`bbox` and area of that ring's extent.
+`bbox` of that ring's extent and the `area` the ring encloses, which is what
+COCO's small, medium and large sizes go by.
 
 A **keypoints** task writes `keypoints` (`[x, y, v, ...]`), `num_keypoints`,
 `bbox` and `area`, and its classes list `keypoints` names and the 1-based
-`skeleton` edges. A **polyline** writes its points as `segmentation`; a
+`skeleton` edges. A **polyline** writes its points as `segmentation`,
+with `bbox` and `area` those of their extent, a line enclosing nothing; a
 **point** writes `keypoints: [x, y, 2]`. When a class has
 [attributes](attributes.md), each annotation carries `"attributes": {…}`.
 
@@ -129,6 +191,13 @@ Columns depend on the geometry, which is why there is no single CSV schema:
 When a class defines attributes, one extra column per attribute key follows
 the geometry columns (a multi value joined with `|`).
 
+Cells are written as they are, also a class or a note that begins with `=`, `+`,
+`-` or `@`. A program that trains on the file needs them so, but a spreadsheet
+takes such a cell for a formula. If other people named the classes or filled in the
+attributes, do not open the file with a double click: import it as text (in Excel
+*Data > From Text/CSV*, then *Transform Data* and the type *Text* for the columns;
+in LibreOffice the column type *Text* in the import window).
+
 A polygon in a CSV export is written as its bounding extent — CSV has nowhere
 to put a ring.
 
@@ -181,9 +250,9 @@ A list of Label Studio tasks. Regions are percentages of the image:
 `rectanglelabels` (with `rotation` for oriented boxes), `polygonlabels`,
 `polyline`, `keypointlabels` (single points) and `choices` (image
 classification). Object attributes ride in each region's
-`meta.attributes`. Human work goes in `annotations`; model proposals go in
+`meta.attributes`. Human work goes in `annotations`; suggestions go in
 `predictions`, each with its confidence as `score`, so importing a file keeps
-predictions as predictions.
+them as suggestions.
 
 ### `LABELME`
 
@@ -206,7 +275,11 @@ labelTxt/<stem>.txt
 Oriented bounding boxes only: one row per object, the four rotated corners in
 pixels, the class name and the difficult mark:
 `x1 y1 x2 y2 x3 y3 x4 y4 <label> <0 or 1>`. The mark is 1 where the object's
-true/false attribute `difficult` is ticked, and 0 everywhere else.
+true/false attribute `difficult` is ticked, and 0 everywhere else. A row is
+split on spaces, so a name of several words is written with underscores
+(`small_vehicle`); importing matches it to `small vehicle` again, unless the
+project also has a class `small_vehicle`, which takes the rows of both. KITTI
+labels are written the same way.
 
 ## Which formats a project may use
 
@@ -240,18 +313,28 @@ Every image project can also use the two unified formats:
 
 - `VISIOFIRM_JSONL`: `visiofirm.jsonl`, one line per image with its `split`,
   `width`, `height` and `objects` (`task`, `type`, `label`, `geometry`,
-  `bbox`), and `tasks.json`, each task's key, name, type, options and classes.
+  `bbox`, and in a video the `track_id` of an object that has one, `frame` and
+  `seconds`), and `tasks.json`, each task's key, name, type, options and classes.
 - `VISIOFIRM_PARQUET`: the same rows as `visiofirm.parquet`, the geometry as a
   JSON string. It needs `pip install 'visiofirm[parquet]'`; without it the
   export is refused with that hint. If optional nested values (`fields`,
   `columns`, `meta`, `timeline`) differ in shape between rows, those columns
   fall back to JSON strings so the table still writes.
 
-A versioned unified export (`ref` naming a commit or tag) covers only the
-images annotated at that ref; item responses, fields, columns and metadata are
-live project state and are not versioned. Versioned exports are refused for
+An export of a version (`ref` naming a commit, a tag or a branch) has the tasks and
+classes of that version, in their order then, whatever was renamed, merged,
+deleted or added since. Commits made before that was kept list the project's
+classes of today, in today's order, and then by name those that only their
+objects carry. The project's name and
+description are always today's. An object whose class the project does not list
+is never left out: its class is added after the others.
+
+A versioned unified export covers only the images annotated at that ref. Item responses, fields and metadata are
+live project state and are not versioned: the export has today's, and the columns that show them. Columns worked out
+from annotations (counts, aggregates, agreement on a task, suggestions) are left out, as they would describe
+today's annotations beside those of the version. Versioned exports are refused for
 video projects. Unified video exports carry human annotations only; model
-predictions stay out, like the native video formats.
+suggestions stay out, like the native video formats.
 
 A multi-task archive holds a folder per task, named by its key, each laid out
 as that format lays out a preset's archive.
@@ -267,15 +350,20 @@ support. The reasoning behind each exclusion:
   has only `bndbox`.
 - **Classification has no geometry**, so every geometry writer would emit empty
   files. Its CSV and Label Studio files pair each image with its label.
-- **Bounding Box is allowed `MASK`**, even though a
-  box-only project yields all-black masks. That is long-standing behaviour
-  callers depend on, and it is left alone rather than being turned into an
-  error.
+- **`MASK` of a Bounding Box project** is its boxes, filled.
 
-The browser's format menus are narrower than this in two places: a Segmentation
-project is not offered `MASK`, and no project is offered `MASK` unless it is
-Segmentation — so a Bounding Box `MASK` export, and a Segmentation one, are
-reachable only through the API or the SDK.
+The browser's menus offer the same formats, those of plugins included.
+
+## Pictures that differ only in their suffix
+
+YOLO, Pascal VOC, the masks, DOTA, LabelMe, KITTI, ICDAR, PAGE-XML and TXT name a
+file of labels after its picture, so `plain.png` and `plain.jpg` would share
+`plain.txt`. The one that came to the project later is `plain_jpg.jpg` in such an
+archive, and its labels are `plain_jpg.txt`; it is so in every export, whichever
+of the two is in it. The crops of PaddleOCR have names of that kind too.
+`picture_names.txt` in the archive then has a line for each of them: the
+name in the archive, a tab, and the name in the project. Keep it with the labels when
+you import them again.
 
 ## Splits
 
@@ -287,9 +375,10 @@ a `400`, not a silent renormalisation. A split named in `split_choices` with
 no entry in `split_ratios` is likewise an error.
 
 The images are shuffled and cut at the cumulative boundaries, in the order the
-splits were named. The shuffle is unseeded, so two exports of the same project
-give two different partitions; export once and keep the archive if you need
-the split to be reproducible.
+splits were named. The shuffle is seeded: the same images with the same splits
+and ratios always give the same partition, in the same order. Images added or
+deleted in between can move others to another split; export a
+[tag](versions.md) to get the same dataset later.
 
 The browser's *Split Configuration* tab defaults to train 70 / test 15 /
 val 15, with train always included, and shows an error until the sliders total
@@ -304,8 +393,14 @@ Video exports take no splits — all annotated frames of the selected videos for
 one set. Every video format also copies the source videos into `videos/` in
 the archive, and all of them accept `extract_frames`, which writes decoded
 JPEGs (quality 95, resized to the stored frame size) as
-`frames/<video>_<frame:06d>.jpg`. Frames are numbered from zero, matching how
-they are registered.
+`frames/<video>_<frame:06d>.jpg`. Every format numbers a picture by its place in
+the file, from zero, as CVAT and other programs do. That is the frame's number in
+VisioFirm too, except in a video whose frame rate varies and that was added before
+version 2.0.0: two of its frames can show one picture. Their objects are written
+together, and a track with an object on both has that of the later frame;
+`missing_files.txt` says how many were left out. It also names the frames that are
+past the end of the file, which a video can have whose count of frames was a guess,
+and those whose picture is damaged and was left out.
 
 ### `COCO_VIDEO` / `COCO_SEG_VIDEO`
 
@@ -346,6 +441,10 @@ One MOT-challenge text file per video:
 137, -1, 412.0, 233.5, 88.0, 141.0, 1.0, -1, -1, -1
 ```
 
+**Frames count from 1**, as in the MOT challenge: the first frame of the video is
+1 here, and 0 in the names of the pictures under `frames/` and in every other
+format. Exports of VisioFirm 1 counted from 0.
+
 The identity column is the annotation's persistent `track_id` when it has one,
 and `-1` for an untracked box. Rotation is dropped — MOT boxes are
 axis-aligned.
@@ -361,12 +460,11 @@ masks/<video>_000137.png
 videos/<video>
 ```
 
-One 8-bit PNG per annotated frame, the size of the video. With
-`semantic: true` each polygon is filled with its class id (1-based, in class
-order); otherwise with an instance id. Note what the instance id is: a counter
-per class that advances for **every polygon drawn**, across the whole video. It
-distinguishes overlapping objects within a frame, but it is not a track id and
-is not stable for one object across frames.
+One PNG per annotated frame, the size of the video. With `semantic: true` each
+polygon is filled with its class id (1-based, in class order); otherwise with
+the number of its object, from 1 in every video: an object keeps its number in
+all frames of its track, and one without a track has a number of its own in each.
+The PNGs have 8 bits, or 16 where a video has more than 255 numbers.
 
 **Segmentation projects only** — Video Segmentation through the API, and the
 writer also accepts a (non-video) Segmentation project, though the exporter's
@@ -404,7 +502,9 @@ or `<skeleton>` per annotated frame with `frame`, `keyframe="1"` and the
 frame's merged attributes: per-track values from the track and per-frame
 values from the frame, declared mutable in the task meta. Skeleton tracks
 carry one `<points>` child per joint (`outside="1"` when unlabelled,
-`occluded="1"` when occluded). One file per video so each imports back on its
+`occluded="1"` when occluded). CVAT holds a shape until the next one, so where a
+track ends, or the object is away on a frame to annotate, the last shape follows once
+more on that frame with `outside="1"`. One file per video so each imports back on its
 own.
 
 ## Unified export: every task, field, column and metadata
@@ -428,6 +528,12 @@ events and segments:
   "meta": {"device": "TC52"}
 }
 ```
+
+An object of a video has its `frame` and `seconds` too, and its `track_id` when it
+is on a track: the number the other video formats write, so two objects of a
+class on one frame can be told apart from frame to frame. In Parquet the column
+is empty for an object without a track. Its `attributes` are its own values together with
+those of its track, as in `COCO_VIDEO` and `CVAT_XML`.
 
 On video projects `objects` carry `frame` and `seconds` and the record has
 `duration`, `fps` and `frame_count`. The archive also carries `tasks.json`
@@ -495,5 +601,5 @@ print(path)  # /out/Forklifts_COCO.zip
 ## Related
 
 - [Concepts](../concepts.md#projects) — why the setup type fixes the format list
-- [Annotating](annotating.md#saving-and-the-reviewed-state) — what counts as annotated
+- [Annotating](annotating.md#saving-and-approving) — what counts as annotated
 - [Video](video.md) · [REST API](../api/index.md) · [Python SDK](python-sdk.md)

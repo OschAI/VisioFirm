@@ -12,45 +12,35 @@ the plain JSON 1.6 gave, with a ``DeprecationWarning``; that goes in 3.0.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import cache
-from importlib import import_module
-from typing import TYPE_CHECKING, Literal, TypeVar
+from typing import TYPE_CHECKING, Literal, TypeVar, overload
 
 from pydantic import BaseModel, Field, JsonValue, create_model
 from pydantic_core import to_jsonable_python
 
 from visiofirm import schemas
 
-if TYPE_CHECKING:  # pragma: no cover - import-time typing only
-    from visiofirm.sdk.aio_records import AsyncRun as AsyncRun
-    from visiofirm.sdk.aio_records import AsyncTrack as AsyncTrack
-    from visiofirm.sdk.records import Image as Image
-    from visiofirm.sdk.records import ImagePage as ImagePage
-    from visiofirm.sdk.records import Incident as Incident
-    from visiofirm.sdk.records import Queue as Queue
-    from visiofirm.sdk.records import Run as Run
-    from visiofirm.sdk.records import Track as Track
-
 M = TypeVar("M", bound=BaseModel)
-
-# The answers with methods live in records.py and aio_records.py, which import
-# this module; their names still import from here.
-_WITH_METHODS = {
-    **dict.fromkeys(("Image", "ImagePage", "Incident", "Queue", "Run", "Track"), "visiofirm.sdk.records"),
-    **dict.fromkeys(("AsyncRun", "AsyncTrack"), "visiofirm.sdk.aio_records"),
-}
+D = TypeVar("D")
 
 
-def __getattr__(name: str) -> type[BaseModel]:
-    if name not in _WITH_METHODS:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    found: type[BaseModel] = getattr(import_module(_WITH_METHODS[name]), name)
-    return found
+# The fields of an answer that sign in, or prove who sends.
+SECRETS = frozenset({"token", "secret", "api_key"})
 
 
 class Record(BaseModel):
     """An API answer that 1.6 scripts can still index like the dict it used to be."""
+
+    def __reduce__(self) -> tuple[Callable[[type[BaseModel]], BaseModel], tuple[type[BaseModel]], object]:
+        """Pickled by its class, or by the schema where ``record`` made the class, which no module holds."""
+        kind = type(self)
+        if not SECRETS.isdisjoint(kind.model_fields):
+            raise TypeError(
+                f"{kind.__name__} holds a secret and cannot be pickled: keep it where secrets are kept"
+            )
+        schema = kind.__bases__[-1]
+        return _blank, (schema if record(schema) is kind else kind,), self.__getstate__()
 
     def _as_dict(self, use: str) -> dict[str, JsonValue]:
         warnings.warn(
@@ -80,8 +70,10 @@ class Record(BaseModel):
     def items(self) -> list[tuple[str, JsonValue]]:
         return list(self._as_dict(".items()").items())
 
-    def __iter__(self) -> Iterator[str]:  # type: ignore[override]  # a dict iterates its keys
-        return iter(self._as_dict(" iteration"))
+    if not TYPE_CHECKING:  # a dict iterates its keys, where a model's type promises pairs
+
+        def __iter__(self) -> Iterator[str]:
+            return iter(self._as_dict(" iteration"))
 
     def __len__(self) -> int:
         return len(self._as_dict(" len()"))
@@ -94,21 +86,34 @@ class Record(BaseModel):
             return self._as_dict(" == dict") == dict(other)
         return super().__eq__(other)
 
-    __hash__ = None  # type: ignore[assignment]  # as BaseModel: answers are not hashable
-
 
 @cache
-def record(schema: type[M]) -> type[M]:
+def record(schema: type[BaseModel]) -> type[BaseModel]:
     """``schema`` answering ``obj["key"]`` as well; made once per schema."""
     if issubclass(schema, Record):
         return schema
-    made: type[M] = create_model(schema.__name__, __base__=(Record, schema), __module__=schema.__module__)
-    return made
+    bases: tuple[type[BaseModel], ...] = (Record, schema)
+    return create_model(schema.__name__, __base__=bases, __module__=schema.__module__)
+
+
+def tied(answer: Record) -> TypeError:
+    """Why an answer that holds a connection is not pickled: it would come back without."""
+    return TypeError(
+        f"This {type(answer).__name__} is tied to a connection and cannot be pickled: "
+        "pickle its model_dump(), or its name or id to read it again"
+    )
+
+
+def _blank(schema: type[BaseModel]) -> BaseModel:
+    made = record(schema)
+    return made.__new__(made)
 
 
 def one(schema: type[M], data: JsonValue | bytes) -> M:
     """Validate an answer; fields a newer server added are kept rather than refused."""
-    return record(schema).model_validate(data, extra="allow")
+    found = record(schema).model_validate(data, extra="allow")
+    assert isinstance(found, schema)
+    return found
 
 
 def many(schema: type[M], data: JsonValue | bytes) -> list[M]:
@@ -121,22 +126,31 @@ class Frames(dict[int, schemas.FrameAnnotations]):
     """A video's annotated frames by number; ``frames["12"]``, the 1.6 spelling, still works."""
 
     @staticmethod
-    def _number(key: object) -> object:
-        if isinstance(key, str) and key.isdigit():
-            warnings.warn("frames['12'] is deprecated: use frames[12]", DeprecationWarning, stacklevel=3)
-            return int(key)
-        return key
+    def _number(key: str) -> int | None:
+        """The frame a 1.6 key names, if it is one."""
+        if not key.isdigit():
+            return None
+        warnings.warn("frames['12'] is deprecated: use frames[12]", DeprecationWarning, stacklevel=3)
+        return int(key)
 
     def __getitem__(self, number: int | str) -> schemas.FrameAnnotations:
-        return super().__getitem__(self._number(number))
+        frame = self._number(number) if isinstance(number, str) else number
+        if frame is None:
+            raise KeyError(number)
+        return super().__getitem__(frame)
 
     def __contains__(self, number: object) -> bool:
-        return super().__contains__(self._number(number))
+        return super().__contains__(self._number(number) if isinstance(number, str) else number)
 
-    def get(
-        self, number: int | str, default: schemas.FrameAnnotations | None = None
-    ) -> schemas.FrameAnnotations | None:  # type: ignore[override]
-        return super().get(self._number(number), default)
+    @overload
+    def get(self, number: int | str, default: None = None) -> schemas.FrameAnnotations | None: ...
+    @overload
+    def get(self, number: int | str, default: schemas.FrameAnnotations) -> schemas.FrameAnnotations: ...
+    @overload
+    def get(self, number: int | str, default: D) -> schemas.FrameAnnotations | D: ...
+    def get(self, number: int | str, default: D | None = None) -> schemas.FrameAnnotations | D | None:
+        frame = self._number(number) if isinstance(number, str) else number
+        return default if frame is None else super().get(frame, default)
 
 
 class Staged(Record):
@@ -153,6 +167,7 @@ class Uploaded(Record):
     added: int
     rejected: int
     total: int
+    reasons: list[schemas.RejectedFile] = []  # why each was refused
 
 
 class AgentsState(Record):
@@ -371,8 +386,8 @@ class TextRegion(schemas.AnnotationIn):
         confidence: float | None = None,
         task: str | None = None,
     ) -> None:
-        if bbox is None and None not in (x, y, width, height):
-            bbox = [x, y, width, height]  # type: ignore[list-item]
+        if bbox is None and x is not None and y is not None and width is not None and height is not None:
+            bbox = [x, y, width, height]
         meta_values: dict[str, object] = {}
         for key, value in (
             ("language", language),

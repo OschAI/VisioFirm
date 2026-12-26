@@ -1,0 +1,214 @@
+/* ===================================================== W4: component kit */
+/* static/ts/ui/: each component keeps a native element underneath (the
+   select, the checkbox, the text field, the dialog), so forms, tests and
+   screen readers see what they always saw; these rules only draw it. */
+
+/* ------------------------------------------------------- checkbox, radio */
+/* .vf-check on the real input: no wrapper, no script. */
+input.vf-check {
+    -webkit-appearance: none; appearance: none;
+    display: inline-grid; place-content: center; flex: none;
+    width: 18px; height: 18px; margin: 0;
+    background: var(--vf-surface);
+    border: 1.5px solid var(--vf-line-strong); border-radius: 5px;
+    cursor: pointer;
+    transition: background var(--vf-fast), border-color var(--vf-fast), box-shadow var(--vf-fast);
+}
+input.vf-check::before {
+    content: ""; width: 12px; height: 12px; background: #fff; transform: scale(0);
+    transition: transform var(--vf-fast);
+    -webkit-mask: var(--vf-check-mark) center / contain no-repeat; mask: var(--vf-check-mark) center / contain no-repeat;
+    --vf-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+input.vf-check:indeterminate::before {
+    --vf-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+input.vf-check:hover:not(:disabled) { border-color: var(--vf-ink-4); }
+input.vf-check:checked, input.vf-check:indeterminate { background: var(--vf-accent); border-color: var(--vf-accent); }
+input.vf-check:checked::before, input.vf-check:indeterminate::before { transform: scale(1); }
+input.vf-check[type="radio"] { border-radius: 50%; }
+input.vf-check[type="radio"]::before { display: none; }
+input.vf-check[type="radio"]:checked { background: var(--vf-surface); border: 5px solid var(--vf-accent); }
+input.vf-check:focus-visible { outline: none; border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
+input.vf-check:disabled { cursor: not-allowed; background: var(--vf-surface-3); border-color: var(--vf-line); }
+input.vf-check:disabled:checked { background: var(--vf-accent-border); border-color: var(--vf-accent-border); }
+/* A box and its words: the label is the click target. */
+.vf-cb { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; color: var(--vf-ink-2); cursor: pointer; }
+.vf-cb:has(input:disabled) { color: var(--vf-ink-4); cursor: not-allowed; }
+
+/* ---------------------------------------------------------------- select */
+.vf-sel { position: relative; display: block; min-width: 0; }
+/* The real select stays in the page, under the button, for forms and tests. */
+.vf-sel__native {
+    position: absolute; left: 0; bottom: 0; width: 1px; height: 1px;
+    margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none;
+}
+.vf-sel__btn {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 0 10px 0 12px;
+    font: 14px var(--vf-font); color: var(--vf-ink); text-align: left;
+    background: var(--vf-surface); border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r);
+    cursor: pointer; transition: border-color var(--vf-fast), box-shadow var(--vf-fast);
+}
+.vf-sel__btn:hover:not(:disabled) { border-color: var(--vf-ink-4); }
+.vf-sel__btn[aria-expanded="true"], .vf-sel__btn:focus-visible { outline: none; border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
+.vf-sel__btn:disabled { cursor: not-allowed; opacity: .55; }
+.vf-sel__value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The hint gives way before the value does. */
+.vf-sel__btn small { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--vf-ink-3); }
+.vf-sel__chev { flex: none; margin-left: auto; color: var(--vf-ink-3); font-size: 11px; transition: transform var(--vf-fast); }
+.vf-sel__btn[aria-expanded="true"] .vf-sel__chev { transform: rotate(180deg); }
+.vf-sel--sm .vf-sel__btn { min-height: 28px; padding: 0 8px; font-size: 12.5px; gap: 6px; }
+/* The list floats in the top layer, so no dialog or scroller clips it. */
+.vf-float {
+    position: fixed; inset: auto; margin: 0; box-sizing: border-box; padding: 10px; color: var(--vf-ink);
+    background: var(--vf-surface); border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r-lg); box-shadow: var(--vf-shadow-lg);
+}
+.vf-sel__pop { max-height: min(340px, 60vh); padding: 6px; overflow: hidden; flex-direction: column; }
+.vf-sel__pop:popover-open { display: flex; }
+.vf-sel__search { display: flex; align-items: center; gap: 6px; margin: -2px -2px 4px; padding: 4px 8px; border-bottom: 1px solid var(--vf-line); color: var(--vf-ink-3); }
+.vf-sel__search input { flex: 1; min-width: 0; padding: 4px 0; font: 13px var(--vf-font); color: var(--vf-ink); background: none; border: 0; outline: none; }
+.vf-sel__list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.vf-sel__list ul { margin: 0; padding: 0; list-style: none; }
+.vf-sel__grp { padding: 8px 8px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--vf-ink-3); }
+.vf-opt { display: flex; align-items: center; gap: 8px; padding: 7px 8px; font-size: 13px; border-radius: var(--vf-r-sm); cursor: pointer; }
+.vf-opt__tick { flex: none; width: 14px; color: var(--vf-accent); font-size: 11px; visibility: hidden; }
+.vf-opt[aria-selected="true"] { font-weight: 600; color: var(--vf-accent-hover); }
+.vf-opt[aria-selected="true"] .vf-opt__tick { visibility: visible; }
+.vf-opt small { margin-left: auto; padding-left: 12px; font-size: 11px; font-weight: 400; color: var(--vf-ink-3); white-space: nowrap; }
+.vf-opt.is-active { background: var(--vf-surface-3); }
+.vf-opt[aria-disabled="true"] { color: var(--vf-ink-4); cursor: not-allowed; }
+.vf-opt[hidden], .vf-sel__list ul[hidden] { display: none; }
+.vf-sel__empty { padding: 10px 8px; font-size: 13px; color: var(--vf-ink-3); }
+.vf-sel__foot { display: flex; gap: 10px; margin-top: 4px; padding: 6px 8px 2px; font-size: 11px; color: var(--vf-ink-3); border-top: 1px solid var(--vf-line); }
+/* Several values: chips and a field to filter and add. */
+.vf-chipsel {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 38px; padding: 4px 8px; box-sizing: border-box;
+    background: var(--vf-surface); border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r); cursor: text;
+}
+.vf-chipsel:focus-within { border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
+.vf-chipsel__chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px;
+    font-size: 12px; font-weight: 600; color: var(--vf-accent-hover); background: var(--vf-accent-soft); border-radius: var(--vf-r-pill);
+}
+.vf-chipsel__chip button { padding: 0 2px; font-size: 13px; line-height: 1; color: inherit; background: none; border: 0; border-radius: 50%; cursor: pointer; }
+.vf-chipsel input { flex: 1; min-width: 80px; padding: 4px 2px; font: 13px var(--vf-font); color: var(--vf-ink); background: none; border: 0; outline: none; }
+
+/* --------------------------------------------------------------- tooltip */
+/* One bubble, placed by ui/tooltip.ts on hover and on keyboard focus. */
+.vf-tip {
+    position: fixed; inset: auto; margin: 0; z-index: 5000; max-width: 280px;
+    display: inline-flex; align-items: center; gap: 8px; padding: 6px 9px;
+    font: 500 12px/1.35 var(--vf-font); color: #fff;
+    background: var(--vf-ink); border: 0; border-radius: 7px; box-shadow: var(--vf-shadow-md);
+    pointer-events: none; overflow: visible;
+}
+.vf-tip:not(:popover-open) { display: none; }
+.vf-tip .vf-keys { color: #cbd5e1; }
+.vf-tip--rich { flex-direction: column; align-items: flex-start; gap: 3px; width: 240px; white-space: normal; }
+.vf-tip--rich b { font-size: 12.5px; font-weight: 600; }
+.vf-tip--rich span { color: #cbd5e1; font-weight: 400; }
+.vf-tip::after { content: ""; position: absolute; border: 5px solid transparent; }
+.vf-tip[data-side="top"]::after    { top: 100%; left: var(--vf-tip-arrow, 50%); margin-left: -5px; border-top-color: var(--vf-ink); }
+.vf-tip[data-side="bottom"]::after { bottom: 100%; left: var(--vf-tip-arrow, 50%); margin-left: -5px; border-bottom-color: var(--vf-ink); }
+.vf-tip[data-side="left"]::after   { left: 100%; top: var(--vf-tip-arrow, 50%); margin-top: -5px; border-left-color: var(--vf-ink); }
+.vf-tip[data-side="right"]::after  { right: 100%; top: var(--vf-tip-arrow, 50%); margin-top: -5px; border-right-color: var(--vf-ink); }
+
+/* ---------------------------------------------------------------- dialog */
+/* vfConfirm, vfPrompt and vfAlert: a native modal <dialog>. */
+dialog.vf-dialog {
+    width: min(460px, calc(100vw - 32px)); padding: 0; color: var(--vf-ink);
+    background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-xl); box-shadow: var(--vf-shadow-lg);
+}
+dialog.vf-dialog::backdrop { background: rgba(15, 23, 42, .35); }
+.vf-dialog__form { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 20px; }
+.vf-dialog__head { display: flex; align-items: flex-start; gap: 12px; }
+.vf-dialog__ico {
+    display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+    color: var(--vf-accent); background: var(--vf-accent-soft); border-radius: 10px;
+}
+.vf-dialog--danger .vf-dialog__ico { color: var(--vf-danger); background: var(--vf-danger-soft); }
+.vf-dialog--warn .vf-dialog__ico { color: var(--vf-warning); background: var(--vf-warning-soft); }
+.vf-dialog h2 { margin: 0 0 4px; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.vf-dialog p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--vf-ink-2); }
+.vf-dialog__list {
+    display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px; list-style: none;
+    font-size: 12px; color: var(--vf-ink-2); background: var(--vf-surface-2); border-radius: var(--vf-r);
+}
+.vf-dialog__field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--vf-ink-2); }
+.vf-dialog__field[hidden] { display: none; }
+.vf-dialog .vf-dialog__error { font-size: 12px; font-weight: 500; color: var(--vf-danger); }
+.vf-dialog__acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.vf-dialog__hint { margin-right: auto; font-size: 11px; color: var(--vf-ink-3); }
+
+/* ------------------------------------------------------- keys, references */
+.vf-kbd {
+    display: inline-block; box-sizing: border-box; min-width: 18px; padding: 1px 5px; text-align: center; font: 600 10.5px var(--vf-font); color: var(--vf-ink-2);
+    background: var(--vf-surface); border: 1px solid var(--vf-line-strong); border-bottom-width: 2px; border-radius: 4px;
+}
+/* A request or incident id, with its copy button. */
+.vf-ref {
+    display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 2px 4px 2px 6px;
+    font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--vf-ink-3);
+    background: var(--vf-surface-3); border-radius: 5px;
+}
+.vf-ref button { padding: 2px 3px; font-size: 11px; color: inherit; background: none; border: 0; border-radius: 4px; cursor: pointer; }
+.vf-ref button:hover { color: var(--vf-ink); background: var(--vf-line); }
+
+/* --------------------------------------------------------------- stepper */
+.vf-step {
+    display: inline-flex; align-items: stretch; height: 34px; overflow: hidden; box-sizing: border-box;
+    background: var(--vf-surface); border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r);
+}
+.vf-step:focus-within { border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
+.vf-step button {
+    flex: none; width: 28px; padding: 0; font-size: 15px; line-height: 1; color: var(--vf-ink-2);
+    background: var(--vf-surface-2); border: 0; cursor: pointer;
+}
+.vf-step button:hover:not(:disabled) { color: var(--vf-ink); background: var(--vf-surface-3); }
+.vf-step button:disabled { color: var(--vf-ink-4); cursor: not-allowed; }
+.vf-step input {
+    flex: 1 1 auto; width: 64px; min-width: 0; padding: 0 4px; text-align: center;
+    font: 600 13px var(--vf-font); font-variant-numeric: tabular-nums; color: var(--vf-ink);
+    background: var(--vf-surface); border: 0; border-left: 1px solid var(--vf-line); border-right: 1px solid var(--vf-line); outline: none;
+}
+.vf-step--sm { height: 28px; }
+.vf-step--sm button { width: 22px; font-size: 13px; }
+.vf-step--sm input { width: 52px; font-size: 12px; }
+/* A label that scrubs the value when dragged sideways. */
+.vf-step-scrub { cursor: ew-resize; user-select: none; }
+
+/* ------------------------------------------------------------ colour pick */
+.vf-colour { display: flex; flex-direction: column; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.vf-colour__swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.vf-colour__swatch { position: relative; display: block; aspect-ratio: 1; border-radius: 6px; background: var(--swatch); cursor: pointer; }
+.vf-colour__swatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.vf-colour__swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--vf-surface), 0 0 0 4px var(--vf-ink); }
+.vf-colour__swatch:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--vf-surface), 0 0 0 4px var(--vf-accent); }
+.vf-colour__hex { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--vf-ink-3); }
+.vf-colour__hex .vf-input { width: 110px; padding: 6px 10px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.vf-colour__preview { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: var(--swatch); box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .18); }
+button.vf-colour__preview { cursor: pointer; }
+.vf-colour-pop { width: 260px; }
+
+/* ------------------------------------------------------------ date range */
+.vf-date { position: relative; display: inline-block; }
+.vf-date__pop:popover-open { display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
+.vf-date__presets { display: flex; flex-direction: column; gap: 2px; padding-right: 8px; border-right: 1px solid var(--vf-line); }
+.vf-date__presets button {
+    padding: 6px 8px; font: 12.5px var(--vf-font); color: var(--vf-ink-2); text-align: left;
+    background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.vf-date__presets button:hover { background: var(--vf-surface-3); }
+.vf-date__presets button[aria-pressed="true"] { font-weight: 600; color: var(--vf-accent-hover); background: var(--vf-accent-soft); }
+.vf-date__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.vf-date__head button { width: 26px; height: 26px; color: var(--vf-ink-2); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.vf-date__head button:hover { background: var(--vf-surface-3); }
+.vf-date__grid { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
+.vf-date__grid th { padding: 4px 0; font-size: 10.5px; font-weight: 600; color: var(--vf-ink-3); }
+.vf-date__grid td { width: 34px; height: 27px; padding: 0; cursor: pointer; }
+.vf-date__grid td.is-out { color: var(--vf-ink-3); }
+.vf-date__grid td.is-in { background: var(--vf-accent-soft); }
+.vf-date__grid td.is-edge { font-weight: 700; color: #fff; background: var(--vf-accent); border-radius: 6px; }
+.vf-date__grid td.is-today:not(.is-edge) { box-shadow: inset 0 0 0 1px var(--vf-accent); border-radius: 6px; }
+.vf-date__grid td:focus-visible { outline: 2px solid var(--vf-accent); outline-offset: -2px; border-radius: 6px; }
+.vf-date__grid td[aria-disabled="true"] { color: var(--vf-line-strong); cursor: not-allowed; }

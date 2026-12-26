@@ -8,7 +8,7 @@ single place to say so.
 
 from __future__ import annotations
 
-from visiofirm import settings_store
+from visiofirm.db import settings as settings_store
 from visiofirm.errors import AuthorizationFailed
 
 KEY = "agents_enabled"

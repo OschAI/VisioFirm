@@ -35,7 +35,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from visiofirm.db.connection import transaction
+from visiofirm.db.legacy_files import transaction
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,7 +241,7 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def _apply(conn: sqlite3.Connection, migrations: Sequence[Migration]) -> int:
-    current = conn.execute("PRAGMA user_version").fetchone()[0]
+    current: int = conn.execute("PRAGMA user_version").fetchone()[0]
     for migration in migrations:
         if migration.version <= current:
             continue
@@ -310,18 +310,38 @@ def _upgrade_legacy_project(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
     if config is not None:
-        conn.execute(
-            "INSERT OR REPLACE INTO project (id, name, description, setup_type, annotation_style, created_at) "
-            "VALUES (1, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
-            (
-                config["project_name"],
-                config["description"] or "",
-                setup_type,
-                config["annotation_style_config"],
-                config["creation_date"],
-            ),
-        )
+        _copy_config(conn, config, setup_type)
+    _copy_classes_and_images(conn)
+    for table in ("legacy_Annotations", "legacy_Preannotations"):
+        if _table_exists(conn, table):
+            _copy_annotations(conn, table, setup_type)
+    _copy_videos(conn)
 
+    for table in reversed(present):  # children before parents
+        conn.execute(f"DROP TABLE IF EXISTS legacy_{table}")
+
+    # Views are created after the legacy tables are gone: they share names.
+    for migration in PROJECT_MIGRATIONS[1:]:
+        for statement in migration.statements:
+            conn.execute(statement)
+    conn.execute(f"PRAGMA user_version = {PROJECT_MIGRATIONS[-1].version}")
+
+
+def _copy_config(conn: sqlite3.Connection, config: sqlite3.Row, setup_type: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO project (id, name, description, setup_type, annotation_style, created_at) "
+        "VALUES (1, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
+        (
+            config["project_name"],
+            config["description"] or "",
+            setup_type,
+            config["annotation_style_config"],
+            config["creation_date"],
+        ),
+    )
+
+
+def _copy_classes_and_images(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "legacy_Classes"):
         conn.execute(
             "INSERT OR IGNORE INTO project_class (name, position) "
@@ -343,40 +363,39 @@ def _upgrade_legacy_project(conn: sqlite3.Connection) -> None:
             " WHERE EXISTS (SELECT 1 FROM legacy_ReviewedImages r WHERE r.image_id = image.id)"
         )
 
-    for table, has_user, has_confidence in (
-        ("legacy_Annotations", True, False),
-        ("legacy_Preannotations", False, True),
-    ):
-        if not _table_exists(conn, table):
-            continue
-        rows = conn.execute(f"SELECT a.* FROM {table} a JOIN image i ON i.id = a.image_id").fetchall()
-        conn.executemany(
-            "INSERT INTO annotation "
-            "(image_id, user_id, kind, label, x, y, width, height, rotation, segmentation, confidence) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    row["image_id"],
-                    row["user_id"] if has_user else None,
-                    _normalise_kind(
-                        row["type"],
-                        setup_type,
-                        has_box=row["width"] is not None and row["height"] is not None,
-                        has_polygon=bool(row["segmentation"]),
-                    ),
-                    row["class_name"] or "",
-                    row["x"],
-                    row["y"],
-                    row["width"],
-                    row["height"],
-                    row["rotation"] or 0.0,
-                    row["segmentation"],
-                    float(row["confidence"]) if has_confidence and row["confidence"] is not None else None,
-                )
-                for row in rows
-            ],
-        )
 
+def _copy_annotations(conn: sqlite3.Connection, table: str, setup_type: str) -> None:
+    predicted = table == "legacy_Preannotations"
+    rows = conn.execute(f"SELECT a.* FROM {table} a JOIN image i ON i.id = a.image_id").fetchall()
+    conn.executemany(
+        "INSERT INTO annotation "
+        "(image_id, user_id, kind, label, x, y, width, height, rotation, segmentation, confidence) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                row["image_id"],
+                None if predicted else row["user_id"],
+                _normalise_kind(
+                    row["type"],
+                    setup_type,
+                    has_box=row["width"] is not None and row["height"] is not None,
+                    has_polygon=bool(row["segmentation"]),
+                ),
+                row["class_name"] or "",
+                row["x"],
+                row["y"],
+                row["width"],
+                row["height"],
+                row["rotation"] or 0.0,
+                row["segmentation"],
+                float(row["confidence"]) if predicted and row["confidence"] is not None else None,
+            )
+            for row in rows
+        ],
+    )
+
+
+def _copy_videos(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "legacy_Videos"):
         conn.execute(
             "INSERT OR IGNORE INTO video (id, path, name, duration, fps, frame_count, width, height) "
@@ -390,15 +409,6 @@ def _upgrade_legacy_project(conn: sqlite3.Connection) -> None:
             "SELECT f.video_id, f.image_id, f.frame_number, COALESCE(f.subsampled, 0), COALESCE(f.timestamp, 0) "
             "FROM legacy_Frames f JOIN video v ON v.id = f.video_id JOIN image i ON i.id = f.image_id"
         )
-
-    for table in reversed(present):  # children before parents
-        conn.execute(f"DROP TABLE IF EXISTS legacy_{table}")
-
-    # Views are created after the legacy tables are gone: they share names.
-    for migration in PROJECT_MIGRATIONS[1:]:
-        for statement in migration.statements:
-            conn.execute(statement)
-    conn.execute(f"PRAGMA user_version = {PROJECT_MIGRATIONS[-1].version}")
 
 
 def migrate_project_db(path: str | Path) -> int:

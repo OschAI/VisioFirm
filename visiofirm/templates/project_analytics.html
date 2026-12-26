@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ project_title }} analytics{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/settings.css">
+{{ style('settings') }}
 <div class="an-page">
-    <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ project_name }}">{{ project_title }}</a> / Analytics</p>
+    <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ project_name|segment }}">{{ project_title }}</a> / Analytics</p>
     <div class="an-head">
         <h1>Analytics</h1>
         <p class="vf-muted">Work on {{ project_title }}: per person and per day. Time is the active seconds the editor
@@ -17,7 +17,7 @@
             <button type="button" role="tab" id="an-tab-days" aria-selected="false" aria-controls="an-panel-days" tabindex="-1">By day</button>
         </div>
         <span class="an-spacer"></span>
-        <a class="vf-btn vf-btn--sm" href="/projects/{{ project_name }}/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a>
+        <a class="vf-btn vf-btn--sm" href="/projects/{{ project_name|segment }}/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</a>
         <button type="button" class="vf-btn vf-btn--sm" id="an-export"><i class="fas fa-file-csv" aria-hidden="true"></i> Export CSV</button>
     </div>
     <div id="an-summary" class="an-kpis"></div>
@@ -30,8 +30,8 @@
                     <thead><tr>
                         <th scope="col">Person</th><th scope="col">Images</th><th scope="col">Objects</th>
                         <th scope="col">Active time</th><th scope="col">Per image</th>
-                        <th scope="col">Accepted predictions</th><th scope="col">Accept rate</th>
-                        <th scope="col">Reviews (accept / reject)</th><th scope="col">Agreement</th><th scope="col">Accuracy</th>
+                        <th scope="col">Accepted suggestions</th><th scope="col">Accept rate</th>
+                        <th scope="col">Reviews (approved / sent back)</th><th scope="col">Agreement</th><th scope="col">Accuracy</th>
                     </tr></thead>
                     <tbody id="an-people-body"></tbody>
                 </table>
@@ -42,11 +42,11 @@
         <div class="vf-card an-card">
             <div class="vf-table-wrap">
                 <table class="vf-table an-table" id="an-days-table">
-                    <caption class="vf-sr-only">Per day: images annotated, objects, active time, reviewed images and prediction decisions</caption>
+                    <caption class="vf-sr-only">Per day: images annotated, objects, active time, reviewed images and suggestion decisions</caption>
                     <thead><tr>
                         <th scope="col">Day</th><th scope="col">Images annotated</th><th scope="col">Objects</th>
                         <th scope="col">Active time</th><th scope="col">Reviewed</th>
-                        <th scope="col">Predictions accepted</th><th scope="col">Predictions rejected</th>
+                        <th scope="col">Suggestions accepted</th><th scope="col">Suggestions rejected</th>
                     </tr></thead>
                     <tbody id="an-days-body"></tbody>
                 </table>
@@ -56,6 +56,6 @@
     <script id="app-config" type="application/json">
         {{ {"projectName": project_name, "projectTitle": project_title, "userId": user.id}|tojson }}
     </script>
-    <script type="module" src="/static/js/projectAnalytics.js"></script>
+    {{ script('projectAnalytics') }}
 </div>
 {% endblock %}

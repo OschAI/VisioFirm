@@ -5,14 +5,14 @@
  * Measures what an annotator feels -- page load, first thumbnails, scroll
  * smoothness, memory -- and the API latency per page, then checks budgets.
  */
-import { chromium } from 'playwright';
 
+import { launch, settled } from './waits.mjs';
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = process.env.VF_PROJECT ?? 'Large';
 const GRID = '#image-grid';
 const THUMB = '#image-grid .vb-thumb';
 
-const browser = await chromium.launch();
+const browser = await launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
 const cdp = await context.newCDPSession(page);
@@ -59,9 +59,9 @@ const scrollStart = await page.evaluate(() => {
 });
 for (let i = 0; i < 150; i++) {
   await page.mouse.wheel(0, 1200);
-  await page.waitForTimeout(16);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
 }
-await page.waitForTimeout(500);
+await settled(page);
 const scroll = await page.evaluate((start) => {
   cancelAnimationFrame(window.__raf);
   const tasks = window.__longTasks.filter((t) => t.start >= start);

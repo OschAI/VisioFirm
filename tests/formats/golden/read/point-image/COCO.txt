@@ -1,0 +1,21 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "point",
+  "geometry": {"x": 4.0, "y": 5.5},
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+{"class": "R&D <x>, \"1\"", "kind": "point", "geometry": {"x": 4.0, "y": 5.0}}
+==== nothing drawn.png
+{
+  "class": "=2+3", "kind": "point",
+  "geometry": {"x": 4.0, "y": 5.0},
+  "attributes": {"difficult": false}
+}
+==== refused
+instances.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+==== log
+instances.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1

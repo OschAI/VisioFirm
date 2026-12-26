@@ -8,8 +8,8 @@
  * and VideoPose (Video Keypoints) projects. VF_SHOTS names a screenshot folder.
  */
 
-import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
@@ -26,7 +26,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 await page.addInitScript(() => {
     const draw = CanvasRenderingContext2D.prototype.drawImage;
@@ -63,15 +63,6 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
     return { status: response.status, body };
 }, [path, init]);
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-const eventually = async (read, accept) => {
-    let value = await read();
-    for (let i = 0; i < 120 && !accept(value); i++) {
-        await page.waitForTimeout(150);
-        value = await read();
-    }
-    return value;
-};
-
 async function projectVideo(project) {
     return page.evaluate(async (p) => {
         const response = await fetch(`/api/v1/projects/${p}/videos`);
@@ -101,10 +92,10 @@ const poseVideo = await resetProject(POSE);
 
 /** Canvas coordinates (page pixels) of a video pixel. */
 const screenAt = (x, y) => page.evaluate(async ([px, py]) => {
-    const { globals } = await import('/static/js/video_globals.js');
-    const rect = globals.canvas.getBoundingClientRect();
-    return [rect.left + globals.viewport.x + px * globals.viewport.zoom,
-            rect.top + globals.viewport.y + py * globals.viewport.zoom];
+    const { editor } = await import('/dev/js/video.js');
+    const rect = editor.canvas.getBoundingClientRect();
+    return [rect.left + editor.viewport.x + px * editor.viewport.zoom,
+            rect.top + editor.viewport.y + py * editor.viewport.zoom];
 }, [x, y]);
 const clickVideo = async (x, y) => {
     const [px, py] = await screenAt(x, y);
@@ -119,24 +110,24 @@ const dragVideo = async (x1, y1, x2, y2) => {
     await page.mouse.up();
 };
 async function openVideo(project) {
-    await page.goto(`${BASE}/annotation/${project}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${project}`);
     await page.locator('.video-item').first().click();
     await page.waitForFunction(() => {
         const c = document.querySelector('#video-canvas');
         return c instanceof HTMLCanvasElement && c.width > 0 && c.height > 0
             && document.querySelector('#loading-overlay')?.hidden
             && document.querySelector('#frame-total')?.textContent !== '0';
-    }, null, { timeout: 25000 });
-    await page.waitForTimeout(300);
+    });
+    await settled(page);
 }
 async function goFrame(n) {
     await page.fill('#frame-input', String(n));
     await page.press('#frame-input', 'Enter');
-    await page.waitForTimeout(250);
+    await settled(page);
 }
 async function save() {
     await page.keyboard.press('Control+s');
-    await page.waitForTimeout(500);
+    await settled(page);
 }
 /** Start the tracker from the modal and wait for the job card to finish. */
 async function runTracker(method) {
@@ -147,7 +138,7 @@ async function runTracker(method) {
     await note.waitFor({ timeout: 120000 });
     const failed = await note.evaluate((el) => el.classList.contains('vf-note--error'));
     if (failed) throw new Error(`tracking failed: ${await note.locator('.vf-note__body').textContent()}`);
-    await page.waitForTimeout(500);
+    await settled(page);
 }
 async function panelText() {
     return page.locator('#video-object-panel').innerText().catch(() => '');
@@ -155,7 +146,7 @@ async function panelText() {
 async function chooseOption(attr, value) {
     await page.locator(`#video-object-panel .ma-attr[data-attr="${attr}"] .vf-sel__btn`).click();
     await page.locator(`#video-object-panel .ma-attr[data-attr="${attr}"] .vf-sel__pop [role="option"]`, { hasText: value }).click();
-    await page.waitForTimeout(400);
+    await settled(page);
 }
 
 // ---------------------------------------------------------- video tracks
@@ -171,7 +162,7 @@ await dragVideo(90, 60, 190, 160);
 await goFrame(0);
 await page.click('#select-mode');
 await clickVideo(90, 110);
-await page.waitForTimeout(500);
+await settled(page);
 let text = (await panelText()).toLowerCase();
 step('selecting a drawn box opens its track panel', text.includes('box') && text.includes('per track')
     && text.includes('per frame'), text.slice(0, 160).replace(/\n/g, ' | '));
@@ -184,7 +175,7 @@ step('saving a drawn shape creates and keeps its persistent track', frame0Track 
 // Select the frame 10 box so its own track is created, then interpolate between the two.
 await goFrame(10);
 await clickVideo(140, 110);
-await page.waitForTimeout(400);
+await settled(page);
 await save();
 await goFrame(0);
 await page.keyboard.press('i');
@@ -192,6 +183,7 @@ await goFrame(10);
 await page.keyboard.press('o');
 await page.keyboard.press('t');
 await page.locator('#tracker-modal.is-open').waitFor();
+await page.locator('.method-option:visible').first().waitFor();
 step('the tracker dialog is open and offers interpolation', await page.locator('.method-option[data-method="interpolate"]').isVisible());
 const trackerText = await page.locator('#tracker-modal').innerText();
 step('the box tracker methods are shown', trackerText.includes('OpenCV') && trackerText.includes('SAM 2.1'),
@@ -214,7 +206,7 @@ step('interpolated frames are predictions with the shared track', (every['5']?.p
 // Per-track attribute edit from the panel.
 await goFrame(0);
 await clickVideo(90, 110);
-await page.waitForTimeout(500);
+await settled(page);
 await page.locator('#video-object-panel .ma-attr[data-attr="role"] .vf-sel__btn').waitFor();
 await chooseOption('role', 'Driver');
 let tracks = await eventually(() => tracksOf(TRACKS, trackVideo),
@@ -235,7 +227,7 @@ step('a per-frame edit until the next change applies to the track', every['0']?.
 
 await goFrame(10);
 await clickVideo(140, 110);
-await page.waitForTimeout(400);
+await settled(page);
 await page.locator('#video-object-panel .vv-scope__btn[data-scope="end"]').click();
 await chooseOption('activity', 'Standing');
 every = await eventually(() => annotations(TRACKS, trackVideo),
@@ -247,12 +239,11 @@ await snap('w5v-tracks-panel');
 
 // Timeline attribute lanes and dragging a boundary from frame 10 to frame 6.
 const lanes = await page.evaluate(async () => {
-    const timeline = await import('/static/js/timeline_helpers.js');
-    const { globals } = await import('/static/js/video_globals.js');
-    const canvas = globals.tlCanvas;
+    const { editor } = await import('/dev/js/video.js');
+    const canvas = editor.timeline;
     const rect = canvas.getBoundingClientRect();
-    const fw = (canvas.clientWidth - 104) / globals.frames.length;
-    const boundary = timeline.laneBoundaries().find((b) => b.key === 'activity');
+    const fw = (canvas.clientWidth - 104) / editor.frames.length;
+    const boundary = editor.laneBoundaries().find((b) => b.key === 'activity');
     return {
         height: canvas.clientHeight,
         boundary,
@@ -280,8 +271,8 @@ if (lanes.boundary) {
         && every['5']?.predictions?.[0]?.attributes?.activity === 'Sitting',
         JSON.stringify([every['5']?.predictions?.[0]?.attributes, every['6']?.predictions?.[0]?.attributes]));
     const readMoved = () => page.evaluate(async () => {
-        const timeline = await import('/static/js/timeline_helpers.js');
-        return timeline.laneBoundaries().find((b) => b.key === 'activity')?.frameNumber;
+        const { editor } = await import('/dev/js/video.js');
+        return editor.laneBoundaries().find((b) => b.key === 'activity')?.frameNumber;
     });
     const moved = await eventually(readMoved, (value) => value === 6);
     step('the moved boundary is drawn at frame 6', moved === 6, String(moved));
@@ -313,13 +304,13 @@ step('COCO video and MOT export from the box project', exported.COCO_VIDEO[0] ==
 // ------------------------------------------------------- video keypoints
 await openVideo(POSE);
 step('the Video Keypoints project opens with the keypoints tool', await page.locator('#keypoints-mode').isVisible()
-    && await page.evaluate(async () => (await import('/static/js/video_globals.js')).globals.mode) === 'keypoints');
+    && await page.evaluate(async () => (await import('/dev/js/video.js')).editor.tool) === 'keypoints');
 
 const placePose = async (x0) => {
     for (const [x, y] of [[x0 + 5, 65], [x0 + 95, 65], [x0 + 95, 155], [x0 + 5, 155]]) {
         await clickVideo(x, y);
     }
-    await page.waitForTimeout(300);
+    await settled(page);
 };
 await placePose(40);
 text = (await panelText()).toLowerCase();
@@ -328,7 +319,6 @@ step('placing a pose commits it and shows its keypoints', text.includes('keypoin
 await save();
 await goFrame(10);
 await placePose(90);
-await page.waitForTimeout(300);
 text = (await panelText()).toLowerCase();
 step('the second keyframe pose is placed on frame 10', text.includes('4 / 4'), text.slice(0, 120));
 await save();
@@ -338,6 +328,7 @@ await goFrame(10);
 await page.keyboard.press('o');
 await page.keyboard.press('t');
 await page.locator('#tracker-modal.is-open').waitFor();
+await page.locator('.method-option:visible').first().waitFor();
 const keypointMethods = await page.locator('.method-option:visible').evaluateAll((els) => els.map((e) => e.dataset.method));
 step('the keypoint tracker offers flow, interpolate and pose only',
     keypointMethods.includes('flow') && keypointMethods.includes('interpolate')
@@ -358,17 +349,17 @@ const poseTrack = posePred?.track_id;
 // Select the interpolated pose on frame 5: hollow joints, panel counts and ghost trail.
 await page.click('#select-mode');
 await clickVideo(70, 65);
-await page.waitForTimeout(400);
+await settled(page);
 const ghost = await page.evaluate(async () => {
-    const { globals } = await import('/static/js/video_globals.js');
+    const { editor } = await import('/dev/js/video.js');
     return {
-        trail: globals.ghostTrail.slice(),
-        selected: globals.selectedAnnotation && {
-            type: globals.selectedAnnotation.type,
-            pre: globals.selectedAnnotation.isPreannotation,
-            track: globals.selectedAnnotation.track_id,
+        trail: editor.trail().map((ghost) => ghost.back ?? ghost),
+        selected: editor.selected && {
+            type: editor.selected.type,
+            pre: editor.selected.isPreannotation,
+            track: editor.selected.track_id,
         },
-        viewport: { ...globals.viewport },
+        viewport: { ...editor.viewport },
     };
 });
 step('selecting the tracked pose shows its ghost trail', ghost.selected?.type === 'keypoints'
@@ -381,40 +372,39 @@ await snap('w5v-keypoints-ghost');
 
 // Sample joint pixels: hollow on the interpolated pose, solid on the keyframe.
 const selectedJointPixel = () => page.evaluate(async () => {
-    const { globals } = await import('/static/js/video_globals.js');
-    const joint = globals.selectedAnnotation?.keypoints?.[0] ?? [0, 0];
-    const canvas = globals.canvas;
+    const { editor } = await import('/dev/js/video.js');
+    const joint = editor.selected?.keypoints?.[0] ?? [0, 0];
+    const canvas = editor.canvas;
     const ctx = canvas.getContext('2d');
-    const x = Math.round(globals.viewport.x + joint[0] * globals.viewport.zoom);
-    const y = Math.round(globals.viewport.y + joint[1] * globals.viewport.zoom);
+    const x = Math.round(editor.viewport.x + joint[0] * editor.viewport.zoom);
+    const y = Math.round(editor.viewport.y + joint[1] * editor.viewport.zoom);
     const ratio = canvas.width / canvas.clientWidth;
     const data = ctx.getImageData(Math.round(x * ratio), Math.round(y * ratio), 1, 1).data;
     return { joint, pixel: [data[0], data[1], data[2]] };
 });
 const hollow = (await selectedJointPixel()).pixel;
 const pixelAt = (jx, jy) => page.evaluate(async ([x, y]) => {
-    const { globals } = await import('/static/js/video_globals.js');
-    const canvas = globals.canvas;
+    const { editor } = await import('/dev/js/video.js');
+    const canvas = editor.canvas;
     const ctx = canvas.getContext('2d');
-    const cx = Math.round(globals.viewport.x + x * globals.viewport.zoom);
-    const cy = Math.round(globals.viewport.y + y * globals.viewport.zoom);
+    const cx = Math.round(editor.viewport.x + x * editor.viewport.zoom);
+    const cy = Math.round(editor.viewport.y + y * editor.viewport.zoom);
     const ratio = canvas.width / canvas.clientWidth;
     const data = ctx.getImageData(Math.round(cx * ratio), Math.round(cy * ratio), 1, 1).data;
     return [data[0], data[1], data[2]];
 }, [jx, jy]);
 await goFrame(0);
-await page.waitForTimeout(300);
 const solid = await pixelAt(45, 65);
 step('interpolated joints are drawn hollow and keyframed ones solid',
     hollow.every((v) => v > 190) && solid.some((v) => v < 190),
     JSON.stringify({ hollow, solid }));
 await goFrame(5);
 await clickVideo(115, 110);
-await page.waitForTimeout(400);
+await settled(page);
 
 // Make keyframe from the panel (the pose on frame 5 becomes human).
 await page.locator('#video-object-panel .vv-object__actions button', { hasText: 'Make keyframe' }).click();
-await page.waitForTimeout(400);
+await settled(page);
 await save();
 poseEvery = await annotations(POSE, poseVideo);
 step('Make keyframe turns the tracked pose into a keyframe on this frame',
@@ -426,7 +416,7 @@ await snap('w5v-keypoints-keyframe');
 await goFrame(0);
 await page.click('#select-mode');
 await clickVideo(45, 65);
-await page.waitForTimeout(300);
+await settled(page);
 const trackBtn = page.locator('#video-object-panel .vv-object__actions button', { hasText: 'Track points' });
 step('the keypoints panel offers Track points to the last frame', await trackBtn.isVisible()
     && (await trackBtn.innerText()).includes('19'), await trackBtn.innerText().catch(() => ''));
@@ -435,7 +425,7 @@ await trackBtn.click();
 const flowJob = await (await flowStart).json();
 const flowNote = page.locator(`.vf-tray .vf-note[data-job="${flowJob.id}"]:not([data-running])`);
 await flowNote.waitFor({ timeout: 120000 });
-await page.waitForTimeout(500);
+await settled(page);
 poseEvery = await annotations(POSE, poseVideo);
 step('Track points follows the pose through the end of the clip',
     poseEvery['15']?.predictions?.[0]?.origin === 'tracker:flow'
@@ -446,7 +436,7 @@ step('Track points follows the pose through the end of the clip',
 await goFrame(12);
 await page.click('#select-mode');
 await clickVideo(150, 110);
-await page.waitForTimeout(300);
+await settled(page);
 await page.keyboard.press('k');
 await save();
 poseEvery = await annotations(POSE, poseVideo);
@@ -458,9 +448,10 @@ step('K makes a tracked pose a keyframe from the keyboard',
 await axe('the video keypoints editor');
 await page.click('#export-btn');
 await page.locator('#export-modal.is-open').waitFor();
+await settled(page);
 const poseFormats = await page.locator('.format-option').evaluateAll((els) => els.map((e) => e.dataset.value));
-step('the keypoints export modal offers COCO video and CVAT XML',
-    poseFormats.length === 2 && poseFormats.includes('COCO_VIDEO') && poseFormats.includes('CVAT_XML'),
+step('the keypoints export modal offers COCO video, CVAT XML and VisioFirm JSONL',
+    poseFormats.join(' ') === 'COCO_VIDEO CVAT_XML VISIOFIRM_JSONL',
     poseFormats.join(','));
 await page.click('#export-cancel');
 const poseExport = await page.evaluate(async (project) => {

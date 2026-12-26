@@ -28,7 +28,7 @@ def _png(seed: int, size: tuple[int, int] = (100, 200)) -> bytes:
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Re", "Gression", "regressions", "regressions@test.local", "pw", "acme")
@@ -169,7 +169,7 @@ def test_the_preview_and_import_skip_a_coco_caption_file(
             "total": 3,
         }
     ]
-    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.api.v1.uploads"]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert warnings == ["captions.json: skipped 3 of 3 annotations (no category_id: 3)"]
 
     caplog.clear()
@@ -187,11 +187,19 @@ def test_the_preview_and_import_skip_a_coco_caption_file(
     created = response.json()
     assert created["image_count"] == 1
     assert created["rejected"] == [
-        {"filename": "captions.json", "reason": "3 caption entries skipped, no categories"}
+        {"filename": "captions.json", "reason": "3 caption entries skipped, no categories", "taken": False}
     ]
     assert _labels(client, created["name"], "street.png") == [("car", [60.0, 30.0, 40.0, 60.0])]
-    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.importing"]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert warnings == ["captions.json: skipped 3 of 3 annotations (no category_id: 3)"]
+
+
+def test_the_preview_passes_over_a_coco_caption_file(client: TestClient) -> None:
+    captions = _coco_json("street.png", [{"id": 1, "caption": "A car in a street."}], categories=False)
+    upload_id = _upload(client, [("captions.json", captions)])
+    preview = client.get(f"/uploads/{upload_id}/annotations", params={"classes": "car,person"})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["class_mapping"] == {}
 
 
 def test_the_preview_reports_unrecognised_annotation_files(
@@ -216,12 +224,12 @@ def test_the_preview_reports_unrecognised_annotation_files(
     ignored = {item["filename"]: item for item in body["ignored_files"]}
     assert set(ignored) == {"broken.json", "list.json", "other.json", "data.yaml", "list.yaml"}
     assert "malformed JSON" in ignored["broken.json"]["reason"]
-    assert ignored["list.json"]["reason"] == "not a COCO file: expected a JSON object"
+    assert ignored["list.json"]["reason"] == "an empty list, as a Label Studio file without a task"
     assert ignored["other.json"]["reason"] == "not a COCO file: no images, annotations or categories"
     assert ignored["data.yaml"]["reason"] == "the YOLO config has no class names (names)"
     assert ignored["list.yaml"]["reason"] == "not a YOLO config: expected a mapping"
     assert all(item["skipped"] == 0 and item["total"] == 0 for item in ignored.values())
-    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.api.v1.uploads"]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert len(warnings) == 5
     assert all(": ignored (" in message for message in warnings)
 
@@ -245,7 +253,7 @@ def test_the_preview_skips_annotations_without_geometry(
             "total": 1,
         }
     ]
-    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.api.v1.uploads"]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert warnings == ["labels.json: skipped 1 of 1 annotations (no geometry: 1)"]
 
 
@@ -316,7 +324,8 @@ def test_a_same_name_upload_keeps_the_original_image(client: TestClient, cache_d
     result = client.post(
         f"/projects/{project}/images", files=[("files", ("kept.png", _png(5, (50, 50)), "image/png"))]
     ).json()
-    assert result == {"added": 0, "received": 1, "rejected": ["kept.png"]}
+    assert (result["added"], result["received"], result["rejected"]) == (0, 1, ["kept.png"])
+    assert "already has a file with this name" in result["reasons"][0]["reason"]
     assert stored.read_bytes() == original
 
 

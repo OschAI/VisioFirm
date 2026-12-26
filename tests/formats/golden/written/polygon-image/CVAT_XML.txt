@@ -1,0 +1,115 @@
+Cats & 'dogs', é_CVAT_XML.zip
+==== images/train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== images/val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== images/hold/plain.png (copy of plain.png)
+==== annotations/annotations.xml (text)
+<?xml version="1.0" encoding="utf-8"?>
+<annotations>
+  <version>1.1</version>
+  <meta>
+    <task>
+      <id>0</id>
+      <name>Cats &amp; 'dogs', é</name>
+      <size>0</size>
+      <mode>annotation</mode>
+      <overlap>0</overlap>
+      <bugtracker />
+      <created />
+      <updated />
+      <start_frame>0</start_frame>
+      <stop_frame>0</stop_frame>
+      <frame_filter />
+      <z_order>False</z_order>
+      <labels>
+        <label>
+          <name>R&amp;D &lt;x&gt;, "1"</name>
+          <color>#c06060</color>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>False</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+            <attribute>
+              <name>colour</name>
+              <mutable>False</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>red
+a, "b"</values>
+            </attribute>
+            <attribute>
+              <name>tags</name>
+              <mutable>False</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>x|y
+z, w
+=1</values>
+            </attribute>
+            <attribute>
+              <name>score</name>
+              <mutable>False</mutable>
+              <input_type>number</input_type>
+              <default_value />
+              <values />
+            </attribute>
+            <attribute>
+              <name>note</name>
+              <mutable>False</mutable>
+              <input_type>text</input_type>
+              <default_value />
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>=2+3</name>
+          <color>#c06060</color>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>False</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>two
+lines 🚗</name>
+          <color>#c06060</color>
+        </label>
+        <label>
+          <name>unused</name>
+          <color>#c06060</color>
+        </label>
+      </labels>
+    </task>
+  </meta>
+  <image id="0" name="=1+1..é🚗.png" width="24" height="32">
+    <polygon label="=2+3" source="manual" occluded="0" z_order="0" points="2.0,16.0;20.0,18.0;9.0,30.0">
+      <attribute name="difficult">False</attribute>
+    </polygon>
+  </image>
+  <image id="1" name="a &amp; b, 'c'.png" width="32" height="24">
+    <polygon label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual" occluded="0" z_order="0" points="2.0,3.0;14.5,4.123456789;12.0,16.0;3.0,13.0">
+      <attribute name="colour">a, "b"</attribute>
+      <attribute name="difficult">True</attribute>
+      <attribute name="note">=1+1, "q" &amp; &lt;z&gt;; é
+next 🚗</attribute>
+      <attribute name="score">2.5</attribute>
+      <attribute name="tags">["x|y", "z, w"]</attribute>
+    </polygon>
+    <polygon label="two&#10;lines 🚗" source="manual" occluded="0" z_order="0" points="16.0,2.0;30.0,6.0;20.0,22.0" />
+  </image>
+  <image id="2" name="plain.png" width="32" height="24">
+    <polygon label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual" occluded="0" z_order="0" points="8.0,3.0;26.0,3.0;26.0,19.0;17.0,11.0;8.0,19.0" />
+    <box label="=2+3" source="manual" occluded="0" xtl="1.0" ytl="1.0" xbr="6.0" ybr="5.0" z_order="0">
+      <attribute name="difficult">False</attribute>
+    </box>
+  </image>
+</annotations>

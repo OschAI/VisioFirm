@@ -27,12 +27,21 @@
 .vf-flash-note { background: var(--vf-accent-soft); color: #1e3a8a; }
 
 /* ------------------------------------------------------------------- the panel */
+body { --vf-assistant-width: min(420px, calc(100vw - 32px)); --vf-assistant-height: min(640px, calc(100vh - 100px)); }
 #vf-assistant { position: fixed; right: 20px; bottom: 20px; z-index: 900; font-family: var(--vf-font); }
 /* While the round button shows, toasts stack above it, and the editor's bottom
    bar and the side panel's Comment button keep clear of it. */
 body:has(#vf-assistant:not([hidden])) .vf-tray { bottom: max(84px, var(--vf-tray-bottom, 20px)); }
+/* The open panel is never covered: notes stand beside it, or above it in a window with no room for both. */
+body:has(#vf-assistant.open) .vf-tray { right: calc(20px + var(--vf-assistant-width) + 12px); }
+@media (max-width: 820px) {
+    body:has(#vf-assistant.open):has(.vf-note:not([hidden])) { --vf-assistant-height: min(640px, calc(100vh - 220px)); }
+    body:has(#vf-assistant.open) .vf-tray {
+        right: 20px; bottom: calc(20px + var(--vf-assistant-height) + 8px); max-height: calc(100vh - var(--vf-assistant-height) - 36px);
+    }
+}
 body:has(#vf-assistant:not([hidden])) .control-panel { padding-right: 84px !important; }
-body:has(#vf-assistant:not([hidden])) .ma-comment-form button { margin-right: 70px; }
+body:has(#vf-assistant:not([hidden])) .ma-comment-form > button { margin-right: 70px; }
 /* The assistant's mark (a crow with a speech bubble), painted in currentColor
    through a mask so it sits wherever an icon font glyph would. */
 .vf-crow {
@@ -50,7 +59,7 @@ body:has(#vf-assistant:not([hidden])) .ma-comment-form button { margin-right: 70
 .vf-assistant-launcher:hover { background: var(--vf-accent-hover); transform: scale(1.05); }
 #vf-assistant.open .vf-assistant-launcher { display: none; }
 .vf-assistant-panel {
-    display: none; flex-direction: column; width: min(420px, calc(100vw - 32px)); height: min(640px, calc(100vh - 100px));
+    display: none; flex-direction: column; width: var(--vf-assistant-width); height: var(--vf-assistant-height);
     background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-lg); box-shadow: var(--vf-shadow-lg);
     overflow: hidden;
 }
@@ -83,7 +92,8 @@ body:has(#vf-assistant:not([hidden])) .ma-comment-form button { margin-right: 70
 .vf-approval-preview { font-size: 12px; color: var(--vf-ink-2); display: flex; flex-direction: column; gap: 4px; }
 .vf-approval-classes { display: flex; flex-wrap: wrap; gap: 4px; }
 .vf-approval-class { background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-pill); padding: 0 8px; font-size: 11px; }
-.vf-approval-images { font-size: 11px; color: var(--vf-ink-3, var(--vf-ink-2)); word-break: break-all; }
+.vf-approval-images, .vf-approval-why { font-size: 11px; color: var(--vf-ink-3, var(--vf-ink-2)); }
+.vf-approval-images { word-break: break-all; }
 .vf-approval details summary { font-size: 11px; color: var(--vf-ink-2); cursor: pointer; }
 .vf-approval-actions { display: flex; gap: 6px; }
 .vf-approval.approved { border-color: #bbf7d0; background: var(--vf-success-soft); }

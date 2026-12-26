@@ -1,0 +1,10 @@
+Cats & 'dogs', é_TXT.zip
+==== train/=1+1..é🚗.txt (text)
+###
+==== val/a & b, 'c'.txt (text)
+=a<U+0009>b, c
+=1+1, "q" & <z>; é
+next 🚗
+no order
+==== hold/plain.txt (text)
+

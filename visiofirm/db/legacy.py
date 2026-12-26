@@ -17,13 +17,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import insert, select, text
+from sqlalchemy import Connection, insert, select, text
 
-from visiofirm.db.connection import connect as sqlite_connect
 from visiofirm.db.engine import transaction
-from visiofirm.db.repository import insert_preset_task
+from visiofirm.db.legacy_files import connect as sqlite_connect
+from visiofirm.db.organisations import get_organisation_store
 from visiofirm.db.schema_legacy_sqlite import migrate_project_db, migrate_user_db
 from visiofirm.db.tables import annotation, frame, image, project, project_class, users, video
+from visiofirm.db.tasks import insert_preset_task
+from visiofirm.db.users import get_account_store
 from visiofirm.domain import SetupType
 
 logger = logging.getLogger(__name__)
@@ -40,7 +42,7 @@ class ImportReport:
         return bool(self.users or self.projects)
 
 
-def _reset_sequences(conn) -> None:
+def _reset_sequences(conn: Connection) -> None:
     """Realign PostgreSQL identity columns after rows arrive with explicit ids."""
     if conn.dialect.name != "postgresql":
         return
@@ -53,7 +55,7 @@ def _reset_sequences(conn) -> None:
         )
 
 
-def _import_users(conn, path: Path) -> int:
+def _import_users(conn: Connection, path: Path) -> int:
     """Copy accounts across, keeping their ids.
 
     Annotations record the annotator's id, so renumbering accounts would
@@ -87,7 +89,7 @@ def _import_users(conn, path: Path) -> int:
 _ROW_LIMIT = 5000
 
 
-def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> bool:
+def _import_project(conn: Connection, folder: Path, org_id: int, created_by: int | None) -> bool:
     """Copy one project database in, returning False if it was already there."""
     database = folder / "config.db"
     if conn.execute(select(project.c.id).where(project.c.folder == folder.name)).first():
@@ -103,8 +105,9 @@ def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> 
         frames = legacy.execute("SELECT * FROM frame ORDER BY id").fetchall()
 
     setup_type = SetupType(config["setup_type"] if config else "Bounding Box")
-    project_id = conn.execute(
-        insert(project).values(
+    project_id: int = conn.execute(
+        insert(project)
+        .values(
             folder=folder.name,
             name=config["name"] if config else folder.name,
             org_id=org_id,
@@ -114,7 +117,8 @@ def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> 
             annotation_style=config["annotation_style"] if config else None,
             created_at=(_timestamp(config["created_at"]) if config else None) or _utcnow(),
         )
-    ).inserted_primary_key[0]
+        .returning(project.c.id)
+    ).scalar_one()
     # A 1.x project is a preset: its classes and annotations are its one task's.
     task_id = insert_preset_task(conn, project_id, setup_type)
 
@@ -178,7 +182,8 @@ def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> 
     video_ids: dict[int, int] = {}
     for row in videos:
         video_ids[row["id"]] = conn.execute(
-            insert(video).values(
+            insert(video)
+            .values(
                 project_id=project_id,
                 path=row["path"],
                 name=row["name"],
@@ -188,7 +193,8 @@ def _import_project(conn, folder: Path, org_id: int, created_by: int | None) -> 
                 width=row["width"],
                 height=row["height"],
             )
-        ).inserted_primary_key[0]
+            .returning(video.c.id)
+        ).scalar_one()
 
     pending_frames = [
         {
@@ -218,15 +224,13 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def _timestamp(value):
+def _timestamp(value: str | None) -> datetime | None:
     """Legacy timestamps are ``YYYY-MM-DD HH:MM:SS`` text in UTC."""
-    if value in (None, ""):
+    if not value:
         return None
-    if isinstance(value, datetime):
-        return value
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
         try:
-            return datetime.strptime(str(value)[:19], fmt).replace(tzinfo=UTC)
+            return datetime.strptime(value[:19], fmt).replace(tzinfo=UTC)
         except ValueError:
             continue
     return None
@@ -241,8 +245,6 @@ def _retire(path: Path) -> None:
 
 def import_legacy_install(projects_dir: Path, users_db: Path) -> ImportReport:
     """Bring a pre-1.4 install into the configured database. Idempotent."""
-    from visiofirm.db.accounts import get_account_store
-
     candidates = (
         sorted(entry for entry in projects_dir.iterdir() if (entry / "config.db").is_file())
         if projects_dir.exists()
@@ -254,8 +256,7 @@ def import_legacy_install(projects_dir: Path, users_db: Path) -> ImportReport:
     with transaction() as conn:
         imported_users = _import_users(conn, users_db) if users_db.is_file() else 0
 
-    store = get_account_store()
-    accounts = store.users()
+    accounts = get_account_store().users()
     owner = accounts[0] if accounts else None
     if owner is None:
         # Projects need an owning organisation, and an organisation needs an
@@ -264,7 +265,7 @@ def import_legacy_install(projects_dir: Path, users_db: Path) -> ImportReport:
             _retire(users_db)
         return ImportReport(imported_users, ())
 
-    org = store.personal_organisation(owner.id, owner.username)
+    org = get_organisation_store().personal_organisation(owner.id, owner.username)
     imported: list[str] = []
     for folder in candidates:
         with transaction() as conn:

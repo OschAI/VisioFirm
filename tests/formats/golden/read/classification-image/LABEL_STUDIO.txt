@@ -1,0 +1,20 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "classification",
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+{"class": "two\nlines 🚗", "kind": "classification"}
+==== plain.png, proposed
+{"class": "R&D <x>, \"1\"", "kind": "classification", "confidence": 1.0}
+{"class": "R&D <x>, \"1\"", "kind": "classification", "confidence": 0.25}
+==== nothing drawn.png
+{"class": "R&D <x>, \"1\"", "kind": "classification"}
+==== refused
+export.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+==== log
+export.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+export.json: skipped 6 of 12 annotations (no matching class: 1, malformed annotation: 4, image not in the project: 1)

@@ -21,10 +21,13 @@ BATCH = 10_000
 LINKS = 60_000  # ext4 allows a file 65,000 names
 
 
-def seed_large(project: str, count: int) -> None:
-    """Grow ``project`` (an image project with at least one image) to ``count`` images."""
+def seed_large(project: str, count: int, objects: int = 0) -> None:
+    """Grow ``project`` (an image project with at least one image) to ``count`` images.
+
+    The first three get ``objects`` boxes each.
+    """
     repo = ProjectRepository.open(get_settings().projects_dir / project)
-    source = Path(repo.images()[0].path)
+    source = Path(repo.images.all()[0].path)
     now = datetime.now(UTC)
     for start in range(0, count, BATCH):
         entries = []
@@ -37,11 +40,14 @@ def seed_large(project: str, count: int) -> None:
                 else:
                     os.link(source, target)
             entries.append((str(target.resolve()), 640, 480))
-        repo.add_images(entries)
+        repo.images.add(entries)
 
-    task_id = repo.tasks()[0].task_id
+    task_id = repo.tasks.all()[0].task_id
     rows = []
-    for record in repo.images():
+    images = repo.images.all()
+    for record in images[:3]:
+        rows += [_small_box(record.image_id, task_id, index, now) for index in range(objects)]
+    for record in images[3:] if objects else images:
         if record.image_id % 10 == 0:
             rows.append(_box(record.image_id, task_id, "circle", None, "human", now))
         if record.image_id % 7 == 0:
@@ -71,3 +77,10 @@ def _box(
         "origin": origin,
         "created_at": now,
     }
+
+
+def _small_box(image_id: int, task_id: int, index: int, now: datetime) -> dict[str, object]:
+    """One of many, in rows over the 640 by 480 picture."""
+    row, column = divmod(index, 40)
+    box = _box(image_id, task_id, "circle" if index % 2 else "square", None, "human", now)
+    return box | {"x": 4.0 + 15.8 * column, "y": 4.0 + 18.0 * row, "width": 13.0, "height": 15.0}

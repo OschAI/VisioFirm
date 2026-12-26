@@ -8,7 +8,8 @@
  * Expects `tests/e2e/serve.py` running with a `Yard3D` project.
  */
 
-import { chromium } from 'playwright';
+import { atRest, changed, countDraws, pictureOf } from './pixels.mjs';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = process.env.VF_3D_PROJECT ?? 'Yard3D';
@@ -23,7 +24,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await browser.newContext()).newPage();
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 // Every PUT of an image's annotations. Edits are saved when they are
@@ -39,17 +40,27 @@ page.on('request', (r) => {
 page.on('pageerror', (e) => pageErrors.push(
     `${e.message}\n      ${(e.stack ?? '').split('\n').slice(1, 4).join('\n      ')}`));
 
+await countDraws(page);
+/** Everything is done, and the camera has glided to a stop. */
+const still = async () => {
+    await settled(page);
+    await atRest(page);
+};
+
 await page.goto(`${BASE}/auth/login`);
 await page.fill('input[name="identifier"]', 'pwuser');
 await page.fill('input[name="password"]', 'pw-secret');
 await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit"]')]);
+// What this counts are the saves that the 3D view makes itself.
+await page.evaluate(() => fetch('/api/v1/me/preferences', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autosave: false }) }));
 
-await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/annotation/${PROJECT}`);
 step('3D project opens', await page.locator('#labeling-canvas').count() === 1);
 step('the view switch is present', await page.locator('.view-switch-btn').count() === 3);
 
 await page.locator('#image-grid .vb-cell').first().click();
-await page.waitForTimeout(1200);
+await settled(page);
 
 // ----------------------------------------------------------------- depth
 await page.click('.view-switch-btn[data-view="depth"]');
@@ -61,7 +72,7 @@ step('depth view becomes active',
     await page.locator('.view-switch-btn[data-view="depth"]').evaluate(b => b.classList.contains('active')));
 
 const depth = await page.evaluate(async (project) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     const name = (await api.images.page(project, { order: 'id', limit: 1 })).items[0].filename;
     const info = await api.depth.get(project, name);
     return { name, model: info.model, min: info.min_depth, max: info.max_depth,
@@ -84,7 +95,7 @@ step('the depth PNG is served', depthResponse.status() === 200,
 // the depth inside it. The red block faces the camera square-on, so the box's
 // long side runs across the image and spans the block's 180 px.
 const fitted = await page.evaluate(async ([project, name]) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     return api.depth.lift(project, name, {
         x: 125, y: 205, width: 170, height: 120,
         polygon: [[125, 205], [295, 205], [295, 325], [125, 325]],
@@ -103,7 +114,7 @@ await page.waitForFunction(
     () => !document.querySelector('.view-switch-btn[data-view="3d"]').disabled,
     null, { timeout: 180000 },
 );
-await page.waitForTimeout(1500);
+await still();
 
 step('the 3D stage is visible',
     await page.locator('#view3d-stage').isVisible()
@@ -120,8 +131,8 @@ step('right-click shows no menu over the image or the 3D viewer, only in fields'
     blocked.slice(0, 3).every((r) => r.endsWith('blocked')) && blocked[3].endsWith('menu'), blocked.join(', '));
 
 const cloud = await page.evaluate(async ([project, name]) => {
-    const { api } = await import('/static/js/api.js');
-    const { decodeCloud } = await import('/static/js/view3d.js');
+    const { api } = await import('/dev/js/core/api.js');
+    const { decodeCloud } = await import('/dev/js/scene3d/pointCloudView.js');
     const buffer = await api.depth.cloud(project, name, { stride: 2 });
     const data = decodeCloud(buffer);
     let zmin = Infinity, zmax = -Infinity;
@@ -139,8 +150,8 @@ step('cloud depth is metric and in front of the camera', cloud.zmin > 0 && cloud
 // read off the cloud itself, from what the bottom fifth of the picture
 // shows: the plane y = a x + b z + c through it, by least squares.
 const floor = await page.evaluate(async ([project, name]) => {
-    const { api } = await import('/static/js/api.js');
-    const { decodeCloud } = await import('/static/js/view3d.js');
+    const { api } = await import('/dev/js/core/api.js');
+    const { decodeCloud } = await import('/dev/js/scene3d/pointCloudView.js');
     const data = decodeCloud(await api.depth.cloud(project, name, { stride: 2 }));
     const { fy, cy } = data.camera;
     const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -204,7 +215,7 @@ await page.locator('#class-tags-container .class-tag-label').first().click();
 const stage = await page.locator('#view3d-stage > canvas').boundingBox();
 // The 3D box tool is the one in hand: a click on the cloud places a box.
 await page.mouse.click(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
-await page.waitForTimeout(400);
+await still();
 
 const placed = await page.evaluate(() => {
     const value = (id) => Number(document.getElementById(id)?.value);
@@ -222,7 +233,7 @@ step('a click with the 3D box tool places a box and fills the panel',
 const usual = page.viewportSize();
 for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(size);
-    await page.waitForTimeout(300);
+    await settled(page);
     const cut = await page.evaluate(() => {
         const panel = document.getElementById('view3d-panel');
         const edge = panel.getBoundingClientRect().left + panel.clientWidth;
@@ -237,7 +248,7 @@ for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }])
 }
 await page.setViewportSize(usual);
 
-await page.waitForTimeout(400);
+await settled(page);
 const savesAfterPlacing = saves;
 step('placing a box saves it once', savesAfterPlacing === 1, `${savesAfterPlacing} saves`);
 step('that automatic save is a draft, not an approval', drafts[0] === true, JSON.stringify(drafts));
@@ -252,29 +263,29 @@ await page.dispatchEvent('#box3d-yaw', 'change');
 await page.click('.view3d-rotate [data-rotate="pitch"][data-step="15"]');
 await page.click('.vf-step:has(#box3d-pitch) button[aria-label^="Increase"]');
 await page.click('.view3d-rotate [data-rotate="roll"][data-step="-15"]');
-await page.waitForTimeout(300);
+await still();
 const angles = await page.evaluate(() => ['yaw', 'pitch', 'roll'].map(
     a => Number(document.getElementById(`box3d-${a}`).value)));
 step('rotation buttons and fields read in degrees', JSON.stringify(angles) === '[23,16,-15]',
     JSON.stringify(angles));
-await page.screenshot({ path: process.env.VF_SHOT ?? '/tmp/vf-3d.png' });
+if (process.env.VF_SHOT) await page.screenshot({ path: process.env.VF_SHOT });
 step('nudging the selected box does not save', saves === savesAfterPlacing,
     `${saves - savesAfterPlacing} saves during edits`);
 
 // Image, Depth and 3D are one image shown three ways: switching between
 // them, mid-edit, saves nothing and loses nothing.
 await page.click('.view-switch-btn[data-view="image"]');
-await page.waitForTimeout(1500);
+await settled(page);
 await page.click('.view-switch-btn[data-view="3d"]');
-await page.waitForTimeout(2500);
+await still();
 step('switching view does not save', saves === savesAfterPlacing,
     `${saves - savesAfterPlacing} saves on switching`);
 
 await page.click('#save-btn');
-await page.waitForTimeout(1500);
+await settled(page);
 
 const stored = await page.evaluate(async ([project, name]) => {
-    const { api } = await import('/static/js/api.js');
+    const { api } = await import('/dev/js/core/api.js');
     const page_ = await api.images.annotations(project, name);
     return page_.annotations.map(a => ({ type: a.type, label: a.label, box3d: a.box3d }));
 }, [PROJECT, depth.name]);
@@ -288,69 +299,49 @@ step('panel edits reached the server',
 
 // A click with the 3D box tool always makes a new box, even over one.
 await page.mouse.click(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
-await page.waitForTimeout(400);
-const boxes = () => page.evaluate(async () => (await import('/static/js/globals.js')).annotations.length);
+await settled(page);
+const boxes = () => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.annotations.length);
 step('a second click there adds a second box rather than selecting the first', await boxes() === 2);
 await page.keyboard.press('Delete');
-await page.waitForTimeout(300);
+await settled(page);
 step('and Delete takes it away again', await boxes() === 1);
 
 // ------------------------------------------------------------ the camera
 // The mouse only moves the camera: drag orbits, right-drag pans, even on a box.
 const view = await page.locator('#view3d-stage > canvas').boundingBox();
-const shot = async () => (await page.screenshot({ clip: view })).toString('base64');
-// The share of pixels that changed between two shots. WebGL frames are not
-// bit-identical even at rest, so a camera move is a large share, not any change.
-const changed = (a, b) => page.evaluate(async ([pa, pb]) => {
-    const pixels = async (b64) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const c = new OffscreenCanvas(img.width, img.height);
-        const g = c.getContext('2d');
-        g.drawImage(img, 0, 0);
-        return g.getImageData(0, 0, img.width, img.height).data;
-    };
-    const [x, y] = [await pixels(pa), await pixels(pb)];
-    let differ = 0;
-    for (let i = 0; i < x.length; i += 4) {
-        if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 30) differ++;
-    }
-    return differ / (x.length / 4);
-}, [a, b]);
-// Every drag starts where the box was placed, on it.
+const shot = () => pictureOf(page, view);
+// Every drag starts where the box was placed, on it. The camera glides on for a hundred frames after it,
+// slow without a GPU: what share of the picture has changed is looked at meanwhile, and Space puts it back.
 const drag = async (button) => {
     await page.mouse.move(stage.x + stage.width * 0.5, stage.y + stage.height * 0.55);
     await page.mouse.down({ button });
-    await page.mouse.move(view.x + view.width * 0.75, view.y + view.height * 0.35, { steps: 8 });
+    await page.mouse.move(view.x + view.width * 0.75, view.y + view.height * 0.35, { steps: 2 });
     await page.mouse.up({ button });
-    await page.waitForTimeout(900);  // let the damping settle
+    return eventually(async () => changed(page, resting, await shot()), (share) => share > 0.05);
 };
-await page.waitForTimeout(900);
+await still();
 const boxNow = () => page.evaluate(async () => JSON.stringify(
-    (await import('/static/js/globals.js')).annotations.map((a) => a.box3d)));
+    (await import('/dev/js/editor.js')).editor.annotations.map((a) => a.box3d)));
 const boxBefore = await boxNow();
-const atRest = await shot();
-await drag('left');
-const afterOrbit = await shot();
-const orbitShare = await changed(atRest, afterOrbit);
+const resting = await shot();
+const orbitShare = await drag('left');
 step('a drag that starts on the box turns the camera', orbitShare > 0.05,
     `${(orbitShare * 100).toFixed(1)}% of pixels changed`);
 step('and leaves the box where it was', boxBefore === await boxNow());
-await drag('right');
-const panShare = await changed(afterOrbit, await shot());
+await page.keyboard.press('Space');
+await still();
+const panShare = await drag('right');
 step('a right-drag pans the camera', panShare > 0.05, `${(panShare * 100).toFixed(1)}% of pixels changed`);
 step('and leaves the box alone too', boxBefore === await boxNow());
 
-await page.reload({ waitUntil: 'networkidle' });
-await page.locator('#image-grid .vb-cell').first().click();
-await page.waitForTimeout(1000);
+await page.reload();
+await settled(page);
 await page.click('.view-switch-btn[data-view="3d"]');
 await page.waitForFunction(
     () => !document.querySelector('.view-switch-btn[data-view="3d"]').disabled,
     null, { timeout: 180000 },
 );
-await page.waitForTimeout(800);
+await still();
 const reloaded = await page.evaluate(() => document.querySelectorAll('#view3d-stage > canvas').length);
 step('the 3D view reopens after a reload', reloaded === 1);
 

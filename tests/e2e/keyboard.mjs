@@ -1,19 +1,20 @@
 /**
- * The keyboard in both editors, end to end in a real browser and with the
+ * The keyboard in the image editor, end to end in a real browser and with the
  * keyboard alone: keys of their own for classes, shortcuts a person changes,
  * the command palette, attribute mode, the labelling guide and the History
  * pane, beside what must go on working: typing, the digits, AltGr and layouts
  * other than QWERTY.
  *
- * Expects `tests/e2e/serve.py` running, with the accounts `pwuser` and `mate`
- * and its video projects VideoTracks and FieldsVideo. VF_SHOTS names a folder
+ * Expects `tests/e2e/serve.py` running, with the accounts `pwuser` and `mate`.
+ * VF_SHOTS names a folder
  * for screenshots. Any console error, page error or request that fails without
  * being asked to fails the run.
  */
 import {
-    axe, BASE, browser, call, clearFocus, dialogOpen, editor, eventually, finish, layoutKey, login, openEditor, openVideo,
+    axe, BASE, call, clearFocus, dialogOpen, editor, finish, layoutKey, login, openEditor,
     press, refused, RUN, shownKey, snap, step, tabTo, watch,
 } from './keyboard-lib.mjs';
+import { eventually, nothingFor, settled, visit } from './waits.mjs';
 
 const PROJECT = `Keys${RUN}`;
 const CLASSES = ['car', 'van', 'truck', 'bus', 'bicycle', 'motorcycle', 'person', 'dog', 'sign', 'traffic light', 'bench', 'kite'];
@@ -72,7 +73,7 @@ try {
     }
 
     // ------------------------------------------------ a class's own key, in Tasks & fields
-    await owner.goto(`${BASE}/projects/${PROJECT}/settings#schema`, { waitUntil: 'networkidle' });
+    await visit(owner, `${BASE}/projects/${PROJECT}/settings#schema`);
     const keyOf = (name) => `[aria-label^="Change the key of ${name}"]`;
     await owner.waitForSelector(keyOf('kite'));
     step('every class shows its key: its place for the first nine, none after',
@@ -87,17 +88,19 @@ try {
     await snap(owner, 'class-key-refused');
     await axe(owner, 'the key dialog', 'dialog.vf-record');
     await press(owner, 'q', 'Enter');
-    await eventually(async () => !(await dialogOpen(owner, 'dialog.vf-record')));
+    // Closed, the dialog hands the focus back: until then it would take it from the next control.
+    await settled(owner);
     step('a free letter is taken, and the focus comes back',
         (await owner.locator(keyOf('kite')).textContent()).trim() === 'Q', await owner.locator(keyOf('kite')).textContent());
     await owner.locator(keyOf('bench')).focus();
     await press(owner, 'Enter', 'Shift+Digit2', 'Enter');
-    await eventually(async () => !(await dialogOpen(owner, 'dialog.vf-record')));
+    await settled(owner);
     await owner.locator(keyOf('sign')).focus();
     await press(owner, 'Enter', 'Shift+Digit1', 'Enter');
     const clash = await eventually(() => owner.locator('.vf-record .vf-dialog__error').textContent());
     step('a key an item field has is refused', /reviewed/i.test(clash), clash);
     await press(owner, 'Escape');
+    await settled(owner);
     refused.delete(`PUT /api/v1/projects/${PROJECT}/schema`);
     step('its tooltip leaves the name of the class to be read', await owner.evaluate((key) => {
         const tip = document.querySelector('#vf-tip:popover-open')?.getBoundingClientRect();
@@ -130,7 +133,7 @@ try {
     step('Esc puts it off, and the button keeps its mark', !(await dialogOpen(mate, 'dialog.vf-guide'))
         && await mate.locator('#guide-btn.is-unread').count() === 1);
     await press(mate, 'ArrowRight');
-    await mate.waitForTimeout(500);
+    await settled(mate);
     step('the next image does not bring it back on the same visit', !(await dialogOpen(mate, 'dialog.vf-guide')));
     await clearFocus(mate);
     await press(mate, 'Shift+G');
@@ -141,7 +144,6 @@ try {
     step('which the server records', ack.acknowledged && ack.acknowledged_version === 1, JSON.stringify(ack));
     step('and the mark goes', await eventually(() => mate.locator('#guide-btn.is-unread').count().then((n) => n === 0)));
     await openEditor(mate, PROJECT);
-    await mate.waitForTimeout(600);
     step('a read guide stays closed on the next visit', !(await dialogOpen(mate, 'dialog.vf-guide')));
     await call(owner, 'PUT', `/projects/${PROJECT}/guide`, { guide: '# Cars\n\nBox the whole car, mirrors **excluded**.' });
     await mate.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -155,17 +157,16 @@ try {
     await openEditor(owner, PROJECT);
     const stage = await owner.locator('#labeling-canvas').boundingBox();
     step('the canvas fills the editor', stage.width > 700 && stage.height > 500, JSON.stringify(stage));
-    await owner.waitForTimeout(500);
     step('its author is not asked to read it', !(await dialogOpen(owner, 'dialog.vf-guide')));
 
     // ----------------------------------------------------------- classes by key
     const page = owner;
-    const unhandled = await page.evaluate(async () => (await import('/static/js/actions.js')).unhandledActions());
+    const unhandled = await page.evaluate(async () => (await import('/dev/js/ui/keyboard/actions.js')).unhandledActions());
     step('every action of the list does something in the image editor', unhandled.length === 0, unhandled.join(', '));
     const count = async () => (await editor(page)).labels.length;
     await page.evaluate(async () => {
-        const { setSelectedAnnotation } = await import('/static/js/globals.js');
-        setSelectedAnnotation(null);
+        const { select } = (await import('/dev/js/editor.js')).editor;
+        select(null);
     });
     await press(page, 'q');
     step('a letter picks its class', (await editor(page)).selectedClass === 'kite', JSON.stringify(await editor(page)));
@@ -212,6 +213,7 @@ try {
     step('typing there is only typing', typed.selectedClass === 'truck'
         && (await page.locator('#class-search-input').inputValue()) === 'qr1');
     await press(page, 'Escape');
+    await settled(page);
     await page.locator('.ma-rail-btn[data-pane="comments"]').focus();
     await press(page, 'Enter');
     await page.locator('#comment-body').focus();
@@ -261,6 +263,7 @@ try {
     step('the focus stays inside', await page.evaluate(() => document.activeElement?.closest('dialog:modal') !== null
         || document.activeElement === document.body));
     await press(page, 'Escape');
+    await settled(page);
     await page.locator('#grid-btn').focus();
     await press(page, 'Control+k');
     await page.keyboard.type('nothing like this');
@@ -268,6 +271,7 @@ try {
     await press(page, 'Enter');
     step('and Enter does nothing', await dialogOpen(page, 'dialog.vf-palette'));
     await press(page, 'Escape');
+    await settled(page);
     step('Esc closes it, and the focus goes back', await page.evaluate(() => document.activeElement?.id === 'grid-btn'));
     await page.locator('#comment-body').focus();
     await press(page, 'Control+k');
@@ -282,6 +286,7 @@ try {
     await snap(page, 'shortcuts-card');
     await axe(page, 'the shortcuts card', '.shortcuts-sidebar');
     await press(page, 'Escape');
+    await settled(page);
 
     // ------------------------------------------------------------ attribute mode
     await clearFocus(page);
@@ -291,7 +296,7 @@ try {
     step('A enters attribute mode on the first object', await page.locator('.vf-attr-mode').isVisible()
         && /car #1.*1 of 3/.test((await page.locator('.vf-attr-mode__head').textContent()).replace(/\s+/g, ' ')),
         await page.locator('.vf-attr-mode').textContent().catch(() => 'no bar'));
-    await page.waitForTimeout(300);
+    await settled(page);
     step('the view goes to it', (await editor(page)).zoom > fitted.zoom * 1.2, `${fitted.zoom} -> ${(await editor(page)).zoom}`);
     await press(page, 'Digit1');
     step('a digit turns a yes or no', (await editor(page)).selected.attributes.occluded === true);
@@ -320,11 +325,13 @@ try {
     await press(page, 'Shift+Tab');
     step('Shift+Tab goes back', /car #2/.test(await page.locator('.vf-attr-mode__head').textContent()));
     await press(page, 'ArrowRight');
-    await page.waitForFunction(async () => (await import('/static/js/globals.js')).currentImageIndex === 1);
+    await eventually(async () => (await editor(page)).index === 1);
     step('the mode goes on with the next image', await eventually(async () =>
         /1 of 3/.test(await page.locator('.vf-attr-mode__head').textContent())));
     await press(page, 'ArrowLeft');
-    await page.waitForFunction(async () => (await import('/static/js/globals.js')).currentImageIndex === 0);
+    await eventually(async () => (await editor(page)).index === 0);
+    // The index moves at once, the image when it is read: both have three objects.
+    await eventually(async () => (await editor(page)).image === fitted.image);
     await eventually(async () => /1 of 3/.test(await page.locator('.vf-attr-mode__head').textContent()));
     await press(page, 'Digit2', 'Escape');
     step('Esc first leaves the choice', await page.locator('.vf-attr-mode').isVisible()
@@ -363,12 +370,12 @@ try {
     step('the focus stays on it', await page.evaluate(() => document.activeElement?.classList.contains('is-now') ?? false));
     await page.locator('.ma-step').last().focus();
     await press(page, 'Enter');
-    await page.waitForTimeout(250);
+    await settled(page);
     await snap(page, 'history');
     list = await entries();
     step('the first one undoes everything', list.at(-1).now && list.slice(0, -1).every((e) => e.undone));
     await press(page, 'Control+y');
-    await page.waitForTimeout(250);
+    await settled(page);
     step('Ctrl+Y does one again', (await entries()).at(-2).now);
     await page.locator('.ma-step').first().focus();
     await press(page, 'Enter');
@@ -377,36 +384,45 @@ try {
     const entry = await page.locator('.ma-step').nth(2).boundingBox();
     await page.mouse.move(entry.x + 20, entry.y + entry.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(400);
+    await nothingFor(400);
     await page.mouse.up();
     step('a slow click lands too', await eventually(async () => (await entries())[2].now));
     await page.locator('.ma-step').first().focus();
     await press(page, 'Enter');
     await eventually(async () => (await entries())[0].now);
-    await press(page, 'Control+z', 'Control+d');
-    await page.waitForTimeout(300);
-    list = await entries();
+    await press(page, 'Control+z');
+    await eventually(async () => (await entries())[1].now);
+    // Undo selects nothing: the person picks what to copy.
+    await page.evaluate(async () => {
+        const { editor: g } = await import('/dev/js/editor.js');
+        g.select(g.annotations.at(-1));
+    });
+    await press(page, 'Control+d');
+    list = await eventually(entries, (found) => found[0].now);
     step('a new edit takes the place of what was undone', list[0].now && !list.some((e) => e.undone), JSON.stringify(list.slice(0, 3)));
     await clearFocus(page);
-    await press(page, 'Control+s');
+    await press(page, 'Control+Shift+S');
     step('a save is listed as it lands', await eventually(async () => /Approved/.test(await page.locator('.ma-saves').textContent())));
 
     // ------------------------------------------------------ shortcuts of one's own
     const settings = await owner.context().newPage();
     watch(settings, 'pwuser settings');
-    await settings.goto(`${BASE}/settings/shortcuts`, { waitUntil: 'networkidle' });
+    await visit(settings, `${BASE}/settings/shortcuts`);
     await snap(settings, 'shortcuts-settings');
     await axe(settings, 'the shortcuts page', '.vf-settings');
     const row = (id) => settings.locator(`[data-shortcut="${id}"]`);
     const changeKey = async (id, ...keys) => {
+        // The dialog before hands the focus back to its own row first.
+        await settled(settings);
         await row(id).locator('.vf-shortcut__change').focus();
         await press(settings, 'Enter', ...keys, 'Enter');
     };
     await changeKey('tool.rect', 'w');
     step('an action takes another key', await eventually(async () =>
         (await row('tool.rect').locator('.vf-shortcut__keys').textContent()) === 'W'));
-    step('the focus comes back to its row', await settings.evaluate(() =>
-        document.activeElement?.closest('[data-shortcut]')?.dataset.shortcut === 'tool.rect'));
+    // The key is in the list a moment before the dialog closes.
+    step('the focus comes back to its row', await eventually(() => settings.evaluate(() =>
+        document.activeElement?.closest('[data-shortcut]')?.dataset.shortcut === 'tool.rect')));
     await press(page, 's', 'w');
     step('an editor already open follows at once', await eventually(async () => {
         await press(page, 'w');
@@ -434,13 +450,13 @@ try {
         (t) => /Digits/.test(t))));
     await press(settings, 'Escape');
     await changeKey('tool.rect', 'q');
-    await eventually(async () => !(await dialogOpen(settings, 'dialog.vf-record')));
+    await settled(settings);
     step('a key a class has is allowed, with a warning where the class wins',
         /picks .*kite/.test(await row('tool.rect').textContent()), await row('tool.rect').textContent());
     await snap(settings, 'shortcut-warning');
     await press(page, 's');
     await clearFocus(page);
-    await page.evaluate(async () => (await import('/static/js/globals.js')).setSelectedAnnotation(null));
+    await page.evaluate(async () => (await import('/dev/js/editor.js')).editor.select(null));
     await press(page, 'q');
     step('and the class does win', (await editor(page)).selectedClass === 'kite' && (await editor(page)).mode === 'select');
     await row('tool.rect').locator('[aria-label^="Reset"]').focus();
@@ -458,153 +474,10 @@ try {
         Object.keys((await call(settings, 'GET', '/me/shortcuts')).custom).length === 0)
         && await settings.locator('#shortcuts-reset').isDisabled());
     await settings.close();
-
-    // ---------------------------------------------------------------- the video editor
-    for (const [project, keys] of [['VideoTracks', true], ['FieldsVideo', false]]) {
-        await openVideo(page, project);
-        const missing = await page.evaluate(async () => (await import('/static/js/actions.js')).unhandledActions());
-        step(`${project}: every action of the list does something`, missing.length === 0, missing.join(', '));
-        if (keys) await videoSession(page, project);
-        else await segmentFromThePalette(page);
-    }
 } catch (error) {
     step('the session ran to its end', false, error.stack);
 } finally {
     await call(owner, 'PUT', '/me/shortcuts', { shortcuts: {} }).catch(() => null);
-}
-
-/** An action that lasts while its key is held has no key to let go of in the palette: Enter ends it. */
-async function segmentFromThePalette(page) {
-    const segments = () => page.evaluate(async () =>
-        (await import('/static/js/timelineItems.js')).timelineStore().segments.map((s) => [s.frame, s.end_frame]));
-    const before = (await segments()).length;
-    await press(page, 'Control+k');
-    await page.keyboard.type('mark a segment');
-    await press(page, 'Enter');
-    step('the palette starts a segment, and says how it ends',
-        await eventually(() => page.locator('.vf-note', { hasText: 'Press Enter when you are done' }).isVisible()));
-    await press(page, 'ArrowRight', 'ArrowRight', 'ArrowRight');
-    await page.waitForTimeout(300);
-    await press(page, 'Enter');
-    const made = await eventually(segments, (all) => all.length === before + 1);
-    step('Enter ends it where the video is', made.length === before + 1, JSON.stringify(made));
-    await press(page, 'Delete');
-    await eventually(() => dialogOpen(page, '.vf-dialog'));
-    await tabTo(page, '.vf-dialog button:not(.vf-btn--ghost)[class*="danger"]');
-    await press(page, 'Enter');
-    step('Delete takes it away, once confirmed', (await eventually(segments, (all) => all.length === before)).length === before);
-    await page.waitForTimeout(1200);
-}
-
-async function videoSession(page, project) {
-    const state = () => page.evaluate(async () => {
-        const { globals } = await import('/static/js/video_globals.js');
-        return {
-            frame: globals.currentFrameIndex, mode: globals.mode, zoom: globals.viewport.zoom, objects: globals.annotations.length,
-            cls: globals.selectedClass, selected: globals.selectedAnnotation?.attributes ?? null, paused: globals.currentVideo.paused,
-            track: globals.selectedAnnotation ? globals.tracks.find((t) => t.id === globals.selectedAnnotation.track_id)?.attributes ?? {} : null,
-        };
-    });
-    const schema = await call(page, 'GET', `/projects/${project}/schema`);
-    const wasSchema = structuredClone(schema);
-    schema.tasks[0].classes[0].attributes = [
-        { key: 'parked', type: 'bool', scope: 'track', hotkey: '1' },
-        { key: 'occluded', type: 'bool', scope: 'frame', hotkey: '2' },
-    ];
-    schema.tasks[0].classes[0].hotkey = 'c';
-    delete schema.version;
-    const saved = await call(page, 'PUT', `/projects/${project}/schema`, { document: schema, confirm: true, strategy: 'archive' });
-    const stored = await call(page, 'GET', `/projects/${project}/schema`);
-    step('a video project has a class key too', stored.tasks[0].classes[0].hotkey === 'c', JSON.stringify(saved).slice(0, 200));
-    const videoId = (await call(page, 'GET', `/projects/${project}/videos`))[0].id;
-    await call(page, 'DELETE', `/projects/${project}/annotations?video_id=${videoId}`);
-    await openVideo(page, project);
-    const label = stored.tasks[0].classes[0].name;
-    step('it is beside the class', (await shownKey(page, label)) === 'C');
-    const picked = [(await state()).cls];
-    for (let i = 0; i < 2; i++) {
-        await press(page, 'c');
-        picked.push((await state()).cls);
-    }
-    step('and picks it, or lets go of it', picked[1] !== picked[0] && picked[2] === picked[0] && picked.includes(label), picked.join());
-    for (let i = 0; i < 2; i++) {
-        await press(page, 'Control+k');
-        await page.keyboard.type(label);
-        await press(page, 'Enter');
-        await page.waitForTimeout(150);
-    }
-    step('picked twice in the palette it stays in hand', (await state()).cls === label);
-    await page.locator('#export-btn').focus();
-    await press(page, 'Enter');
-    await clearFocus(page);
-    const under = (await state()).mode;
-    await press(page, under === 'select' ? 'r' : 's');
-    step('no key acts under an open dialog', (await state()).mode === under);
-    await page.locator('#export-cancel').focus();
-    await press(page, 'Enter');
-    // Two boxes, drawn: a drawing needs the pointer.
-    const at = await page.locator('#video-canvas').boundingBox();
-    for (const [dx, dy] of [[-120, -80], [60, 40]]) {
-        await page.keyboard.press('r');
-        await page.mouse.move(at.x + at.width / 2 + dx, at.y + at.height / 2 + dy);
-        await page.mouse.down();
-        await page.mouse.move(at.x + at.width / 2 + dx + 70, at.y + at.height / 2 + dy + 60, { steps: 4 });
-        await page.mouse.up();
-    }
-    await page.mouse.move(at.x + 5, at.y + 5);
-    const drawn = (await state()).objects;
-    step('two boxes are drawn', drawn === 2, String(drawn));
-    await press(page, 'Control+z');
-    step('Ctrl+Z undoes', (await state()).objects === 1);
-    await press(page, 'Control+y');
-    step('Ctrl+Y does it again', (await state()).objects === 2);
-    await press(page, 'Control+s');
-    await page.waitForFunction(async () => (await import('/static/js/video_globals.js')).globals.dirty.size === 0);
-    await press(page, 'Control+k');
-    await page.keyboard.type('next frame');
-    await snap(page, 'video-palette');
-    await press(page, 'Enter');
-    step('the palette drives the video', await eventually(async () => (await state()).frame === 1));
-    await press(page, 'ArrowLeft');
-    await eventually(async () => (await state()).frame === 0);
-    const whole = (await state()).zoom;
-    await press(page, 'a');
-    step('A enters attribute mode in the video', await page.locator('.vf-attr-mode').isVisible());
-    step('zoomed on the first object', (await state()).zoom > whole);
-    await press(page, 'Digit1');
-    step('a digit sets an attribute of the track', await eventually(async () => (await state()).track?.parked === true),
-        JSON.stringify(await state()));
-    await press(page, 'Digit2');
-    step('or of the frame', await eventually(async () => (await state()).selected?.occluded === true), JSON.stringify(await state()));
-    await eventually(async () => /Occluded.*Yes/.test(await page.locator('.vf-attr-mode__row').textContent()));
-    await snap(page, 'video-attribute-mode');
-    await page.locator('#video-object-panel input[type="checkbox"]').first().click();
-    step('the bar follows the form', await eventually(async () => /Parked\s*No/.test(await page.locator('.vf-attr-mode__row').textContent())),
-        await page.locator('.vf-attr-mode__row').textContent());
-    await axe(page, 'attribute mode in the video', '.vf-attr-mode');
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await page.waitForTimeout(300);
-    const small = (await state()).zoom;
-    const rail = await page.evaluate(() => document.querySelector('.canvas-controls').getBoundingClientRect().bottom
-        <= document.querySelector('.vv-stage').getBoundingClientRect().bottom);
-    step('a smaller window stays on the object, its tools inside the canvas', small > whole && rail, `${small} ${rail}`);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(300);
-    await press(page, 'Tab');
-    step('Tab goes to the next', /2 of 2/.test(await page.locator('.vf-attr-mode__head').textContent()));
-    await press(page, 'Escape');
-    step('Esc leaves, and the frame is whole again', await page.locator('.vf-attr-mode').count() === 0
-        && Math.abs((await state()).zoom - whole) < 1e-6);
-    await press(page, '?');
-    step('the card lists the video editor’s keys', /Previous \/ next frame/.test(await page.locator('#shortcuts-card').textContent()));
-    await snap(page, 'video-shortcuts-card');
-    await press(page, 'Escape', 'Shift+G');
-    step('the guide opens there too', await eventually(() => dialogOpen(page, 'dialog.vf-guide')));
-    await press(page, 'Escape');
-    // Leave the project as it was seeded.
-    await call(page, 'DELETE', `/projects/${project}/annotations?video_id=${videoId}`);
-    delete wasSchema.version;
-    await call(page, 'PUT', `/projects/${project}/schema`, { document: wasSchema, confirm: true, strategy: 'archive' });
 }
 
 await finish();

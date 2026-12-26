@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
 
-from visiofirm.annotypes.extended import ImageGeometryType, lazy_exporter, mapping_value
+from visiofirm.annotypes.base import TaskExporter
+from visiofirm.annotypes.coordinates import point_of
+from visiofirm.annotypes.extended import ImageGeometryType
+from visiofirm.annotypes.formats import exporters_of
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Media
 from visiofirm.errors import ValidationFailed, validation_detail
-from visiofirm.utils.formats import CVAT_XML, LABEL_STUDIO, LABELME, format_exporter
 
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from visiofirm.schemas import AnnotationIn
+if TYPE_CHECKING:
+    from visiofirm.schemas.annotations import AnnotationIn
 
 
 class PointGeometry(BaseModel):
@@ -24,37 +25,28 @@ class PointGeometry(BaseModel):
     y: float
 
 
-def _raw_xy(item: object) -> tuple[object, object]:
-    points = getattr(item, "points", None)
-    if points:
-        first = points[0]
-        if isinstance(first, Mapping):
+def _raw_xy(item: AnnotationIn) -> tuple[object, object]:
+    if item.points:
+        first = item.points[0]
+        if isinstance(first, dict):
             return first.get("x"), first.get("y")
-        if isinstance(first, (list, tuple)) and len(first) >= 2:
+        if len(first) >= 2:
             return first[0], first[1]
-    geometry = mapping_value(getattr(item, "geometry", None))
-    if geometry is not None and "x" in geometry and "y" in geometry:
-        return geometry.get("x"), geometry.get("y")
-    x, y = getattr(item, "x", None), getattr(item, "y", None)
-    if x is not None and y is not None:
-        return x, y
+    if item.geometry is not None and "x" in item.geometry and "y" in item.geometry:
+        return item.geometry["x"], item.geometry["y"]
+    if item.x is not None and item.y is not None:
+        return item.x, item.y
     raise ValidationFailed("A point needs geometry {x, y}")
 
 
 class PointType(ImageGeometryType):
     key = "point"
+    exporters: Mapping[str, TaskExporter] = exporters_of("point")
     label = "Point"
     icon = "fa-solid fa-location-dot"
     kind = AnnotationKind.POINT
-    geometry = PointGeometry
-    importers = frozenset({"COCO", CVAT_XML, LABEL_STUDIO, LABELME})
-    exporters = {
-        "COCO": lazy_exporter("generate_coco_export"),
-        "CSV": lazy_exporter("generate_csv_export"),
-        CVAT_XML: format_exporter(CVAT_XML),
-        LABEL_STUDIO: format_exporter(LABEL_STUDIO),
-        LABELME: format_exporter(LABELME),
-    }
+    geometry: type[BaseModel] = PointGeometry
+    importers = frozenset({"COCO", "CVAT_XML", "LABEL_STUDIO", "LABELME"})
 
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
         x, y = _raw_xy(item)
@@ -91,19 +83,6 @@ class PointType(ImageGeometryType):
         return Annotation(label=label, kind=self.kind, geometry=geometry.model_dump_json())
 
 
-def point_of(annotation: Annotation) -> tuple[float, float]:
-    try:
-        stored = json.loads(annotation.geometry or "{}")
-    except json.JSONDecodeError:
-        return 0.0, 0.0
-    if not isinstance(stored, dict):
-        return 0.0, 0.0
-    try:
-        return float(stored.get("x", 0.0)), float(stored.get("y", 0.0))
-    except (TypeError, ValueError):
-        return 0.0, 0.0
-
-
 POINT_TYPE = PointType()
 
-__all__ = ["POINT_TYPE", "PointGeometry", "PointType", "point_of"]
+__all__ = ["POINT_TYPE", "PointGeometry", "PointType"]

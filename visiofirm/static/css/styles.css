@@ -3,11 +3,9 @@
     --primary-hover: #3a56d4;
     --success-color: #4cc9f0;
     --success-hover: #38b6db;
-    --danger-color: #f72585;
     --danger-hover: #e5177b;
     --text-color: #2b2d42;
     --text-light: #8d99ae;
-    --bg-color: #f8f9fa;
     --card-bg: #ffffff;
     --border-color: #e9ecef;
     --shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
@@ -151,7 +149,7 @@
 /* One view over the other, under the strip of an archived project. Nothing scrolls the page:
    the hidden view waits a little lower, and focus would pull the shown one up after it. */
 main:has(> .view-container) { display: grid; grid-template: "strip" auto "view" minmax(0, 1fr) / minmax(0, 1fr); overflow: clip; }
-main > .vf-archived-strip { grid-area: strip; }
+main > .vf-read-only-strip { grid-area: strip; }
 .view-container {
     grid-area: view;
     opacity: 0;
@@ -176,23 +174,6 @@ main > .vf-archived-strip { grid-area: strip; }
 }
 
 
-/* Responsive Adjustments */
-@media (max-width: 1024px) {
-    .annotation-container {
-        flex-direction: column;
-    }
-
-    .images-list {
-        width: 100%;
-        height: auto;
-        max-height: 200px;
-        border-right: none;
-        border-bottom: 1px solid var(--border-color);
-    }
-
-}
-
-
-/* Shift held over a canvas: drag to pan (panning.ts). Above any cursor a tool sets. */
+/* Shift held over a canvas: drag to pan (editor/shared/panning.ts). Above any cursor a tool sets. */
 canvas.vf-pan-ready { cursor: grab !important; }
 canvas.vf-panning { cursor: grabbing !important; }

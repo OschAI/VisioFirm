@@ -215,7 +215,7 @@ Jobs running, models loaded, agents working
 
 #### `GET /api/v1/admin/orgs`
 
-Every organisation, with members and size
+Every workspace, with members and size
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -254,7 +254,7 @@ Everything on the console's first page
 
 #### `GET /api/v1/admin/projects`
 
-Every project's name, organisation and size (not its data)
+Every project's name, workspace and size (not its data)
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -370,7 +370,7 @@ Who may sign up, and whether two-step sign-in is required
 
 #### `GET /api/v1/admin/storage`
 
-Disk use per organisation and project
+Disk use per workspace and project
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -728,10 +728,13 @@ Models the endpoint serves
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
+| 502 | `ErrorResponse` |
 
 #### `POST /api/v1/agent/providers/{provider_id}/test`
 
 Check the endpoint answers
+
+Asks its model for one word. ``ok`` is false where none came, and ``reason`` says why.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -995,7 +998,7 @@ Your LLM token usage
 Project analytics: per person and per day
 
 Per person: images, objects, time per image, accept/reject rates, agreement and accuracy.
-Per day: throughput, active time and prediction decisions.
+Per day: throughput, active time and suggestion decisions.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1022,7 +1025,7 @@ Per day: throughput, active time and prediction decisions.
 Act on selected or matching images
 
 Start a background job over ``images`` (selected filenames) or every image the ``filter``
-tree matches: assign, set status, accept or discard predictions, set split, tag, flag, export
+tree matches: assign, set status, accept or reject suggestions, set split, tag, flag, export
 or delete. The job reports progress and counts in ``GET /jobs`` and the activity tray.
 
 | Parameter | In | Required | Type |
@@ -1235,6 +1238,8 @@ Replace the set's objects. ``submit`` marks it done; saving without it reopens i
 
 Delete annotations
 
+On more than one image this needs the review permission. The frames of one video count as one image.
+
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
@@ -1263,10 +1268,10 @@ Delete annotations
 Write several images' annotations
 
 Each image named under ``annotations`` has its annotations replaced, as
-``PUT .../annotations`` would; each under ``predictions`` its predictions,
+``PUT .../annotations`` would; each under ``predictions`` its suggestions,
 as ``PUT .../predictions`` would, ``?task=`` included. All of it is stored
 in one transaction: a refusal or a failure anywhere leaves every image as it was.
-``draft``, ``if_match`` and ``ref`` are that endpoint's, for every image.
+``draft``, ``if_match``, ``stage`` and ``ref`` are that endpoint's, for every image.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1284,15 +1289,19 @@ in one transaction: a refusal or a failure anywhere leaves every image as it was
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/annotations/delete`
 
 Delete a set of annotations
 
-Every annotation and/or prediction the filters match: several boxes on
+Every annotation and/or suggestion the filters match: several boxes on
 one image, one class across some images, everything from one origin…
 ``dry_run`` reports what would go, per class, and changes nothing.
+
+On more than one image this needs the review permission. The frames of one
+video count as one image.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1316,7 +1325,7 @@ one image, one class across some images, everything from one origin…
 
 Relabel a set of annotations
 
-Give every matching annotation and/or prediction the class ``to``,
+Give every matching annotation and/or suggestion the class ``to``,
 which must already exist in the project.
 
 | Parameter | In | Required | Type |
@@ -1341,7 +1350,7 @@ which must already exist in the project.
 
 Edit one annotation
 
-Relabel or move one annotation or prediction; its id is kept.
+Move one annotation or suggestion, or change its class; its id is kept.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1360,6 +1369,7 @@ Relabel or move one annotation or prediction; its id is kept.
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `DELETE /api/v1/projects/{name}/annotations/{annotation_id}`
@@ -1381,11 +1391,12 @@ Delete one annotation
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/annotations`
 
-Annotations and predictions for one image
+Annotations and suggestions for one image
 
 The ``ETag`` header fingerprints the image's rows; send it back as
 ``If-Match`` on a write to refuse that write if someone changed them since.
@@ -1421,7 +1432,7 @@ Replace an image's annotations
 | `if-match` | header | no | string |
 | `authorization` | header | no | string |
 
-**Body** (`application/json`): `AnnotationSave`
+**Body** (`application/json`): `ImageAnnotationSave`
 
 | Status | Returns |
 |---|---|
@@ -1431,6 +1442,7 @@ Replace an image's annotations
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/images/{filename}/mask`
@@ -1482,14 +1494,15 @@ and 255 (Pascal VOC's void) are unlabelled.
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `PUT /api/v1/projects/{name}/images/{filename}/predictions`
 
-Write predictions for one image, for a person to review
+Write suggestions for one image, for a person to review
 
 Human annotations are never touched. Items without a confidence are
-stored at 1.0. By default the image's earlier predictions are replaced.
+stored at 1.0. By default the image's earlier suggestions are replaced.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1509,6 +1522,7 @@ stored at 1.0. By default the image's earlier predictions are replaced.
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/predictions`
@@ -1534,7 +1548,10 @@ Start AI pre-annotation
 
 #### `DELETE /api/v1/projects/{name}/predictions`
 
-Discard predictions
+Reject suggestions
+
+On one image this is part of annotating; where suggestions on several would go, it needs the review
+permission. The frames of one video count as one image.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1561,10 +1578,11 @@ Discard predictions
 
 #### `POST /api/v1/projects/{name}/predictions/accept`
 
-Promote predictions to annotations
+Accept suggestions as annotations
 
 Everything above ``min_confidence``, optionally limited to some images,
-some prediction ids or one origin. ``dry_run`` reports and changes nothing.
+some ids or one origin. One id accepts one suggestion and leaves the others. ``dry_run`` reports and
+changes nothing.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1588,6 +1606,9 @@ some prediction ids or one origin. ``dry_run`` reports and changes nothing.
 
 Every annotation of a video, by frame
 
+Each frame's ``etag`` fingerprints what is on it; send it back as ``If-Match`` when you save the frame.
+A frame that is not listed has nothing on it: its tag is the video's ``empty_frame_etag``.
+
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
@@ -1605,6 +1626,34 @@ Every annotation of a video, by frame
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
+#### `PUT /api/v1/projects/{name}/videos/{video_id}/annotations`
+
+Replace the annotations of several frames of a video
+
+Each frame as ``PUT .../frames/{frame_number}/annotations`` would, and the ``tracks`` with them, in one
+transaction: a refusal or a failure anywhere leaves every frame and every track as it was. Frames that are
+not named stay. A track that these frames leave without an object is gone. The video's ``frames_at_once``
+says how many one request holds.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `video_id` | path | yes | integer |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `VideoSave`
+
+| Status | Returns |
+|---|---|
+| 200 | `VideoSaved` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
 #### `PUT /api/v1/projects/{name}/videos/{video_id}/frames/{frame_number}/annotations`
 
 Replace a video frame's annotations
@@ -1615,6 +1664,7 @@ Replace a video frame's annotations
 | `video_id` | path | yes | integer |
 | `frame_number` | path | yes | integer |
 | `task` | query | no | string |
+| `if-match` | header | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `AnnotationSave`
@@ -1627,6 +1677,7 @@ Replace a video frame's annotations
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/videos/{video_id}/tracking`
@@ -1682,6 +1733,31 @@ Images a person edited after the agent are skipped (and listed) unless
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
+#### `POST /api/v1/projects/{name}/classes/delete`
+
+Delete a class, whatever its name
+
+Refused while annotations use the class, unless ``delete_annotations``. The name is in the body, so it
+may have a slash in it or be only dots, which no address can hold.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ClassDelete`
+
+| Status | Returns |
+|---|---|
+| 200 | `ClassChange` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
 #### `POST /api/v1/projects/{name}/classes/merge`
 
 Merge classes into one
@@ -1699,6 +1775,55 @@ Fold ``sources`` into ``target`` ("van" -> "car"); ``target`` is created if miss
 | Status | Returns |
 |---|---|
 | 200 | `ClassChange` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/classes/rename`
+
+Rename a class, whatever its name
+
+Every annotation and suggestion carrying the class is relabelled. The name is in the body, so it may
+have a slash in it or be only dots, which no address can hold.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `task` | query | no | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ClassRenameByName`
+
+| Status | Returns |
+|---|---|
+| 200 | `ClassChange` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/classes/requests`
+
+Ask for a change of a locked class list
+
+Where the class list is locked for you, send the change to whoever decides on it. Nothing is changed
+until they approve. A change refused with `classes_locked` has these bodies in `context.changes`.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `object`
+
+| Status | Returns |
+|---|---|
+| 202 | `ClassRequestOut` |
 | 400 | `ErrorResponse` |
 | 401 | `ErrorResponse` |
 | 403 | `ErrorResponse` |
@@ -1735,7 +1860,7 @@ Refused while annotations use the class, unless ``delete_annotations``.
 
 Rename a class
 
-Every annotation and prediction carrying the class is relabelled.
+Every annotation and suggestion carrying the class is relabelled.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1965,7 +2090,8 @@ By example image or by text ("a forklift carrying pallets").
 
 A class's attribute schema and skeleton
 
-The class's attributes and its keypoint skeleton, in the task ``?task=`` names (else the first).
+The class's attributes and its keypoint skeleton, in the task ``?task=`` names (else the first). The ``ETag`` header
+is that of the project's schema: send it back as ``If-Match`` when you change the class.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -1990,13 +2116,15 @@ Change a class's attribute schema and skeleton
 
 Replace the class's attributes and/or skeleton. Omit a field to keep it; send
 ``attributes: []`` or ``skeleton: null`` to clear it. Attributes are checked against
-the field engine; ``skeleton`` takes a template object or the preset ``coco17``.
+the field engine; ``skeleton`` takes a template object or the preset ``coco17``. ``If-Match``
+with the ``ETag`` you read refuses the change (412) if someone changed the project's schema since.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
 | `class_name` | path | yes | string |
 | `task` | query | no | string |
+| `if-match` | header | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `ClassSchemaIn`
@@ -2009,6 +2137,7 @@ the field engine; ``skeleton`` takes a template object or the preset ``coco17``.
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 ### Columns
@@ -2193,7 +2322,7 @@ An image's comments
 
 Comment on an image
 
-``@username`` names a member of the project's organisation, who then finds it under
+``@username`` names a member of the project's workspace, who then finds it under
 ``GET /comments?mentions=me``. ``kind: issue`` files an issue, under a ``category``.
 
 | Parameter | In | Required | Type |
@@ -2270,9 +2399,9 @@ Synchronous and `def`, like the depth estimate it leans on: the work is
 numpy over a cached array, and Starlette runs a sync handler in its
 threadpool rather than stalling the event loop.
 
-A read, for the same reason the depth endpoints are: it derives a
-measurement from the image and stores no annotation. Saving the box is a
-separate, authenticated write through the annotations endpoint.
+A read where the image has a depth map: it measures, and stores no
+annotation. Without one the map is estimated and stored, which needs the
+right to write.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -2348,10 +2477,8 @@ Synchronous and `def`, not `async def`: the model takes a second or two,
 and Starlette runs a sync handler in its threadpool rather than stalling
 the event loop for every other request.
 
-A read despite the POST and despite writing a cache entry. Depth is
-derived from the image the way a thumbnail is -- it adds no annotation and
-changes no data -- so a viewer who may look at the photograph may look at
-its depth. The POST is only because it carries a body.
+Returning what is cached is a read, despite the POST. Estimating stores the
+map, and needs the right to write.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -2412,7 +2539,8 @@ points stay in the camera frame the boxes are stored in.
 
 Binary rather than JSON because 250 000 points is 3 MB packed and roughly
 25 MB as text, and the browser can hand the bytes straight to a
-``Float32Array``.
+``Float32Array``. An image without a depth map gets one, which needs the
+right to write.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -2454,6 +2582,7 @@ Report an error a browser met; ten a minute per account
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
+| 429 | `ErrorResponse` |
 
 ### Me
 
@@ -2506,6 +2635,7 @@ Turn two-step sign-in off
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
+| 429 | `ErrorResponse` |
 
 #### `POST /api/v1/me/2fa/enrol`
 
@@ -2536,6 +2666,7 @@ Replace your recovery codes
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
+| 429 | `ErrorResponse` |
 
 #### `GET /api/v1/me/passkeys`
 
@@ -2641,6 +2772,7 @@ Every other browser is signed out; this one stays signed in.
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
+| 429 | `ErrorResponse` |
 
 #### `GET /api/v1/me/sessions`
 
@@ -2847,7 +2979,6 @@ The browser uses ``/images/page``, which is always bounded.
 Upload images directly
 
 Straightforward path for scripts and the SDK.
-
 Browsers use the resumable ``/uploads`` endpoints instead, which survive a
 dropped connection mid-file.
 
@@ -2895,7 +3026,7 @@ Remove images from disk and the database; annotations cascade.
 
 Download images as a zip
 
-Zip the selected images. Sync so the zip runs off the event loop.
+The selected images' files. Those that are gone are named as in an export of the annotations.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -3069,10 +3200,8 @@ A small preview of the image
 
 A WebP no larger than 256 px, made on first request and kept beside the project.
 
-Grids show hundreds of these at once; sending the originals cost megabytes
-per screen. The file never changes for a given image, so browsers may
-keep it for a year. A 3D scene's is drawn when it is converted: until then
-the answer is 202 with one empty pixel, to be asked for again.
+It never changes, so browsers may keep it for a year. A 3D scene's is drawn when it is
+converted: until then the answer is 202 with one empty pixel, to be asked for again.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -3114,6 +3243,8 @@ List videos
 
 List registered frames
 
+Go to a frame by its ``seek_to``, not by its number and the ``fps``: the rate of many phone recordings varies.
+
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
@@ -3130,14 +3261,39 @@ List registered frames
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
+#### `GET /api/v1/projects/{name}/videos/{video_id}/frames/{frame_number}/picture`
+
+The picture of a frame, as a JPEG
+
+The one that is tracked and exported, for a browser that shows another or none.
+A frame whose picture is damaged, or that comes after the last one in the file, answers 400.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `video_id` | path | yes | integer |
+| `frame_number` | path | yes | integer |
+| `authorization` | header | no | string |
+
+| Status | Returns |
+|---|---|
+| 200 | `object` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
 ### Meta
 
 #### `GET /api/v1/devices`
 
-What this host can run on
+What jobs, or this host, can run on
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
+| `on` | query | no | `jobs` | `server` |
 | `authorization` | header | no | string |
 
 | Status | Returns |
@@ -3394,6 +3550,7 @@ imports, rather than failing only once a job is submitted.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
+| `on` | query | no | `jobs` | `server` |
 | `authorization` | header | no | string |
 
 | Status | Returns |
@@ -3432,7 +3589,7 @@ Read text on an image, or in one region of it
 
 Runs a local OCR engine (RapidOCR by default, docTR or Tesseract) and returns the
 transcription and its regions in image pixels. Nothing is stored: write annotations or
-predictions to keep it. With ``region`` only that part of the image is read.
+suggestions to keep it. With ``region`` only that part of the image is read.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -3480,7 +3637,7 @@ Numbers the named annotations 1..n, in the order given.
 
 Search the project's transcriptions
 
-Every annotation and prediction whose transcription contains ``q``, across the project.
+Every annotation and suggestion whose transcription contains ``q``, across the project.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -3606,7 +3763,7 @@ Cancel a pending invitation
 
 #### `GET /api/v1/orgs/{slug}/logo`
 
-The organisation's logo
+The workspace's logo
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -3922,6 +4079,8 @@ Auth.Register
 
 Auth.Register Post
 
+Make the account and sign it in. The page asks for no name: the username stands for it until there is one.
+
 **Body** (`application/x-www-form-urlencoded`): `Body_auth_register_post_auth_register_post`
 
 | Status | Returns |
@@ -3953,6 +4112,16 @@ is now reset by an administrator: ``visiofirm users passwd <user>``.
 |---|---|
 | 200 | `object` |
 | 422 | `HTTPValidationError` |
+
+#### `GET /auth/signed-in`
+
+Auth.Signed In
+
+Where signing in for a page in another tab ends: that page hears of it, and goes on.
+
+| Status | Returns |
+|---|---|
+| 200 | `string` |
 
 #### `GET /dashboard/`
 
@@ -4091,7 +4260,7 @@ LLM endpoints for the chat panel and MCP setup for external agents.
 
 Organisation Settings
 
-The organisations this account belongs to, and their members.
+The workspaces this account belongs to, and their members.
 
 | Status | Returns |
 |---|---|
@@ -4172,7 +4341,7 @@ One evaluation
 
 #### `GET /api/v1/projects/{name}/runs`
 
-List prediction runs
+List model runs
 
 Every pre-annotation, detection, tracker, agent and import write, newest first.
 
@@ -4196,7 +4365,7 @@ Every pre-annotation, detection, tracker, agent and import write, newest first.
 
 #### `GET /api/v1/projects/{name}/runs/{run_id}`
 
-One prediction run
+One model run
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -4216,7 +4385,7 @@ One prediction run
 
 #### `POST /api/v1/projects/{name}/runs/{run_id}/evaluate`
 
-Evaluate a prediction run against the Final set
+Evaluate a model run against the Final set
 
 Per task: per-class precision, recall, F1, AP, mAP@.5 and mAP@.5:.95, a confusion
 matrix and per-item FP/FN counts; OCR adds detection F1, CER and WER per language.
@@ -4245,7 +4414,7 @@ matrix and per-item FP/FN counts; OCR adds detection F1, CER and WER per languag
 Images to label next by uncertainty
 
 Active-learning lite: least confident (lowest top confidence), margin (top minus
-next distinct confidence) or images with no prediction above ``threshold``.
+next distinct confidence) or images with no suggestion above ``threshold``.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -4274,7 +4443,7 @@ next distinct confidence) or images with no prediction above ``threshold``.
 
 List projects
 
-Every project in an organisation the signed-in account belongs to.
+Every project in a workspace the signed-in account belongs to.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -4308,6 +4477,31 @@ event loop for everyone else.
 | Status | Returns |
 |---|---|
 | 201 | `ProjectDetail` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/sample`
+
+Get a sample project to practise on
+
+A small project of drawings, some labelled and some with suggestions to check; no model is needed.
+
+It is an ordinary project of yours, to change and delete as you like. Asked for
+again in the same workspace, it is the one you already have.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `SampleProjectCreate`
+
+| Status | Returns |
+|---|---|
+| 200 | `SampleProject` |
 | 400 | `ErrorResponse` |
 | 401 | `ErrorResponse` |
 | 403 | `ErrorResponse` |
@@ -4490,9 +4684,11 @@ Export annotations
 
 Build the dataset archive and stream it back.
 
-Declared `def`, not `async def`: building the archive is seconds of CPU
-and disk, and Starlette runs a sync handler in its threadpool rather than
-stalling the event loop for everyone else.
+It has the annotated images, and those approved or done with nothing on them; with ``unannotated`` the others
+too. The header ``X-Export-Contents`` is their number, as ``/exports/contents`` gives it beforehand.
+
+When files of the project are gone, ``missing_files.txt`` in the archive names them, and the header
+``X-Missing-Files`` is their ``count`` and the first ``names``, as JSON.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -4511,12 +4707,35 @@ stalling the event loop for everyone else.
 | 409 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
+#### `POST /api/v1/projects/{name}/exports/contents`
+
+What an export would hold
+
+How many images an export has, and how many are left out as nobody annotated them. Nothing is built.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `ExportScope`
+
+| Status | Returns |
+|---|---|
+| 200 | `ExportContents` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
 #### `GET /api/v1/projects/{name}/exports/{token}/{filename}`
 
 Download an export built earlier
 
 The archive the ``export_dataset`` tool or a bulk export built, for a day after;
-readable by anyone who may read the project.
+for anyone who may export the project.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -4648,7 +4867,7 @@ Save annotation display style
 
 Transfer a project
 
-To an organisation you own, or to a person's personal workspace. Their members' roles apply from then on.
+To a workspace you own, or to a person's personal workspace. Their members' roles apply from then on.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -4808,6 +5027,7 @@ in the same transaction.
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `POST /api/v1/projects/{name}/items/{item_id}/response:validate`
@@ -4990,6 +5210,7 @@ Only the view changes: the points and every box keep their coordinates.
 The project's schema (project.json)
 
 Tasks (with their classes and object attributes), item fields, custom columns and field weights.
+The ``ETag`` header changes with every version; send it back as ``If-Match`` when you change the schema.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -5014,7 +5235,8 @@ Change the project's schema
 Apply a new ``project.json``. Additive changes apply at once; removing or retyping a field,
 option, task or class answers 409 with an impact preview until ``confirm=true`` and a strategy
 (``archive`` keeps old values/tasks; ``map`` reconciles or drops incompatible data). ``dry_run``
-returns the preview without changing anything.
+returns the preview without changing anything. ``If-Match`` with the ``ETag`` you read refuses the
+change (412) if someone changed the schema since: without it, what they added is taken away again.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -5022,6 +5244,7 @@ returns the preview without changing anything.
 | `dry_run` | query | no | boolean |
 | `confirm` | query | no | boolean |
 | `strategy` | query | no | `archive` | `map` |
+| `if-match` | header | no | string |
 | `authorization` | header | no | string |
 
 **Body** (`application/json`): `SchemaUpdate`
@@ -5034,6 +5257,7 @@ returns the preview without changing anything.
 | 403 | `ErrorResponse` |
 | 404 | `ErrorResponse` |
 | 409 | `ErrorResponse` |
+| 412 | `ErrorResponse` |
 | 422 | `ErrorResponse` |
 
 #### `GET /api/v1/projects/{name}/schema/versions`
@@ -5069,7 +5293,8 @@ with ``mask`` as its pixels too.
 The first click on an image encodes it (tens of milliseconds on a GPU,
 about a second on a CPU); later clicks on the same image reuse that.
 With ``box3d`` the mask is also lifted into a metric 3D box, using the
-image's depth map.
+image's depth map; an image without one gets it, which needs the right
+to write.
 
 Synchronous and ``def``: the work is GPU-bound, and Starlette runs a sync
 handler in its threadpool rather than stalling the event loop.
@@ -5366,6 +5591,8 @@ Built-in templates cannot be deleted.
 
 Change a track's label or attributes
 
+Another class is of all its objects, on every frame at once.
+
 | Parameter | In | Required | Type |
 |---|---|---|---|
 | `name` | path | yes | string |
@@ -5401,6 +5628,81 @@ Set an attribute on a track, for one frame, until the next change or to the end
 | Status | Returns |
 |---|---|
 | 200 | `TrackAttributeOut` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/tracks/{track_id}/delete`
+
+Delete a track
+
+All its objects go with it, on every frame at once; suggestions among them are rejected.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `track_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `WholeTrackChange`
+
+| Status | Returns |
+|---|---|
+| 200 | `TrackChanged` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/tracks/{track_id}/merge`
+
+Merge a track into another one
+
+All its objects go to the track ``into``, and it is gone. That one keeps its values, and gets those that
+only the first has. Two tracks that share a frame are not merged: 409, with the ``frames``, and nothing
+is changed. ``etags`` has the frames of both.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `track_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TrackMerge`
+
+| Status | Returns |
+|---|---|
+| 200 | `TrackChanged` |
+| 400 | `ErrorResponse` |
+| 401 | `ErrorResponse` |
+| 403 | `ErrorResponse` |
+| 404 | `ErrorResponse` |
+| 409 | `ErrorResponse` |
+| 422 | `ErrorResponse` |
+
+#### `POST /api/v1/projects/{name}/tracks/{track_id}/split`
+
+Split a track at a frame
+
+What the track has from ``at_frame`` on goes to a new track of the same class and values, all of it or
+nothing.
+
+| Parameter | In | Required | Type |
+|---|---|---|---|
+| `name` | path | yes | string |
+| `track_id` | path | yes | integer |
+| `authorization` | header | no | string |
+
+**Body** (`application/json`): `TrackSplit`
+
+| Status | Returns |
+|---|---|
+| 200 | `TrackChanged` |
 | 400 | `ErrorResponse` |
 | 401 | `ErrorResponse` |
 | 403 | `ErrorResponse` |
@@ -5514,8 +5816,8 @@ Preview the annotation files in an upload
 
 Report what the uploaded annotation files contain, before importing.
 
-Lets the project wizard show which classes were recognised while the user
-can still correct them.
+ZIP and TAR archives are looked into. ``classes`` of the answer can be sent with
+``attributes`` to ``POST /projects``: the import then finds every class it needs.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -5588,6 +5890,9 @@ Send one chunk
 Assemble a file
 
 Concatenate a file's chunks in order and verify it arrived intact.
+
+Asked twice, as after a time-out, it is done once: the second gets the same answer, or a 409 while the
+file is still being assembled.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -5828,7 +6133,7 @@ List webhook subscriptions
 
 Create a webhook subscription
 
-Project-scoped when ``project`` is given, else organisation-scoped (``org``, or the
+Project-scoped when ``project`` is given, else workspace-scoped (``org``, or the
 caller's personal workspace). The answer carries the signing ``secret`` once.
 
 | Parameter | In | Required | Type |
@@ -6137,7 +6442,9 @@ is posted as a comment, and the project may require one.
 Your queue
 
 How many images your queue holds, how many are assigned to you by name, and the
-project's task limit.
+project's task limit. While images are assigned to you to annotate, your queue is those, what you have
+begun and what came back to you; the pool, assigned to nobody, follows once they are done. The same
+queue is behind `/queue/next`, `/images?queue=annotate` and a bulk action's `queue`.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -6160,8 +6467,10 @@ project's task limit.
 Take the next task
 
 The next image of your queue, claimed for you: what is assigned to you first, then
-rework, then the pool. ``image`` is null when the queue is empty or you reached the limit.
-``order`` picks the next image by uncertainty (active learning lite).
+rework and what you have begun, and once nothing is assigned to you, the pool. ``image`` is null
+when the queue is empty or you reached the limit. ``order`` picks by uncertainty instead (active
+learning lite): what is assigned to you and rework still come first, and what you have begun is
+ranked among the rest.
 
 | Parameter | In | Required | Type |
 |---|---|---|---|
@@ -6190,20 +6499,20 @@ rework, then the pool. ``image`` is null when the queue is empty or you reached 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `min_confidence` | number | no |  |
+| `min_confidence` | number | no | Only suggestions this sure. 0.5 when left out; no limit when ``annotation_ids`` names them. |
 | `video_id` | integer | no |  |
-| `images` | string[] | no | Only predictions on these files. |
-| `annotation_ids` | integer[] | no | Only these predictions. |
-| `origin` | string | no | Only predictions from this origin; '*' is a wildcard. |
-| `classes` | string[] | no | Only predictions of these classes. |
-| `run_id` | string | no | Only predictions from this run. |
+| `images` | string[] | no | Only suggestions on these files. |
+| `annotation_ids` | integer[] | no | Only these suggestions. |
+| `origin` | string | no | Only suggestions from this origin; '*' is a wildcard. |
+| `classes` | string[] | no | Only suggestions of these classes. |
+| `run_id` | string | no | Only suggestions from this run. |
 | `dry_run` | boolean | no | Report what would be accepted and change nothing. |
 
 ### `Accepted`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `accepted` | integer | yes | Predictions promoted to annotations. |
+| `accepted` | integer | yes | Suggestions accepted as annotations. |
 | `dry_run` | boolean | no |  |
 | `would_accept` | integer | no |  |
 
@@ -6347,7 +6656,7 @@ An LLM endpoint to chat through. Its key is never read back, only whether it has
 | `base_url` | string | yes |  |
 | `model` | string | yes |  |
 | `vision` | boolean | yes |  |
-| `source` | string | yes | user: your own; org: offered by your organisation. |
+| `source` | string | yes | user: your own; org: offered by your workspace. |
 | `is_local` | boolean | yes | Served from this machine or a private network. |
 | `has_key` | boolean | yes |  |
 
@@ -6356,8 +6665,9 @@ An LLM endpoint to chat through. Its key is never read back, only whether it has
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ok` | boolean | yes |  |
-| `reply` | string | yes |  |
-| `tokens` | integer | yes |  |
+| `reply` | string | no | What the model said. |
+| `tokens` | integer | no |  |
+| `reason` | string | no | Why it did not answer, when it did not. |
 
 ### `AgentSession`
 
@@ -6457,11 +6767,12 @@ How far annotators agree on a task (or on one item field); give exactly one of t
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `annotations` | object | no | Image filename to the annotations that replace its own. |
-| `predictions` | object | no | Image filename to the predictions that replace its earlier ones; annotations stay. |
+| `predictions` | object | no | Image filename to the suggestions that replace its earlier ones; annotations stay. |
 | `mark_reviewed` | boolean | no | Mark the images given annotations as reviewed. |
-| `origin` | string | no | Provenance of the predictions; defaults to the caller. |
-| `draft` | boolean | no | Keep work in progress without accepting anything: annotations sent with a confidence stay model proposals, and the images are not marked reviewed. Predictions left out are dropped. |
+| `origin` | string | no | Provenance of the suggestions; defaults to the caller. |
+| `draft` | boolean | no | Keep work in progress without accepting anything: annotations sent with a confidence stay suggestions, and the images are not marked reviewed. Suggestions left out are dropped. |
 | `if_match` | object | no | Image filename to the ETag it was read with: nothing is written if one changed since. |
+| `stage` | object | no | Image filename to the stage it was read at: an approval sent twice then does not accept its own submission. |
 | `ref` | string | no | Write the annotations to this branch instead of main. |
 
 ### `AnnotationIn`
@@ -6470,7 +6781,7 @@ One annotation as a client sends it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `label` | string | yes |  |
+| `label` | string | yes | The class. One that no class can have, as it is longer than 255 characters or only dots, is refused (422) unless the project or the image has it already. |
 | `type` | string | no |  |
 | `bbox` | number[] | no | [x, y, width, height] in pixels. |
 | `x` | number | no |  |
@@ -6483,7 +6794,7 @@ One annotation as a client sends it.
 | `box3d` | Box3DIn | no |  |
 | `mask` | MaskIn | no | Semantic Segmentation: the class's pixels. |
 | `confidence` | number | no |  |
-| `origin` | string | no | Provenance of a proposal sent with a confidence, e.g. 'tracker:csrt'. |
+| `origin` | string | no | Provenance of a suggestion sent with a confidence, e.g. 'tracker:csrt'. |
 | `keyframe_frame` | integer | no | Frame this was drawn on. Interpolation and keyframe tracking need it. |
 | `task` | string | no | Key of the task it answers; omit for the request's task, else the project's first. |
 | `geometry` | object | no | Geometry of an annotation type beyond the built-in ones, as its geometry_schema describes. |
@@ -6493,7 +6804,7 @@ One annotation as a client sends it.
 | `reading_order` | integer | no | OCR: its place in the image's reading order, from 1. |
 | `text_meta` | TextMeta | no | OCR: language, script, legibility, granularity. |
 | `track_id` | integer | no | Video: the persistent track this object belongs to. |
-| `run_id` | string | no | Prediction run this proposal belongs to, when keeping its provenance. |
+| `run_id` | string | no | Model run this suggestion belongs to, when keeping its provenance. |
 
 ### `AnnotationOut`
 
@@ -6521,7 +6832,7 @@ One annotation as the API returns it.
 | `reading_order` | integer | no | OCR: its place in reading order, from 1. |
 | `text_meta` | TextMeta | no | OCR: language, script, legibility, granularity. |
 | `track_id` | integer | no | Video: the persistent track this object belongs to. |
-| `run_id` | string | no | Prediction run that wrote this proposal (and kept on accepted annotations). |
+| `run_id` | string | no | Model run that wrote this suggestion (and kept on accepted annotations). |
 
 ### `AnnotationPage`
 
@@ -6539,7 +6850,7 @@ Fields to change on one annotation; anything omitted is kept.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `label` | string | no |  |
+| `label` | string | no | The class. One that no class can have, as it is longer than 255 characters or only dots, is refused (422) unless the project or the image has it already. |
 | `bbox` | number[] | no | [x, y, width, height] in pixels. |
 | `rotation` | number | no |  |
 | `segmentation` | number[] | no |  |
@@ -6557,9 +6868,9 @@ Fields to change on one annotation; anything omitted is kept.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `annotations` | AnnotationIn[] | no |  |
 | `mark_reviewed` | boolean | no |  |
-| `draft` | boolean | no | Keep work in progress without accepting anything: items sent with a confidence stay model proposals, and the image is not marked reviewed. Without it, a save is an approval and every item becomes the annotator's. |
+| `draft` | boolean | no | Keep work in progress without accepting anything: items sent with a confidence stay suggestions, and the image is not marked reviewed. Without it, a save is an approval and every item becomes the annotator's. |
+| `annotations` | AnnotationIn[] | no |  |
 
 ### `AnnotationScope`
 
@@ -6572,15 +6883,15 @@ with none, every annotation of ``kind`` in the project matches.
 | `annotation_ids` | integer[] | no | Only these ids. |
 | `classes` | string[] | no | Only these classes. |
 | `origin` | string | no | Only this origin; '*' is a wildcard. |
-| `run_id` | string | no | Only predictions of this run. |
-| `kind` | `predictions` | `annotations` | `all` | no | predictions (model proposals), annotations (accepted) or all. |
+| `run_id` | string | no | Only suggestions of this run. |
+| `kind` | `predictions` | `annotations` | `all` | no | predictions (suggestions nobody accepted yet), annotations (accepted) or all. |
 | `dry_run` | boolean | no | Report what would change and change nothing. |
 
 ### `AnnotationSetCreate`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `start` | `blank` | `predictions` | `final` | no | blank: an empty set. predictions: the image's predictions, to correct. final: a copy of the final annotation. |
+| `start` | `blank` | `predictions` | `final` | no | blank: an empty set. predictions: the image's suggestions, to correct. final: a copy of the final annotation. |
 
 ### `AnnotationSetOut`
 
@@ -6651,6 +6962,7 @@ What an upload's annotation files contain, before committing to import.
 | `yolo_files` | string[] | no |  |
 | `annotated_images` | integer | no |  |
 | `class_mapping` | object | no |  |
+| `classes` | FoundClass[] | no | Every class the files list, in their order, also those that nothing has: a new project that takes them numbers them as the files do. |
 | `ignored_files` | IgnoredAnnotationFile[] | no | Annotation files ignored or partly skipped, with the reason and entry count per file. |
 
 ### `AnnotationTypeOut`
@@ -6688,6 +7000,59 @@ How several people annotating the same image work together, per project.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `api_key` | string | yes |  |
+
+### `AskToAdd`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | The task whose classes; the first when left out. |
+| `action` | string | yes |  |
+| `classes` | string[] | yes |  |
+
+### `AskToDelete`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | The task whose classes; the first when left out. |
+| `action` | string | yes |  |
+| `name` | string | yes |  |
+| `delete_annotations` | boolean | no |  |
+
+### `AskToMerge`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | The task whose classes; the first when left out. |
+| `action` | string | yes |  |
+| `sources` | string[] | yes |  |
+| `target` | string | yes |  |
+
+### `AskToRecolour`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | The task whose classes; the first when left out. |
+| `action` | string | yes |  |
+| `name` | string | yes |  |
+| `stroke_color` | string | no |  |
+| `fill_color` | string | no |  |
+
+### `AskToRename`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | The task whose classes; the first when left out. |
+| `action` | string | yes |  |
+| `from` | string | yes |  |
+| `to` | string | yes |  |
+
+### `AskToReorder`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | string | no | The task whose classes; the first when left out. |
+| `action` | string | yes |  |
+| `classes` | string[] | yes | Every class, in the order wanted. |
 
 ### `AssignmentCreate`
 
@@ -6759,7 +7124,7 @@ share this definition, its value checks and its filters.
 |---|---|---|---|
 | `images` | integer | yes | Images written. |
 | `annotations` | integer | yes | Annotations written. |
-| `predictions` | integer | yes | Predictions written. |
+| `predictions` | integer | yes | Suggestions written. |
 
 ### `BatchStored`
 
@@ -6800,11 +7165,11 @@ Outcome of sending several small files in one request.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `first_name` | string | yes |  |
-| `last_name` | string | yes |  |
 | `username` | string | yes |  |
 | `email` | string | yes |  |
 | `password` | string | yes |  |
+| `first_name` | string | no |  |
+| `last_name` | string | no |  |
 | `company` | string | no |  |
 | `invite` | string | no |  |
 
@@ -6891,13 +7256,13 @@ Act on some selected images, or every image matching ``filter`` (all when absent
 | `action` | `assign` | `status` | `accept_predictions` | `discard_predictions` | `split` | `tag` | `flag` | `export` | `delete` | yes |  |
 | `images` | string[] | no | Selected filenames. When given, only these are acted on; otherwise ``filter`` selects. |
 | `filter` | FilterRule | FilterGroup | no | Structured rules selecting the matching images (same tree as /images/page). |
-| `queue` | `annotate` | `review` | no | Only what the caller's queue holds: annotate or review. |
+| `queue` | `annotate` | `review` | no | Only what the caller's queue holds: annotate or review. See `/queue`. |
 | `to` | string[] | no | Usernames to assign to. |
 | `kind` | `annotate` | `review` | no | assign: annotate or review. |
 | `split_evenly` | boolean | no | assign: share the images out between the people. |
 | `stage` | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` | no | status: the workflow stage to set. |
-| `min_confidence` | number | no |  |
-| `origin` | string | no | accepted/discarded predictions of this origin. |
+| `min_confidence` | number | no | accept_predictions: only suggestions this sure, 0.5 when left out. discard_predictions: only those this sure, every one when left out. |
+| `origin` | string | no | accepted/discarded suggestions of this origin. |
 | `classes` | string[] | no | Only these classes. |
 | `split` | string | no | split: the split name to assign (train, val, test...); empty clears it. |
 | `field` | string | no | tag: item field key (default: tags). |
@@ -6911,6 +7276,7 @@ Act on some selected images, or every image matching ``filter`` (all when absent
 | `ref` | string | no |  |
 | `extract_frames` | boolean | no |  |
 | `semantic` | boolean | no |  |
+| `unannotated` | boolean | no | export: also the images that nobody annotated, without labels. |
 
 ### `CameraOut`
 
@@ -6924,6 +7290,7 @@ The pinhole model a point cloud was unprojected with.
 | `cy` | number | yes |  |
 | `hfov_degrees` | number | yes |  |
 | `inferred` | boolean | no | True when the depth backend estimated this camera rather than it being assumed. |
+| `has_depth` | boolean | no | Whether the image has a depth map that can be shown. |
 
 ### `ChunkAccepted`
 
@@ -6959,7 +7326,7 @@ How the labels are spread over classes, sizes and images, and what to do about i
 | `label` | string | yes |  |
 | `instances` | integer | yes | Accepted annotations of this class. |
 | `images` | integer | yes | Images (frames, in a video project) carrying at least one. |
-| `predictions` | integer | yes | Proposals of this class still waiting for review. |
+| `predictions` | integer | yes | Suggestions of this class still waiting for review. |
 | `share` | number | yes | Fraction of all accepted annotations, 0 to 1. |
 | `under_represented` | boolean | yes | None at all, under half the mean per class, or the largest class has 3 times as many. |
 | `sizes` | SizeBuckets | no | None where annotations have no extent. |
@@ -6975,6 +7342,14 @@ How the labels are spread over classes, sizes and images, and what to do about i
 | `dry_run` | boolean | no |  |
 | `classes` | string[] | yes |  |
 
+### `ClassDelete`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `delete_annotations` | boolean | no | Also delete annotations using it. |
+| `dry_run` | boolean | no |  |
+
 ### `ClassDoc`
 
 | Field | Type | Required | Description |
@@ -6983,6 +7358,16 @@ How the labels are spread over classes, sizes and images, and what to do about i
 | `attributes` | AttributeDef[] | no |  |
 | `skeleton` | Skeleton | no |  |
 | `hotkey` | string | no |  |
+
+### `ClassLockOut`
+
+Why you may not change the classes: your role, or a locked class list.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `reason` | string | yes |  |
+| `can_ask` | boolean | yes | You can ask for a change: POST /projects/{name}/classes/requests. |
+| `decided_by` | string | yes | Who decides on what you ask for. |
 
 ### `ClassMerge`
 
@@ -7016,6 +7401,24 @@ One class's detection (or classification) scores.
 |---|---|---|---|
 | `new_name` | string | yes |  |
 | `dry_run` | boolean | no |  |
+
+### `ClassRenameByName`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `new_name` | string | yes |  |
+| `dry_run` | boolean | no |  |
+| `name` | string | yes | The class as it is called now. |
+
+### `ClassRequestOut`
+
+A change of a locked class list that waits for a decision.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | string | yes |  |
+| `action` | string | yes |  |
+| `decided_by` | string | yes | Who decides. |
 
 ### `ClassSchemaIn`
 
@@ -7241,7 +7644,7 @@ An image's annotations side by side, object by object.
 | `objects` | CompareObject[] | yes |  |
 | `pairwise` | PairAgreement[] | yes |  |
 | `agreement` | number | yes | Mean pairwise F1 between the people; null under two. |
-| `agreement_ai` | number | yes | The same with the predictions as one more participant. |
+| `agreement_ai` | number | yes | The same with the suggestions as one more participant. |
 | `fields` | FieldComparison[] | no | Field-by-field values and agreement for the item's fields. |
 | `tasks` | TaskAgreement[] | no | Per-task agreement, with each task's agreement weight. |
 
@@ -7252,7 +7655,7 @@ Ground-truth class by predicted class, with ``background`` for missed and spurio
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `labels` | string[] | yes | The task's classes in order, any extra labels seen, then 'background'. |
-| `matrix` | integer[][] | yes | Rows are ground truth, columns predictions. |
+| `matrix` | integer[][] | yes | Rows are ground truth, columns suggestions. |
 
 ### `ConnectedAgent`
 
@@ -7394,7 +7797,7 @@ A count field derived from one of the video's event tasks.
 | `model` | string | no |  |
 | `box_threshold` | number | no |  |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
-| `save_as_predictions` | boolean | no | Also store the results as predictions (replacing this image's earlier ones). |
+| `save_as_predictions` | boolean | no | Also store the results as suggestions (replacing this image's earlier ones). |
 
 ### `DeviceInfo`
 
@@ -7402,7 +7805,9 @@ A count field derived from one of the video's event tasks.
 |---|---|---|---|
 | `device` | string | yes | Resolved device and precision for this host. |
 | `cuda_available` | boolean | yes |  |
+| `gpu` | `cuda` | `mps` | no | The GPU this host has: NVIDIA's (cuda), Apple's (mps) or none. |
 | `inference_installed` | boolean | yes |  |
+| `workers` | integer | no | How many workers there are for this, where jobs go to workers: listed is what all of them have. 0: none is running. Null: the server runs the jobs itself, or was asked about itself. |
 
 ### `ErrorResponse`
 
@@ -7431,6 +7836,8 @@ A stored evaluation of one run (and optionally a baseline run).
 | `created_at` | string | yes |  |
 | `result` | EvaluationResult | yes |  |
 | `baseline` | EvaluationResult | no |  |
+| `outdated` | boolean | no | Measured in another way than evaluations are now: not to be compared with a new one. |
+| `repeatable` | boolean | no | For an outdated one: what it measured is still stored, so that evaluating with the same parameters gives figures of today's method, against today's Final annotations. |
 
 ### `EvaluationRequest`
 
@@ -7448,21 +7855,47 @@ A run evaluated per task against the Final (human) annotations.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `run_id` | string | yes |  |
+| `method` | integer | no | The way it was measured. Figures are only to be compared with those of the same method; 1 is every version before 2.0.0. |
 | `task` | string | no | The task key this evaluation was limited to, if any. |
 | `tasks` | TaskEvaluation[] | no |  |
+
+### `ExportContents`
+
+How many images an archive holds, and which are left out as nobody annotated them.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `images` | integer | yes | In the archive: the annotated, the empty and the unannotated ones. |
+| `annotated` | integer | yes | With annotations of people. |
+| `empty` | integer | yes | Approved or done with nothing on them: true negatives. |
+| `unannotated` | integer | yes | In the archive although nobody annotated them, as asked. |
+| `left_out` | integer | yes | Of those asked for, not in the archive as nobody annotated them. |
 
 ### `ExportRequest`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `format` | string | no | Every task's format; or 'VISIOFIRM_JSONL' / 'VISIOFIRM_PARQUET' for every task in one file. |
-| `tasks` | object | no | Task key to format, for the tasks to export; omit for every task, in ``format``. |
-| `images` | string[] | no |  |
+| `tasks` | object | no | Task key to format, for the tasks to export; omit for every task, in ``format``. An image that only another task annotated is not annotated for these. |
+| `images` | string[] | no | Image filenames (or server paths) to export; all when omitted. |
+| `unannotated` | boolean | no | Also the images that nobody annotated, without labels. Those approved or done with nothing on them are always in the archive. |
+| `ref` | string | no | Export a tag, branch or commit instead of the live annotations. |
 | `videos` | string[] | no | Video filenames (or server paths) to export; all when omitted. |
 | `split_choices` | string[] | no |  |
 | `split_ratios` | object | no |  |
 | `extract_frames` | boolean | no |  |
 | `semantic` | boolean | no |  |
+
+### `ExportScope`
+
+Which images an export is of.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `format` | string | no | Every task's format; or 'VISIOFIRM_JSONL' / 'VISIOFIRM_PARQUET' for every task in one file. |
+| `tasks` | object | no | Task key to format, for the tasks to export; omit for every task, in ``format``. An image that only another task annotated is not annotated for these. |
+| `images` | string[] | no | Image filenames (or server paths) to export; all when omitted. |
+| `unannotated` | boolean | no | Also the images that nobody annotated, without labels. Those approved or done with nothing on them are always in the archive. |
 | `ref` | string | no | Export a tag, branch or commit instead of the live annotations. |
 
 ### `Exporters`
@@ -7531,7 +7964,7 @@ filename, track, id). ``op`` is the comparison; ``value`` its operand.
 | `target` | `agreement` | `agreement_ai` | no |  |
 | `image` | string | no |  |
 | `text` | string | no |  |
-| `min_score` | number | no |  |
+| `min_score` | number | no | Similarity: the least score (default 0). For an example image; a text scores 0.2 to 0.3 with the images it describes and little less with the others, so give it a limit instead. |
 | `limit` | integer | no | Similarity: keep at most this many matches (default 1000). |
 | `tz` | string | no | updated: IANA time zone the days are in, such as Europe/Paris; UTC when omitted. |
 | `kind` | `any` | `comment` | `issue` | no |  |
@@ -7565,6 +7998,15 @@ filename, track, id). ``op`` is the comparison; ``value`` its operand.
 |---|---|---|---|
 | `resolution` | string | no |  |
 
+### `FoundClass`
+
+A class that an upload's annotation files list.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `attributes` | AttributeDef[] | no | Attributes that take the values the files have for this class. |
+
 ### `FrameAnnotations`
 
 One frame's annotations, split by who made them.
@@ -7573,14 +8015,25 @@ One frame's annotations, split by who made them.
 |---|---|---|---|
 | `annotations` | AnnotationOut[] | no |  |
 | `predictions` | AnnotationOut[] | no |  |
+| `etag` | string | no | Send as If-Match to refuse a save of the frame on stale data. |
 
 ### `FrameOut`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `frame_number` | integer | yes |  |
-| `timestamp` | number | yes |  |
+| `timestamp` | number | yes | When the frame begins, in seconds from the video's first picture. |
+| `seek_to` | number | yes | Go here to see the frame's picture, in seconds from the video's first one. |
 | `subsampled` | boolean | yes |  |
+| `reviewed` | boolean | no | The annotation of the frame was approved. |
+| `beginning_is_damaged` | boolean | no | The video's first pictures cannot be shown. A player may then count from the first that can: take the frames' pictures from the server. |
+
+### `FrameSave`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `annotations` | AnnotationIn[] | yes | All that is to be on the frame. |
+| `etag` | string | no | The frame's ``etag`` as you read it: 409 where somebody saved it since. |
 
 ### `GithubIssue`
 
@@ -7619,6 +8072,7 @@ The labelling guide, and whether you have read this version of it.
 | `updated_by` | string | no |  |
 | `acknowledged` | boolean | no |  |
 | `acknowledged_at` | string | no |  |
+| `required` | boolean | no | You must have read this version before you annotate: a plugin's rule. |
 | `acknowledged_version` | integer | no | The latest version you read; older than `version` when it changed since. |
 
 ### `HTTPValidationError`
@@ -7645,13 +8099,22 @@ An annotation file that was skipped, wholly or in part, and why.
 | `skipped` | integer | no | Annotation entries skipped; 0 when the whole file was ignored. |
 | `total` | integer | no | Annotation entries the file held; 0 when it could not be read. |
 
+### `ImageAnnotationSave`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `mark_reviewed` | boolean | no |  |
+| `draft` | boolean | no | Keep work in progress without accepting anything: items sent with a confidence stay suggestions, and the image is not marked reviewed. Without it, a save is an approval and every item becomes the annotator's. |
+| `annotations` | AnnotationIn[] | no |  |
+| `stage` | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` | no | With an approval, the stage the image was at when the person approved it. One that was submitted since stays waiting for review; without this, a reviewer's approval accepts it. |
+
 ### `ImageCountsOut`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `total` | integer | yes |  |
 | `done` | integer | yes | Annotated or reviewed. |
-| `pre_annotated` | integer | yes | Predictions waiting for review, nothing else. |
+| `pre_annotated` | integer | yes | Suggestions waiting for review, nothing else. |
 | `unannotated` | integer | yes |  |
 | `matching` | integer | yes | Images matching the filters of this request. |
 
@@ -7676,10 +8139,10 @@ An annotation file that was skipped, wholly or in part, and why.
 | `reviewed` | boolean | no |  |
 | `annotator` | string | no | Initials of whoever approved the image. |
 | `objects` | integer | no | Human annotations. |
-| `predictions` | integer | no | Predictions waiting for review. |
+| `predictions` | integer | no | Suggestions waiting for review. |
 | `max_confidence` | number | no |  |
-| `min_confidence` | number | no | Lowest confidence among the image's predictions. |
-| `uncertainty` | number | no | How unsure the predictions are on average, 0..1 (highest at confidence 0.5); null when none. |
+| `min_confidence` | number | no | Lowest confidence among the image's suggestions. |
+| `uncertainty` | number | no | How unsure the suggestions are on average, 0..1 (highest at confidence 0.5); null when none. |
 | `pre_annotator` | string | no | Origin of the model or agent output on the image, e.g. 'model:yolo11n'. |
 | `classes` | string[] | no | Labels present, sorted. |
 | `updated_at` | string | no |  |
@@ -7687,7 +8150,7 @@ An annotation file that was skipped, wholly or in part, and why.
 | `annotators` | SetAnnotator[] | no | People who annotated the image on their own, oldest first. |
 | `open_comments` | integer | no | Comment threads not resolved yet. |
 | `agreement` | number | no | How far the annotators agree, 0..1; null until two of them submitted. |
-| `agreement_ai` | number | no | The same with the predictions counted as one more annotator. |
+| `agreement_ai` | number | no | The same with the suggestions counted as one more annotator. |
 | `stage` | `new` | `in_progress` | `submitted` | `in_review` | `rework` | `done` | no | Where the image stands: new, in_progress, submitted, in_review, rework, done. |
 | `assignees` | TaskHolder[] | no | Open tasks on the image. |
 | `claims` | TaskHolder[] | no | Who has the image open now (a soft claim, never a lock). |
@@ -7743,6 +8206,7 @@ Add an existing upload's contents to a project already created.
 | `annotated_images` | integer | yes |  |
 | `converting_scenes` | integer | no | 3D scenes queued for conversion; each opens once its job is done. |
 | `rejected` | RejectedFile[] | no | Uploaded files that were not imported, or not whole, with the reason. |
+| `advice` | string | no | What to do if the file of a taken name was lost; null when no name was taken. |
 
 ### `Incident`
 
@@ -7862,7 +8326,7 @@ What an invitation produced: a member added at once, or a link to pass on.
 
 ### `InvitationIn`
 
-Invite someone into an organisation.
+Invite someone into a workspace.
 
 With ``email`` of an existing account, that account is added at once, as
 ``PUT /members`` does. Any other address gets an invitation for that
@@ -7879,7 +8343,7 @@ address; without ``email`` the invitation is a link anyone holding it may use.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | integer | yes |  |
-| `org` | string | yes | The organisation's slug. |
+| `org` | string | yes | The workspace's slug. |
 | `email` | string | yes | None for a link. |
 | `role` | string | yes |  |
 | `created_at` | string | yes |  |
@@ -8001,7 +8465,7 @@ _No fields._
 | `users` | integer | yes |  |
 | `active_users` | integer | yes | Signed in during the last seven days. |
 | `disabled_users` | integer | yes |  |
-| `organisations` | integer | yes | Shared organisations; personal workspaces are left out. |
+| `organisations` | integer | yes | Shared workspaces; personal workspaces are left out. |
 | `projects` | integer | yes |  |
 | `archived_projects` | integer | yes |  |
 | `images` | integer | yes |  |
@@ -8225,6 +8689,7 @@ A read-only item metadata key (device, site, shift...).
 | `open_vocabulary` | string[] | no | Zero-shot detectors addressed by name rather than a weight file. |
 | `ocr` | OcrEngineInfo[] | no | Local OCR engines, default first: RapidOCR, docTR, Tesseract. |
 | `device` | string | yes | Resolved device and precision for this host. |
+| `workers` | integer | no | How many workers there are for this, where jobs go to workers: listed is what all of them have. 0: none is running. Null: the server runs the jobs itself, or was asked about itself. |
 
 ### `NextTask`
 
@@ -8431,8 +8896,8 @@ Re-entering the password guards changes to how the account signs in.
 | `reviews_accepted` | integer | yes | Images they approved as reviewer in the period. |
 | `reviews_rejected` | integer | yes | Rejections/issues they filed in the period. |
 | `review_accept_rate` | number | yes | Accepted / (accepted + rejected); null with none. |
-| `predictions_accepted` | integer | yes | Model/agent predictions they accepted. |
-| `predictions_rejected` | integer | yes | Model/agent predictions they discarded. |
+| `predictions_accepted` | integer | yes | Suggestions they accepted. |
+| `predictions_rejected` | integer | yes | Suggestions they rejected. |
 | `accept_rate` | number | yes | Accepted / (accepted + rejected); null with none. |
 | `agreement` | number | yes | Mean image agreement where they annotated; null without. |
 | `accuracy` | number | yes | How closely their submitted passes match other people's on the same images, 0 to 1 (F1 for shapes, OKS for keypoints, character accuracy for text); null until someone else submitted a pass on one. |
@@ -8445,24 +8910,24 @@ Re-entering the password guards changes to how the account signs in.
 | `engine` | string | no | OCR mode only: 'auto' (RapidOCR when installed), 'rapidocr', 'doctr' or 'tesseract'. |
 | `languages` | string[] | no | OCR mode only: BCP-47 language codes; the task's default when omitted. |
 | `granularity` | `word` | `line` | `block` | no | OCR mode only: word, line or block. |
-| `model` | string | no | 'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' …), on a Semantic Segmentation project a scene model ('upernet-convnext-tiny', 'segformer-b0-ade'), or with the ultralytics extra a YOLO weight name or path. |
+| `model` | string | no | 'tiny'/'base' for Grounding DINO, an RT-DETRv2 name ('rtdetr-v2-r18' …), on a Semantic Segmentation project a scene model ('eomt-small-coco', 'eomt-large-ade', 'upernet-convnext-tiny', 'segformer-b0-ade'), or with the ultralytics extra a YOLO weight name or path. |
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `box_threshold` | number | no |  |
 | `segmenter` | string | no | Segmentation backend; see GET /api/v1/models. 'auto' is SAM 2.1 tiny. |
-| `images` | string[] | no | Only these files (annotated or not; their earlier predictions are replaced). Omit for every image with neither annotations nor predictions. |
+| `images` | string[] | no | Only these files (annotated or not; their earlier suggestions are replaced). Omit for every image with neither annotations nor suggestions. |
 | `classes` | string[] | no | Only these project classes. |
 | `prompt_map` | object | no | Detector phrase per class, e.g. {'worker': 'person wearing a hard hat'}. |
 | `task` | string | no | The task to fill (its key); the project's first when omitted. |
 
 ### `PreannotationDefaults`
 
-Where the pre-annotation dialog and the editor's prediction filter start, per project.
+Where the pre-annotation dialog and the editor's suggestion filter start, per project.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `box_threshold` | number | no | Confidence floor the pre-annotation dialog starts at. |
-| `review_threshold` | number | no | Predictions below this start hidden in the editor. |
-| `reveal` | `always` | `on_demand` | no | always: predictions show on open. on_demand: they stay hidden until the annotator draws a first region or asks to reveal them. |
+| `review_threshold` | number | no | Suggestions below this start hidden in the editor. |
+| `reveal` | `always` | `on_demand` | no | always: suggestions show on open. on_demand: they stay hidden until the annotator draws a first region or asks to reveal them. |
 
 ### `PredictionColumnSource`
 
@@ -8491,18 +8956,18 @@ One write of predictions: the model, its parameters, who ran it and what it prod
 | `created_by` | integer | no |  |
 | `created_by_name` | string | no |  |
 | `created_at` | string | yes |  |
-| `image_count` | integer | no | Items the run wrote predictions on. |
-| `prediction_count` | integer | no | Predictions the run wrote. |
-| `by_class` | object | no | Predictions per class label. |
+| `image_count` | integer | no | Items the run wrote suggestions on. |
+| `prediction_count` | integer | no | Suggestions the run wrote. |
+| `by_class` | object | no | Suggestions per class. |
 
 ### `PredictionsPut`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `predictions` | AnnotationIn[] | no |  |
-| `replace` | boolean | no | Drop this image's earlier predictions first. |
+| `replace` | boolean | no | Drop this image's earlier suggestions first. |
 | `origin` | string | no | Provenance to record; defaults to the caller. |
-| `run_id` | string | no | Attach these predictions to an existing run; omitted, a new run is recorded for this write. |
+| `run_id` | string | no | Attach these suggestions to an existing run; omitted, a new run is recorded for this write. |
 
 ### `Preferences`
 
@@ -8511,28 +8976,30 @@ How the annotation canvas looks and behaves for one person, on every project.
 The project's annotation layout decides each class's colour, line width,
 fill and render mode. These preferences are applied on top of it: opacity
 fades a whole shape, thickness multiplies the project's line width, and
-the outline style tells predictions apart. At the defaults you see the
+the outline style tells suggestions apart. At the defaults you see the
 project's layout unchanged.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `annotation_opacity` | number | no | Opacity of annotations. |
 | `annotation_thickness` | number | no | Multiplies the project's line width for annotations. |
-| `prediction_opacity` | number | no | Opacity of predictions. |
-| `prediction_thickness` | number | no | Multiplies the project's line width for predictions. |
-| `prediction_outline` | `dashed` | `dotted` | `solid` | no | How a prediction's outline is drawn. |
+| `prediction_opacity` | number | no | Opacity of suggestions. |
+| `prediction_thickness` | number | no | Multiplies the project's line width for suggestions. |
+| `prediction_outline` | `dashed` | `dotted` | `solid` | no | How a suggestion's outline is drawn. |
 | `show_labels` | boolean | no | Write the class beside every shape, not only on hover. |
-| `show_confidence` | boolean | no | Add a prediction's confidence to its label. |
+| `show_confidence` | boolean | no | Add a suggestion's confidence to its class name. |
 | `label_font_size` | integer | no | Label text size, in pixels. |
 | `handle_size` | integer | no | Radius of vertex and resize handles, in pixels. |
 | `crosshair` | boolean | no | Guide lines across the image at the pointer. |
 | `dim_unselected` | boolean | no | Fade every shape but the selected one. |
 | `initial_zoom` | `fit` | `actual` | no | Open each image fitted to the view, or at 100%. |
-| `autosave` | boolean | no | Save your edits as a draft when you move to another image. |
+| `autosave` | boolean | no | Save your edits as a draft a second after the last one, and when you leave the image or the video. What is approved waits for a save of your own. |
 | `confirm_delete` | boolean | no | Ask before the Delete key removes a shape. |
 | `browser_layout` | `grid` | `list` | no | How the image browser opens. |
 | `thumbnail_size` | `small` | `medium` | `large` | no | Thumbnail size in the image browser's grid. |
-| `workspace` | string | no | The workspace (organisation slug) the dashboard shows and new projects go to; none for all of them. |
+| `workspace` | string | no | The workspace (its slug) the dashboard shows and new projects go to; none for all of them. |
+| `offer_tour` | boolean | no | A new account is offered a guided tour, once; the app sets this to false when it has been. |
+| `tours_seen` | string[] | no | The guided tours you have started, by name. |
 | `shortcuts` | object | no | Your own keys for the editors' actions, by action id: the ones you changed, replacing that set. GET /me/shortcuts lists every action, its keys and its default. |
 
 ### `ProjectAnalytics`
@@ -8572,12 +9039,13 @@ A project's work in a period: per person and per day.
 | `description` | string | no |  |
 | `setup_type` | SetupType | no | A preset -- a project with one task of its type -- or 'Multi-task' with ``tasks``. Derived from ``template`` when omitted. |
 | `classes` | string[] | no | A preset's classes; at least one, except on an OCR project where they are optional entity types. |
+| `attributes` | object | no | A preset's attributes by class, which are there before ``upload_id`` is imported. |
 | `tasks` | TaskCreate[] | no | A Multi-task project's tasks, at least one; each with its own classes. |
 | `template` | string | no | Create the project from a template key (GET /templates): its tasks, fields and columns. |
 | `upload_id` | string | no | Chunked-upload batch to import. |
 | `target_fps` | number | no |  |
 | `up_axis` | `auto` | `+z` | `+y` | `-y` | no | 3D scenes: the file's up axis, which the view is levelled on. 'auto' reads it off the scan's floor, or without one follows the format: +z for PLY, PCD, LAS/LAZ and STL, +y for OBJ and glTF; '-y' is a camera frame. |
-| `org` | string | no | Slug of the owning organisation. Defaults to your personal workspace. |
+| `org` | string | no | Slug of the workspace it belongs to. Defaults to your personal workspace. |
 | `ocr_language` | string | no | An OCR project's default language, as a BCP-47 code (e.g. 'en', 'fr'); 'en' when omitted. |
 
 ### `ProjectDetail`
@@ -8633,6 +9101,8 @@ Everything the project settings page shows.
 | `setup_type` | SetupType | yes |  |
 | `media` | `image` | `video` | `scene` | yes | What it annotates: images, videos or 3D scenes. |
 | `classes` | string[] | yes | The first task's classes; GET /projects/{name}/tasks has each task's. |
+| `class_lock` | ClassLockOut | no | Set when you may not change the classes there are now. |
+| `class_add_lock` | ClassLockOut | no | Set when you may not add classes now: whoever may annotate may. |
 | `annotation_style` | AnnotationStyleConfig | no |  |
 | `preannotation` | PreannotationDefaults | yes |  |
 | `annotators` | AnnotatorSettings | yes |  |
@@ -8685,11 +9155,11 @@ Any subset of the editable settings, and of the fields in each; what is left out
 
 ### `ProjectTransfer`
 
-Exactly one of the two: an organisation you own, or a person (their personal workspace).
+Exactly one of the two: a workspace you own, or a person (their personal workspace).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `org` | string | no | Slug of an organisation you are an owner of. |
+| `org` | string | no | Slug of a workspace you are an owner of. |
 | `user` | string | no | Username or email of the new owner. |
 
 ### `ProviderIn`
@@ -8719,7 +9189,7 @@ Your queue in a project.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `kind` | `annotate` | `review` | yes |  |
-| `remaining` | integer | yes | Images the queue would hand you, the one you have open included. |
+| `remaining` | integer | yes | Images the queue would hand you, the one you have open included. To annotate: those assigned to you, begun by you or sent back to you while any is assigned; else also those assigned to nobody. |
 | `assigned` | integer | yes | Of those, assigned to you by name. |
 | `submitted` | integer | yes | Images you submitted in this project. |
 | `task_limit` | integer | yes |  |
@@ -8767,6 +9237,7 @@ A file the server refused, and why, in words an annotator can act on.
 |---|---|---|---|
 | `filename` | string | yes |  |
 | `reason` | string | yes |  |
+| `taken` | boolean | no | The project already has a file with this name and keeps it. Nothing compares the two: they can differ. |
 
 ### `RelabelRequest`
 
@@ -8776,8 +9247,8 @@ A file the server refused, and why, in words an annotator can act on.
 | `annotation_ids` | integer[] | no | Only these ids. |
 | `classes` | string[] | no | Only these classes. |
 | `origin` | string | no | Only this origin; '*' is a wildcard. |
-| `run_id` | string | no | Only predictions of this run. |
-| `kind` | `predictions` | `annotations` | `all` | no | predictions (model proposals), annotations (accepted) or all. |
+| `run_id` | string | no | Only suggestions of this run. |
+| `kind` | `predictions` | `annotations` | `all` | no | predictions (suggestions nobody accepted yet), annotations (accepted) or all. |
 | `dry_run` | boolean | no | Report what would change and change nothing. |
 | `to` | string | yes | The class to give them; must exist in the project. |
 
@@ -8797,6 +9268,21 @@ A file the server refused, and why, in words an annotator can act on.
 | `comment` | string | no | Required to reject: filed as an issue on the image. |
 | `category` | `wrong_class` | `missing_object` | `extra_object` | `inaccurate_shape` | `other` | no | The rejection's issue category. |
 | `assignee` | string | no | Rejecting: give the rework to this username instead of the project's rule. |
+
+### `SampleProject`
+
+The project to practise on.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `project` | string | yes | Its folder: the name every other request takes. |
+| `created` | boolean | yes | False when you already had one there, which is then left as it is. |
+
+### `SampleProjectCreate`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `org` | string | no | Slug of the workspace it goes to; the one you are working in, or your personal one, when omitted. |
 
 ### `SaveResult`
 
@@ -8820,7 +9306,7 @@ One change of an image: of its final annotation, or of a person's own set.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | integer | yes |  |
-| `action` | `started` | `draft` | `submitted` | `approved` | `returned` | `accepted` | `edited` | `imported` | `merged` | `restored` | yes | started: a set was begun. draft: saved to go on later. submitted: done, waiting or counted. approved: the image is annotated. returned: a reviewer sent it back. accepted: predictions became annotations. edited: objects were changed or deleted one by one, or many at once. imported: they came with a file. merged: a branch was merged. restored: an assistant's changes were undone. |
+| `action` | `started` | `draft` | `submitted` | `approved` | `returned` | `accepted` | `edited` | `imported` | `merged` | `restored` | yes | started: a set was begun. draft: saved to go on later. submitted: done, waiting or counted. approved: the image is annotated. returned: a reviewer sent it back. accepted: suggestions became annotations. edited: objects were changed or deleted one by one, or many at once. imported: they came with a file. merged: a branch was merged. restored: an assistant's changes were undone. |
 | `set_id` | integer | yes | The annotation set saved; null for the final annotation. |
 | `owner` | string | yes | Whose set it is; null for the final annotation. |
 | `user` | string | yes | Who saved it; null when the account is gone. |
@@ -9227,7 +9713,8 @@ One task's evaluation against the Final set.
 | `classes` | ClassMetrics[] | no |  |
 | `confusion` | ConfusionMatrix | yes |  |
 | `items` | ItemErrorCounts[] | no |  |
-| `unannotated` | integer | no | Images with predictions of the run left out: no one has annotated or approved them. |
+| `unannotated` | integer | no | Images with suggestions of the run left out: no one has annotated or approved them. |
+| `without_predictions` | integer | no | How many of the measured images, or videos, have no suggestion of the run at all. Whether it went over them is not known: their objects count as missed. null in an evaluation from before this was counted. |
 | `ocr` | OcrMetrics | no |  |
 
 ### `TaskHolder`
@@ -9358,6 +9845,7 @@ One timeline event or segment sent in a video item's response.
 | `values` | object | no |  |
 | `confidence` | number | no |  |
 | `origin` | string | no |  |
+| `run_id` | string | no | The model run that found it; one that is stored already keeps its own without it. |
 
 ### `TimelineItemOut`
 
@@ -9449,14 +9937,30 @@ Set one attribute on a track: the whole track, this frame, until the next change
 | `from_frame` | integer | no |  |
 | `until` | `next` | `end` | `frame` | no |  |
 
+### `TrackChanged`
+
+What a change of a whole track left.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `track` | TrackOut | no | The new track of a split, the one merged into; none after a deletion. |
+| `etags` | object | yes | Each frame that changed, with the ``etag`` it has now. |
+
 ### `TrackCreate`
 
 A new persistent track on a video.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `label` | string | yes |  |
+| `label` | string | yes | The class. One that no class can have, as it is longer than 255 characters or only dots, is refused (422) unless the project or the image has it already. |
 | `attributes` | object | no | Per-track attribute values (scope: track). |
+
+### `TrackMerge`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `etags` | object | no | The ``etag`` of each frame that the track is on, by frame number, as you read them. Where somebody saved one since, or put the track on another, nothing is changed: 409 ``frames_changed``, with the ``frames``. Without it the change is of what is there. |
+| `into` | integer | yes | The track that gets the objects, of the same video and class. |
 
 ### `TrackOut`
 
@@ -9469,13 +9973,24 @@ A new persistent track on a video.
 | `created_by` | integer | no |  |
 | `created_at` | string | no |  |
 
+### `TrackPutBack`
+
+A track as it is to be, beside the frames it is on.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | yes | The class. One that no class can have, as it is longer than 255 characters or only dots, is refused (422) unless the project or the image has it already. |
+| `attributes` | object | no |  |
+| `id` | integer | yes |  |
+| `was` | TrackValues | no | The track as you read it: 409 where it is otherwise by now. Without it, the track is gone: a new one is made, for the objects sent with this ``id``. |
+
 ### `TrackRequest`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `method` | `cv2` | `interpolate` | `sam2` | `flow` | `pose` | no |  |
 | `kind` | `shape` | `keypoints` | no | keypoints: track skeleton joints instead of boxes. |
-| `tracker_type` | `csrt` | `kcf` | `mil` | `boosting` | `medianflow` | `tld` | `mosse` | no |  |
+| `tracker_type` | `csrt` | `kcf` | `mil` | `boosting` | `medianflow` | `tld` | `mosse` | no | For method 'cv2'. Without it the best the server has: csrt, if it is there. |
 | `start_frame` | integer | yes |  |
 | `end_frame` | integer | yes |  |
 | `annotations` | AnnotationIn[] | yes |  |
@@ -9486,13 +10001,28 @@ A new persistent track on a video.
 | `device` | `auto` | `cpu` | `cuda` | `mps` | no |  |
 | `bbox_padding_px` | integer | no |  |
 
+### `TrackSplit`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `etags` | object | no | The ``etag`` of each frame that the track is on, by frame number, as you read them. Where somebody saved one since, or put the track on another, nothing is changed: 409 ``frames_changed``, with the ``frames``. Without it the change is of what is there. |
+| `at_frame` | integer | yes | The first frame of the new track. |
+
 ### `TrackUpdate`
 
 What to change on a track; anything omitted is kept.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `label` | string | no |  |
+| `etags` | object | no | The ``etag`` of each frame that the track is on, by frame number, as you read them. Where somebody saved one since, or put the track on another, nothing is changed: 409 ``frames_changed``, with the ``frames``. Without it the change is of what is there. |
+| `label` | string | no | The class. One that no class can have, as it is longer than 255 characters or only dots, is refused (422) unless the project or the image has it already. |
+| `attributes` | object | no |  |
+
+### `TrackValues`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | yes | The class. One that no class can have, as it is longer than 255 characters or only dots, is refused (422) unless the project or the image has it already. |
 | `attributes` | object | no |  |
 
 ### `TrackingOptions`
@@ -9502,9 +10032,12 @@ What this host can track with, so a client offers only what will run.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `methods` | `cv2` | `interpolate` | `sam2` | `flow` | `pose`[] | yes |  |
-| `opencv_trackers` | string[] | yes | OpenCV trackers in the installed cv2 build. |
+| `opencv_trackers` | string[] | yes | OpenCV trackers in the installed cv2 build, best first. |
+| `opencv_missing` | string[] | no | OpenCV trackers this server lacks, as another package replaced VisioFirm's OpenCV. |
+| `opencv_hint` | string | no | The command that brings the missing ones back. |
 | `sam_models` | string[] | yes | SAM 2.1 checkpoints for method 'sam2'. |
 | `cuda_available` | boolean | yes |  |
+| `gpu` | `cuda` | `mps` | no | The GPU this host has: NVIDIA's (cuda), Apple's (mps) or none. |
 
 ### `TwoFactorCode`
 
@@ -9565,6 +10098,8 @@ One image in the uncertainty ordering.
 | `dry_run` | boolean | yes |  |
 | `restored` | integer[] | yes |  |
 | `skipped_human_edited` | integer[] | yes |  |
+| `objects_without_track` | integer | no | Objects of a video brought back without their track, which is of another class by now. Not counted in a dry run. |
+| `tracks_without_values` | integer[] | no | Tracks that were gone and are there again, but without the values they had. Not listed in a dry run. |
 
 ### `UploadCreated`
 
@@ -9579,6 +10114,8 @@ One image in the uncertainty ordering.
 | `added` | integer | yes |  |
 | `received` | integer | yes |  |
 | `rejected` | string[] | no |  |
+| `reasons` | RejectedFile[] | no | The files in ``rejected``, each with why it was refused. |
+| `advice` | string | no | What to do if the file of a taken name was lost; null when no name was taken. |
 
 ### `UploadStatus`
 
@@ -9605,8 +10142,8 @@ One image in the uncertainty ordering.
 |---|---|---|---|
 | `day` | string | yes | YYYY-MM-DD, in the report's time zone. |
 | `people` | integer | yes | Images or frames a person finished (marked reviewed) that day. |
-| `accepted` | integer | yes | Model and agent predictions accepted that day. |
-| `rejected` | integer | no | Model and agent predictions discarded that day. |
+| `accepted` | integer | yes | Suggestions accepted that day. |
+| `rejected` | integer | no | Suggestions rejected that day. |
 | `seconds` | number | no | Active annotation seconds reported that day. |
 | `accuracy` | number | no | Accepted / (accepted + rejected) that day; null without decisions. |
 
@@ -9662,12 +10199,32 @@ One blocking or warning result of validating an item response.
 | `frame_count` | integer | yes |  |
 | `width` | integer | yes |  |
 | `height` | integer | yes |  |
+| `empty_frame_etag` | string | no | The tag of a frame that has no annotation yet: send it as If-Match with the first ones. |
+| `frames_at_once` | integer | no | How many frames one ``PUT .../videos/{video_id}/annotations`` holds at most. |
+
+### `VideoSave`
+
+Some frames of a video, and tracks they are on, to be stored together.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `mark_reviewed` | boolean | no |  |
+| `draft` | boolean | no | Keep work in progress without accepting anything: items sent with a confidence stay suggestions, and the image is not marked reviewed. Without it, a save is an approval and every item becomes the annotator's. |
+| `frames` | object | yes | By frame number, 1 to 10000. |
+| `tracks` | TrackPutBack[] | no | Each once; a new one with an object on these frames. |
+
+### `VideoSaved`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `etags` | object | yes | The ``etag`` each frame has now. |
+| `tracks` | object | yes | The tracks sent, by the ``id`` they were sent with. |
 
 ### `VisibilityChange`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `visibility` | `organisation` | `private` | yes | organisation: every member of the owning organisation. private: only the project's creator and the organisation's owners. |
+| `visibility` | `organisation` | `private` | yes | organisation: every member of its workspace. private: only the project's creator and the workspace's owners. |
 
 ### `WebhookCreate`
 
@@ -9677,8 +10234,8 @@ One blocking or warning result of validating an item response.
 | `events` | string[] | no | Event names or globs (e.g. 'annotations.*'); '*' subscribes to every documented event. GET /webhooks/events lists them. |
 | `name` | string | no | A label for the subscription. |
 | `enabled` | boolean | no |  |
-| `project` | string | no | Project folder name for a project-scoped subscription; omit for an organisation one. |
-| `org` | string | no | Organisation slug; defaults to the project's organisation or the caller's personal one. |
+| `project` | string | no | Project folder name for a project-scoped subscription; omit for a workspace one. |
+| `org` | string | no | Workspace slug; defaults to the project's workspace or the caller's personal one. |
 
 ### `WebhookCreated`
 
@@ -9691,7 +10248,7 @@ One blocking or warning result of validating an item response.
 | `enabled` | boolean | yes |  |
 | `scope` | `project` | `org` | yes | project or org. |
 | `project` | string | yes | The project folder name, for a project-scoped subscription. |
-| `org` | string | yes | The organisation's slug. |
+| `org` | string | yes | The workspace's slug. |
 | `created_at` | string | yes |  |
 | `last_status` | string | yes | The last delivery result, e.g. '200 OK'. |
 | `last_delivery_at` | string | yes |  |
@@ -9732,7 +10289,7 @@ One blocking or warning result of validating an item response.
 | `enabled` | boolean | yes |  |
 | `scope` | `project` | `org` | yes | project or org. |
 | `project` | string | yes | The project folder name, for a project-scoped subscription. |
-| `org` | string | yes | The organisation's slug. |
+| `org` | string | yes | The workspace's slug. |
 | `created_at` | string | yes |  |
 | `last_status` | string | yes | The last delivery result, e.g. '200 OK'. |
 | `last_delivery_at` | string | yes |  |
@@ -9745,6 +10302,14 @@ One blocking or warning result of validating an item response.
 | `events` | string[] | no |  |
 | `name` | string | no |  |
 | `enabled` | boolean | no |  |
+
+### `WholeTrackChange`
+
+A change of a whole track, on every frame that it is on.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `etags` | object | no | The ``etag`` of each frame that the track is on, by frame number, as you read them. Where somebody saved one since, or put the track on another, nothing is changed: 409 ``frames_changed``, with the ``frames``. Without it the change is of what is there. |
 
 ### `WorkflowSettings`
 

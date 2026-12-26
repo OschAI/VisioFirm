@@ -1,0 +1,68 @@
+<div class="canvas-controls">
+    {% if object_tasks %}
+    {# Only the drawing tools that make what the project's tasks store; the editor shows the active task's. #}
+    {% if 'box3d' in task_types and media == 'image' %}
+    <button class="control-btn" id="box3d-mode" data-tour="draw-tool" data-action="tool.box3d" data-tip="3D box" data-tip-side="left"><img src="/static/img/logos/box3d-mode.svg" alt="Draw 3D Box"></button>
+    {# One click: SAM outlines the object, and the box is fitted to the depth inside it. #}
+    <button class="control-btn" id="magic-mode" data-action="tool.magic" data-tip="One-click 3D box (SAM)" data-tip-side="left"><img src="/static/img/logos/magic-mode.svg" alt="One Click 3D Box"></button>
+    {% elif media == 'scene' %}
+    {# The box tool selects with a click; its flyout adds a box. #}
+    <div class="vf-popover box3d-flyout" id="box3d-flyout">
+        <button class="control-btn" id="box3d-mode" data-action="tool.box3d" aria-expanded="false" data-tip="3D box" data-tip-side="left"><img src="/static/img/logos/box3d-mode.svg" alt="3D Box"></button>
+        <div class="vf-popover__panel box3d-flyout__panel" hidden>
+            <button type="button" class="view3d-btn" id="box3d-add">Add a shape</button>
+        </div>
+    </div>
+    {# One click: the object's points are found round the click and boxed. #}
+    <button class="control-btn" id="magic-mode" data-action="tool.magic" data-tour="one-click" data-tip="One-click 3D box" data-tip-side="left"><img src="/static/img/logos/magic-mode.svg" alt="One Click 3D Box"></button>
+    {% elif 'mask' in task_types %}
+    <button class="control-btn" id="brush-mode" data-tour="draw-tool" data-action="tool.brush" data-tip="Brush" data-tip-side="left"><img src="/static/img/logos/brush-mode.svg" alt="Brush"></button>
+    <button class="control-btn" id="eraser-mode" data-action="tool.eraser" data-tip="Eraser" data-tip-side="left"><img src="/static/img/logos/eraser-mode.svg" alt="Eraser"></button>
+    <button class="control-btn" id="fill-mode" data-action="tool.fill" data-tip="Fill an area" data-tip-side="left"><img src="/static/img/logos/fill-mode.svg" alt="Fill"></button>
+    <button class="control-btn" id="polygon-mode" data-tour="draw-tool" data-action="tool.polygon" data-tip="Polygon fill" data-tip-side="left"><img src="/static/img/logos/polygon-mode.svg" alt="Polygon Fill"></button>
+    <button class="control-btn" id="magic-mode" data-action="tool.magic" data-tip="One-click fill (SAM)" data-tip-side="left"><img src="/static/img/logos/magic-mode.svg" alt="One Click Fill"></button>
+    {% else %}
+    {% if 'box' in task_types or 'obb' in task_types or 'text_region' in task_types %}
+    {% set ocr_only = 'text_region' in task_types and 'box' not in task_types and 'obb' not in task_types %}
+    {# On a rotated box task the rectangle is drawn rotatable. #}
+    <button class="control-btn" id="rect-mode" data-tour="draw-tool" data-tip="{{ 'Text box' if ocr_only else 'Rectangle' }}" data-tip-side="left"><img src="/static/img/logos/rect-mode.svg" alt="{{ 'Draw Text Box' if ocr_only else 'Draw Rectangle' }}"></button>
+    {% endif %}
+    {% if 'polygon' in task_types or 'text_region' in task_types %}
+    <button class="control-btn" id="polygon-mode" data-tour="draw-tool" data-action="tool.polygon" data-tip="Polygon" data-tip-side="left"><img src="/static/img/logos/polygon-mode.svg" alt="Draw Polygon"></button>
+    {% if 'polygon' in task_types %}
+    <button class="control-btn" id="magic-mode" data-action="tool.magic" data-tip="One-click (SAM)" data-tip-side="left"><img src="/static/img/logos/magic-mode.svg" alt="One Click Annotation"></button>
+    {% endif %}
+    {% endif %}
+    {% if 'keypoints' in task_types %}
+    <button class="control-btn" id="keypoints-mode" data-tour="draw-tool" data-action="tool.keypoints" data-tip="Keypoints" data-tip-side="left"><img src="/static/img/logos/keypoints-mode.svg" alt="Keypoints"></button>
+    {% endif %}
+    {% if 'polyline' in task_types %}
+    <button class="control-btn" id="polyline-mode" data-tour="draw-tool" data-action="tool.polyline" data-tip="Polyline" data-tip-side="left"><img src="/static/img/logos/polyline-mode.svg" alt="Draw Polyline"></button>
+    {% endif %}
+    {% if 'point' in task_types %}
+    <button class="control-btn" id="point-mode" data-tour="draw-tool" data-action="tool.point" data-tip="Point" data-tip-side="left"><img src="/static/img/logos/point-mode.svg" alt="Place Point"></button>
+    {% endif %}
+    {% if 'text_region' in task_types %}
+    <button class="control-btn" id="order-mode" data-action="tool.order" data-tip="Reading order" data-tip-side="left" aria-label="Reading order"><i class="fas fa-list-ol" aria-hidden="true"></i></button>
+    {% endif %}
+    {% endif %}
+    {# A label map has no shapes to pick, move or copy. #}
+    {% set shapes = 'mask' not in task_types %}
+    {% if shapes %}
+    <button class="control-btn" id="select-mode" data-action="tool.select" data-tip="Select" data-tip-side="left"><img src="/static/img/logos/select-mode.svg" alt="Select"></button>
+    {% endif %}
+    <button class="control-btn vf-group-start" id="undo-btn" data-action="edit.undo" data-tip="Undo" data-tip-side="left"><img src="/static/img/logos/undo-btn.svg" alt="Undo Last Action"></button>
+    <button class="control-btn" id="redo-btn" data-action="edit.redo" data-tip="Redo" data-tip-side="left"><img class="vf-mirrored" src="/static/img/logos/undo-btn.svg" alt="Redo"></button>
+    {% if shapes %}
+    <button class="control-btn" id="delete-btn" data-action="edit.delete" data-tip="Delete selected" data-tip-side="left"><img src="/static/img/logos/delete-btn.svg" alt="Delete Selected Annotation"></button>
+    <button class="control-btn" id="duplicate-btn" data-action="edit.duplicate" data-tip="Duplicate" data-tip-side="left"><img src="/static/img/logos/duplicate-btn.svg" alt="Duplicate Selected Annotation"></button>
+    {% endif %}
+    <button class="control-btn" id="grid-btn" data-action="view.grid" data-tip="Toggle grid" data-tip-side="left"><img src="/static/img/logos/grid-btn.svg" alt="Toggle Grid"></button>
+    {% endif %}
+    <button class="control-btn vf-group-start" id="reset-view" data-action="view.reset" data-tip="Reset view" data-tip-side="left"><img src="/static/img/logos/reset-view.svg" alt="Reset View"></button>
+    <button class="control-btn" id="zoom-in-btn" data-action="view.zoom_in" data-tip="Zoom in" data-tip-side="left"><img src="/static/img/logos/zoom-in-btn.svg" alt="Zoom In"></button>
+    <button class="control-btn" id="zoom-out-btn" data-action="view.zoom_out" data-tip="Zoom out" data-tip-side="left"><img src="/static/img/logos/zoom-out-btn.svg" alt="Zoom Out"></button>
+    <button class="control-btn vf-group-start" id="save-btn" data-action="image.save" data-tip="Save" data-tip-side="left"><img src="/static/img/logos/save-btn.svg" alt="Save"></button>
+    <button class="control-btn vf-group-start" id="prev-image-btn" data-action="image.previous" data-tip="Previous image" data-tip-side="left"><img src="/static/img/logos/prev-image-btn.svg" alt="Previous Image"></button>
+    <button class="control-btn" id="next-image-btn" data-action="image.next" data-tip="Next image" data-tip-side="left"><img src="/static/img/logos/next-image-btn.svg" alt="Next Image"></button>
+</div>

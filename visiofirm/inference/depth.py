@@ -10,29 +10,32 @@ Two backends qualify, and they are not equivalent:
   intrinsics it inferred for the shot.  Those intrinsics matter: unprojection
   is linear in 1/f, so a wrong focal length shears the cloud and tilts every
   box drawn in it.
-* **YOLO26's depth heads** (only with the optional ``ultralytics`` extra) are small and quick but return depth alone, and
-  measured on `tools/tutorial/samples` they saturate near 51 m -- a road
+* **YOLO26's depth heads** (with the ``ultralytics`` extra) are small and quick but
+  return depth alone, and measured on sample photographs they saturate near 51 m -- a road
   running to the horizon comes back as a wall.  They are kept for CPU-bound
   installs and for projects whose cached maps were made with them.
 
-Imports torch, so it is loaded only when depth is asked for; see
-:mod:`visiofirm.inference.registry` for why that matters.
+No torch before a model is loaded; see :mod:`visiofirm.inference.registry` for
+why that matters.
 """
 
 from __future__ import annotations
 
 import logging
 import math
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from functools import lru_cache
-from typing import TYPE_CHECKING, Literal
+from typing import Literal, Protocol
 
 import numpy as np
+from numpy.typing import NDArray
+from PIL import Image
 
+from visiofirm.core.arrays import Bytes, Floats, Numbers, Truths
 from visiofirm.errors import InferenceFailed, ValidationFailed
-
-if TYPE_CHECKING:  # DevicePolicy imports torch; this module must not, at import
-    from visiofirm.inference.device import DevicePolicy
+from visiofirm.inference.failures import loading
+from visiofirm.inference.loaded import KEEP_FOR, Shared, placed
+from visiofirm.inference.registry import ultralytics_installed
 
 logger = logging.getLogger(__name__)
 
@@ -113,8 +116,6 @@ DEFAULT_HFOV_DEGREES = 60.0
 
 def available_models() -> list[DepthModel]:
     """The catalogue minus the YOLO depth heads when the Ultralytics extra is absent."""
-    from visiofirm.inference.registry import ultralytics_installed
-
     return [spec for spec in DEPTH_MODELS if spec.backend != "yolo" or ultralytics_installed()]
 
 
@@ -164,7 +165,7 @@ class Intrinsics:
 class DepthMap:
     """Per-pixel depth in metres, aligned with the image it came from."""
 
-    data: np.ndarray  # (H, W) float32; non-finite where invalid
+    data: Floats  # (H, W); non-finite where invalid
     model: str
     intrinsics: Intrinsics | None = None  # what the backend inferred, if any
 
@@ -177,7 +178,7 @@ class DepthMap:
         return int(self.data.shape[1])
 
     @property
-    def valid(self) -> np.ndarray:
+    def valid(self) -> Truths:
         """Which pixels carry a usable estimate."""
         return np.isfinite(self.data) & (self.data > 0)
 
@@ -186,9 +187,15 @@ class DepthMap:
         finite = self.data[self.valid]
         if finite.size == 0:
             return (0.0, 1.0)
-        return (float(finite.min()), float(finite.max()))
+        return (float(np.min(finite)), float(np.max(finite)))
 
-    def to_png16(self) -> tuple[np.ndarray, float, float]:
+    def camera(self, hfov_degrees: float | None = None) -> Intrinsics:
+        """The camera to unproject with: of the lens given, else the backend's, else an assumed one."""
+        if hfov_degrees is None and self.intrinsics is not None:
+            return self.intrinsics
+        return Intrinsics.assumed(self.width, self.height, hfov_degrees or DEFAULT_HFOV_DEGREES)
+
+    def to_png16(self) -> tuple[NDArray[np.uint16], float, float]:
         """Quantise to 16-bit for storage, with the scale needed to undo it.
 
         A float32 map is four bytes a pixel; a PNG of the same map is around a
@@ -207,7 +214,7 @@ class DepthMap:
 
     @classmethod
     def from_png16(
-        cls, raw: np.ndarray, low: float, high: float, model: str, intrinsics: Intrinsics | None = None
+        cls, raw: Numbers, low: float, high: float, model: str, intrinsics: Intrinsics | None = None
     ) -> DepthMap:
         span = max(high - low, 1e-6)
         data = (raw.astype(np.float32) - 1.0) / 65534.0 * span + low
@@ -217,12 +224,12 @@ class DepthMap:
 
     def unproject(
         self,
-        colours: np.ndarray,
+        colours: Bytes,
         intrinsics: Intrinsics,
         *,
         stride: int = 1,
         max_depth: float | None = None,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[Floats, Bytes]:
         """Lift the map into a coloured point cloud in the camera frame.
 
         Returns ``(points, colours)`` as ``(N, 3)`` float32 metres and
@@ -256,93 +263,51 @@ class DepthMap:
         return points[keep].astype(np.float32), rgb[keep].astype(np.uint8)
 
 
-def estimate(image: np.ndarray, *, model: str = DEFAULT_MODEL, device: str | None = None) -> DepthMap:
-    """Depth in metres for one RGB image, at the image's own resolution.
+class DepthEstimator(Protocol):
+    def estimate(self, image: Bytes) -> DepthMap:
+        """Depth in metres for one RGB picture, at its own resolution."""
 
-    Everything from here down is wrapped: a missing optional dependency, a
-    checkpoint that will not download, a CUDA driver that will not initialise.
-    Without this such failures reached the browser as "an unexpected error
-    occurred, quote this incident id", which tells the person at the keyboard
-    nothing about what to install or configure.
-    """
-    spec = model_named(model)
-    try:
-        from visiofirm.inference.device import DevicePolicy
-
-        policy = DevicePolicy.resolve(device or "auto")
-    except ImportError as exc:  # torch missing: the platform-only install
-        raise InferenceFailed(
-            "Depth estimation needs the inference extra: pip install 'visiofirm[inference]'",
-            model=model,
-            missing=str(exc),
-        ) from exc
-    except Exception as exc:  # noqa: BLE001 - a device that will not initialise
-        raise InferenceFailed(
-            "Could not select a device for depth estimation", model=model, device=device
-        ) from exc
-
-    if spec.backend == "moge":
-        return _estimate_moge(image, spec, policy)
-    return _estimate_yolo(image, spec, policy)
+    def close(self) -> None: ...
 
 
-def _estimate_moge(image: np.ndarray, spec: DepthModel, policy: DevicePolicy) -> DepthMap:
-    try:
-        from visiofirm.inference import moge
-    except ImportError as exc:
-        raise InferenceFailed(
-            "The MoGe depth backend could not be loaded",
-            model=spec.name,
-            missing=str(exc),
-        ) from exc
+class YoloDepth:
+    """One of YOLO26's depth heads."""
 
-    prediction = moge.estimate(image, name=spec.name, device=policy.device)
-    data = np.where(prediction.mask, prediction.depth, np.inf).astype(np.float32)
-    return DepthMap(
-        data=data,
-        model=spec.name,
-        intrinsics=Intrinsics(fx=prediction.fx, fy=prediction.fy, cx=prediction.cx, cy=prediction.cy),
-    )
+    def __init__(self, name: str, *, device: str) -> None:
+        from visiofirm.inference.yolo import Yolo
 
+        self._yolo = Yolo(name, device=device)
+        self._yolo.require({"depth"}, "it measures no depth")
 
-@lru_cache(maxsize=2)
-def _load_yolo(model_name: str):
-    from ultralytics import YOLO
+    def estimate(self, image: Bytes) -> DepthMap:
+        # Ultralytics takes an array for BGR, and a picture for what it is.
+        depth = self._yolo.dense(Image.fromarray(image))
+        return DepthMap(depth.astype(np.float32), self._yolo.weights)
 
-    from visiofirm.utils.downloader import get_or_download_model
-
-    return YOLO(get_or_download_model(model_name))
+    def close(self) -> None:
+        self._yolo.close()
 
 
-def _estimate_yolo(image: np.ndarray, spec: DepthModel, policy: DevicePolicy) -> DepthMap:
-    from visiofirm.inference.registry import ULTRALYTICS_HINT, ultralytics_installed
+def load_depth(name: str, *, device: str) -> DepthEstimator:
+    spec = model_named(name)
+    with loading(spec.label):
+        if spec.backend == "yolo":
+            return YoloDepth(name, device=device)
+        from visiofirm.inference.moge.estimating import MoGe
 
-    if not ultralytics_installed():
-        raise InferenceFailed(
-            "YOLO depth models need the Ultralytics extra", model=spec.name, hint=ULTRALYTICS_HINT
-        )
-    try:
-        # The same guard every other backend uses: no autograd graph, and the
-        # precision the policy chose for this device.
-        with policy.inference():
-            result = _load_yolo(spec.name).predict(image, verbose=False, device=policy.device)[0]
-    except Exception as exc:  # noqa: BLE001 - any model failure is one failure here
-        raise InferenceFailed("Depth estimation failed", model=spec.name, device=policy.device) from exc
-
-    if result.depth is None:
-        raise InferenceFailed("Model returned no depth map", model=spec.name)
-    return DepthMap(data=result.depth.data.cpu().numpy().astype(np.float32), model=spec.name)
+        return MoGe(name, device=device)
 
 
-def release() -> None:
-    """Drop the loaded models and their device memory.
+_MODELS: Shared[DepthEstimator] = Shared()
 
-    Both backends cache their weights so a batch of images pays for them once;
-    this is how a long-lived worker gives them back.
-    """
-    from visiofirm.inference import moge
-    from visiofirm.inference.device import DevicePolicy
 
-    _load_yolo.cache_clear()
-    moge.release()
-    DevicePolicy.resolve().release()
+def estimate(image: Bytes, *, model: str = DEFAULT_MODEL, device: str | None = None) -> DepthMap:
+    """Depth in metres for one RGB image; the model stays a while for the next."""
+    where = placed(device or "auto")
+    with _MODELS.borrow((model, where), lambda: load_depth(model, device=where), keep=KEEP_FOR) as loaded:
+        return loaded.estimate(image)
+
+
+def staying(model: str = DEFAULT_MODEL, *, device: str) -> AbstractContextManager[None]:
+    """For a run: the model is loaded by the first picture that needs it, and stays to the end, no longer."""
+    return _MODELS.staying((model, placed(device)))

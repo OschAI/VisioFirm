@@ -1,0 +1,11 @@
+1 pictures or frames
+==== plain.png
+{"class": "unused", "kind": "rect", "box": [12.0, 6.0, 8.0, 12.0]}
+{"class": "=2+3", "kind": "rect", "box": [8.0, 6.0, 16.0, 12.0], "attributes": {"difficult": false}}
+==== refused
+data.yml: the YOLO config has no class names (names)
+plain.txt: classes that the project does not have, left out with their annotations: class 4 (1), class -1 (1)
+==== log
+data.yml: ignored (the YOLO config has no class names (names))
+plain.txt: classes that the project does not have, left out with their annotations: class 4 (1), class -1 (1)
+plain.txt: skipped 2 of 4 rows (no matching class: 2)

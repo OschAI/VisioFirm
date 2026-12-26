@@ -29,24 +29,27 @@ restrictions (trade controls; no military, weapons or ITAR uses).
 
 from __future__ import annotations
 
+import importlib.util
 import logging
+import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+from visiofirm.config import WEIGHTS_FOLDER
+from visiofirm.core.arrays import Floats, Truths
 from visiofirm.domain import BBox
-from visiofirm.errors import InferenceFailed
 from visiofirm.inference.device import DevicePolicy
-from visiofirm.inference.registry import Segmenter
+from visiofirm.inference.failures import running
 from visiofirm.storage import atomic_write
 
 logger = logging.getLogger(__name__)
 
 CHECKPOINT_REPOSITORY = "Simon7108528/EfficientSAM3"
 CHECKPOINT_FILE = "stage1_all_converted/efficient_sam3_tinyvit_m_geo_ft.pt"
-BACKBONE = ("tinyvit", "11m")
+BACKBONE, SIZE = "tinyvit", "11m"
 
 # The CLIP tokenizer vocabulary the text encoder is built with. Installing the
 # package from git leaves out the repo's assets folder, so it is looked for in
@@ -58,8 +61,6 @@ VOCABULARY_URL = (
 
 
 def _weights_dir() -> Path:
-    from visiofirm.config import WEIGHTS_FOLDER
-
     directory = Path(WEIGHTS_FOLDER) / "efficientsam3"
     directory.mkdir(parents=True, exist_ok=True)
     return directory
@@ -72,14 +73,12 @@ def _checkpoint() -> str:
     cache = str(_weights_dir())
     try:
         return hf_hub_download(CHECKPOINT_REPOSITORY, CHECKPOINT_FILE, cache_dir=cache, local_files_only=True)
-    except Exception:  # noqa: BLE001 - not on disk yet
+    except OSError:  # not on disk yet
         logger.info("Downloading %s from %s (1.6 GB, once)", CHECKPOINT_FILE, CHECKPOINT_REPOSITORY)
         return hf_hub_download(CHECKPOINT_REPOSITORY, CHECKPOINT_FILE, cache_dir=cache)
 
 
 def _vocabulary() -> str:
-    import importlib.util
-
     spec = importlib.util.find_spec("clip")
     if spec is not None and spec.origin:
         bundled = Path(spec.origin).parent / VOCABULARY_FILE
@@ -87,106 +86,65 @@ def _vocabulary() -> str:
             return str(bundled)
     target = _weights_dir() / VOCABULARY_FILE
     if not target.is_file():
-        import urllib.request
-
         with atomic_write(target) as partial:
-            urllib.request.urlretrieve(VOCABULARY_URL, partial)  # noqa: S310 - fixed https URL
+            urllib.request.urlretrieve(VOCABULARY_URL, partial)
     return str(target)
 
 
-class EfficientSAM3Segmenter(Segmenter):
+class EfficientSAM3Segmenter:
     """Click- and box-prompted segmentation through EfficientSAM3's instance head."""
 
     name = "efficientsam3"
 
-    def __init__(
-        self,
-        *,
-        checkpoint: str | None = None,
-        backbone: str = BACKBONE[0],
-        model_name: str = BACKBONE[1],
-        device: str = "auto",
-    ) -> None:
+    def __init__(self, *, device: str = "auto") -> None:
         from sam3.model.sam3_image_processor import Sam3Processor
         from sam3.model_builder import build_efficientsam3_image_model
 
         self.policy = DevicePolicy.resolve(device)
-        weights = Path(checkpoint).expanduser() if checkpoint else Path(_checkpoint())
-        if not weights.is_file():
-            raise InferenceFailed("EfficientSAM3 checkpoint not found", checkpoint=str(weights))
-        try:
-            self._model = build_efficientsam3_image_model(
-                checkpoint_path=str(weights),
-                device=self.policy.device,
-                backbone_type=backbone,
-                model_name=model_name,
-                # Without this the head that answers clicks and boxes is absent.
-                enable_inst_interactivity=True,
-                bpe_path=_vocabulary(),
-            )
-        except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
-            raise InferenceFailed(
-                "Could not build the EfficientSAM3 model",
-                checkpoint=str(weights),
-                backbone=backbone,
-                model=model_name,
-                cause=str(exc),
-            ) from exc
+        self._model = build_efficientsam3_image_model(
+            checkpoint_path=_checkpoint(),
+            device=self.policy.device,
+            backbone_type=BACKBONE,
+            model_name=SIZE,
+            # Without this the head that answers clicks and boxes is absent.
+            enable_inst_interactivity=True,
+            bpe_path=_vocabulary(),
+        )
         self._processor = Sam3Processor(self._model)
-        logger.info("EfficientSAM3 (%s/%s) ready on %s", backbone, model_name, self.policy.describe())
+        logger.info("EfficientSAM3 (%s/%s) ready on %s", BACKBONE, SIZE, self.policy.describe())
 
-    # ----------------------------------------------------------- interactive
     def encode(self, image: Image.Image) -> object:
-        """Run the image encoder once; clicks on the image reuse the result."""
-        try:
-            with self.policy.inference():
-                return self._processor.set_image(image.convert("RGB"))
-        except Exception as exc:  # noqa: BLE001
-            raise InferenceFailed("EfficientSAM3 could not encode the image", cause=str(exc)) from exc
+        with running("EfficientSAM3"), self.policy.inference():
+            encoded: object = self._processor.set_image(image)
+            return encoded
 
     def prompt(
         self,
         encoded: object,
-        points: Sequence[tuple[float, float]] = (),
-        labels: Sequence[int] = (),
-        box: tuple[float, float, float, float] | None = None,
+        points: Sequence[tuple[float, float]],
+        labels: Sequence[int],
+        box: tuple[float, float, float, float] | None,
         *,
         multimask: bool = True,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Masks and scores for clicks (label 1 keep, 0 exclude) and/or a box.
-
-        Several masks for an ambiguous prompt -- a single click could mean a
-        part or the whole -- and the caller picks.
-        """
-        try:
-            with self.policy.inference():
-                masks, scores, _ = self._model.predict_inst(
-                    encoded,
-                    point_coords=np.asarray(points, dtype=np.float32) if points else None,
-                    point_labels=np.asarray(labels, dtype=np.int32) if points else None,
-                    box=np.asarray(box, dtype=np.float32) if box is not None else None,
-                    multimask_output=multimask,
-                )
-        except Exception as exc:  # noqa: BLE001
-            raise InferenceFailed("EfficientSAM3 inference failed", cause=str(exc)) from exc
-        return np.asarray(masks) > 0, np.asarray(scores, dtype=np.float32).reshape(-1)
-
-    # ---------------------------------------------------------------- batch
-    def segment(self, image: Image.Image, boxes: Sequence[BBox]) -> np.ndarray:
-        if not boxes:
-            return self._empty(image)
-        encoded = self.encode(image)
-        masks = []
-        for box in boxes:
-            found, scores = self.prompt(encoded, box=tuple(box.xyxy), multimask=False)
-            masks.append(
-                found[int(np.argmax(scores))]
-                if len(found)
-                else np.zeros((image.size[1], image.size[0]), dtype=bool)
+    ) -> tuple[Truths, Floats]:
+        with running("EfficientSAM3"), self.policy.inference():
+            masks, scores, _ = self._model.predict_inst(
+                encoded,
+                point_coords=np.asarray(points, dtype=np.float32) if points else None,
+                point_labels=np.asarray(labels, dtype=np.int32) if points else None,
+                box=np.asarray(box, dtype=np.float32) if box is not None else None,
+                multimask_output=multimask,
             )
-        return np.stack(masks).astype(np.float32)
+            return np.asarray(masks) > 0, np.asarray(scores, dtype=np.float32).reshape(-1)
+
+    def segment(self, image: Image.Image, boxes: Sequence[BBox]) -> Truths:
+        found = np.zeros((len(boxes), image.height, image.width), dtype=bool)
+        encoded = self.encode(image) if boxes else None
+        for mask, box in zip(found, boxes, strict=True):
+            masks, scores = self.prompt(encoded, (), (), box.xyxy, multimask=False)
+            if len(masks):
+                mask[:] = masks[int(np.argmax(scores))]
+        return found
 
     def close(self) -> None:
-        self._model = None
-        self._processor = None
-        self.policy.release()
+        del self._model, self._processor

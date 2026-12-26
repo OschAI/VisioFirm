@@ -1,0 +1,18 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "=2+3", "kind": "mask",
+  "box": [0.0, 2.0, 4.0, 4.0],
+  "mask": [2, 4, 20, 4, 20, 4, 20, 4, 690],
+  "attributes": {"difficult": false}
+}
+{
+  "class": "R&D <x>, \"1\"", "kind": "mask",
+  "box": [4.0, 2.0, 4.0, 4.0],
+  "mask": [98, 4, 20, 4, 20, 4, 20, 4, 594]
+}
+==== refused
+labels/nothing drawn.png: The label PNG must be the size of its image
+==== log
+classes.json: skipped 1 of 4 entries (malformed annotation: 1)
+labels/nothing drawn.png: ignored (The label PNG must be the size of its image)

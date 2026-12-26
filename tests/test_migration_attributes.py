@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -24,7 +23,8 @@ from visiofirm.db.schema import _config
 from visiofirm.db.tables import metadata
 
 BEFORE = "0014_annotation_tasks"
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
+# As text: a statement of raw SQL has no column type to turn a datetime into what SQLite keeps.
+NOW = "2026-01-01 00:00:00+00:00"
 
 
 @pytest.fixture

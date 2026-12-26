@@ -12,11 +12,13 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import FastAPI
 
+from visiofirm.accounts.user import get_user_by_username
 from visiofirm.config import get_settings
-from visiofirm.db.connection import transaction
-from visiofirm.models.user import get_user_by_username
-from visiofirm.observability.incidents import Where, _project_id, record_exception
-from visiofirm.schemas_incidents import Crumb
+from visiofirm.db import projects
+from visiofirm.db.legacy_files import transaction
+from visiofirm.observability.incidents.places import Where
+from visiofirm.observability.incidents.recording import record_exception
+from visiofirm.schemas.incidents import Crumb
 
 
 def _save_annotations() -> None:
@@ -26,7 +28,7 @@ def _save_annotations() -> None:
 
 
 def seed_incidents(app: FastAPI, project: str) -> None:
-    project_id = _project_id(project)
+    project_id = projects.id_of(project)
     user = get_user_by_username("pwuser").id
     now = datetime.now(UTC)
     crumbs = [

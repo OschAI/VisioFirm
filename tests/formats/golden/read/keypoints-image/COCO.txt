@@ -1,0 +1,23 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "keypoints",
+  "box": [1.0, 2.0, 20.0, 20.0],
+  "geometry": {"points": [[4.0, 5.0, 2.0], [6.0, 7.0, 1.0], [0.0, 0.0, 0.0]], "bbox": [1.0, 2.0, 20.0, 20.0]},
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+==== nothing drawn.png
+{
+  "class": "=2+3", "kind": "keypoints",
+  "box": [4.0, 5.0, 2.0, 2.0],
+  "geometry": {"points": [[4.0, 5.0, 2.0], [6.0, 7.0, 2.0]]},
+  "attributes": {"difficult": false}
+}
+==== refused
+person_keypoints.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+==== log
+person_keypoints.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+person_keypoints.json: skipped 3 of 5 annotations (bad geometry: 2, no geometry: 1)

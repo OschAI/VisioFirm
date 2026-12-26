@@ -7,7 +7,7 @@ and bumps ``project.schema_version``; destructive changes need an impact
 preview and an explicit strategy (``archive`` or ``map``).
 
 Object attributes live in each class of a task (the shared field engine in
-:mod:`visiofirm.fields`); item fields are the top-level ``fields`` list.
+:mod:`visiofirm.core.fields`); item fields are the top-level ``fields`` list.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ from typing import Annotated, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
+from visiofirm.core.fields import AttributeDef
+from visiofirm.core.keys import normalize_class_key
+from visiofirm.core.skeletons import Skeleton, names_as_objects
 from visiofirm.domain import Media
-from visiofirm.fields import AttributeDef
-from visiofirm.keys import normalize_class_key
-from visiofirm.skeletons import Skeleton
 
 KEY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 FIELD_KEY_PATTERN = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$"
@@ -146,7 +146,7 @@ class ClassDoc(DocModel):
     @classmethod
     def _skeleton(cls, value: object) -> object:
         if isinstance(value, str):
-            from visiofirm.skeletons import parse_skeleton
+            from visiofirm.core.skeletons import parse_skeleton
 
             return parse_skeleton(value)
         return value
@@ -165,9 +165,7 @@ class TaskDoc(DocModel):
     @field_validator("classes", mode="before")
     @classmethod
     def _class_names(cls, value: object) -> object:
-        if isinstance(value, list):
-            return [{"name": item} if isinstance(item, str) else item for item in value]
-        return value
+        return names_as_objects(value)
 
 
 class ProjectSchemaDocument(DocModel):

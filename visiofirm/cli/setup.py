@@ -8,11 +8,14 @@ server listening on the right port with one account on it.
 from __future__ import annotations
 
 import argparse
+from urllib.parse import quote
 
 from pydantic import ValidationError
 
 from visiofirm.cli import console, settings_file
-from visiofirm.config import Settings, get_settings
+from visiofirm.cli.arguments import Commands, group
+from visiofirm.config import Settings, faults, get_settings, read_settings
+from visiofirm.errors import InvalidSettings, ValidationFailed
 
 
 def show_config(args: argparse.Namespace) -> int:
@@ -26,10 +29,8 @@ def show_config(args: argparse.Namespace) -> int:
     for key, description in settings_file.known_keys().items():
         name = key.removeprefix("VISIOFIRM_").lower()
         value = settings.database_url if name == "database_url" else fields[name]
-        if name == "secret_key" and value is not None:
-            value = "(set)"
         source = "config file" if key in stored else "default"
-        rows.append([key, str(value), source, description[:48]])
+        rows.append([key, settings_file.shown(key, str(value)), source, description[:48]])
     console.table(["Key", "Value", "Source", "Meaning"], rows)
     console.hint("\n  Environment variables override this file; `visiofirm config set KEY=value` edits it.")
     return 0
@@ -50,22 +51,32 @@ def set_config(args: argparse.Namespace) -> int:
             console.error(f"Unknown setting '{key}'. Run `visiofirm config show` for the list.")
             return 2
         changes[key] = value.strip()
+        if "\n" in changes[key] or "\r" in changes[key]:
+            console.error(f"{key}: a value is one line; nothing was changed")
+            return 2
 
     # Validate before writing, so a typo cannot leave the install unbootable.
     # An empty value removes the key, so it is validated as absent.
     merged = {key: value for key, value in (settings_file.read() | changes).items() if value}
     try:
-        Settings(**_as_settings_kwargs(merged))
+        Settings.model_validate(_as_settings_kwargs(merged))
     except ValidationError as exc:
-        for problem in exc.errors():
-            field = ".".join(str(part) for part in problem["loc"]) or "value"
-            console.error(f"VISIOFIRM_{field.upper()}: {problem['msg']}")
-        return 1
+        # Others may be wrong as well: they are put right one at a time, and told of below.
+        wrong = {key: fault for key, fault in faults(exc).items() if changes.get(key)}
+        for key, fault in wrong.items():
+            console.error(f"{key}: {fault}")
+        if wrong:
+            return 2
 
     path = settings_file.update(changes)
     for key, value in changes.items():
-        console.success(f"{key} = {value}" if value else f"{key} removed")
+        console.success(f"{key} = {settings_file.shown(key, value)}" if value else f"{key} removed")
     console.hint(f"  written to {path}")
+    try:
+        read_settings()
+    except InvalidSettings as still:
+        for problem in still.problems:
+            console.warn(problem)
     return 0
 
 
@@ -73,8 +84,7 @@ def _as_settings_kwargs(values: dict[str, str]) -> dict[str, str]:
     """Turn ``VISIOFIRM_PORT`` into the field name :class:`Settings` expects."""
     kwargs = {}
     for key, value in values.items():
-        name = key.removeprefix("VISIOFIRM_").lower()
-        kwargs["database_url_override" if name == "database_url" else name] = value
+        kwargs[key if key == "VISIOFIRM_DATABASE_URL" else key.removeprefix("VISIOFIRM_").lower()] = value
     return kwargs
 
 
@@ -89,7 +99,7 @@ def wizard(args: argparse.Namespace) -> int:
         console.error("`visiofirm setup` needs a terminal. Use `visiofirm config set` instead.")
         return 2
 
-    from visiofirm import __version__
+    from visiofirm.version import __version__
 
     settings = get_settings()
     console.heading(f"VisioFirm {__version__} setup")
@@ -124,9 +134,9 @@ def wizard(args: argparse.Namespace) -> int:
     if backend == "postgres":
         host = console.ask("PostgreSQL host", "localhost")
         port = console.ask_int("PostgreSQL port", 5432, minimum=1)
-        name = console.ask("Database name", "visiofirm")
-        user = console.ask("Database user", "visiofirm")
-        password = console.secret("Database password")
+        name = quote(console.ask("Database name", "visiofirm"), safe="")
+        user = quote(console.ask("Database user", "visiofirm"), safe="")
+        password = quote(console.secret("Database password"), safe="")
         changes["VISIOFIRM_DATABASE_URL"] = f"postgresql+psycopg://{user}:{password}@{host}:{port}/{name}"
         console.hint("  Install the driver with: pip install 'visiofirm[postgres]'")
     else:
@@ -166,12 +176,14 @@ def wizard(args: argparse.Namespace) -> int:
 
 def _offer_first_account() -> None:
     """A server with no account cannot be signed into; offer to make one."""
-    from visiofirm.db.accounts import get_account_store
-    from visiofirm.models.user import init_db
+    from visiofirm.accounts.passwords import hash_password
+    from visiofirm.accounts.user import check_new_account, init_db
+    from visiofirm.db.organisations import get_organisation_store
+    from visiofirm.db.users import get_account_store
 
     init_db()
-    store = get_account_store()
-    if store.users():
+    accounts = get_account_store()
+    if accounts.users():
         return
 
     console.heading("4. The first account")
@@ -188,16 +200,34 @@ def _offer_first_account() -> None:
         if not password:
             console.error("A password is required.")
             continue
-        user_id = store.create_user(
+        try:
+            check_new_account(username, email, password)
+        except ValidationFailed as exc:
+            console.error(exc.detail)
+            continue
+        user_id = accounts.create_user(
             first_name=first_name,
             last_name=last_name,
             username=username,
             email=email,
-            password=password,
+            password_hash=hash_password(password),
         )
         if user_id is None:
             console.error("That username or email is already taken.")
             continue
-        workspace = store.personal_organisation(user_id, username)
+        workspace = get_organisation_store().personal_organisation(user_id, username)
         console.success(f"Created '{username}' with workspace '{workspace.slug}'.")
         return
+
+
+def add_commands(sub: Commands) -> None:
+    actions = group(sub, "config", "Read and write stored settings.")
+    actions.add_parser("show", help="Every setting, its value and where it came from.").set_defaults(
+        run=show_config
+    )
+    set_parser = actions.add_parser("set", help="Store settings, e.g. `config set port=9000`.")
+    set_parser.add_argument("assignments", nargs="+", metavar="KEY=value")
+    set_parser.set_defaults(run=set_config)
+    actions.add_parser("path", help="Print the configuration file path.").set_defaults(run=config_path)
+
+    sub.add_parser("setup", help="Interactive first-run configuration.").set_defaults(run=wizard)

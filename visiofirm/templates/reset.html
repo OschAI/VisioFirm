@@ -5,8 +5,8 @@
     <form method="post" action="{{ url_for('auth.reset_password') }}">
         <label>Username or email <input type="text" name="identifier" required autocomplete="username"></label>
         <label>Current password <input type="password" name="current_password" required autocomplete="current-password"></label>
-        <label>New password <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
-        <label>Repeat the new password <input type="password" name="password_confirm" required minlength="8" autocomplete="new-password"></label>
+        <label>New password <input type="password" name="password" required minlength="{{ least_password }}" autocomplete="new-password"></label>
+        <label>Repeat the new password <input type="password" name="password_confirm" required minlength="{{ least_password }}" autocomplete="new-password"></label>
         <button type="submit" class="auth-submit">Change password</button>
     </form>
 {% endblock %}

@@ -1,0 +1,100 @@
+/* The design tokens, and what every element starts from. A page that needs something bespoke overrides it; nothing needs to invent a new blue. */
+
+:root {
+    /* --- palette -------------------------------------------------------
+       One accent, one neutral ramp, and three status colours. The old sheet
+       had four unrelated blues and a magenta; everything below is derived
+       from these. */
+    --vf-accent:        #2563eb;
+    --vf-accent-hover:  #1d4ed8;
+    --vf-accent-soft:   #eff4ff;
+    --vf-accent-border: #bfd4fe;
+
+    --vf-ink:           #0f172a;
+    --vf-ink-2:         #334155;
+    --vf-ink-3:         #5b6b82;
+    --vf-ink-4:         #94a3b8;
+
+    --vf-surface:       #ffffff;
+    --vf-surface-2:     #f8fafc;
+    --vf-surface-3:     #f1f5f9;
+    --vf-canvas:        #eef1f5;
+
+    --vf-line:          #e2e8f0;
+    --vf-line-strong:   #cbd5e1;
+
+    --vf-success:       #16a34a;
+    /* Text in the success colour, dark enough to read on its soft background. */
+    --vf-success-ink:   #15803d;
+    --vf-success-soft:  #f0fdf4;
+    --vf-warning:       #d97706;
+    /* Text in the warning colour, dark enough to read on its soft background. */
+    --vf-warning-ink:   #b45309;
+    --vf-warning-soft:  #fffbeb;
+    --vf-danger:        #dc2626;
+    /* Text in the danger colour, dark enough to read on its soft background. */
+    --vf-danger-ink:    #b91c1c;
+    --vf-danger-soft:   #fef2f2;
+
+    /* --- shape and depth ---------------------------------------------- */
+    --vf-r-sm: 6px;
+    --vf-r:    8px;
+    --vf-r-lg: 12px;
+    --vf-r-xl: 16px;
+    --vf-r-pill: 999px;
+
+    --vf-shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+    --vf-shadow:    0 1px 3px rgba(15, 23, 42, .08), 0 1px 2px rgba(15, 23, 42, .04);
+    --vf-shadow-md: 0 4px 12px rgba(15, 23, 42, .08), 0 2px 4px rgba(15, 23, 42, .04);
+    --vf-shadow-lg: 0 16px 48px rgba(15, 23, 42, .16), 0 4px 12px rgba(15, 23, 42, .08);
+    --vf-ring: 0 0 0 3px rgba(37, 99, 235, .18);
+
+    /* --- type and motion ---------------------------------------------- */
+    --vf-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --vf-fast: 120ms cubic-bezier(.4, 0, .2, 1);
+    --vf-slow: 220ms cubic-bezier(.4, 0, .2, 1);
+
+    /* The old names, mapped onto the new palette, so the two legacy sheets
+       inherit the change instead of being rewritten line by line. */
+    --primary-color: var(--vf-accent);
+    --primary-hover: var(--vf-accent-hover);
+    --success-color: var(--vf-success);
+    --success-hover: #15803d;
+    --danger-hover:  #b91c1c;
+    --text-color:    var(--vf-ink);
+    --text-light:    var(--vf-ink-3);
+    --card-bg:       var(--vf-surface);
+    --border-color:  var(--vf-line);
+    --shadow:        var(--vf-shadow);
+    --shadow-hover:  var(--vf-shadow-md);
+    --transition:    all var(--vf-fast);
+}
+
+body {
+    font-family: var(--vf-font);
+    color: var(--vf-ink);
+    background: var(--vf-surface-2);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+/* Focus is never removed, only made to match the accent: a keyboard user
+   has to be able to see where they are. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--vf-accent);
+    outline-offset: 2px;
+}
+
+::selection { background: var(--vf-accent-soft); color: var(--vf-ink); }
+
+/* ------------------------------------------------------------ scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--vf-line-strong) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+    background: var(--vf-line-strong);
+    border: 3px solid transparent;
+    border-radius: var(--vf-r-pill);
+    background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--vf-ink-4); background-clip: content-box; }

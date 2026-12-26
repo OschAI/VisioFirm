@@ -17,11 +17,13 @@ from pathlib import Path
 
 from pydantic import JsonValue, SecretStr
 
-import visiofirm
 from visiofirm.config import Settings
-from visiofirm.observability import incidents
+from visiofirm.core.addresses import shown_setting
+from visiofirm.db.schema import current_revision
+from visiofirm.observability.incidents import reading
 from visiofirm.observability.logs import LOG_FILE
 from visiofirm.observability.redact import map_strings, redact_public
+from visiofirm.version import __version__
 
 # The newest logs first, up to this much before compression.
 LOG_BUDGET = 50 * 1024 * 1024
@@ -68,16 +70,14 @@ def _settings(settings: Settings) -> dict[str, JsonValue]:
         elif isinstance(value, SecretStr):
             shown[name] = "<set>"
         else:
-            shown[name] = redact_public(str(value), settings.cache_dir)
+            shown[name] = redact_public(shown_setting(name, str(value)), settings.cache_dir)
     shown["database"] = settings.database_kind
     return shown
 
 
 def about(settings: Settings) -> dict[str, JsonValue]:
-    from visiofirm.db.schema import current_revision
-
     return {
-        "visiofirm": visiofirm.__version__,
+        "visiofirm": __version__,
         "python": platform.python_version(),
         "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
         "schema_revision": current_revision(),
@@ -89,7 +89,8 @@ def about(settings: Settings) -> dict[str, JsonValue]:
 
 def _logs(folder: Path) -> list[Path]:
     """visiofirm.jsonl, then .1, .2...: newest first, within the budget."""
-    chosen, total = [], 0
+    chosen: list[Path] = []
+    total = 0
     for path in sorted(folder.glob(f"{LOG_FILE}*"), key=lambda p: p.stat().st_mtime, reverse=True):
         total += path.stat().st_size
         if total > LOG_BUDGET and chosen:
@@ -117,9 +118,9 @@ def write(target: Path, settings: Settings) -> Path:
     """Write the bundle to ``target`` and return it."""
     cache = settings.cache_dir
     open_ones: list[JsonValue] = []
-    for listed in incidents.list_incidents(status="open", limit=100):
+    for listed in reading.list_incidents(status="open", limit=100):
         # Who it happened to, and their browser, stay on the server.
-        found = incidents.get_incident(listed.id).model_dump(
+        found = reading.get_incident(listed.id).model_dump(
             mode="json", exclude={"latest": {"username", "user_agent"}}
         )
         open_ones.append(_public(found, cache))

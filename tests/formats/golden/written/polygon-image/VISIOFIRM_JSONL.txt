@@ -1,0 +1,110 @@
+Cats & 'dogs', é_VISIOFIRM_JSONL.zip
+==== visiofirm.jsonl (JSON lines with ',' and ':', ASCII)
+{
+  "item": "=1+1..é🚗.png", "split": "train", "width": 24, "height": 32,
+  "objects": [
+    {
+      "task": "polygon", "type": "polygon", "label": "=2+3",
+      "geometry": {"points": [2.0, 16.0, 20.0, 18.0, 9.0, 30.0]},
+      "bbox": [2.0, 16.0, 18.0, 14.0],
+      "attributes": {"difficult": false}
+    }
+  ]
+}
+{
+  "item": "a & b, 'c'.png", "split": "val", "width": 32, "height": 24,
+  "objects": [
+    {
+      "task": "polygon", "type": "polygon", "label": "R&D <x>, \"1\"",
+      "geometry": {"points": [2.0, 3.0, 14.5, 4.123456789, 12.0, 16.0, 3.0, 13.0]},
+      "bbox": [2.0, 3.0, 12.5, 13.0],
+      "attributes": {
+        "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+        "score": 2.5,
+        "tags": ["x|y", "z, w"]
+      }
+    },
+    {
+      "task": "polygon", "type": "polygon", "label": "two\nlines 🚗",
+      "geometry": {"points": [16.0, 2.0, 30.0, 6.0, 20.0, 22.0]},
+      "bbox": [16.0, 2.0, 14.0, 20.0]
+    }
+  ]
+}
+{
+  "item": "plain.png", "split": "hold", "width": 32, "height": 24,
+  "objects": [
+    {
+      "task": "polygon", "type": "polygon", "label": "R&D <x>, \"1\"",
+      "geometry": {"points": [8.0, 3.0, 26.0, 3.0, 26.0, 19.0, 17.0, 11.0, 8.0, 19.0]},
+      "bbox": [8.0, 3.0, 18.0, 16.0]
+    },
+    {
+      "task": "polygon", "type": "polygon", "label": "=2+3",
+      "geometry": {"bbox": [1.0, 1.0, 5.0, 4.0]},
+      "bbox": [1.0, 1.0, 5.0, 4.0],
+      "attributes": {"difficult": false}
+    }
+  ]
+}
+==== tasks.json (JSON, indent 2, ASCII)
+[
+  {
+    "key": "polygon", "name": "Polygon", "type": "polygon", "type_version": 1, "config": {},
+    "classes": ["R&D <x>, \"1\"", "=2+3", "two\nlines 🚗", "unused"],
+    "class_schemas": {
+      "R&D <x>, \"1\"": {
+        "name": "R&D <x>, \"1\"",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "colour", "type": "select",
+            "options": ["red", "a, \"b\""],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "tags", "type": "multi",
+            "options": ["x|y", "z, w", "=1"],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "score", "type": "number", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "note", "type": "text", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": null, "hotkey": null
+      },
+      "=2+3": {
+        "name": "=2+3",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": false, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": null, "hotkey": null
+      },
+      "two\nlines 🚗": {"name": "two\nlines 🚗", "attributes": [], "skeleton": null, "hotkey": null},
+      "unused": {"name": "unused", "attributes": [], "skeleton": null, "hotkey": null}
+    }
+  }
+]

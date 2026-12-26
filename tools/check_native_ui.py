@@ -21,7 +21,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "visiofirm" / "templates"
 SOURCES = ROOT / "visiofirm" / "static" / "ts"
-VENDORED = SOURCES / "jslib"
 OPT_OUT = re.compile(r"native-ok:\s*\S")
 # Documentation that names what it replaces is not a use of it.
 COMMENT = re.compile(r"^\s*(?://|/?\*|\{#|<!--)")
@@ -84,8 +83,7 @@ def _files() -> Iterator[tuple[Path, list[Rule]]]:
     for path in sorted(TEMPLATES.rglob("*.html")):
         yield path, TEMPLATE_RULES
     for path in sorted(SOURCES.rglob("*.ts")):
-        if VENDORED not in path.parents:
-            yield path, TS_RULES
+        yield path, TS_RULES
 
 
 def findings() -> list[Finding]:

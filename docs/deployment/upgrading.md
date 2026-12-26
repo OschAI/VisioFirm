@@ -3,8 +3,8 @@
 ## From 1.6 to 2.0
 
 Start 2.0 on the same cache folder and database: the first start brings the
-schema up to date, on SQLite and PostgreSQL alike, with the migrations
-`0010_annotation_sets` to `0022_keyboard`. Copy the database first, as
+schema up to date, on SQLite and PostgreSQL alike, with the migrations from
+`0010_annotation_sets` on. Copy the database first, as
 before any upgrade. Projects, annotations, versions, exports and REST answers
 stay what they were, with two differences you may notice:
 
@@ -17,9 +17,82 @@ stay what they were, with two differences you may notice:
   or nothing as an object's identity; boxes tracked or keyed under one class
   now have their track's number.
 
+**Reload the pages that were open.** A page opened in 1.6.1 or before goes on with its old scripts and
+does not say so: ask everybody to save and reload once. From 2.0 on, an open page says it by itself after
+an upgrade, *VisioFirm was updated: reload*, and keeps what is not saved until then.
+Where several servers are upgraded one after the other, each tab says it once for the two versions: ask
+everybody to reload when the last one is done.
+
+**Behind nginx, change one block.** In `location /static/`, remove these two
+lines, which earlier versions of `deploy/nginx.conf` and of the
+[nginx guide](nginx.md) had, and reload nginx:
+
+```nginx
+expires 1h;
+add_header Cache-Control "public, must-revalidate";
+```
+
+VisioFirm now says itself how long a browser may keep each file. With the lines
+still there, a page may run on old files for up to an hour after an upgrade.
+
+**Media in object storage needs VisioFirm Enterprise 2.0.0 or later.** With an
+older one the server does not start, and says what the plugin lacks: upgrade
+both together.
+
+**With media in object storage, upload the videos once.** Versions before 2.0
+never sent videos to the storage, only images: a video is on the server that
+received it, and on another one an export says that it is not in the storage.
+Copy `projects/*/videos` of each server to the same place in the storage, or put
+the folders on every server. New videos are sent as images are.
+
 Filters on a date or date-time column computed by a development version of 2.0
 find nothing until it is computed again: delete the column and add it back. No
 release had such columns.
+
+### Workers on another machine
+
+With `VISIOFIRM_JOB_BACKEND=redis` and a worker that is not part of the same
+Compose project, let the running jobs end, stop the workers, upgrade and start
+the platform, then upgrade and start the workers. Started beside the new
+platform, a worker of an earlier version has its jobs of more than 30 minutes
+run a second time. Compose on one machine does this by itself. A job that was
+running when the old version stopped is taken up, or marked as failed, 30
+minutes after the new one started; until then its target answers 409.
+
+### Space and time
+
+The migration that takes longest, `0026_commit_home`, writes down which task the objects of
+older versions belong to. On SQLite it also rebuilds four tables, annotations
+among them, so that an id is never used twice.
+
+- **SQLite needs room for about three times the database's size** while it
+  runs, and keeps about twice its size afterwards: 939 MB took 2,690 MB, then
+  1,760 MB. The free pages in it are used again, or `VACUUM` gives them back.
+- A project of 1,000 versions with 100,000 images each took 19 to 34 seconds
+  on SQLite, and up to a minute on PostgreSQL. Annotations add to that on
+  SQLite, where their table is copied.
+- Interrupted, it goes on at the next start.
+- Where a beta of 2.0 deleted a project's oldest task, the log names each
+  version whose objects may have been that task's. Reading one is refused when
+  its objects do not name their task.
+
+### Going back
+
+To return to 1.6, stop the server and put the copy of the database back. To
+return to a beta, do the same, or take the schema back with 2.0 still
+installed, to the last migration of that beta: `0024_deleted_projects` for the
+newest, `0022_keyboard` for the first.
+
+```bash
+python -c "from alembic import command; from visiofirm.db.schema import _config; command.downgrade(_config(), '0024_deleted_projects')"
+```
+
+Run it with the server's own `VISIOFIRM_CACHE_DIR` and `VISIOFIRM_DATABASE_URL`;
+without them it changes the default database.
+
+Versions made by 2.0 then lose the tasks and classes stored with them, for good:
+after another upgrade they are exported with the project's classes of that day.
+Their objects stay as they are.
 
 ## From a pre-1.4 install
 

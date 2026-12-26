@@ -17,24 +17,30 @@ matches whatever its geometry, so there the score compares labels alone.
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 from statistics import fmean
 from typing import Literal
 
-import cv2
-import numpy as np
-from scipy.optimize import linear_sum_assignment
+from visiofirm.annotypes.agreement import MATCH_IOU, RASTER, assign, cer, f1, iou, is_ocr, wer
+from visiofirm.domain import Annotation, AnnotationKind, BBox
 
-from visiofirm.domain import Annotation, AnnotationKind, BBox, Polygon
-from visiofirm.utils.export_utils import rotated_corners
-
-MATCH_IOU = 0.5
-# Polygons and rotated boxes are compared as masks this many pixels across.
-RASTER = 256
+# The scores are defined in visiofirm.annotypes.agreement, and part of what this module documents.
+__all__ = [
+    "MATCH_IOU",
+    "RASTER",
+    "Cluster",
+    "Comparison",
+    "ObjectState",
+    "Participant",
+    "cer",
+    "compare",
+    "f1",
+    "iou",
+    "wer",
+]
 
 ObjectState = Literal["agreed", "conflict", "missing"]
 
@@ -62,7 +68,7 @@ class Cluster:
         if len({a.label for a in self.members.values()}) > 1:
             return "conflict"
         members = list(self.members.values())
-        if _is_ocr(members):
+        if is_ocr(members):
             texts = [m.text or "" for m in members]
             if len(texts) > 1 and max(cer(a, b) for i, a in enumerate(texts) for b in texts[i + 1 :]) > 0.1:
                 return "conflict"
@@ -71,7 +77,7 @@ class Cluster:
     def transcription_cer(self) -> float | None:
         """The largest pairwise character error rate between the members' transcriptions."""
         members = list(self.members.values())
-        if not _is_ocr(members):
+        if not is_ocr(members):
             return None
         texts = [m.text or "" for m in members]
         pairs = [cer(a, b) for i, a in enumerate(texts) for b in texts[i + 1 :]]
@@ -85,32 +91,24 @@ class Cluster:
         label = self.label()
         voters = [a for a in self.members.values() if a.label == label]
         first = voters[0]
-        text_fields = {
-            "text": first.text,
-            "reading_order": first.reading_order,
-            "text_meta": first.text_meta,
-        }
-        if first.kind is not AnnotationKind.RECT or any(a.kind is not AnnotationKind.RECT for a in voters):
-            return Annotation(
-                label=label,
-                kind=first.kind,
-                box=first.box,
-                polygon=first.polygon,
-                rotation=first.rotation,
-                geometry=first.geometry,
-                attributes=first.attributes,
-                task_id=first.task_id,
-                **text_fields,
-            )
-        box = BBox(*(fmean(v) for v in zip(*(a.box.xywh for a in voters), strict=True)))
-        return Annotation(
+        kept = Annotation(
             label=label,
-            kind=AnnotationKind.RECT,
-            box=box,
+            kind=first.kind,
+            box=first.box,
+            polygon=first.polygon,
+            rotation=first.rotation,
+            geometry=first.geometry,
             attributes=first.attributes,
             task_id=first.task_id,
-            **text_fields,
+            text=first.text,
+            reading_order=first.reading_order,
+            text_meta=first.text_meta,
         )
+        boxes = [a.box.xywh for a in voters if a.kind is AnnotationKind.RECT and a.box is not None]
+        if len(boxes) < len(voters):
+            return kept
+        box = BBox(*(fmean(side) for side in zip(*boxes, strict=True)))
+        return replace(kept, box=box, polygon=None, rotation=0.0, geometry=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,133 +121,6 @@ class Comparison:
         return fmean(self.pairwise.values()) if self.pairwise else None
 
 
-def _normalise_text(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _edit_distance(left: str, right: str) -> int:
-    from rapidfuzz.distance import Levenshtein
-
-    return int(Levenshtein.distance(left, right))
-
-
-def cer(reference: str, hypothesis: str) -> float:
-    """Character error rate between two transcriptions, 0 (alike) to 1 (nothing in common)."""
-    left, right = _normalise_text(reference), _normalise_text(hypothesis)
-    if not left and not right:
-        return 0.0
-    return min(1.0, _edit_distance(left, right) / max(len(left), len(right), 1))
-
-
-def wer(reference: str, hypothesis: str) -> float:
-    """Word error rate between two transcriptions, 0 to 1."""
-    left, right = _normalise_text(reference).split(), _normalise_text(hypothesis).split()
-    if not left and not right:
-        return 0.0
-    return min(1.0, _word_distance(left, right) / max(len(left), len(right), 1))
-
-
-def _word_distance(left: Sequence[str], right: Sequence[str]) -> int:
-    previous = list(range(len(right) + 1))
-    for i, a in enumerate(left, start=1):
-        current = [i]
-        for j, b in enumerate(right, start=1):
-            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a != b)))
-        previous = current
-    return previous[-1]
-
-
-def _is_ocr(items: Sequence[Annotation]) -> bool:
-    return any(item.text is not None or item.text_meta is not None for item in items)
-
-
-def _outline(item: Annotation) -> list[float]:
-    if item.kind is AnnotationKind.OBBOX:
-        return rotated_corners(item)
-    if item.kind is AnnotationKind.RECT and item.box is not None:
-        x, y, w, h = item.box.xywh
-        return [x, y, x + w, y, x + w, y + h, x, y + h]
-    return list(item.polygon.points) if item.polygon else []
-
-
-def iou(a: Annotation, b: Annotation) -> float:
-    """Overlap of two objects' shapes; an image's class always overlaps itself.
-
-    Objects of different tasks never match: a box and a polygon of the same car
-    answer different questions.
-    """
-    if a.task_id != b.task_id:
-        return 0.0
-    if a.kind is AnnotationKind.CLASSIFICATION or b.kind is AnnotationKind.CLASSIFICATION:
-        return 1.0
-    if a.kind is AnnotationKind.KEYPOINTS or b.kind is AnnotationKind.KEYPOINTS:
-        if a.kind is not b.kind:
-            return 0.0
-        from visiofirm.annotypes.keypoints import oks
-
-        return oks(a, b)
-    if a.kind is AnnotationKind.POINT or b.kind is AnnotationKind.POINT:
-        if a.kind is not b.kind:
-            return 0.0
-        from visiofirm.annotypes.point import point_of
-
-        ax, ay = point_of(a)
-        bx, by = point_of(b)
-        return max(0.0, 1.0 - math.hypot(ax - bx, ay - by) / 10.0)
-    if a.kind is AnnotationKind.RECT and b.kind is AnnotationKind.RECT:
-        return a.box.iou(b.box)
-    if a.kind is AnnotationKind.POLYLINE or b.kind is AnnotationKind.POLYLINE:
-        if a.kind is not b.kind or a.box is None or b.box is None:
-            return 0.0
-        return a.box.iou(b.box)
-    outlines = [_outline(a), _outline(b)]
-    if not all(outlines):
-        return 0.0
-    # Rasterised over their common bounds: exact enough to rank matches, and
-    # the same code for any polygon, convex or not.
-    bounds = Polygon.from_flat([v for flat in outlines for v in flat]).bbox
-    scale = (RASTER - 1) / max(bounds.width, bounds.height, 1.0)
-    masks = []
-    for flat in outlines:
-        mask = np.zeros((RASTER, RASTER), np.uint8)
-        points = (np.asarray(flat).reshape(-1, 2) - (bounds.x, bounds.y)) * scale
-        cv2.fillPoly(mask, [np.round(points).astype(np.int32)], 1)
-        masks.append(mask.astype(bool))
-    union = np.logical_or(*masks).sum()
-    return float(np.logical_and(*masks).sum() / union) if union else 0.0
-
-
-def _assign(left: Sequence[Annotation], right: Sequence[Annotation]) -> list[tuple[int, int, float]]:
-    """One-to-one pairs ``(i, j, iou)`` that overlap enough, the total overlap as large as can be."""
-    if not left or not right:
-        return []
-    overlaps = np.array([[iou(a, b) for b in right] for a in left])
-    rows, cols = linear_sum_assignment(overlaps, maximize=True)
-    return [
-        (i, j, float(overlaps[i, j])) for i, j in zip(rows, cols, strict=True) if overlaps[i, j] >= MATCH_IOU
-    ]
-
-
-def f1(a: Sequence[Annotation], b: Sequence[Annotation]) -> float:
-    """Pass agreement, 0 to 1.
-
-    Boxes, polygons and classes agree on matched objects with the same label.
-    OCR text regions match by IoU and then score their transcriptions by CER:
-    the detection F1 times one minus the mean character error rate.
-    """
-    if not a and not b:
-        return 1.0
-    if _is_ocr([*a, *b]):
-        matched = _assign(a, b)
-        if not matched:
-            return 0.0
-        detection = 2 * len(matched) / (len(a) + len(b))
-        text_score = fmean(max(0.0, 1.0 - cer(a[i].text or "", b[j].text or "")) for i, j, _ in matched)
-        return detection * text_score
-    agreed = sum(1 for i, j, _ in _assign(a, b) if a[i].label == b[j].label)
-    return 2 * agreed / (len(a) + len(b))
-
-
 def compare(participants: Sequence[Participant]) -> Comparison:
     clusters: list[Cluster] = []
     for participant in participants:
@@ -257,8 +128,8 @@ def compare(participants: Sequence[Participant]) -> Comparison:
         # Each cluster is represented by its first member: the one the
         # others were matched against.
         anchors = [next(iter(c.members.values())) for c in clusters]
-        matched = set()
-        for i, j, overlap in _assign(anchors, objects):
+        matched: set[int] = set()
+        for i, j, overlap in assign(anchors, objects):
             clusters[i].members[participant.key] = objects[j]
             clusters[i].iou = min(clusters[i].iou, overlap)
             matched.add(j)

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Admin console{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/admin.css">
+{{ style('admin') }}
 {% set sections = [
     ('overview', 'fa-gauge', 'Overview'),
     ('usage', 'fa-chart-column', 'Usage'),
     ('users', 'fa-user', 'Users'),
-    ('orgs', 'fa-people-group', 'Organisations'),
+    ('orgs', 'fa-people-group', 'Workspaces'),
     ('projects', 'fa-table-cells-large', 'Projects'),
     ('access', 'fa-key', 'Access & sign-up'),
     ('agents', 'fa-robot', 'Agents & MCP'),
@@ -28,5 +28,5 @@
     </nav>
     <div class="adm-main" id="admin-main" aria-live="polite"></div>
 </div>
-<script type="module" src="/static/js/adminConsole.js"></script>
+{{ script('adminConsole') }}
 {% endblock %}

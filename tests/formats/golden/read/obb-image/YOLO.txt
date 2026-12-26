@@ -1,0 +1,12 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "=2+3", "kind": "obbox",
+  "box": [1.171574, 1.171576, 5.656851, 5.656851],
+  "rotation": 45.000057,
+  "attributes": {"difficult": false}
+}
+{"class": "R&D <x>, \"1\"", "kind": "obbox", "box": [12.0, 6.0, 8.0, 12.0]}
+==== refused
+==== log
+plain.txt: skipped 1 of 3 rows (no geometry: 1)

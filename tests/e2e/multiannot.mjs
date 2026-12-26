@@ -8,8 +8,8 @@
  * against a live server. Any console error, page error or failed request
  * fails the run.
  */
-import { chromium } from 'playwright';
 
+import { launch, settled } from './waits.mjs';
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const RUN = Date.now().toString(36);
 const PROJECT = `Pairs${RUN}`;
@@ -21,7 +21,7 @@ function step(name, ok, detail = '') {
     console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(58)} ${detail}`);
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 
 async function login(username) {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -90,16 +90,17 @@ try {
     await owner.goto(`${BASE}/annotation/${PROJECT}`);
     await owner.click('#list-toggle-btn');
     await owner.waitForSelector('#image-grid-head');
+    await settled(owner);
     const head = () => owner.locator('#image-grid-head > *').allTextContents();
     step('the list header shows the default columns',
         (await head()).join('|').includes('Annotators|Pre-annotator|Agreement'), (await head()).join('|'));
     step('the Annotators column lists who annotated',
-        (await owner.locator('.vb-cell .vb-annotator').count()) >= 2);
+        await owner.locator('.vb-cell .vb-annotator').nth(1).waitFor().then(() => true, () => false));
     await owner.click('#columns-btn');
     await owner.check('#columns-list input[data-key="agreement_ai"]');
     await owner.waitForFunction(() => document.getElementById('image-grid-head').textContent.includes('Agreement incl. AI'));
     step('a column shown from the menu joins the header', (await head()).includes('Agreement incl. AI'));
-    await owner.waitForTimeout(700);  // the view saves after a short pause
+    await settled(owner);
     const saved = await call(owner, 'GET', `/projects/${PROJECT}/grid-view`);
     step('the choice of columns is saved for you', saved.columns.includes('agreement_ai'), saved.columns.join(','));
 
@@ -109,27 +110,29 @@ try {
     await owner.click('#grid-toggle-btn');
     await owner.click('#columns-btn');
     await owner.click('#per-row-more');
-    await owner.waitForTimeout(700);
+    await settled(owner);
     const perRow = (await call(owner, 'GET', `/projects/${PROJECT}/grid-view`)).per_row;
     step('cards per row are saved too', Number.isInteger(perRow) && perRow >= 2, String(perRow));
     await owner.reload();
-    await owner.waitForSelector('#image-grid .vb-cell');
+    await settled(owner);
     step('cards show the chosen fields',
         (await owner.locator('#image-grid .vb-cell').first().locator('.vb-f[data-col="agreement_ai"]').count()) === 1);
 
     // ------------------------------------------------------------- the tabs
     await owner.locator('#image-grid .vb-cell').first().click();
     await owner.waitForSelector('#annotation-tabs .ma-tab');
+    await settled(owner);
     const tabs = async () => (await owner.locator('#annotation-tabs .ma-tab').allTextContents()).map((t) => t.trim());
     step('the editor has Compare, Final, yours and Mate\'s tabs',
         (await tabs()).join('|') === 'Compare|Final|+ My annotation|Mate Testersubmitted', (await tabs()).join('|'));
 
     await owner.locator('#annotation-tabs .ma-tab', { hasText: 'Mate Tester' }).click();
-    await owner.waitForFunction(() => document.getElementById('annotation-view').classList.contains('is-readonly'));
-    step('someone else\'s pass is read-only', await owner.locator('#approve-btn').isHidden());
+    await settled(owner);
+    step('someone else\'s pass is read-only', await owner.locator('#annotation-view.is-readonly').count() === 1 && await owner.locator('#approve-btn').isHidden());
 
     await owner.locator('#annotation-tabs .ma-tab', { hasText: 'My annotation' }).click();
-    await owner.waitForFunction(() => document.getElementById('approve-btn').textContent === 'Submit');
+    await settled(owner);
+    await owner.locator('#approve-btn', { hasText: /^Submit$/ }).waitFor();
     const canvas = await owner.locator('#labeling-canvas').boundingBox();
     await owner.mouse.move(canvas.x + canvas.width * 0.3, canvas.y + canvas.height * 0.35);
     await owner.mouse.down();
@@ -143,6 +146,7 @@ try {
     // --------------------------------------------------------------- Compare
     await owner.locator('#annotation-tabs .ma-tab', { hasText: 'Compare' }).click();
     await owner.waitForSelector('#compare-panel:not([hidden]) .ma-compare__table tbody tr');
+    await settled(owner);
     const rows = await owner.locator('.ma-compare__table tbody tr').count();
     const bar = await owner.locator('.ma-compare__bar').textContent();
     step('Compare lists the matched objects', rows >= 1, `${rows} rows`);
@@ -161,16 +165,17 @@ try {
         `${final.annotations.length} objects`);
 
     // -------------------------------------------------------------- comments
+    await owner.click('.ma-rail-btn[data-pane="comments"]');
     await owner.fill('#comment-body', 'Is this a square? @mate');
     await owner.click('#comment-form button[type="submit"]');
-    await owner.waitForSelector('#comment-list .ma-comment .ma-mention');
+    await settled(owner);
     step('a comment appears with its mention picked out',
         (await owner.locator('#comment-list .ma-mention').textContent()) === '@mate');
     step('the rail counts the open thread', (await owner.locator('#comments-badge').textContent()) === '1');
     const asked = await call(mate, 'GET', `/projects/${PROJECT}/comments?mentions=me`);
     step('the person mentioned finds it', asked.length === 1 && asked[0].image === 'one.png');
     await owner.locator('#comment-list .ma-link', { hasText: 'Resolve' }).click();
-    await owner.waitForSelector('#comment-list .ma-resolved summary');
+    await settled(owner);
     step('Resolve tucks the thread away',
         (await owner.locator('#comment-list .ma-resolved summary').textContent()) === 'Resolved (1)');
     await owner.keyboard.press(']');

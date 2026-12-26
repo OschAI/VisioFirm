@@ -6,7 +6,7 @@
  * tray is inert, so Tab stays inside; Esc, its close button and the backdrop
  * close it, and the focus goes back to what opened it.
  */
-import { queryAll } from '../dom.js';
+import { queryAll } from '../core/dom.js';
 
 export interface Modal {
     open(): void;

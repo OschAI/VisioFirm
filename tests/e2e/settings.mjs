@@ -5,8 +5,8 @@
  * Runs against tests/e2e/serve.py and makes its own projects, so it can share
  * a server with the other sessions. A single console error fails the session.
  */
-import { chromium } from 'playwright';
 
+import { launch, settled, visit } from './waits.mjs';
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = 'SettingsDemo';
 const DOOMED = 'DangerDemo';
@@ -20,7 +20,7 @@ function step(name, ok, detail = '') {
   console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(58)} ${detail}`);
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 
 function watch(page) {
@@ -65,13 +65,19 @@ async function danger(action, typed) {
   await page.locator(`.vf-danger [data-action="${action}"]`).click();
   await page.locator('#danger-dialog[open]').waitFor();
   if (typed !== undefined) await page.fill('input[name="confirm_name"]', typed);
+  // Who sees the project changes in place; the others go on to another page.
+  if (action === 'visibility') {
+    await page.click('#danger-confirm');
+    await page.locator('#danger-dialog').waitFor({ state: 'hidden' });
+    return;
+  }
   await Promise.all([page.waitForNavigation(), page.click('#danger-confirm')]);
-  await page.waitForLoadState('networkidle');
+  await settled(page);
 }
 
 try {
   // ------------------------------------------------------------------ sign in
-  await page.goto(`${BASE}/auth/login`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/auth/login`);
   await page.fill('input[name="identifier"]', 'pwuser');
   await page.fill('input[name="password"]', 'pw-secret');
   await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit"]')]);
@@ -88,7 +94,7 @@ try {
             { annotations: [{ label: 'car', bbox: [120, 100, 200, 200] }] });
 
   // --------------------------------------------------------------- side menu
-  await page.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/dashboard/`);
   await page.click('.menu-icon');
   const menu = page.locator('.sidebar.open');
   await menu.waitFor();
@@ -104,14 +110,14 @@ try {
   step('Escape closes it', await page.locator('.sidebar.open').count() === 0);
 
   // ----------------------------------------------------------------- settings
-  await page.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/settings`);
   step('/settings opens the display settings', page.url().endsWith('/settings/preferences'), page.url());
   const navLinks = await page.locator('.vf-settings-nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
   // The admin console has its own layout; the settings nav only links to it.
   step('an administrator gets a link to the admin console', navLinks.includes('/admin'));
   const sections = navLinks.filter((href) => href.startsWith('/settings/'));
   for (const href of sections) {
-    await page.goto(`${BASE}${href}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}${href}`);
     const active = (await page.locator('.vf-settings-nav a.is-active').innerText()).trim();
     const title = (await page.locator('.vf-settings h1').innerText()).trim();
     step(`${href} renders in the settings layout`, title.length > 0 && active.length > 0, `${active} / ${title}`);
@@ -120,16 +126,16 @@ try {
 
   // --------------------------------------------- a preference, live on canvas
   const editor = page;
-  await editor.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+  await visit(editor, `${BASE}/annotation/${PROJECT}`);
   await editor.click('#viewport-btn-grid');
-  await editor.waitForTimeout(1200);
+  await settled(editor);
   const before = await pixelAt(editor, 200, 200);
 
   const settings = watch(await context.newPage());
-  await settings.goto(`${BASE}/settings/preferences`, { waitUntil: 'networkidle' });
+  await visit(settings, `${BASE}/settings/preferences`);
   await settings.locator('input[data-pref="annotation_opacity"]').fill('0.1');
   await settings.locator('#preferences-status', { hasText: 'Saved' }).waitFor();
-  await editor.waitForTimeout(500);
+  await settled(editor);
   const after = await pixelAt(editor, 200, 200);
   step('a change in Settings redraws an open editor, no reload',
        before.join() !== after.join(), `${before} -> ${after}`);
@@ -140,7 +146,8 @@ try {
   await editor.locator('#display-panel input[data-pref="show_labels"]').evaluate((input) => input.click());
   await editor.locator('.vf-display-panel__status', { hasText: 'Saved' }).waitFor();
   step('the editor Display menu saves too', (await api('GET', '/me/preferences')).body.show_labels === true);
-  await settings.reload({ waitUntil: 'networkidle' });
+  await settings.reload();
+  await settled(settings);
   step('the settings page shows it', await settings.locator('input[data-pref="show_labels"]').isChecked());
   await settings.click('#preferences-reset');
   await settings.locator('#preferences-status', { hasText: 'Defaults restored' }).waitFor();
@@ -150,7 +157,7 @@ try {
        await editor.locator(`a[href="/projects/${PROJECT}/settings"]`).count() >= 1);
 
   // ------------------------------------------- project settings from the grid
-  await page.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/dashboard/`);
   await Promise.all([page.waitForURL(/\/settings$/),
                      page.click(`.project-card[data-project="${PROJECT}"] .project-settings`)]);
   step('the gear on a card opens the project settings', await page.locator('h1', { hasText: 'Project settings' }).count() === 1);
@@ -179,11 +186,14 @@ try {
   // The builder saves the whole schema, so it must know what the Classes card changed, and the
   // card's changes must leave the builder's own unsaved edits alone.
   const builderHas = (name) => page.waitForFunction((name) => ['task-list', 'fields-outline']
-    .every((id) => document.getElementById(id).textContent.includes(name)), name, { timeout: 8000 })
+    .every((id) => document.getElementById(id).textContent.includes(name)), name)
     .then(() => true, () => false);
+  // Beside something unsaved, a field waits for Save changes.
+  await page.getByLabel(/^Agreement weight for/).first().fill('2');
+  await page.getByLabel(/^Agreement weight for/).first().press('Enter');
   await page.click('#field-add');
   const fieldDialog = page.locator('.vf-sdialog[open]');
-  await fieldDialog.locator('input[aria-label="Field key"]').fill('weather');
+  await fieldDialog.locator('input[aria-label="Name"]').fill('weather');
   await fieldDialog.locator('button[type="submit"]').click();
   await page.locator('#schema-status', { hasText: 'unsaved' }).waitFor();
   await page.fill('#class-add input', 'moped');
@@ -191,20 +201,20 @@ try {
   await page.locator('#class-list li[data-class="moped"]').waitFor();
   await builderHas('moped');
   await page.click('#schema-save');
-  await Promise.race([page.locator('#schema-status', { hasText: 'Saved' }).waitFor({ timeout: 10000 }),
-                      page.locator('dialog[open]').waitFor({ timeout: 10000 })]).catch(() => {});
+  await settled(page);
   const impact = await page.locator('dialog[open]').allTextContents();
   const stored = (await api('GET', `/projects/${PROJECT}/schema`)).body;
   step('saving the builder after a class change warns of nothing and keeps both', impact.length === 0
        && stored.tasks[0].classes.map((c) => c.name).join() === 'car,van,lorry,moped' && stored.fields.length === 1,
        impact.join().replace(/\s+/g, ' ').slice(0, 120));
-  await page.locator('.vf-danger [data-action="archive"]').click({ timeout: 5000 });
-  await page.locator('#danger-dialog[open]').waitFor({ timeout: 5000 });
+  await page.locator('.vf-danger [data-action="archive"]').click();
+  await page.locator('#danger-dialog[open]').waitFor();
   step('the dialogs of the danger zone open after a save', true, await page.textContent('#danger-dialog-title'));
   await page.keyboard.press('Escape');
   // As the steps below expect it.
   await api('DELETE', `/projects/${PROJECT}/classes/moped?delete_annotations=true`);
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload();
+  await settled(page);
 
   await page.click('#layout-classes tr[data-class="car"] button[aria-label="car colour"]');
   await page.fill('input[aria-label="car colour, hex"]', 'ff0000');
@@ -223,32 +233,32 @@ try {
   await page.locator('#preannotation-feedback', { hasText: 'Saved' }).waitFor();
   current = (await api('GET', `/projects/${PROJECT}/settings`)).body;
   step('Pre-annotation defaults saved', current.preannotation.box_threshold === 0.5);
-  await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/annotation/${PROJECT}`);
   step('the pre-annotation dialog starts there', await page.locator('#box-threshold').inputValue() === '0.5');
 
   // ------------------------------------------------------------- danger zone
   const lab = (await api('POST', '/orgs', { name: 'Danger Lab' })).body.slug;
   const other = (await api('POST', '/orgs', { name: 'Danger Two' })).body.slug;
   await api('POST', '/projects', { name: DOOMED, setup_type: 'Bounding Box', classes: ['a'], org: lab });
-  await page.goto(`${BASE}/projects/${DOOMED}/settings`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/projects/${DOOMED}/settings`);
 
   await danger('visibility');
   step('Make private', (await page.locator('#visibility-text').innerText()).includes('Private'));
   await danger('visibility');
-  step('Make visible to the organisation', (await page.locator('#visibility-text').innerText()).includes('Every member'));
+  step('Make visible to the workspace', (await page.locator('#visibility-text').innerText()).includes('Every member'));
 
   await danger('archive');
   step('Archive: the page says it is read-only', await page.locator('.vf-archived-banner').count() === 1);
   const refused = await api('POST', `/projects/${DOOMED}/classes`, { classes: ['b'] });
   step('an archived project refuses writes', refused.status === 409 && refused.body.error === 'archived', refused.body.detail);
-  await page.goto(`${BASE}/dashboard/`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/dashboard/`);
   step('it leaves the dashboard', await page.locator(`.project-card[data-project="${DOOMED}"]`).count() === 0);
   await page.click('.dashboard-tabs a[href="/dashboard/?archived=1"]');
-  await page.waitForLoadState('networkidle');
+  await settled(page);
   step('and is under Archived', await page.locator(`.project-card[data-project="${DOOMED}"] .project-archived`).count() === 1);
-  await page.goto(`${BASE}/annotation/${DOOMED}`, { waitUntil: 'networkidle' });
-  step('the editor says it is archived', await page.locator('.vf-archived-strip').count() === 1);
-  await page.goto(`${BASE}/projects/${DOOMED}/settings`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/annotation/${DOOMED}`);
+  step('the editor says it is archived', await page.locator('.vf-read-only-strip').count() === 1);
+  await visit(page, `${BASE}/projects/${DOOMED}/settings`);
   await danger('unarchive');
   step('Unarchive', await page.locator('.vf-archived-banner').count() === 0
        && (await api('POST', `/projects/${DOOMED}/classes`, { classes: ['b'] })).status === 200);
@@ -258,13 +268,13 @@ try {
   await page.fill('input[name="confirm_name"]', DOOMED);
   await Promise.all([page.waitForURL(/dashboard/), page.click('#danger-confirm')]);
   current = (await api('GET', `/projects/${DOOMED}/settings`)).body;
-  step('Transfer to another organisation', current.org === other, current.org);
+  step('Transfer to another workspace', current.org === other, current.org);
 
-  await page.goto(`${BASE}/projects/${DOOMED}/settings`, { waitUntil: 'networkidle' });
+  await visit(page, `${BASE}/projects/${DOOMED}/settings`);
   await page.locator('.vf-danger [data-action="delete"]').click();
   await page.fill('input[name="confirm_name"]', 'not the name');
   await page.click('#danger-confirm');
-  await page.waitForTimeout(300);
+  await settled(page);
   step('Delete waits for the project name', await page.locator('#danger-dialog[open]').count() === 1
        && (await api('GET', `/projects/${DOOMED}/settings`)).status === 200);
   await page.fill('input[name="confirm_name"]', DOOMED);

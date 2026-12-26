@@ -2,8 +2,8 @@
 
 The 3D editor needs two things from the server: a depth map it can show in
 place of the image, and the same map unprojected into points it can orbit.
-Both are derived from the image, so both are reads as far as permissions go,
-even though estimating one writes a cache entry.
+Whoever may look at the project may look at the depth it has. Estimating stores
+the result, and so asks for the right to write.
 """
 
 from __future__ import annotations
@@ -14,31 +14,26 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, status
 from fastapi.responses import Response
 
-from visiofirm.api.deps import CurrentUser, Jobs, ReadableProject
+from visiofirm.api.deps import CurrentUser, Jobs, Picture, Projects, ReadableProject
 from visiofirm.api.v1.media import media_url
-from visiofirm.db.repository import DepthRecord, ProjectRepository
+from visiofirm.core.pictures import is_picture
+from visiofirm.db.records import DepthRecord
+from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import BBox
 from visiofirm.errors import NotFound
-from visiofirm.inference.depth import DEFAULT_MODEL, Intrinsics, available_models
-from visiofirm.schemas import (
-    Box3DIn,
-    CameraOut,
-    DepthModelOut,
-    DepthOut,
-    DepthRequest,
-    JobStatus,
-    LiftRequest,
-)
-from visiofirm.services.depth import (
-    cloud_for_image,
+from visiofirm.inference.depth import Intrinsics
+from visiofirm.schemas.annotations import Box3DIn
+from visiofirm.schemas.base import JobStatus
+from visiofirm.schemas.scenes import CameraOut, DepthModelOut, DepthOut, DepthRequest, LiftRequest
+from visiofirm.services import server_info
+from visiofirm.services.depth.clouds import cloud_for_image, pack
+from visiofirm.services.depth.colours import preview_png
+from visiofirm.services.depth.lifting import lift_mask, lift_rect
+from visiofirm.services.depth.maps import (
     estimate_for_image,
     estimate_project,
     intrinsics_for_image,
-    lift_mask,
-    lift_rect,
     load_cached,
-    pack,
-    preview_png,
     stored_intrinsics,
 )
 
@@ -51,7 +46,7 @@ router = APIRouter(prefix="/projects/{name}", tags=["depth"])
 MAX_POINTS = 600_000
 
 
-def _camera_out(intrinsics: Intrinsics, *, inferred: bool) -> CameraOut:
+def _camera_out(intrinsics: Intrinsics, *, inferred: bool, has_depth: bool) -> CameraOut:
     return CameraOut(
         fx=intrinsics.fx,
         fy=intrinsics.fy,
@@ -59,11 +54,12 @@ def _camera_out(intrinsics: Intrinsics, *, inferred: bool) -> CameraOut:
         cy=intrinsics.cy,
         hfov_degrees=intrinsics.hfov_degrees,
         inferred=inferred,
+        has_depth=has_depth,
     )
 
 
 def _depth_out(name: str, repo: ProjectRepository, record: DepthRecord) -> DepthOut:
-    filename = Path(repo.require_image_by_id(record.image_id).path).name
+    filename = Path(repo.images.get(record.image_id).path).name
     inferred = stored_intrinsics(record)
     return DepthOut(
         image=filename,
@@ -76,39 +72,19 @@ def _depth_out(name: str, repo: ProjectRepository, record: DepthRecord) -> Depth
         preview_url=(
             f"/api/v1/projects/{quote(name)}/images/{quote(filename)}/depth/preview?v={quote(record.model)}"
         ),
-        camera=_camera_out(inferred, inferred=True) if inferred else None,
+        camera=_camera_out(inferred, inferred=True, has_depth=True) if inferred else None,
     )
 
 
-def depth_catalogue() -> list[DepthModelOut]:
-    """Every depth model this install can run, best first.
-
-    The client needs more than the names: whether a model infers the camera
-    decides whether the field-of-view control is worth showing at all.
-    """
-    return [
-        DepthModelOut(
-            name=spec.name,
-            label=spec.label,
-            backend=spec.backend,
-            parameters_m=spec.parameters_m,
-            predicts_intrinsics=spec.predicts_intrinsics,
-            note=spec.note,
-            default=spec.name == DEFAULT_MODEL,
-        )
-        for spec in available_models()
-    ]
-
-
 @router.get("/depth/models", response_model=list[DepthModelOut], summary="Depth models available")
-async def depth_models(name: str, user: CurrentUser, repo: ReadableProject) -> list[DepthModelOut]:
+def depth_models(name: str, user: CurrentUser, repo: ReadableProject) -> list[DepthModelOut]:
     """The catalogue, best first."""
-    return depth_catalogue()
+    return server_info.depth_models()
 
 
 @router.post("/images/{filename}/depth", response_model=DepthOut, summary="Estimate depth for one image")
 def estimate_depth(
-    name: str, filename: str, body: DepthRequest, user: CurrentUser, repo: ReadableProject
+    name: str, filename: str, body: DepthRequest, user: CurrentUser, repo: ReadableProject, image: Picture
 ) -> DepthOut:
     """Estimate, or return what is cached.
 
@@ -116,12 +92,9 @@ def estimate_depth(
     and Starlette runs a sync handler in its threadpool rather than stalling
     the event loop for every other request.
 
-    A read despite the POST and despite writing a cache entry. Depth is
-    derived from the image the way a thumbnail is -- it adds no annotation and
-    changes no data -- so a viewer who may look at the photograph may look at
-    its depth. The POST is only because it carries a body.
+    Returning what is cached is a read, despite the POST. Estimating stores the
+    map, and needs the right to write.
     """
-    image = repo.require_image(repo.image_path(filename))
     _, record = estimate_for_image(
         repo,
         image.path,
@@ -133,9 +106,9 @@ def estimate_depth(
 
 
 @router.get("/images/{filename}/depth", response_model=DepthOut, summary="An image's cached depth map")
-async def get_depth(name: str, filename: str, user: CurrentUser, repo: ReadableProject) -> DepthOut:
-    image = repo.require_image(repo.image_path(filename))
-    record = repo.depth_record(image.image_id)
+def get_depth(name: str, filename: str, user: CurrentUser, repo: ReadableProject) -> DepthOut:
+    image = repo.images.named(filename)
+    record = repo.depth.get(image.image_id)
     if record is None:
         raise NotFound("No depth map for this image yet", image=filename)
     return _depth_out(name, repo, record)
@@ -143,7 +116,7 @@ async def get_depth(name: str, filename: str, user: CurrentUser, repo: ReadableP
 
 @router.post("/images/{filename}/box3d", response_model=Box3DIn, summary="Stand a 3D box in a 2D rectangle")
 def lift_box(
-    name: str, filename: str, body: LiftRequest, user: CurrentUser, repo: ReadableProject
+    name: str, filename: str, body: LiftRequest, user: CurrentUser, repo: ReadableProject, image: Picture
 ) -> Box3DIn:
     """Turn a rectangle drawn on the photograph into a metric 3D box.
 
@@ -151,11 +124,10 @@ def lift_box(
     numpy over a cached array, and Starlette runs a sync handler in its
     threadpool rather than stalling the event loop.
 
-    A read, for the same reason the depth endpoints are: it derives a
-    measurement from the image and stores no annotation. Saving the box is a
-    separate, authenticated write through the annotations endpoint.
+    A read where the image has a depth map: it measures, and stores no
+    annotation. Without one the map is estimated and stored, which needs the
+    right to write.
     """
-    image = repo.require_image(repo.image_path(filename))
     if body.polygon is not None:
         box = lift_mask(
             repo,
@@ -175,7 +147,12 @@ def lift_box(
     return Box3DIn(**box.as_values())
 
 
-@router.get("/images/{filename}/depth/preview", summary="The depth map as a colour image")
+@router.get(
+    "/images/{filename}/depth/preview",
+    summary="The depth map as a colour image",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
 def depth_preview(name: str, filename: str, user: CurrentUser, repo: ReadableProject) -> Response:
     """The Depth view's image.
 
@@ -186,8 +163,8 @@ def depth_preview(name: str, filename: str, user: CurrentUser, repo: ReadablePro
     pixels the model could not judge painted flat rather than coloured as if
     it had.
     """
-    image = repo.require_image(repo.image_path(filename))
-    record = repo.depth_record(image.image_id)
+    image = repo.images.named(filename)
+    record = repo.depth.get(image.image_id)
     if record is None:
         raise NotFound("No depth map for this image yet", image=filename)
     depth = load_cached(record)
@@ -202,7 +179,12 @@ def depth_preview(name: str, filename: str, user: CurrentUser, repo: ReadablePro
     )
 
 
-@router.get("/images/{filename}/pointcloud", summary="Depth unprojected into points")
+@router.get(
+    "/images/{filename}/pointcloud",
+    summary="Depth unprojected into points",
+    response_class=Response,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+)
 def point_cloud(
     name: str,
     filename: str,
@@ -225,9 +207,10 @@ def point_cloud(
 
     Binary rather than JSON because 250 000 points is 3 MB packed and roughly
     25 MB as text, and the browser can hand the bytes straight to a
-    ``Float32Array``.
+    ``Float32Array``. An image without a depth map gets one, which needs the
+    right to write.
     """
-    image = repo.require_image(repo.image_path(filename))
+    image = repo.images.named(filename)
     stride = _stride_within_budget(image.width, image.height, stride)
     cloud = cloud_for_image(
         repo,
@@ -265,7 +248,7 @@ def _stride_within_budget(width: int, height: int, wanted: int) -> int:
     response_model=CameraOut,
     summary="The camera a point cloud is unprojected with",
 )
-async def camera(
+def camera(
     name: str,
     filename: str,
     user: CurrentUser,
@@ -279,8 +262,8 @@ async def camera(
     `inferred` tells the viewer which it got, so it can show the field-of-view
     control only when there is nothing better to use.
     """
-    image = repo.require_image(repo.image_path(filename))
-    record = repo.depth_record(image.image_id)
+    image = repo.images.named(filename)
+    record = repo.depth.get(image.image_id)
     inferred = stored_intrinsics(record) is not None if record else False
     intrinsics = intrinsics_for_image(
         repo,
@@ -289,7 +272,9 @@ async def camera(
         image.height,
         hfov_degrees=hfov,
     )
-    return _camera_out(intrinsics, inferred=inferred and hfov is None)
+    # Without its file the depth would be estimated again.
+    has_depth = record is not None and is_picture(record.path)
+    return _camera_out(intrinsics, inferred=inferred and hfov is None, has_depth=has_depth)
 
 
 @router.post(
@@ -298,9 +283,7 @@ async def camera(
     status_code=status.HTTP_202_ACCEPTED,
     summary="Estimate depth for the whole project",
 )
-async def estimate_all(
-    name: str, body: DepthRequest, user: CurrentUser, repo: ReadableProject, jobs: Jobs
-) -> JobStatus:
+def estimate_all(name: str, body: DepthRequest, user: CurrentUser, repo: Projects, jobs: Jobs) -> JobStatus:
     """Run the depth pass over every image that does not have one yet."""
     job = estimate_project(jobs, repo, model=body.model, device=body.device, refresh=body.refresh)
-    return JobStatus(**job.snapshot())
+    return job.status()

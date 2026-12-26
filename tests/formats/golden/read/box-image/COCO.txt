@@ -1,0 +1,28 @@
+2 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "rect",
+  "box": [1.0, 2.5, 10.0, 7.0],
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+{"class": "R&D <x>, \"1\"", "kind": "rect", "box": [-4.0, 20.0, 10.0, 10.0]}
+==== nothing drawn.png
+{"class": "=2+3", "kind": "rect", "box": [0.0, 0.0, 32.0, 24.0], "attributes": {"difficult": false}}
+==== refused
+broken.json: malformed JSON: Expecting value (line 1, column 13)
+captions.json: 1 caption entry skipped, no categories
+instances.json: 1 annotation left out, as several pictures have this name: val/nothing drawn.png
+instances.json: classes that the project does not have, left out with their annotations: zebra (1)
+instances.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+list.json: an empty list, as a Label Studio file without a task
+==== log
+broken.json: ignored (malformed JSON: Expecting value (line 1, column 13))
+captions.json: skipped 1 of 1 annotations (no category_id: 1)
+instances.json: 1 annotation left out, as several pictures have this name: val/nothing drawn.png
+instances.json: classes that the project does not have, left out with their annotations: zebra (1)
+instances.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+instances.json: skipped 9 of 12 annotations (no category_id: 1, no image_id: 1, malformed annotation: 1, bad geometry: 2, no geometry: 1, no matching class: 1, image not in the project: 1, several pictures have this name: 1)
+list.json: ignored (an empty list, as a Label Studio file without a task)

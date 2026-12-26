@@ -6,15 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import socket
-import threading
 import time
 import uuid
 from pathlib import Path
 
-import httpx
 import numpy as np
 import pytest
+from live_server import serving
 from PIL import Image
 
 pytestmark = pytest.mark.slow
@@ -38,33 +36,15 @@ def _video(path: Path) -> Path:
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     username = f"w14bsdk{uuid.uuid4().hex[:5]}"
     create_user("Sdk", "Schema", username, f"{username}@sdk.test", "pw-long-enough", "acme")
     key = generate_api_key(get_user_by_username(username).id)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "key": key}
-    live.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "key": key}
 
 
 def _wait(client, project: str) -> None:
@@ -76,7 +56,7 @@ def _wait(client, project: str) -> None:
     raise AssertionError("job did not finish")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def image_env(server, tmp_path_factory):
     from visiofirm import Client
 
@@ -96,20 +76,59 @@ def image_env(server, tmp_path_factory):
     vf.close()
 
 
-def test_sdk_schema_fields_columns_responses_metadata_and_items(image_env):
+def _add_fields(project) -> None:
+    from visiofirm.schema import Choice, Number, Rating, Text
+
+    project.fields.add(Choice("visibility_class", ["good", "bad"], required=False))
+    project.fields.add(Number("packs", min=0, max=50))
+    project.fields.add(Rating("confidence_rating", min=1, max=5))
+    project.fields.add(Text("notes"))
+    fields = project.fields.list()
+    assert {"visibility_class", "packs", "confidence_rating", "notes"} <= {f.key for f in fields}
+
+
+def _add_columns(vf, project) -> None:
+    from visiofirm.schema import Column
+
+    project.columns.add(Column.field("Packs", "packs"), show_in_editor=True)
+    project.columns.add(Column.count("People", task="vehicles", cls="person"), show_in_editor=True)
+    project.columns.add(Column.meta("Camera", "camera"))
+    _wait(vf, project.name)
+
+
+@pytest.fixture
+def answered(image_env):
+    """Fields, three columns, a person and a car on the first picture, and its response saved."""
     from visiofirm import Box
-    from visiofirm.errors import Conflict, ValidationFailed
-    from visiofirm.schema import Choice, Column, Number, Rating, Text
+
+    vf, project = image_env
+    _add_fields(project)
+    _add_columns(vf, project)
+    image = next(iter(project.items(order="id")))
+    # Annotate a person and a car, then save the item's response.
+    project.save_annotations(
+        image.filename,
+        [
+            Box("person", 1, 1, 8, 8, task="vehicles", attributes={"occluded": False}),
+            Box("car", 10, 10, 12, 12, task="vehicles", attributes={"occluded": True}),
+        ],
+    )
+    saved = image.respond(
+        values={"time_of_day": "dusk", "road_type": "urban", "packs": 3, "confidence_rating": 4},
+    )
+    assert saved.etag
+    return vf, project, image, saved
+
+
+def test_sdk_adds_fields_and_columns(image_env):
+    from visiofirm.schema import Column
 
     vf, project = image_env
     doc = project.schema()
     assert [task.key for task in doc.tasks] == ["vehicles"]
     assert doc.version >= 1
 
-    project.fields.add(Choice("visibility_class", ["good", "bad"], required=False))
-    project.fields.add(Number("packs", min=0, max=50))
-    project.fields.add(Rating("confidence_rating", min=1, max=5))
-    project.fields.add(Text("notes"))
+    _add_fields(project)
     fields = project.fields.list()
     assert {"visibility_class", "packs", "confidence_rating", "notes"} <= {f.key for f in fields}
 
@@ -130,21 +149,14 @@ def test_sdk_schema_fields_columns_responses_metadata_and_items(image_env):
     assert image.meta == {"camera": "cam-1"}
     assert image.columns["packs"].num is None
 
-    # Annotate a person and a car, then save the item's response.
-    project.save_annotations(
-        image.filename,
-        [
-            Box("person", 1, 1, 8, 8, task="vehicles", attributes={"occluded": False}),
-            Box("car", 10, 10, 12, 12, task="vehicles", attributes={"occluded": True}),
-        ],
-    )
+
+def test_sdk_saves_and_validates_an_items_response(answered):
+    from visiofirm.errors import ValidationFailed
+
+    _vf, project, image, saved = answered
     validation = project.validate_response(image.id, values={"time_of_day": "dusk", "packs": 3})
     assert validation.valid is True
-    saved = image.respond(
-        values={"time_of_day": "dusk", "road_type": "urban", "packs": 3, "confidence_rating": 4},
-    )
     assert saved.values["time_of_day"] == "dusk" and saved.values["packs"] == 3
-    assert saved.etag
     fetched = image.response()
     assert fetched.values == saved.values and fetched.etag == saved.etag
     bad = image.validate_response(values={"time_of_day": "not-a-time"})
@@ -152,6 +164,9 @@ def test_sdk_schema_fields_columns_responses_metadata_and_items(image_env):
     with pytest.raises(ValidationFailed):
         image.respond(values={"time_of_day": "not-a-time"})
 
+
+def test_sdk_merges_metadata_and_filters_items_by_columns(answered):
+    vf, project, image, _saved = answered
     image.set_meta({"site": "A"})
     project.set_items_meta({image.filename: {"shift": "day"}})
     assert image.meta == {"camera": "cam-1", "site": "A", "shift": "day"}
@@ -168,6 +183,9 @@ def test_sdk_schema_fields_columns_responses_metadata_and_items(image_env):
     assert filtered[0].columns["time_of_day"].text == "dusk"
     assert filtered[0].columns["camera"].text == "cam-1"
 
+
+def test_sdk_reads_schema_versions_and_a_dry_run_changes_nothing(answered):
+    _vf, project, _image, _saved = answered
     # Versions, dry run, destructive confirmation and schema copy.
     versions = project.schema_versions()
     assert [v.version for v in versions] == sorted(v.version for v in versions) and versions[-1].current
@@ -177,6 +195,11 @@ def test_sdk_schema_fields_columns_responses_metadata_and_items(image_env):
     assert dry.applied is False and dry.dry_run is True
     assert any(f.key == "notes" for f in project.schema().fields)
 
+
+def test_sdk_needs_confirmation_to_remove_a_field_with_answers(answered):
+    from visiofirm.errors import Conflict
+
+    _vf, project, image, _saved = answered
     # Removing a field with a saved response needs confirmation.
     current = project.schema()
     with_notes_value = current.model_copy(update={"fields": current.fields})
@@ -189,6 +212,9 @@ def test_sdk_schema_fields_columns_responses_metadata_and_items(image_env):
     applied = project.set_schema(removed, confirm=True, strategy="archive")
     assert applied.applied is True and "notes" not in [f.key for f in project.schema().fields]
 
+
+def test_sdk_saves_a_template_and_copies_a_schema(answered):
+    vf, project, _image, _saved = answered
     # Save as template, copy from project.
     template = project.save_as_template(f"Sdk template {uuid.uuid4().hex[:4]}")
     assert template.key in [t.key for t in vf.list_templates()]
@@ -199,6 +225,9 @@ def test_sdk_schema_fields_columns_responses_metadata_and_items(image_env):
     vf.delete_template(template.key)
     assert template.key not in [t.key for t in vf.list_templates()]
 
+
+def test_sdk_compare_includes_the_field_table(answered):
+    _vf, project, image, _saved = answered
     # Compare includes the field table.
     compared = project.compare(image.filename, ai=False)
     assert {row.field for row in compared.fields} >= {"time_of_day"}
@@ -279,3 +308,91 @@ def test_sdk_video_template_events_segments_and_async(server, tmp_path_factory):
             assert [t.key for t in (await new_project.schema()).tasks] == ["vehicles"]
 
     asyncio.run(check())
+
+
+# ------------------------------------------------------- attributes and keypoints
+def test_class_schema_keypoints_attributes_and_filters(server, tmp_path):
+    from visiofirm import Client, Keypoints, Point, Polyline
+    from visiofirm.schemas import TaskCreate
+
+    _png(tmp_path / "sdkpose.png")
+    vf = Client(server["url"], api_key=server["key"])
+    project = vf.create_project(
+        "SdkPose",
+        setup_type="Multi-task",
+        tasks=[TaskCreate(key="pose", type="keypoints", classes=["person"])],
+        files=[tmp_path],
+    )
+    project.tasks.add("lines", "polyline", classes=["route"])
+    project.tasks.add("dots", "point", classes=["dot"])
+    attributes = [
+        {"key": "occluded", "type": "bool", "hotkey": "1"},
+        {"key": "activity", "type": "select", "options": ["Standing", "Walking"]},
+    ]
+    schema = project.class_schema("person", attributes=attributes, skeleton="coco17", task="pose")
+    assert [a.key for a in schema.attributes] == ["occluded", "activity"]
+    assert schema.skeleton is not None and schema.skeleton.name == "COCO person"
+    assert len(project.class_schema("person", task="pose").skeleton.points) == 17
+    cleared = project.class_schema("person", skeleton=None, task="pose")
+    assert cleared.skeleton is None and len(cleared.attributes) == 2
+    assert project.class_schema("person", skeleton="coco17", task="pose").skeleton is not None
+    # The task travels as a query parameter: a class on a later task resolves there.
+    lines_schema = project.class_schema("route", [{"key": "lanes", "type": "number"}], task="lines")
+    assert lines_schema.name == "route" and lines_schema.attributes[0].key == "lanes"
+
+    points = [[10.0 + i, 20.0 + i, 2] for i in range(17)]
+    project.save_predictions(
+        "sdkpose.png",
+        [
+            Keypoints("person", points, attributes={"occluded": True, "activity": "Standing"}, task="pose"),
+            Polyline("route", [(1, 2), (9, 8)], task="lines"),
+            Point("dot", 40, 18, task="dots"),
+        ],
+    )
+    page = project.annotations("sdkpose.png")
+    by_type = {item.type: item for item in page.predictions}
+    assert by_type["keypoints"].keypoints[0] == [10.0, 20.0, 2.0]
+    assert by_type["keypoints"].attributes["activity"] == "Standing"
+    assert by_type["polyline"].geometry == {"points": [[1.0, 2.0], [9.0, 8.0]]}
+    assert by_type["point"].geometry == {"x": 40.0, "y": 18.0}
+    assert project.image_counts(where={"attr.occluded": "true"}).matching == 1
+    assert project.image_counts(where={"attr.activity": "Walking"}).matching == 0
+
+
+def test_async_class_schema_and_keypoints(server, tmp_path):
+    from visiofirm import AsyncClient, Keypoints
+    from visiofirm.schemas import TaskCreate
+
+    _png(tmp_path / "asyncpose.png")
+
+    async def run():
+        async with AsyncClient(server["url"], api_key=server["key"]) as vf:
+            project = await vf.create_project(
+                "AsyncPose",
+                setup_type="Multi-task",
+                tasks=[
+                    TaskCreate(key="pose", type="keypoints", classes=["person"]),
+                    TaskCreate(key="lines", type="polyline", classes=["route"]),
+                ],
+                files=[tmp_path],
+            )
+            schema = await project.class_schema(
+                "person",
+                attributes=[{"key": "note", "type": "text"}],
+                skeleton="coco17",
+                task="pose",
+            )
+            assert schema.skeleton is not None and len(schema.attributes) == 1
+            got = await project.class_schema("person", task="pose")
+            assert got.skeleton.name == "COCO person"
+            route = await project.class_schema("route", [{"key": "lanes", "type": "number"}], task="lines")
+            assert route.name == "route" and route.attributes[0].key == "lanes"
+            await project.save_predictions(
+                "asyncpose.png",
+                [Keypoints("person", [[i, i, 2] for i in range(17)], attributes={"note": "hi"}, task="pose")],
+            )
+            page = await project.annotations("asyncpose.png")
+            assert page.predictions[0].attributes == {"note": "hi"}
+            assert len(page.predictions[0].keypoints) == 17
+
+    asyncio.run(run())

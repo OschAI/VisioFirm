@@ -1,0 +1,6 @@
+/* What every page has, in one file. Tokens first: the others read them. */
+@import './theme.css';
+@import './styles.css';
+@import './schema.css';
+@import '../vendor/fontawesome/css/all.min.css';
+@import '../vendor/inter/inter.css';

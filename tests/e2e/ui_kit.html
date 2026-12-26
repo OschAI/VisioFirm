@@ -92,6 +92,12 @@
         <output id="kit-colour-out"></output>
     </section>
 
+    <section aria-labelledby="h-rating">
+        <h2 id="h-rating">Rating</h2>
+        <div class="row" id="kit-rating"></div>
+        <output id="kit-rating-out"></output>
+    </section>
+
     <section aria-labelledby="h-drop">
         <h2 id="h-drop">File drop</h2>
         <div class="vf-import">
@@ -128,16 +134,17 @@
     </section>
 </main>
 <script type="module">
-    import { initSelects } from '/static/js/ui/select.js';
-    import { initSteppers } from '/static/js/ui/stepper.js';
-    import '/static/js/ui/tooltip.js';
-    import { dateRange, describeSpan } from '/static/js/ui/daterange.js';
-    import { colourButton, colourPicker } from '/static/js/ui/colour.js';
-    import { bindFileDrop } from '/static/js/ui/filedrop.js';
-    import { vfAlert, vfConfirm, vfPrompt } from '/static/js/ui/dialog.js';
-    import { notify, notifyError, runTask } from '/static/js/ui/tray.js';
-    import { mountSaveChip } from '/static/js/ui/saveChip.js';
-    import { ApiError } from '/static/js/api.js';
+    import { initSelects } from '/dev/js/ui/select.js';
+    import { initSteppers } from '/dev/js/ui/stepper.js';
+    import '/dev/js/ui/tooltip.js';
+    import { dateRange, describeSpan } from '/dev/js/ui/dateRange.js';
+    import { colourButton, colourPicker } from '/dev/js/ui/colourPicker.js';
+    import { bindFileDrop } from '/dev/js/ui/fileDrop.js';
+    import { vfAlert, vfConfirm, vfPrompt } from '/dev/js/ui/dialog.js';
+    import { notify, notifyError, runTask } from '/dev/js/ui/tray.js';
+    import { mountSaveChip } from '/dev/js/ui/saveChip.js';
+    import { createFieldWidget } from '/dev/js/ui/fields/form.js';
+    import { ApiError } from '/dev/js/core/api.js';
 
     const out = (id, text) => { document.getElementById(id).textContent = text; };
     initSelects();
@@ -166,6 +173,9 @@
     document.getElementById('kit-colour-button').append(colourButton({
         label: 'Colour of car', value: '#16a34a', onChange: (hex) => out('kit-colour-out', hex),
     }));
+    document.getElementById('kit-rating').append(createFieldWidget({ key: 'quality', type: 'rating', min: 1, max: 5 }, 2, {
+        id: 'kit-quality', label: 'Quality', onChange: (value) => out('kit-rating-out', String(value)),
+    }).element);
     const zone = document.getElementById('kit-drop');
     bindFileDrop(zone, {
         files: document.getElementById('kit-files'),

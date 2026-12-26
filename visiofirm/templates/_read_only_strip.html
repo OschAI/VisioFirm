@@ -1,0 +1,7 @@
+{% if archived %}
+<div class="vf-read-only-strip" role="status"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>
+    This project is archived and read-only. <a href="/projects/{{ project_name|segment }}/settings#danger">Unarchive it</a> to make changes.</div>
+{% elif refusal %}
+<div class="vf-read-only-strip" role="status"><i class="fa-solid fa-lock" aria-hidden="true"></i>
+    You can look, but not annotate. {{ refusal }}</div>
+{% endif %}

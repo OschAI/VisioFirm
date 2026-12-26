@@ -80,38 +80,6 @@ export async function dressStage(page, { title }) {
                             width 420ms ease, height 420ms ease;
             }
             #vf-spot.vf-on { opacity: 1; }
-
-            /* The shortcuts table that closes the tutorial. */
-            #vf-keys {
-                position: fixed; inset: 0; z-index: 2147483003;
-                display: grid; place-items: center;
-                background: linear-gradient(135deg, #0b1220 0%, #111a2e 100%);
-                color: #e2e8f0; opacity: 0; pointer-events: none;
-                transition: opacity 420ms ease;
-                font-family: 'Inter', system-ui, sans-serif;
-            }
-            #vf-keys.vf-on { opacity: 1; }
-            #vf-keys h3 {
-                margin: 0 0 22px; font-size: 13px; font-weight: 600;
-                letter-spacing: .14em; text-transform: uppercase; color: #60a5fa;
-                text-align: center;
-            }
-            #vf-keys .vf-grid {
-                display: grid; grid-template-columns: repeat(3, auto);
-                gap: 10px 46px;
-            }
-            #vf-keys .vf-row {
-                display: flex; align-items: center; gap: 12px;
-                font-size: 17px; justify-content: space-between;
-            }
-            #vf-keys .vf-combo { display: flex; gap: 5px; align-items: center; }
-            #vf-keys kbd {
-                font: 600 13px/1 ui-monospace, Menlo, monospace;
-                padding: 5px 8px; border-radius: 6px;
-                background: #1e293b; border: 1px solid #334155;
-                border-bottom-width: 2px; color: #e2e8f0; white-space: nowrap;
-            }
-            #vf-keys .vf-what { color: #94a3b8; font-size: 15px; }
         `,
     });
 
@@ -131,13 +99,18 @@ export async function dressStage(page, { title }) {
         cursor.style.left = '50%';
         cursor.style.top = '60%';
         make('vf-spot');
-        make('vf-keys');
         make('vf-chapter', `<div><div class="vf-kicker">VisioFirm</div>
             <div class="vf-title">${heading}</div></div>`);
     }, title);
 }
 
-const wait = (page, ms) => page.waitForTimeout(ms);
+let pace = 1;
+
+/** 0 for a dry run: nobody looks, so nothing waits for a viewer. */
+export function setPace(share) { pace = share; }
+export const paced = (ms) => ms * pace;
+
+const wait = (page, ms) => page.waitForTimeout(paced(ms));
 
 /**
  * Timed text for one recording: the captions, and the chapters.
@@ -264,7 +237,7 @@ export async function zoomOut(page) {
  */
 export async function imagePoint(page, x, y) {
     return page.evaluate(async ([ix, iy]) => {
-        const { toCanvasCoords } = await import('/static/js/annotationCore.js');
+        const { toCanvasCoords } = (await import('/dev/js/editor.js')).editor;
         const rect = document.getElementById('labeling-canvas').getBoundingClientRect();
         const point = toCanvasCoords(ix, iy);
         return { x: rect.left + point.x, y: rect.top + point.y };
@@ -344,16 +317,6 @@ export async function click(page, target, { settle = 700 } = {}) {
     await wait(page, settle);
 }
 
-/** Click with a push-in first and a pull-out after: the tutorial idiom. */
-export async function clickZoomed(page, target, { scale = 1.5, settle = 800 } = {}) {
-    const locator = typeof target === 'string' ? page.locator(target) : target;
-    const { x, y } = await centreOf(locator);
-    await moveTo(page, x, y);
-    await zoomTo(page, x, y, scale);
-    await click(page, locator, { settle });
-    await zoomOut(page);
-}
-
 /** Type into a field at a human pace, with the cursor parked on it. */
 export async function type(page, selector, text, { delay = 55 } = {}) {
     const locator = page.locator(selector);
@@ -388,36 +351,6 @@ export async function drag(page, from, to, { steps = 26 } = {}) {
         if (c) c.style.transition = '';
     });
     await wait(page, 500);
-}
-
-/**
- * The shortcuts table that closes the tutorial.
- *
- * Read off the page rather than retyped, so it cannot drift from what the
- * product actually binds: the editor's Shortcuts card is built by
- * `shortcutsHelp.ts`, and this reads its markup rather than a second copy.
- */
-export async function shortcutsCard(page, hold = 5000) {
-    await page.evaluate(() => {
-        const rows = [...document.querySelectorAll('.shortcuts-list .shortcut-item')]
-            .map((item) => ({
-                keys: [...item.querySelectorAll('.shortcut-keys kbd')].map((k) => k.textContent.trim()),
-                what: item.querySelector(':scope > span:not(.shortcut-keys)')?.textContent.trim() ?? '',
-            }))
-            .filter((row) => row.keys.length && row.what);
-
-        const el = document.getElementById('vf-keys');
-        if (!el) return;
-        el.innerHTML = `<div><h3>Keyboard &amp; mouse</h3><div class="vf-grid">${
-            rows.map((row) => `<div class="vf-row"><span class="vf-combo">${
-                row.keys.map((k) => `<kbd>${k}</kbd>`).join('<span>+</span>')
-            }</span><span class="vf-what">${row.what}</span></div>`).join('')
-        }</div></div>`;
-        el.classList.add('vf-on');
-    });
-    await wait(page, hold);
-    await page.evaluate(() => document.getElementById('vf-keys')?.classList.remove('vf-on'));
-    await wait(page, 400);
 }
 
 export { wait };

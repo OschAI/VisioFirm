@@ -13,7 +13,8 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from visiofirm import settings_store, tokens
+from visiofirm.accounts import tokens
+from visiofirm.db import settings as settings_store
 from visiofirm.db.engine import connection, get_engine, transaction
 from visiofirm.db.tables import (
     access_token,
@@ -34,7 +35,7 @@ KEYLESS = {"audit_event", "llm_usage"}
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Del", "Eter", "deleter", "deleter@test.local", "pw", "acme")
@@ -55,7 +56,7 @@ def _create(client: TestClient) -> int:
 @pytest.fixture(autouse=True)
 def _clean(client: TestClient) -> Iterator[None]:
     yield
-    client.delete(f"/projects/{NAME}", params={"confirm": NAME})
+    client.delete(f"/projects/{NAME}")
 
 
 def _user_id(username: str) -> int:
@@ -111,7 +112,7 @@ def test_a_new_project_of_the_same_name_inherits_nothing(client: TestClient) -> 
     raw = _furnish(client, first)
     assert client.get(f"/projects/{NAME}/settings").json() != fresh
 
-    assert client.delete(f"/projects/{NAME}", params={"confirm": NAME}).status_code < 300
+    assert client.delete(f"/projects/{NAME}").status_code < 300
     assert _left(first) == {}
 
     second = _create(client)
@@ -125,14 +126,14 @@ def test_a_new_project_of_the_same_name_inherits_nothing(client: TestClient) -> 
         assert (
             conn.execute(sa.select(project_member).where(project_member.c.project_id == second)).all() == []
         )
-    client.delete(f"/projects/{NAME}", params={"confirm": NAME})
+    client.delete(f"/projects/{NAME}")
 
 
 def test_a_reused_id_inherits_nothing(client: TestClient) -> None:
     """Whatever hands the id out again (a restored copy, a script), nothing waits for it."""
     first = _create(client)
     _furnish(client, first)
-    client.delete(f"/projects/{NAME}", params={"confirm": NAME})
+    client.delete(f"/projects/{NAME}")
     with transaction() as conn:
         org = conn.scalar(sa.select(organisation.c.id).limit(1))
         conn.execute(
@@ -149,7 +150,7 @@ def test_a_reused_id_inherits_nothing(client: TestClient) -> None:
 def test_a_token_keeps_its_other_projects(client: TestClient) -> None:
     _create(client)
     _, token = tokens.create(_user_id("deleter"), "two projects", projects=[NAME, "Another"])
-    client.delete(f"/projects/{NAME}", params={"confirm": NAME})
+    client.delete(f"/projects/{NAME}")
     assert tokens.get(token.id).projects == ("Another",)
 
 
@@ -209,3 +210,14 @@ def test_the_migration_clears_what_earlier_deletes_left(client: TestClient) -> N
     assert tokens.get(current.id).projects == (NAME,)
     assert tokens.get(inherited.id).projects == ()
     assert tokens.get(everywhere.id).projects is None
+
+
+def test_a_deletion_with_a_body_was_not_meant_for_the_project(client: TestClient) -> None:
+    """``/projects/./images`` with the images to delete, as 1.6.1's SDK sends it for a project ``.``."""
+    _create(client)
+    refused = client.request("DELETE", f"/projects/{NAME}", json={"images": ["a.png"]})
+    assert refused.status_code == 422 and "no body" in refused.json()["detail"]
+    chunked = client.request("DELETE", f"/projects/{NAME}", content=iter([b'{"images": ["a.png"]}']))
+    assert chunked.status_code == 422
+    assert client.get(f"/projects/{NAME}").status_code == 200
+    assert client.request("DELETE", f"/projects/{NAME}", content=b"").status_code == 204

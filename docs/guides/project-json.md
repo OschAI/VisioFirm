@@ -110,6 +110,12 @@ annotations or labels carry it) unless the request confirms:
   bumps the version. `GET /schema` and `?version=<current>` read the live
   document; older versions read their stored snapshot.
 
+A `PUT` replaces the whole document, so one you read a while ago takes away
+what others added since. `GET /schema` gives an `ETag`; send it back as
+`If-Match`, and the change is refused with `412 stale` if the schema changed in
+between; without it, the last write wins. `PUT .../classes/{class}/schema` takes
+the same tag. The SDK takes the version: `project.set_schema(doc, if_match=str(doc.version))`.
+
 Every response records the schema version it was written against
 (`schema_version`, alongside `current_schema_version` on reads).
 

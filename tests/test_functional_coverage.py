@@ -1,6 +1,6 @@
 """End-to-end coverage of the API the browser front-end calls.
 
-Every endpoint here corresponds to a call site in ``static/js``: the UI talks
+Every endpoint here corresponds to a call site in ``static/ts``: the UI talks
 only to ``/api/v1`` now, so exercising this surface is what proves a refactor
 preserved behaviour. The three server-rendered pages are checked too, since
 they are the only HTML the server still produces.
@@ -10,285 +10,40 @@ Marked ``slow`` because it boots a real server and writes real files.
 
 from __future__ import annotations
 
-import hashlib
-import importlib.util
 import io
-import os
-import threading
-import time
-from pathlib import Path
 
-import numpy as np
+import functional_fixtures
 import pytest
+from cached_models import needs_model
+from functional_fixtures import _finished, _png, _upload
 from PIL import Image
+
+server = functional_fixtures.server
+api = functional_fixtures.api
+pages = functional_fixtures.pages
+project = functional_fixtures.project
 
 pytestmark = pytest.mark.slow
 
-PORT = int(os.environ.get("VISIOFIRM_TEST_PORT", "8911"))
-BASE = f"http://127.0.0.1:{PORT}"
-
-
-def _png(seed: int, size: tuple[int, int] = (96, 128)) -> bytes:
-    buffer = io.BytesIO()
-    rng = np.random.default_rng(seed)
-    Image.fromarray(rng.integers(0, 255, (*size, 3), dtype=np.uint8)).save(buffer, format="PNG")
-    return buffer.getvalue()
-
-
-@pytest.fixture(scope="module")
-def server(cache_dir: Path):
-    """A running app plus an API-key client and a cookie client."""
-    import httpx
-    import uvicorn
-
-    import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
-
-    init_db()
-    create_user("Test", "User", "testuser", "test@local", "pw", "acme")
-    key = generate_api_key(get_user_by_username("testuser").id)
-
-    app = visiofirm.create_app()
-    uvicorn_server = uvicorn.Server(uvicorn.Config(app=app, host="127.0.0.1", port=PORT, log_level="error"))
-    thread = threading.Thread(target=uvicorn_server.run, daemon=True)
-    thread.start()
-
-    api = httpx.Client(base_url=f"{BASE}/api/v1", headers={"Authorization": f"Bearer {key}"}, timeout=180)
-    for _ in range(60):
-        try:
-            if api.get("/health").status_code == 200:
-                break
-        except Exception:  # noqa: BLE001
-            time.sleep(0.5)
-    else:
-        pytest.fail("server did not start")
-
-    pages = httpx.Client(base_url=BASE, timeout=180, follow_redirects=False)
-    token = pages.post("/auth/login", data={"identifier": "testuser", "password": "pw"})
-    pages.cookies.set("access_token", token.cookies.get("access_token"))
-
-    yield api, pages
-    uvicorn_server.should_exit = True
-    # Its shutdown closes the job pool of the one app, which the next module opens again.
-    thread.join(timeout=10)
-
-
-@pytest.fixture(scope="module")
-def api(server):
-    return server[0]
-
-
-@pytest.fixture(scope="module")
-def pages(server):
-    return server[1]
-
-
-def _upload(api, files: list[tuple[str, bytes]]) -> str:
-    """Push files through the resumable endpoints, as the browser does."""
-    upload_id = api.post("/uploads").json()["upload_id"]
-    for index, (name, data) in enumerate(files):
-        half = len(data) // 2 or len(data)
-        parts = [data[:half], data[half:]] if data[half:] else [data]
-        for chunk_index, part in enumerate(parts):
-            assert (
-                api.put(
-                    f"/uploads/{upload_id}/chunks",
-                    files={"chunk": (name, part)},
-                    data={"file_id": f"f{index}", "chunk_index": chunk_index},
-                ).status_code
-                == 200
-            )
-        assert (
-            api.post(
-                f"/uploads/{upload_id}/files",
-                data={
-                    "file_id": f"f{index}",
-                    "filename": name,
-                    "total_chunks": len(parts),
-                    "checksum": hashlib.md5(data).hexdigest(),
-                },
-            ).status_code
-            == 200
-        )
-    return upload_id
-
-
-@pytest.fixture(scope="module")
-def project(api) -> str:
-    upload_id = _upload(api, [(f"img{i}.png", _png(i)) for i in range(4)])
-    response = api.post(
-        "/projects",
-        json={
-            "name": "Fixture",
-            "description": "d",
-            "setup_type": "Bounding Box",
-            "classes": ["car", "bus"],
-            "upload_id": upload_id,
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["name"]
-
 
 # -------------------------------------------------------------------- server
-
-
 def test_health_and_capabilities(api):
     assert api.get("/health").json()["status"] == "ok"
     assert "device" in api.get("/devices").json()
     assert any(s["name"] == "sam2" for s in api.get("/models").json()["segmenters"])
 
 
-@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
-def test_visiofirm_device_places_every_model(api, monkeypatch):
-    """It used to reach depth only: detection, segmentation and tracking asked the hardware."""
-    from visiofirm.config import get_settings
-    from visiofirm.inference.device import DevicePolicy
-
-    monkeypatch.setattr(get_settings(), "device", "cpu")
-    # Every model resolves its device through "auto" unless a request names one.
-    assert DevicePolicy.resolve("auto").device == "cpu"
-    assert DevicePolicy.resolve().device == "cpu"
-    assert api.get("/devices").json()["device"].startswith("cpu/")
-    monkeypatch.setattr(get_settings(), "device", "mps")
-    assert DevicePolicy.resolve("cpu").device == "cpu"  # an explicit choice still wins
-
-
-@pytest.mark.skipif(importlib.util.find_spec("torch") is None, reason="needs the inference extra")
-def test_visiofirm_torch_threads_is_applied(monkeypatch):
-    """The documented setting was read by nothing."""
-    import torch
-
-    from visiofirm.config import get_settings
-    from visiofirm.inference.device import DevicePolicy
-
-    before = torch.get_num_threads()
-    monkeypatch.setattr(get_settings(), "torch_threads", 1 if before != 1 else 2)
-    try:
-        DevicePolicy.resolve("cpu")
-        assert torch.get_num_threads() == get_settings().torch_threads
-    finally:
-        torch.set_num_threads(before)
-
-
 def test_account(api):
     assert api.get("/me").json()["username"] == "testuser"
 
 
-def test_unauthenticated_is_rejected():
+def test_unauthenticated_is_rejected(api):
     import httpx
 
-    assert httpx.get(f"{BASE}/api/v1/projects").status_code == 401
-
-
-# ------------------------------------------------------------------- uploads
-
-
-def test_upload_rejects_a_corrupted_file(api):
-    upload_id = api.post("/uploads").json()["upload_id"]
-    api.put(
-        f"/uploads/{upload_id}/chunks",
-        files={"chunk": ("x.png", b"abc")},
-        data={"file_id": "g", "chunk_index": 0},
-    )
-    response = api.post(
-        f"/uploads/{upload_id}/files",
-        data={"file_id": "g", "filename": "x.png", "total_chunks": 1, "checksum": "deadbeef"},
-    )
-    assert response.status_code == 400
-
-
-def test_upload_reports_which_chunks_are_missing(api):
-    upload_id = api.post("/uploads").json()["upload_id"]
-    api.put(
-        f"/uploads/{upload_id}/chunks",
-        files={"chunk": ("x.png", b"abc")},
-        data={"file_id": "g", "chunk_index": 0},
-    )
-    response = api.post(
-        f"/uploads/{upload_id}/files", data={"file_id": "g", "filename": "x.png", "total_chunks": 4}
-    )
-    assert response.status_code == 400
-    assert response.json()["context"]["missing_chunks"] == [1, 2, 3]
-
-
-def test_upload_id_cannot_escape_its_directory(api):
-    assert api.get("/uploads/..%2F..%2Fetc").status_code in (400, 404)
-
-
-def _batch(api, upload_id: str, files: list[tuple[str, bytes]]) -> dict:
-    response = api.post(f"/uploads/{upload_id}/batch", files=[("files", f) for f in files])
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def test_batch_upload_stores_good_files_and_explains_the_rest(api):
-    upload_id = api.post("/uploads").json()["upload_id"]
-    body = _batch(
-        api,
-        upload_id,
-        [("a.png", _png(1)), ("labels.json", b"{}"), ("notes.exe", b"MZ"), ("..", b"x")],
-    )
-    assert [f["filename"] for f in body["stored"]] == ["a.png", "labels.json"]
-    assert {r["filename"]: r["reason"] for r in body["rejected"]} == {
-        "notes.exe": "unsupported file type",
-        "..": "unsupported file type",
-    }
-    assert api.get(f"/uploads/{upload_id}").json()["files"] == {"a.png": len(_png(1)), "labels.json": 2}
-
-
-def test_batch_upload_refuses_an_oversized_batch(api):
-    upload_id = api.post("/uploads").json()["upload_id"]
-    response = api.post(
-        f"/uploads/{upload_id}/batch", files=[("files", (f"{i}.png", b"x")) for i in range(201)]
-    )
-    assert response.status_code == 400
-
-
-def test_hundreds_of_images_import_in_batches(api):
-    """The browser's path for a large folder: many small batches, then one import."""
-    upload_id = api.post("/uploads").json()["upload_id"]
-    images = [(f"many{i:03d}.png", _png(i, (24, 32))) for i in range(300)]
-    for start in range(0, len(images), 50):
-        assert not _batch(api, upload_id, images[start : start + 50])["rejected"]
-    response = api.post(
-        "/projects",
-        json={"name": "Many", "setup_type": "Bounding Box", "classes": ["car"], "upload_id": upload_id},
-    )
-    assert response.status_code == 201, response.text
-    assert response.json()["image_count"] == 300
-    assert response.json()["rejected"] == []
-
-
-def test_import_reports_files_it_could_not_use(api):
-    import zipfile
-
-    project = api.post(
-        "/projects", json={"name": "Rejects", "setup_type": "Bounding Box", "classes": ["car"]}
-    ).json()["name"]
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as bundle:
-        bundle.writestr("set/zipped.png", _png(7))
-        bundle.writestr("../escape.png", _png(8))
-    upload_id = api.post("/uploads").json()["upload_id"]
-    _batch(
-        api,
-        upload_id,
-        [("broken.png", b"not an image"), ("clip.mp4", b"\x00"), ("bundle.zip", archive.getvalue())],
-    )
-    result = api.post(f"/projects/{project}/imports", json={"upload_id": upload_id}).json()
-    assert result["new_images"] == 1
-    assert {r["filename"]: r["reason"] for r in result["rejected"]} == {
-        "broken.png": "not a readable image",
-        "clip.mp4": "not a supported image format",
-    }
-    names = [i["filename"] for i in api.get(f"/projects/{project}/images").json()]
-    assert "zipped.png" in names and "escape.png" not in names
+    assert httpx.get(f"{api.base_url}projects").status_code == 401
 
 
 # ------------------------------------------------------------------ projects
-
-
 def test_project_created_from_upload(api, project):
     detail = api.get(f"/projects/{project}").json()
     assert detail["image_count"] == 4
@@ -316,8 +71,6 @@ def test_import_adds_new_images(api, project):
 
 
 # --------------------------------------------------------------- annotations
-
-
 def test_annotations_round_trip(api, project):
     assert (
         api.put(
@@ -467,8 +220,6 @@ def test_every_geometry_round_trips(api, pages, setup, classes, payload, expecte
 
 
 # ----------------------------------------------------------------- transfers
-
-
 @pytest.mark.parametrize("fmt", ["YOLO", "COCO", "PASCAL_VOC", "CSV", "MASK"])
 def test_export_formats(api, project, fmt):
     response = api.post(
@@ -493,123 +244,7 @@ def test_archive_and_delete_images(api, project):
     assert body["deleted"] == 1
 
 
-# --------------------------------------------------------------------- video
-
-
-@pytest.fixture(scope="module")
-def video_project(api, cache_dir) -> str:
-    import cv2
-
-    path = cache_dir / "clip.mp4"
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 120))
-    rng = np.random.default_rng(2)
-    for _ in range(20):
-        writer.write(rng.integers(0, 255, (120, 160, 3), dtype=np.uint8))
-    writer.release()
-
-    upload_id = _upload(api, [("clip.mp4", path.read_bytes())])
-    assert (
-        api.post(
-            "/projects",
-            json={
-                "name": "Clip",
-                "setup_type": "Video Detection",
-                "classes": ["car"],
-                "upload_id": upload_id,
-                "target_fps": 5,
-            },
-        ).status_code
-        == 201
-    )
-    return "Clip"
-
-
-def test_video_frames_registered(api, video_project):
-    videos = api.get(f"/projects/{video_project}/videos").json()
-    assert videos and videos[0]["width"] == 160, "video dimensions must be stored"
-    frames = api.get(f"/projects/{video_project}/videos/{videos[0]['id']}/frames").json()
-    assert len(frames) > 0
-
-
-def test_video_frame_annotations_round_trip(api, video_project):
-    video_id = api.get(f"/projects/{video_project}/videos").json()[0]["id"]
-    assert (
-        api.put(
-            f"/projects/{video_project}/videos/{video_id}/frames/2/annotations",
-            json={"annotations": [{"label": "car", "bbox": [3, 3, 20, 15]}]},
-        ).status_code
-        == 200
-    )
-    body = api.get(f"/projects/{video_project}/videos/{video_id}/annotations").json()
-    assert body["2"]["annotations"][0]["label"] == "car"
-
-
-def test_deleting_by_video_stays_inside_the_project(api, project, video_project):
-    """video_id was trusted as given, so another project's video lost its annotations."""
-    video_id = api.get(f"/projects/{video_project}/videos").json()[0]["id"]
-    api.put(
-        f"/projects/{video_project}/videos/{video_id}/frames/2/annotations",
-        json={"annotations": [{"label": "car", "bbox": [3, 3, 20, 15]}]},
-    )
-    params = {"video_id": video_id}
-    dry = api.request("DELETE", f"/projects/{project}/annotations", params={**params, "dry_run": True}).json()
-    assert dry["would_delete"] == 0
-    assert api.request("DELETE", f"/projects/{project}/annotations", params=params).json()["deleted"] == 0
-    body = api.get(f"/projects/{video_project}/videos/{video_id}/annotations").json()
-    assert body["2"]["annotations"][0]["label"] == "car"
-
-
-@pytest.mark.skipif(importlib.util.find_spec("transformers") is None, reason="needs the inference extra")
-def test_sam2_tracking_follows_the_object(api, cache_dir):
-    """SAM 2's video model, seeded with one box, follows a square across the frames."""
-    import cv2
-
-    path = cache_dir / "square.mp4"
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))
-    for frame in range(10):
-        image = np.full((240, 320, 3), 30, dtype=np.uint8)
-        cv2.rectangle(image, (40 + 15 * frame, 80), (100 + 15 * frame, 140), (240, 240, 240), -1)
-        writer.write(image)
-    writer.release()
-    upload_id = _upload(api, [("square.mp4", path.read_bytes())])
-    created = api.post(
-        "/projects",
-        json={"name": "Square", "setup_type": "Video Detection", "classes": ["box"], "upload_id": upload_id},
-    )
-    assert created.status_code == 201, created.text
-    video_id = api.get("/projects/Square/videos").json()[0]["id"]
-    job = api.post(
-        f"/projects/Square/videos/{video_id}/tracking",
-        json={
-            "method": "sam2",
-            "start_frame": 0,
-            "end_frame": 9,
-            "device": "cpu",
-            "annotations": [{"label": "box", "bbox": [40, 80, 60, 60]}],
-        },
-    ).json()
-    state = _finished(api, job)
-    assert state["state"] == "completed", state
-    frames = api.get(f"/projects/Square/videos/{video_id}/annotations").json()
-    # Stored at the frames the project samples; the last one is the furthest along.
-    frame, tracked = max(((int(n), f["predictions"]) for n, f in frames.items() if f["predictions"]))
-    x, _, width, _ = tracked[0]["bbox"]
-    assert abs(x - (40 + 15 * frame)) <= 6 and abs(width - 60) <= 8, (frame, tracked[0])
-
-
-def test_video_export(api, video_project):
-    assert (
-        api.post(
-            f"/projects/{video_project}/exports",
-            json={"format": "COCO_VIDEO", "split_choices": ["train"], "split_ratios": {"train": 100}},
-        ).status_code
-        == 200
-    )
-
-
 # ------------------------------------------------------------------- the UI
-
-
 @pytest.mark.parametrize("path", ["/auth/login", "/auth/register", "/auth/reset_password"])
 def test_public_pages_render(pages, path):
     response = pages.get(path)
@@ -623,18 +258,7 @@ def test_private_pages_render(pages, project):
 
 
 # ------------------------------------------------------------------- jobs
-
-
-def _finished(api, job: dict, seconds: int = 300) -> dict:
-    for _ in range(seconds):
-        state = api.get(f"/jobs/{job['id']}").json()
-        if state["state"] in ("completed", "failed"):
-            return state
-        time.sleep(1)
-    return state
-
-
-@pytest.mark.skipif(importlib.util.find_spec("transformers") is None, reason="needs the inference extra")
+@needs_model("PekingU/rtdetr_v2_r18vd")
 def test_preannotation_runs_as_a_job(api, project):
     """RT-DETRv2 is the closed-set detector that needs no Ultralytics."""
     assert "rtdetr-v2-r18" in api.get("/models").json()["detectors"]["detect"]
@@ -661,8 +285,8 @@ def test_project_can_be_deleted(api, project):
 
 def test_a_password_cannot_be_changed_without_the_current_one(pages):
     """The form once set any account's password from its name alone."""
-    from visiofirm.models.user import create_user, get_user_by_username
-    from visiofirm.passwords import verify_password
+    from visiofirm.accounts.passwords import verify_password
+    from visiofirm.accounts.user import create_user, get_user_by_username
 
     create_user("Reset", "Target", "resettarget", "resettarget@test.local", "original-pw", "acme")
 

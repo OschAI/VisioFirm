@@ -1,0 +1,12 @@
+Cats & 'dogs', é_MOT_video.zip
+==== annotations/a & b, 'c'.mp4.txt (text without a line end)
+# frame, -1, left, top, width, height, 1.0, -1, -1, -1
+1, <track 1>, 16.2, 0.0, 64.0, 32.0, 1.0, -1, -1, -1
+1, -1, 128.0, 16.1, 32.0, 32.0, 1.0, -1, -1, -1
+13, <track 2>, 96.0, 0.5, 64.0, 64.0, 1.0, -1, -1, -1
+13, <track 1>, 32.0, 16.0, 64.0, 32.0, 1.0, -1, -1, -1
+==== annotations/=1+1..é🚗.mp4.txt (text without a line end)
+# frame, -1, left, top, width, height, 1.0, -1, -1, -1
+26, <track 3>, 0.0, 32.0, 32.0, 32.0, 1.0, -1, -1, -1
+==== videos/a & b, 'c'.mp4 (copy of a & b, 'c'.mp4)
+==== videos/=1+1..é🚗.mp4 (copy of =1+1..é🚗.mp4)

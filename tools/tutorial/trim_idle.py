@@ -22,8 +22,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from readme_clips import _seconds
-
 HOLD = 0.5
 NOISE = "-50dB"
 SECONDS_PER_CHARACTER = 0.055
@@ -45,6 +43,13 @@ class Cue:
     start: float
     end: float
     text: str
+
+
+def seconds(stamp: str) -> float:
+    total = 0.0
+    for part in stamp.split(":"):
+        total = total * 60 + float(part)
+    return total
 
 
 def freezes(video: Path) -> list[tuple[float, float]]:
@@ -84,7 +89,7 @@ def read_cues(vtt: Path) -> list[Cue]:
         timing = next((i for i, line in enumerate(lines) if "-->" in line), None)
         if timing is None:
             continue
-        start, end = (_seconds(s.strip().split(" ")[0]) for s in lines[timing].split("-->"))
+        start, end = (seconds(s.strip().split(" ")[0]) for s in lines[timing].split("-->"))
         cues.append(Cue(start, end, "\n".join(lines[timing + 1 :])))
     return cues
 

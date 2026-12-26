@@ -1,14 +1,14 @@
-"""Redis-backed job queue, and the worker loop that drains it.
+"""Redis-backed job queue.
 
 The platform process enqueues; one or more ``visiofirm worker`` processes
 claim and execute.  That is what lets the model stack live on a GPU box while
-the API stays a ~120 MB container, and what lets pre-annotation survive a
+the API stays a container without torch, and what lets pre-annotation survive a
 platform restart.
 
-Reliability comes from a claim list rather than a plain pop: a job moves from
-``queue`` to ``claimed`` atomically, so a worker dying mid-job leaves evidence
-instead of silently dropping the work.  :meth:`QueueJobs.requeue_stale` puts
-such jobs back.
+Every job is in one place at any moment: it moves from ``queue`` to ``claimed``
+in one step, and stays there until it is done. So one whose process ended is
+found there, by any process of the installation, and goes back to the queue or
+is marked as failed: :meth:`QueueJobs.requeue_stale`.
 
 ``redis`` is an optional dependency (``pip install 'visiofirm[queue]'``); the
 import lives in the constructor so importing this module never costs anything.
@@ -18,39 +18,53 @@ from __future__ import annotations
 
 import json
 import logging
-import signal
 import threading
 import time
 import uuid
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from functools import partial
+from typing import TYPE_CHECKING
 
+from pydantic import JsonValue
+
+from visiofirm.core.addresses import shown
+from visiofirm.db.engine import only_while_held
 from visiofirm.errors import Conflict, NotFound, VisioFirmError
+from visiofirm.observability.incidents.places import Where
+from visiofirm.observability.incidents.recording import record_exception
+from visiofirm.services.job_claims import CLAIMED_KEY, Claims, Keeper, job_key, put, read, text
+from visiofirm.services.job_records import dump_job, load_job
+from visiofirm.services.job_running import execute, mark_lost
 from visiofirm.services.jobs import (
     Job,
     JobBackend,
+    JobCancelled,
     JobHandle,
+    JobResult,
     JobState,
     JobWork,
-    registered_tasks,
+    Right,
     run_task,
 )
+from visiofirm.services.worker_roster import Abilities, Roster
 
-if TYPE_CHECKING:  # pragma: no cover - typing only
+if TYPE_CHECKING:
     from redis import Redis
+    from redis.client import Pipeline
 
 logger = logging.getLogger(__name__)
 
 PREFIX = "visiofirm"
 QUEUE_KEY = f"{PREFIX}:queue"
-CLAIMED_KEY = f"{PREFIX}:claimed"
+# A job that ends the process which runs it, by the memory that it takes, say, is started this often.
+MOST_RUNS = 3
 
 
 def queue_key(pool: str = "default") -> str:
     return QUEUE_KEY if pool in ("", "default") else f"{QUEUE_KEY}:{pool}"
 
 
-def route(kind: str, payload: Mapping[str, Any] | None) -> tuple[str, int]:
+def route(kind: str, payload: Mapping[str, JsonValue] | None) -> tuple[str, int]:
     """The pool and priority for a job: a plugin's router decides (GPU pools,
     per-org priorities); without one there is one pool and one priority."""
     from visiofirm.plugins import registry
@@ -59,14 +73,11 @@ def route(kind: str, payload: Mapping[str, Any] | None) -> tuple[str, int]:
         return "default", 0
     try:
         pool, priority = registry.job_router(kind, dict(payload or {}))
-    except Exception:  # noqa: BLE001 - a broken router must not lose the job
+    except Exception as exc:  # whatever a plugin's router does, the job is not lost
         logger.exception("Job router failed for %s; using the default pool", kind)
+        record_exception("job", exc, culprit="job router", where=Where(context={"kind": kind}))
         return "default", 0
     return pool or "default", int(priority or 0)
-
-
-def _job_key(job_id: str) -> str:
-    return f"{PREFIX}:job:{job_id}"
 
 
 def _target_key(key: str) -> str:
@@ -80,6 +91,19 @@ class QueueUnavailable(VisioFirmError):
     code = "queue_unavailable"
 
 
+class _Silence(BaseException):
+    """Nobody says whether the run may go on. No ``Exception``, or it would go on without each image in turn."""
+
+
+# Seconds. Longer than a worker waits for a job, during which Redis says nothing: redis-py 8 gives up
+# after 5 unless told, and an idle worker took that for an outage.
+ANSWERS_WITHIN = 30
+# Before each transaction of a job it is asked whether the job is still this process's: again and again for so
+# long, each time for the shorter while.
+ASKS_FOR = 30.0
+ANSWERS_BRIEFLY_WITHIN = 3
+
+
 class QueueJobs(JobBackend):
     """Jobs tracked in Redis and executed by separate worker processes."""
 
@@ -88,11 +112,13 @@ class QueueJobs(JobBackend):
         url: str = "redis://localhost:6379/0",
         *,
         history_seconds: int = 3600,
-        claim_timeout: int = 1800,
+        beat_seconds: float = 15.0,
     ) -> None:
         try:
             from redis import Redis
-            from redis.exceptions import RedisError
+            from redis.backoff import NoBackoff
+            from redis.exceptions import ConnectionError, RedisError
+            from redis.retry import Retry
         except ImportError as exc:
             raise QueueUnavailable(
                 "The redis job backend needs the 'queue' extra",
@@ -100,86 +126,44 @@ class QueueJobs(JobBackend):
             ) from exc
 
         self._errors = RedisError
-        self._redis: Redis = Redis.from_url(url, decode_responses=True)
+        self.unavailable = (RedisError,)
+        self.url = shown(url)
         try:
+            self._redis: Redis = Redis.from_url(url, decode_responses=True, socket_timeout=ANSWERS_WITHIN)
+            self._brief: Redis = Redis.from_url(
+                url,
+                decode_responses=True,
+                socket_timeout=ANSWERS_BRIEFLY_WITHIN,
+                socket_connect_timeout=ANSWERS_BRIEFLY_WITHIN,
+                # A connection that ended while idle is made anew.
+                retry=Retry(NoBackoff(), 1, supported_errors=(ConnectionError,)),
+            )
             self._redis.ping()
-        except RedisError as exc:
-            raise QueueUnavailable("Cannot reach Redis", url=url, cause=str(exc)) from exc
+            self._take_in_unlisted()
+        except (RedisError, ValueError) as exc:
+            # An address that cannot be read is quoted in the error.
+            cause = str(exc) if isinstance(exc, RedisError) else "The address cannot be read"
+            raise QueueUnavailable("Cannot reach Redis", url=self.url, cause=cause) from exc
 
-        self.url = url
         self.history_seconds = history_seconds
-        self.claim_timeout = claim_timeout
+        self.claims = Claims(self._redis, brief=self._brief, every=beat_seconds)
+        self._roster = Roster(self._redis, self.claims.me, every=beat_seconds)
+        self._keeper = Keeper(self._look_after, every=beat_seconds)
 
-    # ------------------------------------------------------------ serialising
-    @staticmethod
-    def _dump(job: Job, payload: Mapping[str, Any] | None = None) -> dict[str, str]:
-        record = {
-            "id": job.id,
-            "kind": job.kind,
-            "key": job.key,
-            "state": str(job.state),
-            "progress": str(job.progress),
-            "detail": job.detail or "",
-            "result": json.dumps(job.result),
-            "created_at": str(job.created_at),
-            "started_at": "" if job.started_at is None else str(job.started_at),
-            "finished_at": "" if job.finished_at is None else str(job.finished_at),
-            "owner_id": "" if job.owner_id is None else str(job.owner_id),
-            "project": job.project or "",
-            "request_id": job.request_id or "",
-            "done": "" if job.done is None else str(job.done),
-            "total": "" if job.total is None else str(job.total),
-            "items": job.items or "",
-            "error_code": job.error_code or "",
-            "incident": job.incident or "",
-        }
-        if payload is not None:
-            record["payload"] = json.dumps(dict(payload))
-        return record
+    # ----------------------------------------------------------------- records
+    def _write(self, job: Job) -> None:
+        self.claims.write(job, lambda pipe: put(pipe, job.id, dump_job(job)))
 
-    @staticmethod
-    def _load(record: Mapping[str, str]) -> Job:
-        job = Job(
-            id=record["id"],
-            kind=record["kind"],
-            key=record["key"],
-            state=JobState(record["state"]),
-            progress=float(record.get("progress") or 0.0),
-            detail=record.get("detail") or None,
-            created_at=float(record.get("created_at") or 0.0),
-            owner_id=int(record["owner_id"]) if record.get("owner_id") else None,
-            project=record.get("project") or None,
-            request_id=record.get("request_id") or None,
-            done=int(record["done"]) if record.get("done") else None,
-            total=int(record["total"]) if record.get("total") else None,
-            items=record.get("items") or None,
-            error_code=record.get("error_code") or None,
-            incident=record.get("incident") or None,
-        )
-        try:
-            job.result = json.loads(record.get("result") or "null")
-        except json.JSONDecodeError:
-            job.result = None
-        started = record.get("started_at") or ""
-        job.started_at = float(started) if started else None
-        finished = record.get("finished_at") or ""
-        job.finished_at = float(finished) if finished else None
-        return job
+    def _finish(self, job: Job) -> None:
+        """The outcome, and the job is claimed no more; finished jobs expire instead of accumulating."""
 
-    def _write(self, job: Job, payload: Mapping[str, Any] | None = None) -> None:
-        name = _job_key(job.id)
-        pipe = self._redis.pipeline()
-        pipe.hset(name, mapping=self._dump(job, payload))
-        if job.state.is_final:
-            # Finished jobs expire instead of accumulating; the in-process
-            # backend bounds the same growth by evicting oldest-first.
-            pipe.expire(name, self.history_seconds)
+        def done(pipe: Pipeline) -> None:
+            put(pipe, job.id, dump_job(job))
+            pipe.expire(job_key(job.id), self.history_seconds)
             pipe.expire(_target_key(job.key), self.history_seconds)
-        pipe.execute()
+            pipe.lrem(CLAIMED_KEY, 1, job.id)
 
-    def _read(self, job_id: str) -> dict[str, str] | None:
-        record = self._redis.hgetall(_job_key(job_id))
-        return record or None
+        self.claims.write(job, done)
 
     # ---------------------------------------------------------------- backend
     def submit(
@@ -188,8 +172,9 @@ class QueueJobs(JobBackend):
         key: str,
         work: JobWork | None = None,
         *,
-        payload: Mapping[str, Any] | None = None,
+        payload: Mapping[str, JsonValue] | None = None,
         project: str | None = None,
+        right: Right | None = "write",
     ) -> Job:
         """Enqueue a job for a worker to claim.
 
@@ -197,11 +182,7 @@ class QueueJobs(JobBackend):
         instead -- correct, but not distributed.  Submit with ``payload=`` and
         a registered task to get it off this process.
         """
-        existing = self.find(key)
-        if existing is not None and not existing.state.is_final:
-            raise Conflict("A job is already running for this target", key=key, job_id=existing.id)
-
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, key=key, project=project)
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, key=key, project=project, right=right)
 
         if payload is None:
             # No payload means nothing a worker could rebuild the job from, so
@@ -212,7 +193,7 @@ class QueueJobs(JobBackend):
                 job.id,
                 kind,
             )
-            return self._run_locally(job, work, payload)
+            return self._run_locally(job, work)
 
         # Deliberately not checked against the local task registry: requiring
         # the handler here would make the platform import the model stack it
@@ -221,53 +202,95 @@ class QueueJobs(JobBackend):
         # about a version skew.
 
         pool, priority = route(kind, payload)
-        self._write(job, payload)
-        pipe = self._redis.pipeline()
-        pipe.hset(_job_key(job.id), "pool", pool)
-        pipe.set(_target_key(key), job.id)
-        # Workers take from the right: urgent work jumps the line.
-        (pipe.rpush if priority > 0 else pipe.lpush)(queue_key(pool), job.id)
-        pipe.execute()
+        record = {"payload": json.dumps(dict(payload)), "pool": pool}
+        self._put(job, record, onto=queue_key(pool), first=priority > 0)
         logger.info("Queued job %s (%s) for %s on pool %s", job.id, kind, key, pool)
         return job
 
-    def _run_locally(self, job: Job, work: JobWork | None, payload: Mapping[str, Any] | None) -> Job:
+    def _put(self, job: Job, record: Mapping[str, str], *, onto: str, first: bool = False) -> None:
+        """Onto a list, with its record, in one step; refused while there is a live job for its target."""
+
+        def attempt(pipe: Pipeline) -> None:
+            existing = self.find(job.key)
+            if existing is not None and not existing.state.is_final:
+                raise Conflict("A job is already running for this target", key=job.key, job_id=existing.id)
+            pipe.multi()
+            put(pipe, job.id, {**dump_job(job), **record})
+            pipe.set(_target_key(job.key), job.id)
+            # Workers take from the right: urgent work jumps the line.
+            (pipe.rpush if first else pipe.lpush)(onto, job.id)
+
+        self._redis.transaction(attempt, _target_key(job.key))
+
+    def _run_locally(self, job: Job, work: JobWork | None) -> Job:
         """Execute an undistributable job on the submitting process."""
-        from visiofirm.services.jobs import _execute
-
-        if work is None and payload is None:
+        if work is None:
             raise NotFound("A job needs either work or a payload", kind=job.kind, key=job.key)
-        runnable = work or (lambda handle: run_task(job.kind, dict(payload or {}), handle))
 
-        self._write(job)
-        self._redis.set(_target_key(job.key), job.id)
-
-        def run() -> None:
-            _execute(job, runnable, JobHandle(job, sync=self._write))
-            self._write(job)
-
-        threading.Thread(target=run, name=f"visiofirm-local-{job.id}", daemon=True).start()
+        self._put(job, self.claims.marks(), onto=CLAIMED_KEY)
+        threading.Thread(
+            target=self._run, args=(job, work), name=f"visiofirm-local-{job.id}", daemon=True
+        ).start()
         return job
 
+    def _run(self, job: Job, work: JobWork) -> None:
+        handle = JobHandle(job, sync=self._write, is_cancelled=lambda: self.is_cancelled(job.id))
+
+        def while_held(handle: JobHandle) -> JobResult:
+            try:
+                with only_while_held(partial(self._keep, job), left=partial(self._left, job)):
+                    return work(handle)
+            except _Silence as exc:
+                raise QueueUnavailable(
+                    f"The job queue did not answer for {ASKS_FOR:.0f} seconds, so the run was stopped. "
+                    "What it had stored is kept; start it again for the rest."
+                ) from exc
+
+        with self.claims.running(job):
+            execute(job, while_held, handle)
+            self._finish(job)
+
+    def _keep(self, job: Job) -> None:
+        """Before the run stores something: not when the job was given to another process."""
+        until = time.monotonic() + ASKS_FOR
+        while True:
+            try:
+                held = self.claims.renew_at_once(job)
+                break
+            except self._errors as exc:
+                if time.monotonic() >= until:
+                    raise _Silence(job.id) from exc
+                logger.warning("Redis does not answer whether job %s is still ours; asking again", job.id)
+                time.sleep(0.5)
+        if not held:
+            raise JobCancelled(job.id)
+
+    def _left(self, job: Job) -> float:
+        """At the commit, while others may wait for it: by this process's own clock."""
+        left = self.claims.left(job)
+        if left <= 0:
+            raise JobCancelled(job.id)
+        return left
+
     def get(self, job_id: str) -> Job:
-        record = self._read(job_id)
-        if record is None:
+        record = read(self._redis, job_key(job_id))
+        if not record:
             raise NotFound("Job not found", job_id=job_id)
-        return self._load(record)
+        return load_job(record)
 
     def find(self, key: str) -> Job | None:
         job_id = self._redis.get(_target_key(key))
         if not job_id:
             return None
-        record = self._read(job_id)
-        return self._load(record) if record else None
+        record = read(self._redis, job_key(text(job_id)))
+        return load_job(record) if record else None
 
     def active(self) -> list[Job]:
         jobs = []
         for name in self._redis.scan_iter(match=f"{PREFIX}:job:*", count=200):
-            record = self._redis.hgetall(name)
+            record = read(self._redis, text(name))
             if record and not JobState(record["state"]).is_final:
-                jobs.append(self._load(record))
+                jobs.append(load_job(record))
         return jobs
 
     def cancel(self, job_id: str) -> bool:
@@ -275,109 +298,113 @@ class QueueJobs(JobBackend):
         if job.state.is_final:
             return False
         # The worker owns the job; it polls this flag at its next checkpoint.
-        self._redis.hset(_job_key(job_id), "cancel", "1")
+        self._redis.hset(job_key(job_id), "cancel", "1")
         return True
 
     def shutdown(self) -> None:
+        self._keeper.stop()
         try:
+            self._roster.leave()
             self._redis.close()
-        except self._errors:  # pragma: no cover - best effort
+            self._brief.close()
+        except self._errors:
             logger.debug("Redis close failed", exc_info=True)
 
     # ----------------------------------------------------------------- worker
+    def announce(self, abilities: Abilities, pool: str) -> None:
+        """Say what this worker can run, from now until it ends."""
+        self._roster.join(abilities, pool)
+
+    def workers(self, kind: str) -> list[Abilities]:
+        pool, _ = route(kind, None)
+        try:
+            return self._roster.of(pool)
+        except self._errors as exc:
+            raise QueueUnavailable(
+                "The job queue does not say which workers there are", url=self.url
+            ) from exc
+
     def is_cancelled(self, job_id: str) -> bool:
-        return self._redis.hget(_job_key(job_id), "cancel") == "1"
+        return self._redis.hget(job_key(job_id), "cancel") == "1"
+
+    def _look_after(self) -> None:
+        """Say that the jobs of this process are alive, and look for those whose process ended."""
+        try:
+            self._roster.beat()
+            self.claims.beat()
+            self.requeue_stale()
+        except self._errors as exc:
+            logger.warning("Redis unreachable while looking after the jobs: %s", exc)
+        except Exception as exc:  # the next look may do better; one that ended would leave every job as it is
+            logger.exception("Looking after the jobs failed")
+            record_exception("job", exc, culprit="lost jobs", where=Where())
+
+    def _take_in_unlisted(self) -> None:
+        """Claim the jobs that are in no list: earlier versions left out those that the platform ran itself."""
+
+        def attempt(pipe: Pipeline) -> None:
+            listed = set(map(text, pipe.lrange(CLAIMED_KEY, 0, -1)))
+            for queued in pipe.scan_iter(match=f"{QUEUE_KEY}*"):
+                listed |= set(map(text, pipe.lrange(text(queued), 0, -1)))
+            left = [job.id for job in self.active() if job.id not in listed]
+            pipe.multi()
+            if left:
+                pipe.rpush(CLAIMED_KEY, *left)
+
+        self._redis.transaction(attempt, CLAIMED_KEY)
 
     def requeue_stale(self) -> int:
-        """Return jobs whose worker died to the queue."""
+        """Return to the queue the jobs whose process ended; those that it cannot help are marked as failed."""
         returned = 0
-        for job_id in self._redis.lrange(CLAIMED_KEY, 0, -1):
-            record = self._read(job_id)
-            if record is None:
+        for job_id in map(text, self._redis.lrange(CLAIMED_KEY, 0, -1)):
+            record = read(self._redis, job_key(job_id))
+            if not record or JobState(record["state"]).is_final:
                 self._redis.lrem(CLAIMED_KEY, 1, job_id)
-                continue
-            started = float(record.get("created_at") or 0.0)
-            if JobState(record["state"]).is_final:
-                self._redis.lrem(CLAIMED_KEY, 1, job_id)
-            elif time.time() - started > self.claim_timeout:
-                self._redis.lrem(CLAIMED_KEY, 1, job_id)
-                self._redis.lpush(queue_key(record.get("pool") or "default"), job_id)
-                returned += 1
+            elif since := self.claims.silent_since(job_id, record):
+                if "payload" in record and int(record.get("runs") or 1) < MOST_RUNS:
+                    returned += self._requeue(job_id, since, queue_key(record.get("pool") or "default"))
+                else:
+                    self._give_up(load_job(record), since)
         if returned:
             logger.warning("Requeued %d stale job(s)", returned)
         return returned
 
+    def _requeue(self, job_id: str, since: str, onto: str) -> bool:
+        def back(pipe: Pipeline) -> None:
+            pipe.hset(job_key(job_id), "state", JobState.PENDING.value)
+            pipe.hdel(job_key(job_id), "holder", "alive_at")
+            pipe.lrem(CLAIMED_KEY, 1, job_id)
+            pipe.lpush(onto, job_id)
+
+        return self.claims.take_from(job_id, since, back)
+
+    def _give_up(self, job: Job, since: str) -> None:
+        """Hold it first, so that one process files the incident, and another does if this one ends meanwhile."""
+        if self.claims.take_from(job.id, since, lambda pipe: put(pipe, job.id, self.claims.marks())):
+            mark_lost(job)
+            self._finish(job)
+
     def claim(self, timeout: int = 5, pool: str = "default") -> Job | None:
         """Block for a job from ``pool``, moving it to the claim list atomically."""
         try:
-            job_id = self._redis.blmove(queue_key(pool), CLAIMED_KEY, timeout, "RIGHT", "LEFT")
+            moved = self._redis.blmove(queue_key(pool), CLAIMED_KEY, timeout, "RIGHT", "LEFT")
+            if not moved:
+                return None
+            job_id = text(moved)
+            record = read(self._redis, job_key(job_id))
+            if not record:
+                self._redis.lrem(CLAIMED_KEY, 1, job_id)
+                return None
+            return load_job(record) if self.claims.take(job_id) else None
         except self._errors as exc:
             logger.error("Redis unreachable while claiming: %s", exc)
             time.sleep(1)
             return None
-        if not job_id:
-            return None
-        record = self._read(job_id)
-        if record is None:
-            self._redis.lrem(CLAIMED_KEY, 1, job_id)
-            return None
-        return self._load(record)
 
     def execute(self, job: Job) -> Job:
         """Run a claimed job through its registered task."""
-        from visiofirm.services.jobs import _execute
-
-        record = self._read(job.id) or {}
+        record = read(self._redis, job_key(job.id))
         payload = json.loads(record.get("payload") or "{}")
-        handle = JobHandle(
-            job,
-            sync=self._write,
-            is_cancelled=lambda: self.is_cancelled(job.id),
-        )
-        _execute(job, lambda h: run_task(job.kind, payload, h), handle)
-        self._write(job)
-        self._redis.lrem(CLAIMED_KEY, 1, job.id)
+        self._run(job, partial(run_task, job.kind, payload))
         logger.info("Job %s (%s) %s", job.id, job.kind, job.state)
         return job
-
-
-def run_worker(url: str | None = None, *, poll_timeout: int = 5, pool: str = "default") -> int:
-    """Claim and execute queued jobs until interrupted.
-
-    Returns the process exit code, so ``visiofirm worker`` can just return it.
-    """
-    from visiofirm.config import get_settings
-    from visiofirm.services import (
-        tasks,  # noqa: F401 - registers the handlers
-        webhooks,
-    )
-
-    settings = get_settings()
-    backend = QueueJobs(url or settings.redis_url, history_seconds=settings.job_history_seconds)
-
-    stopping = threading.Event()
-
-    def stop(signum: int, _frame: object) -> None:
-        logger.info("Worker stopping on signal %s", signum)
-        stopping.set()
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, stop)
-
-    logger.info("Worker ready on %s; tasks: %s", backend.url, ", ".join(registered_tasks()))
-    print(f"VisioFirm worker connected to {backend.url} (pool {pool})", flush=True)
-    print(f"Handling: {', '.join(registered_tasks())}", flush=True)
-
-    webhooks.start()  # what a job changes is an event too
-    backend.requeue_stale()
-    while not stopping.is_set():
-        job = backend.claim(timeout=poll_timeout, pool=pool)
-        if job is None:
-            continue
-        print(f"  running {job.kind} ({job.id})", flush=True)
-        backend.execute(job)
-        print(f"  {job.kind} ({job.id}) -> {job.state}", flush=True)
-
-    webhooks.stop()
-    backend.shutdown()
-    return 0

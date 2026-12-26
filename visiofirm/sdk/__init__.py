@@ -11,12 +11,33 @@
 awaited. See ``docs/guides/python-sdk.md``.
 """
 
-from visiofirm.schemas import AnnotationOut as Annotation
-from visiofirm.schemas import AnnotationPage, JobStatus, ProjectDetail
+from visiofirm.schemas.annotations import AnnotationOut as Annotation
+from visiofirm.schemas.annotations import AnnotationPage
+from visiofirm.schemas.base import JobStatus
+from visiofirm.schemas.projects import ProjectDetail
+from visiofirm.sdk._async.admin import AsyncAdmin
+from visiofirm.sdk._async.assistant import AsyncAssistant
+from visiofirm.sdk._async.batch import AsyncBatch
+from visiofirm.sdk._async.client import AsyncClient
+from visiofirm.sdk._async.jobs import AsyncJob
+from visiofirm.sdk._async.projects.project import AsyncProject
+from visiofirm.sdk._async.records import (
+    AsyncImage,
+    AsyncIncident,
+    AsyncQueue,
+    AsyncRun,
+    AsyncTrack,
+    AsyncVideo,
+)
+from visiofirm.sdk._http import MissingFilesWarning
 from visiofirm.sdk._shared import Where
-from visiofirm.sdk.aio import AsyncAdmin, AsyncAssistant, AsyncBatch, AsyncClient, AsyncJob, AsyncProject
-from visiofirm.sdk.aio_records import AsyncImage, AsyncIncident, AsyncQueue, AsyncRun, AsyncTrack, AsyncVideo
-from visiofirm.sdk.client import Admin, Assistant, Batch, Client, Job, Project
+from visiofirm.sdk._sync.admin import Admin
+from visiofirm.sdk._sync.assistant import Assistant
+from visiofirm.sdk._sync.batch import Batch
+from visiofirm.sdk._sync.client import Client
+from visiofirm.sdk._sync.jobs import Job
+from visiofirm.sdk._sync.projects.project import Project
+from visiofirm.sdk._sync.records import Image, Incident, Queue, Run, Track, Video
 from visiofirm.sdk.clouds import PointCloud
 from visiofirm.sdk.models import (
     Box,
@@ -30,7 +51,6 @@ from visiofirm.sdk.models import (
     Uploaded,
 )
 from visiofirm.sdk.pages import AsyncPage, Page
-from visiofirm.sdk.records import Image, Incident, Queue, Run, Track, Video
 
 __all__ = [
     "Admin",
@@ -59,6 +79,7 @@ __all__ = [
     "Job",
     "JobStatus",
     "Keypoints",
+    "MissingFilesWarning",
     "Page",
     "Point",
     "PointCloud",

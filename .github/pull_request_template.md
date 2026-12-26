@@ -6,5 +6,5 @@
 
 - [ ] `ruff check .` and `ruff format --check .`
 - [ ] `pytest -q`
-- [ ] `npm run check && npm run build` (if `static/ts` changed; commit the regenerated `static/js`)
+- [ ] `npm run check && npm run build` (if `static/ts` or `static/css` changed; commit the regenerated `static/dist`)
 - [ ] Docs updated (if behaviour or the API changed)

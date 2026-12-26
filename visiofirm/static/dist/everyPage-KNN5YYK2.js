@@ -1,0 +1,2 @@
+import{loadPart}from"./chunk-X4NJZVHF.js";import"./chunk-466Q6ZEC.js";import"./chunk-22J647N3.js";import"./chunk-RQQZLO7W.js";window.addEventListener("wheel",e=>{e.ctrlKey&&e.preventDefault()},{passive:!1});window.addEventListener("keydown",e=>{(e.ctrlKey||e.metaKey)&&["+","=","-","_","0"].includes(e.key)&&e.preventDefault()});new URLSearchParams(location.search).has("flash")&&loadPart(()=>import("./flashNote-HPB6BTC2.js")).catch(()=>{});
+//# sourceMappingURL=everyPage-KNN5YYK2.js.map

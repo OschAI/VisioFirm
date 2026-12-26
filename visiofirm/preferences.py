@@ -10,19 +10,19 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 
 from pydantic import JsonValue, ValidationError
-from sqlalchemy import select, update
 
-from visiofirm import shortcuts
-from visiofirm.db.engine import connection, transaction
-from visiofirm.db.tables import users
+from visiofirm.db.users import get_account_store
 from visiofirm.errors import ValidationFailed
-from visiofirm.schemas import Preferences, Shortcuts
+from visiofirm.schemas.account import Preferences
+from visiofirm.schemas.shortcuts import Shortcuts
+from visiofirm.services import shortcuts
+
+# The keys are reset on their own, and what the app has shown a person is no setting of theirs.
+KEPT_ON_RESET = ("shortcuts", "offer_tour", "tours_seen")
 
 
 def load(user_id: int) -> Preferences:
-    with connection() as conn:
-        raw = conn.execute(select(users.c.preferences).where(users.c.id == user_id)).scalar_one_or_none()
-    return _parse(raw)
+    return _parse(get_account_store().preferences(user_id))
 
 
 def _parse(raw: str | None) -> Preferences:
@@ -39,20 +39,16 @@ def _parse(raw: str | None) -> Preferences:
 
 
 def _change(user_id: int, edit: Callable[[Preferences], Preferences]) -> Preferences:
-    """Store what ``edit`` makes of the person's preferences.
+    """Store what ``edit`` makes of the person's preferences; of two changes made at once both are kept."""
+    changed = Preferences()
 
-    The row is locked before it is read, so two changes made at once are both
-    kept. A write that changes nothing takes that lock on SQLite as well,
-    which has no ``SELECT ... FOR UPDATE``.
-    """
-    mine = update(users).where(users.c.id == user_id)
-    with transaction() as conn:
-        raw = conn.execute(
-            mine.values(preferences=users.c.preferences).returning(users.c.preferences)
-        ).scalar_one_or_none()
+    def stored(raw: str | None) -> str | None:
+        nonlocal changed
         changed = edit(_parse(raw))
         own = changed.model_dump(exclude_defaults=True)
-        conn.execute(mine.values(preferences=json.dumps(own) if own else None))
+        return json.dumps(own) if own else None
+
+    get_account_store().change_preferences(user_id, stored)
     return changed
 
 
@@ -61,7 +57,8 @@ def _merge(before: Preferences, changes: Mapping[str, JsonValue]) -> Preferences
         merged = Preferences.model_validate({**before.model_dump(), **changes})
     except ValidationError as exc:
         raise ValidationFailed(
-            "Invalid preferences", errors=exc.errors(include_url=False, include_context=False)
+            "Invalid preferences",
+            errors=exc.errors(include_url=False, include_context=False, include_input=False),
         ) from None
     if "shortcuts" in changes:
         merged = merged.model_copy(update={"shortcuts": shortcuts.check(merged.shortcuts, before.shortcuts)})
@@ -99,5 +96,5 @@ def change_shortcuts(user_id: int, changes: Mapping[str, Sequence[str] | None]) 
 
 
 def reset(user_id: int) -> Preferences:
-    """Back to the defaults, except the shortcuts: those are reset on their own (``set_shortcuts``)."""
-    return _change(user_id, lambda before: Preferences(shortcuts=before.shortcuts))
+    """Back to the defaults, except what ``KEPT_ON_RESET`` names."""
+    return _change(user_id, lambda before: Preferences(**before.model_dump(include=set(KEPT_ON_RESET))))

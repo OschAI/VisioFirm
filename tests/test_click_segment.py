@@ -7,12 +7,11 @@ import pytest
 from PIL import Image
 
 from visiofirm.inference import registry
-from visiofirm.inference.registry import Segmenter
 from visiofirm.services.click_segment import ClickSegmenter, choose
-from visiofirm.services.preannotate import mask_to_polygon
+from visiofirm.services.outlines import mask_to_polygon
 
 
-class FakeModel(Segmenter):
+class FakeModel:
     """Three nested masks for any click, like SAM: a part, a bigger part, the whole."""
 
     name = "fake"
@@ -143,7 +142,7 @@ def client_and_project(cache_dir):
     from fastapi.testclient import TestClient
 
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Click", "Tester", "clicker", "clicker@click.local", "pw", "acme")

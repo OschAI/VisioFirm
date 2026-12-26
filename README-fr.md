@@ -21,7 +21,7 @@ corrigez au lieu de tout dessiner. Il tourne sur un ordinateur portable avec
 une seule commande, ou en serveur multi-utilisateur derrière nginx et
 PostgreSQL, à partir du même code.
 
-![VisioFirm en 25 secondes : tracer une boîte, les propositions de l'IA, la segmentation en un clic et une boîte 3D à partir d'une seule photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/overview.webp)
+![VisioFirm en 25 secondes : tracer une boîte, les propositions de l'IA, la segmentation en un clic et une boîte 3D à partir d'une seule photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/overview.webp)
 
 > [!NOTE]
 > **Nouveautés de la 2.0 bêta**
@@ -93,14 +93,21 @@ par exemple `pip install -U 'visiofirm[all]'` ou `uv tool install 'visiofirm[all
 
 | Extra | Ajoute | Pour |
 |---|---|---|
-| *(aucun)* | l'application seule : API, interface et stockage | un serveur qui ne sert que l'annotation (environ 120 Mo) |
-| `inference` | torch, transformers | la pré-annotation (Grounding DINO, RT-DETRv2), la segmentation et le suivi SAM 2.1, la profondeur (environ 1,9 Go) |
-| `ultralytics` | ce qui précède, plus ultralytics | YOLO26, YOLOE, YOLO-World, vos propres poids YOLO, les têtes de profondeur YOLO (AGPL-3.0, pas dans `all`) |
+| *(aucun)* | l'application seule : API, interface et stockage | un serveur qui ne sert que l'annotation (environ 300 Mo, 500 Mo sous Linux) |
+| `inference` | torch, transformers | la pré-annotation (Grounding DINO, RT-DETRv2), la segmentation et le suivi SAM 2.1, la profondeur (environ 1,6 Go en tout, plus avec CUDA) |
+| `ultralytics` | `inference`, plus ultralytics | YOLO26, YOLOE, YOLO-World, vos propres poids YOLO, les têtes de profondeur YOLO (AGPL-3.0, pas dans `all`) |
 | `postgres` | psycopg | PostgreSQL au lieu du fichier SQLite par défaut |
 | `queue` | redis | répartir les tâches entre des processus `visiofirm worker` |
 | `plots` | matplotlib | les fonctions de tracé du SDK Python |
 | `parquet` | pyarrow | l'export VisioFirm Parquet, toutes les tâches dans une table |
-| `all` | tout sauf `ultralytics` | un poste de travail |
+| `ocr` | rapidocr, onnxruntime | lire le texte des images (RapidOCR) |
+| `doctr` | `inference`, plus docTR | un second moteur de lecture de texte, pour les documents (pas dans `all`) |
+| `all` | tout sauf `doctr` et `ultralytics` | un poste de travail |
+
+Après `ocr`, `doctr`, `ultralytics` ou `all`, lancez
+`pip install --force-reinstall --no-deps opencv-contrib-python-headless` : ces extras peuvent écraser l'OpenCV de VisioFirm
+par un autre, auquel manquent la plupart des algorithmes de suivi vidéo. `visiofirm doctor` vous le dit, avec la
+commande pour uv aussi.
 
 Depuis un clone, pour le développement :
 
@@ -242,35 +249,37 @@ vous, ou pour utiliser PostgreSQL.
 **Pré-annotation par IA** : des modèles à vocabulaire ouvert ou pré-entraînés
 proposent, vous décidez.
 
-![Pré-annotation par IA : lancer un modèle sur le projet, filtrer par confiance et accepter les prédictions](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/pre-annotation.webp)
+![Pré-annotation par IA : lancer un modèle sur le projet, filtrer par confiance et accepter les prédictions](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/pre-annotation.webp)
 
 **Segmentation en un clic** : un clic, un polygone modifiable.
 
-![Segmentation en un clic : cliquer sur un objet renvoie son contour sous forme de polygone](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/one-click.webp)
+![Segmentation en un clic : cliquer sur un objet renvoie son contour sous forme de polygone](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/one-click.webp)
 
 **Boîtes 3D** : la profondeur à partir d'une seule photo, une boîte métrique
 en un clic, et un nuage de points à faire tourner.
 
-![Annotation 3D : estimation de la profondeur, une boîte 3D en un clic, sa rotation et le nuage de points](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/three-d.webp)
+![Annotation 3D : estimation de la profondeur, une boîte 3D en un clic, le nuage de points et ses dimensions en mètres](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/three-d.webp)
 
 **Nuages de points et maillages 3D** : PLY, PCD, LAS, OBJ, glTF ou STL tels
 quels, avec des boîtes posées sur la surface et ajustées dans les vues de
 dessus, de côté et de face.
 
-![Scènes 3D : ajouter deux boîtes à un nuage de points, en sélectionner une et l'ajuster avec les poignées des vues de côté et de dessus](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.6.0/docs/media/three-d-scenes.webp)
+![Scènes 3D : un clic sur un objet d'un nuage de points donne une boîte, avec ses vues de dessus, de côté et de face, puis la scène tourne](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/three-d-scenes.webp)
 
 **Segmentation sémantique** : une classe pour chaque pixel, peinte au pinceau,
 au remplissage ou d'un clic SAM, ou proposée par un modèle de scène.
 
-![Segmentation sémantique : la carte d'un modèle de scène acceptée, puis corrigée par des remplissages en un clic et au pinceau](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.6.0/docs/media/semantic-segmentation.webp)
+![Segmentation sémantique : la carte d'un modèle de scène approuvée, puis corrigée par des remplissages en un clic, au remplissage et au pinceau](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/semantic-segmentation.webp)
 
-**Suivi vidéo** : annotez une image, suivez le reste.
+**Suivi vidéo** : annotez une image ou deux, suivez le reste.
 
-![Annotation vidéo : dessiner sur une image et laisser un traqueur annoter le reste du clip](https://raw.githubusercontent.com/OschAI/VisioFirm/v1.4.0/docs/media/tracking.webp)
+![Annotation vidéo : dessiner sur deux images et laisser un traqueur suivre la voiture entre les deux](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/tracking.webp)
 
-Treize tutoriels complets, avec des sous-titres que vous pouvez masquer, sont
-dans [docs/videos.md](docs/videos.md) (en anglais) : de la création d'un projet
-aux réglages, à la sécurité de la connexion, à l'assistant, à Claude Code et à Codex.
+[Vingt-quatre courts films](https://oshai.dev/docs/getting-started/video-tutorials/)
+(en anglais), avec des sous-titres que vous pouvez masquer, montrent le reste : de
+la visite guidée à la relecture, à l'évaluation, à la sécurité de la connexion, à
+l'assistant et à Codex. Les photographies sont d'autres personnes :
+[crédits](docs/media/CREDITS.md).
 
 ## Démarrage rapide
 
@@ -403,7 +412,6 @@ La documentation est en anglais.
 ## Feuille de route
 
 - Un stockage objet pour les médias, pour que les réplicas n'aient pas besoin d'un volume partagé.
-- D'autres frameworks d'apprentissage pour la pré-annotation (mmdetection, detectron2).
 - Des boîtes 3D à partir de paires stéréo, en plus du modèle de profondeur sur une seule photo et des nuages de points.
 
 ## Licence
@@ -420,6 +428,7 @@ VisioFirm utilise des logiciels et des modèles tiers, sous leurs propres licenc
 | [Ultralytics](https://github.com/ultralytics/ultralytics) (extra optionnel) | YOLO, YOLOE, YOLO-World | AGPL-3.0 |
 | [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO) | détection à vocabulaire ouvert | Apache 2.0 |
 | [OpenAI CLIP](https://github.com/openai/CLIP) | propositions de classification | MIT |
+| [EoMT](https://github.com/tue-mps/eomt) | segmentation sémantique | MIT |
 | [UperNet ConvNeXt-T](https://huggingface.co/openmmlab/upernet-convnext-tiny) | segmentation sémantique | MIT |
 | [SegFormer-B0](https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512) | segmentation sémantique | NVIDIA, non commerciale |
 | [MoGe](https://github.com/microsoft/MoGe) | profondeur monoculaire pour la 3D (code intégré) | MIT ; poids selon leur fiche de modèle |

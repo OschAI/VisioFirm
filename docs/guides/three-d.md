@@ -35,6 +35,13 @@ image, which takes a second or two on CPU and is then cached. The cache is a
 16-bit PNG beside the image inside the project folder, so deleting a project
 takes its depth maps with it.
 
+A depth map is stored with the project, so estimating one needs the right to change it.
+Someone who can only look sees the depth maps there are.
+
+The view you pick stays when you move to another image. One without a depth map
+yet shows its photograph, and nothing is estimated until you ask: the next image
+that has one opens in your view again.
+
 ## Working in the 3D view
 
 | Action | How |
@@ -151,17 +158,18 @@ KITTI export drops them.
 Edits are saved once you are done with a box, not on every nudge: when you
 select another box or none, delete one or move to another image. Switching
 between *Image*, *Depth* and *3D* saves nothing: it is the same image and the
-same boxes. Placing a new box saves it. The page asks before closing with a
+same boxes. Placing a new box saves it. On an approved image nothing is saved
+until you press *Save*. The page asks before closing with a
 box edit unsaved.
 
-Those automatic saves are **drafts**. A proposal you edit becomes yours
-(drawn solid); every proposal you have not touched stays a proposal, and the
-image is not marked reviewed. Only **Approve** (or **Save**, Ctrl+S) accepts
-the image's proposals.
+Those automatic saves are **drafts**. A suggestion you edit becomes yours
+(drawn solid); every suggestion you have not touched stays a suggestion, and the
+image is not marked reviewed. Only **Approve** (Ctrl+Shift+S) accepts
+the image's suggestions; **Save** (Ctrl+S) leaves them as they are.
 
 Boxes are drawn in their class's colour in every view, the same colour as
 the class list, edges solid and faces washed in it at the style's fill
-opacity (the *outline* render mode leaves them unfilled). Predictions are dashed, and the selected box in the 3D view
+opacity (the *outline* render mode leaves them unfilled). Suggestions are dashed, and the selected box in the 3D view
 carries a white outline.
 
 Either way the extent *along the view direction* is a guess rather than a
@@ -244,8 +252,8 @@ run on CPU with nothing beyond the `inference` extra.
 | `moge-2-vitl` | 326 M | inferred | **The default.** Best geometry. About 1.3 GB on first use. |
 | `yolo26{n,s,m,l,x}-depth.pt` | 3–68 M | assumed | Only with the `ultralytics` extra. Tiny and fast, but see the ceiling below. |
 
-**Prefer MoGe.** The YOLO26 depth heads saturate: measured across the sample
-frames in `tools/tutorial/samples`, their output stops near 51 m, so a road
+**Prefer MoGe.** The YOLO26 depth heads saturate: measured across sample
+photographs of streets and rooms, their output stops near 51 m, so a road
 running to the horizon comes back as a wall at 51 m and every box beyond that
 lands on it. MoGe-2 resolves the same frame past 900 m, masks out the sky
 rather than guessing at it, and reports the camera it inferred. They are kept

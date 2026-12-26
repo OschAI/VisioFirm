@@ -1,0 +1,1553 @@
+==== create --json
+  name
+  setup_type
+  created_at
+  image_count
+  annotated_count
+  org
+  role
+  visibility
+  archived
+  description
+  classes
+  tasks
+  tasks.[]id
+  tasks.[]key
+  tasks.[]name
+  tasks.[]type
+  tasks.[]type_version
+  tasks.[]config
+  tasks.[]position
+  tasks.[]archived
+  tasks.[]classes
+  tasks.[]class_schemas
+  tasks.[]class_schemas.cat
+  tasks.[]class_schemas.cat.name
+  tasks.[]class_schemas.cat.attributes
+  tasks.[]class_schemas.cat.skeleton
+  tasks.[]class_schemas.cat.hotkey
+  tasks.[]class_schemas.dog
+  tasks.[]class_schemas.dog.name
+  tasks.[]class_schemas.dog.attributes
+  tasks.[]class_schemas.dog.skeleton
+  tasks.[]class_schemas.dog.hotkey
+  annotation_style
+  rejected
+
+==== sample --json
+  name
+  setup_type
+  created_at
+  image_count
+  annotated_count
+  org
+  role
+  visibility
+  archived
+  description
+  classes
+  tasks
+  tasks.[]id
+  tasks.[]key
+  tasks.[]name
+  tasks.[]type
+  tasks.[]type_version
+  tasks.[]config
+  tasks.[]position
+  tasks.[]archived
+  tasks.[]classes
+  tasks.[]class_schemas
+  tasks.[]class_schemas.sailboat
+  tasks.[]class_schemas.sailboat.name
+  tasks.[]class_schemas.sailboat.attributes
+  tasks.[]class_schemas.sailboat.skeleton
+  tasks.[]class_schemas.sailboat.hotkey
+  tasks.[]class_schemas.buoy
+  tasks.[]class_schemas.buoy.name
+  tasks.[]class_schemas.buoy.attributes
+  tasks.[]class_schemas.buoy.skeleton
+  tasks.[]class_schemas.buoy.hotkey
+  tasks.[]class_schemas.lighthouse
+  tasks.[]class_schemas.lighthouse.name
+  tasks.[]class_schemas.lighthouse.attributes
+  tasks.[]class_schemas.lighthouse.skeleton
+  tasks.[]class_schemas.lighthouse.hotkey
+  annotation_style
+  rejected
+
+==== uploads send --json
+  upload_id
+  stored
+  rejected
+
+==== uploads status --json
+  upload_id
+  files
+  files.p0.png
+  files.p1.png
+  files.p2.png
+  pending_chunks
+  pending_names
+
+==== uploads import --json
+  new_images
+  new_videos
+  annotated_images
+  converting_scenes
+  rejected
+  rejected.[]filename
+  rejected.[]reason
+  rejected.[]taken
+  advice
+
+==== uploads discard --json
+
+==== runs --json
+  []id
+  []task
+  []kind
+  []model
+  []version
+  []parameters
+  []origin
+  []created_by
+  []created_by_name
+  []created_at
+  []image_count
+  []prediction_count
+  []by_class
+  []by_class.cat
+  []by_class.dog
+
+==== evaluate --json
+  id
+  project
+  run_id
+  baseline_run_id
+  task
+  parameters
+  parameters.baseline_run_id
+  parameters.confidence_threshold
+  parameters.iou_threshold
+  parameters.task
+  created_by
+  created_by_name
+  created_at
+  result
+  result.run_id
+  result.method
+  result.task
+  result.tasks
+  result.tasks.[]task
+  result.tasks.[]type
+  result.tasks.[]metric
+  result.tasks.[]ground_truth
+  result.tasks.[]predictions
+  result.tasks.[]matched
+  result.tasks.[]precision
+  result.tasks.[]recall
+  result.tasks.[]f1
+  result.tasks.[]map50
+  result.tasks.[]map50_95
+  result.tasks.[]accuracy
+  result.tasks.[]iou_threshold
+  result.tasks.[]confidence_threshold
+  result.tasks.[]classes
+  result.tasks.[]classes.[]label
+  result.tasks.[]classes.[]ground_truth
+  result.tasks.[]classes.[]predictions
+  result.tasks.[]classes.[]tp
+  result.tasks.[]classes.[]fp
+  result.tasks.[]classes.[]fn
+  result.tasks.[]classes.[]precision
+  result.tasks.[]classes.[]recall
+  result.tasks.[]classes.[]f1
+  result.tasks.[]classes.[]ap
+  result.tasks.[]classes.[]ap50
+  result.tasks.[]confusion
+  result.tasks.[]confusion.labels
+  result.tasks.[]confusion.matrix
+  result.tasks.[]items
+  result.tasks.[]items.[]item_id
+  result.tasks.[]items.[]filename
+  result.tasks.[]items.[]tp
+  result.tasks.[]items.[]fp
+  result.tasks.[]items.[]fn
+  result.tasks.[]items.[]ground_truth
+  result.tasks.[]items.[]predictions
+  result.tasks.[]unannotated
+  result.tasks.[]without_predictions
+  result.tasks.[]ocr
+  baseline
+  outdated
+  repeatable
+
+==== evaluate --evaluation --json
+  id
+  project
+  run_id
+  baseline_run_id
+  task
+  parameters
+  parameters.baseline_run_id
+  parameters.confidence_threshold
+  parameters.iou_threshold
+  parameters.task
+  created_by
+  created_by_name
+  created_at
+  result
+  result.run_id
+  result.method
+  result.task
+  result.tasks
+  result.tasks.[]task
+  result.tasks.[]type
+  result.tasks.[]metric
+  result.tasks.[]ground_truth
+  result.tasks.[]predictions
+  result.tasks.[]matched
+  result.tasks.[]precision
+  result.tasks.[]recall
+  result.tasks.[]f1
+  result.tasks.[]map50
+  result.tasks.[]map50_95
+  result.tasks.[]accuracy
+  result.tasks.[]iou_threshold
+  result.tasks.[]confidence_threshold
+  result.tasks.[]classes
+  result.tasks.[]classes.[]label
+  result.tasks.[]classes.[]ground_truth
+  result.tasks.[]classes.[]predictions
+  result.tasks.[]classes.[]tp
+  result.tasks.[]classes.[]fp
+  result.tasks.[]classes.[]fn
+  result.tasks.[]classes.[]precision
+  result.tasks.[]classes.[]recall
+  result.tasks.[]classes.[]f1
+  result.tasks.[]classes.[]ap
+  result.tasks.[]classes.[]ap50
+  result.tasks.[]confusion
+  result.tasks.[]confusion.labels
+  result.tasks.[]confusion.matrix
+  result.tasks.[]items
+  result.tasks.[]items.[]item_id
+  result.tasks.[]items.[]filename
+  result.tasks.[]items.[]tp
+  result.tasks.[]items.[]fp
+  result.tasks.[]items.[]fn
+  result.tasks.[]items.[]ground_truth
+  result.tasks.[]items.[]predictions
+  result.tasks.[]unannotated
+  result.tasks.[]without_predictions
+  result.tasks.[]ocr
+  baseline
+  outdated
+  repeatable
+
+==== evaluations --json
+  []id
+  []project
+  []run_id
+  []baseline_run_id
+  []task
+  []parameters
+  []parameters.baseline_run_id
+  []parameters.confidence_threshold
+  []parameters.iou_threshold
+  []parameters.task
+  []created_by
+  []created_by_name
+  []created_at
+  []result
+  []result.run_id
+  []result.method
+  []result.task
+  []result.tasks
+  []result.tasks.[]task
+  []result.tasks.[]type
+  []result.tasks.[]metric
+  []result.tasks.[]ground_truth
+  []result.tasks.[]predictions
+  []result.tasks.[]matched
+  []result.tasks.[]precision
+  []result.tasks.[]recall
+  []result.tasks.[]f1
+  []result.tasks.[]map50
+  []result.tasks.[]map50_95
+  []result.tasks.[]accuracy
+  []result.tasks.[]iou_threshold
+  []result.tasks.[]confidence_threshold
+  []result.tasks.[]classes
+  []result.tasks.[]classes.[]label
+  []result.tasks.[]classes.[]ground_truth
+  []result.tasks.[]classes.[]predictions
+  []result.tasks.[]classes.[]tp
+  []result.tasks.[]classes.[]fp
+  []result.tasks.[]classes.[]fn
+  []result.tasks.[]classes.[]precision
+  []result.tasks.[]classes.[]recall
+  []result.tasks.[]classes.[]f1
+  []result.tasks.[]classes.[]ap
+  []result.tasks.[]classes.[]ap50
+  []result.tasks.[]confusion
+  []result.tasks.[]confusion.labels
+  []result.tasks.[]confusion.matrix
+  []result.tasks.[]items
+  []result.tasks.[]items.[]item_id
+  []result.tasks.[]items.[]filename
+  []result.tasks.[]items.[]tp
+  []result.tasks.[]items.[]fp
+  []result.tasks.[]items.[]fn
+  []result.tasks.[]items.[]ground_truth
+  []result.tasks.[]items.[]predictions
+  []result.tasks.[]unannotated
+  []result.tasks.[]without_predictions
+  []result.tasks.[]ocr
+  []baseline
+  []outdated
+  []repeatable
+
+==== uncertainty --json
+  order
+  threshold
+  run_id
+  items
+  items.[]image_id
+  items.[]filename
+  items.[]predictions
+  items.[]max_confidence
+  items.[]margin
+  items.[]above_threshold
+
+==== accept --dry-run --json
+  accepted
+  dry_run
+  would_accept
+
+==== accept --json
+  accepted
+  dry_run
+  would_accept
+
+==== discard --dry-run --json
+  deleted
+  dry_run
+  would_delete
+
+==== discard --json
+  deleted
+  dry_run
+  would_delete
+
+==== balance --json
+  setup_type
+  unit
+  total_images
+  labelled_images
+  unlabelled_images
+  instances
+  predictions
+  objects_per_image
+  max_objects_per_image
+  imbalance_ratio
+  classes
+  classes.[]label
+  classes.[]instances
+  classes.[]images
+  classes.[]predictions
+  classes.[]share
+  classes.[]under_represented
+  classes.[]sizes
+  classes.[]sizes.small
+  classes.[]sizes.medium
+  classes.[]sizes.large
+  classes.[]example_image
+  classes.[]frames
+  classes.[]tracks
+  suggestions
+
+==== analytics --json
+  project
+  from_date
+  to_date
+  tz
+  totals
+  totals.images
+  totals.annotated_images
+  totals.reviewed_images
+  totals.objects
+  totals.time_seconds
+  totals.time_per_image
+  totals.predictions_accepted
+  totals.predictions_rejected
+  totals.accept_rate
+  totals.agreement
+  people
+  people.[]user_id
+  people.[]username
+  people.[]name
+  people.[]initials
+  people.[]images
+  people.[]objects
+  people.[]time_seconds
+  people.[]time_per_image
+  people.[]reviews_accepted
+  people.[]reviews_rejected
+  people.[]review_accept_rate
+  people.[]predictions_accepted
+  people.[]predictions_rejected
+  people.[]accept_rate
+  people.[]agreement
+  people.[]accuracy
+  by_day
+  by_day.[]day
+  by_day.[]images
+  by_day.[]objects
+  by_day.[]time_seconds
+  by_day.[]reviewed
+  by_day.[]predictions_accepted
+  by_day.[]predictions_rejected
+
+==== log-time --json
+  image
+  recorded
+  total
+
+==== diff --json
+  from
+  to
+  summary
+  summary.images_changed
+  summary.added
+  summary.removed
+  summary.relabeled
+  summary.moved
+  relabels
+  images
+  images.[]image
+  images.[]added
+  images.[]added.[]label
+  images.[]added.[]kind
+  images.[]added.[]task
+  images.[]added.[]bbox
+  images.[]removed
+  images.[]removed.[]bbox
+  images.[]removed.[]kind
+  images.[]removed.[]label
+  images.[]removed.[]task
+  images.[]relabeled
+  images.[]moved
+
+==== flags add --json
+  id
+  image_id
+  image
+  annotation_id
+  reason
+  origin
+  created_by
+  created_at
+  resolved_at
+  resolved_by
+  resolution
+
+==== flags --json
+  []id
+  []image_id
+  []image
+  []annotation_id
+  []reason
+  []origin
+  []created_by
+  []created_at
+  []resolved_at
+  []resolved_by
+  []resolution
+
+==== flags resolve --json
+  id
+  image_id
+  image
+  annotation_id
+  reason
+  origin
+  created_by
+  created_at
+  resolved_at
+  resolved_by
+  resolution
+
+==== comments add --json
+  id
+  kind
+  category
+  image
+  parent_id
+  author_id
+  author
+  initials
+  body
+  x
+  y
+  mentions
+  created_at
+  updated_at
+  resolved
+  mine
+
+==== comments --json
+  []id
+  []kind
+  []category
+  []image
+  []parent_id
+  []author_id
+  []author
+  []initials
+  []body
+  []x
+  []y
+  []mentions
+  []created_at
+  []updated_at
+  []resolved
+  []mine
+
+==== comments resolve --json
+  id
+  kind
+  category
+  image
+  parent_id
+  author_id
+  author
+  initials
+  body
+  x
+  y
+  mentions
+  created_at
+  updated_at
+  resolved
+  mine
+
+==== comments reopen --json
+  id
+  kind
+  category
+  image
+  parent_id
+  author_id
+  author
+  initials
+  body
+  x
+  y
+  mentions
+  created_at
+  updated_at
+  resolved
+  mine
+
+==== sets --json
+  sets
+  sets.[]id
+  sets.[]owner_id
+  sets.[]owner
+  sets.[]initials
+  sets.[]status
+  sets.[]objects
+  sets.[]updated_at
+  sets.[]submitted_at
+  sets.[]mine
+  sets.[]hidden
+  blind
+  can_review
+
+==== compare --json
+  participants
+  participants.[]key
+  participants.[]name
+  participants.[]initials
+  objects
+  objects.[]state
+  objects.[]label
+  objects.[]iou
+  objects.[]cer
+  objects.[]members
+  objects.[]members.set:ID
+  objects.[]members.set:ID.id
+  objects.[]members.set:ID.image_id
+  objects.[]members.set:ID.label
+  objects.[]members.set:ID.type
+  objects.[]members.set:ID.bbox
+  objects.[]members.set:ID.rotation
+  objects.[]members.set:ID.segmentation
+  objects.[]members.set:ID.box3d
+  objects.[]members.set:ID.mask
+  objects.[]members.set:ID.confidence
+  objects.[]members.set:ID.user_id
+  objects.[]members.set:ID.origin
+  objects.[]members.set:ID.task_id
+  objects.[]members.set:ID.geometry
+  objects.[]members.set:ID.keypoints
+  objects.[]members.set:ID.attributes
+  objects.[]members.set:ID.text
+  objects.[]members.set:ID.reading_order
+  objects.[]members.set:ID.text_meta
+  objects.[]members.set:ID.track_id
+  objects.[]members.set:ID.run_id
+  objects.[]members.final
+  objects.[]members.final.id
+  objects.[]members.final.image_id
+  objects.[]members.final.label
+  objects.[]members.final.type
+  objects.[]members.final.bbox
+  objects.[]members.final.rotation
+  objects.[]members.final.segmentation
+  objects.[]members.final.box3d
+  objects.[]members.final.mask
+  objects.[]members.final.confidence
+  objects.[]members.final.user_id
+  objects.[]members.final.origin
+  objects.[]members.final.task_id
+  objects.[]members.final.geometry
+  objects.[]members.final.keypoints
+  objects.[]members.final.attributes
+  objects.[]members.final.text
+  objects.[]members.final.reading_order
+  objects.[]members.final.text_meta
+  objects.[]members.final.track_id
+  objects.[]members.final.run_id
+  objects.[]merged
+  objects.[]merged.id
+  objects.[]merged.image_id
+  objects.[]merged.label
+  objects.[]merged.type
+  objects.[]merged.bbox
+  objects.[]merged.rotation
+  objects.[]merged.segmentation
+  objects.[]merged.box3d
+  objects.[]merged.mask
+  objects.[]merged.confidence
+  objects.[]merged.user_id
+  objects.[]merged.origin
+  objects.[]merged.task_id
+  objects.[]merged.geometry
+  objects.[]merged.keypoints
+  objects.[]merged.attributes
+  objects.[]merged.text
+  objects.[]merged.reading_order
+  objects.[]merged.text_meta
+  objects.[]merged.track_id
+  objects.[]merged.run_id
+  pairwise
+  pairwise.[]a
+  pairwise.[]b
+  pairwise.[]f1
+  agreement
+  agreement_ai
+  fields
+  tasks
+  tasks.[]task
+  tasks.[]metric
+  tasks.[]weight
+  tasks.[]agreement
+
+==== bulk --json
+  id
+  kind
+  target
+  state
+  progress
+  detail
+  result
+  request_id
+  started_at
+  eta_s
+  counts
+  error_code
+  incident
+
+==== bulk --no-wait --json
+  id
+  kind
+  target
+  state
+  progress
+  detail
+  result
+  request_id
+  started_at
+  eta_s
+  counts
+  error_code
+  incident
+
+==== tasks --json
+  []id
+  []key
+  []name
+  []type
+  []type_version
+  []config
+  []position
+  []archived
+  []classes
+  []class_schemas
+  []class_schemas.cat
+  []class_schemas.cat.name
+  []class_schemas.cat.attributes
+  []class_schemas.cat.skeleton
+  []class_schemas.cat.hotkey
+  []class_schemas.dog
+  []class_schemas.dog.name
+  []class_schemas.dog.attributes
+  []class_schemas.dog.skeleton
+  []class_schemas.dog.hotkey
+
+==== tasks --add --json
+  id
+  key
+  name
+  type
+  type_version
+  config
+  position
+  archived
+  classes
+  class_schemas
+  class_schemas.day
+  class_schemas.day.name
+  class_schemas.day.attributes
+  class_schemas.day.skeleton
+  class_schemas.day.hotkey
+
+==== tasks --update --json
+  id
+  key
+  name
+  type
+  type_version
+  config
+  position
+  archived
+  classes
+  class_schemas
+  class_schemas.day
+  class_schemas.day.name
+  class_schemas.day.attributes
+  class_schemas.day.skeleton
+  class_schemas.day.hotkey
+
+==== tasks --remove --json
+
+==== schema --set --json
+  name
+  attributes
+  attributes.[]key
+  attributes.[]type
+  attributes.[]options
+  attributes.[]default
+  attributes.[]required
+  attributes.[]scope
+  attributes.[]hotkey
+  attributes.[]description
+  attributes.[]min
+  attributes.[]max
+  attributes.[]pattern
+  attributes.[]tolerance
+  attributes.[]show_if
+  attributes.[]group
+  attributes.[]default_from
+  attributes.[]derive
+  skeleton
+  hotkey
+
+==== schema --json
+  name
+  attributes
+  attributes.[]key
+  attributes.[]type
+  attributes.[]options
+  attributes.[]default
+  attributes.[]required
+  attributes.[]scope
+  attributes.[]hotkey
+  attributes.[]description
+  attributes.[]min
+  attributes.[]max
+  attributes.[]pattern
+  attributes.[]tolerance
+  attributes.[]show_if
+  attributes.[]group
+  attributes.[]default_from
+  attributes.[]derive
+  skeleton
+  hotkey
+
+==== fields --add --json
+  key
+  type
+  options
+  required
+  scope
+
+==== fields --json
+  []key
+  []type
+  []options
+  []required
+  []scope
+
+==== columns --add --json
+  id
+  key
+  name
+  source
+  source.type
+  source.field
+  format
+  position
+  sortable
+  filterable
+  show_in_grid
+  show_in_editor
+
+==== columns --json
+  []id
+  []key
+  []name
+  []source
+  []source.type
+  []source.field
+  []format
+  []position
+  []sortable
+  []filterable
+  []show_in_grid
+  []show_in_editor
+
+==== response --validate-only --json
+  valid
+  schema_version
+  issues
+
+==== response --write --json
+  item_id
+  kind
+  set_id
+  values
+  values.notes
+  fields
+  fields.notes
+  events
+  segments
+  schema_version
+  current_schema_version
+  etag
+  origin
+  meta
+  validation
+
+==== response --json
+  item_id
+  kind
+  set_id
+  values
+  values.notes
+  fields
+  fields.notes
+  events
+  segments
+  schema_version
+  current_schema_version
+  etag
+  origin
+  meta
+  validation
+
+==== columns --remove --json
+
+==== fields --remove --json
+  applied
+  dry_run
+  requires_confirmation
+  schema_version
+  document
+  document.version
+  document.media
+  document.setup_type
+  document.tasks
+  document.tasks.[]key
+  document.tasks.[]name
+  document.tasks.[]type
+  document.tasks.[]config
+  document.tasks.[]classes
+  document.tasks.[]classes.[]name
+  document.tasks.[]classes.[]attributes
+  document.tasks.[]classes.[]attributes.[]key
+  document.tasks.[]classes.[]attributes.[]type
+  document.tasks.[]classes.[]attributes.[]options
+  document.tasks.[]classes.[]attributes.[]required
+  document.tasks.[]classes.[]attributes.[]scope
+  document.tasks.[]archived
+  document.tasks.[]position
+  document.tasks.[]agreement_weight
+  document.fields
+  document.columns
+  document.field_weights
+  impact
+  impact.[]kind
+  impact.[]name
+  impact.[]field
+  impact.[]affected
+  impact.[]message
+
+==== document --json
+  version
+  media
+  setup_type
+  tasks
+  tasks.[]key
+  tasks.[]name
+  tasks.[]type
+  tasks.[]config
+  tasks.[]classes
+  tasks.[]classes.[]name
+  tasks.[]classes.[]attributes
+  tasks.[]classes.[]attributes.[]key
+  tasks.[]classes.[]attributes.[]type
+  tasks.[]classes.[]attributes.[]options
+  tasks.[]classes.[]attributes.[]default
+  tasks.[]classes.[]attributes.[]required
+  tasks.[]classes.[]attributes.[]scope
+  tasks.[]classes.[]attributes.[]hotkey
+  tasks.[]classes.[]attributes.[]description
+  tasks.[]classes.[]attributes.[]min
+  tasks.[]classes.[]attributes.[]max
+  tasks.[]classes.[]attributes.[]pattern
+  tasks.[]classes.[]attributes.[]tolerance
+  tasks.[]classes.[]attributes.[]show_if
+  tasks.[]classes.[]attributes.[]group
+  tasks.[]classes.[]attributes.[]default_from
+  tasks.[]classes.[]attributes.[]derive
+  tasks.[]classes.[]skeleton
+  tasks.[]classes.[]hotkey
+  tasks.[]archived
+  tasks.[]position
+  tasks.[]agreement_weight
+  fields
+  columns
+  field_weights
+
+==== document --versions --json
+  []version
+  []created_at
+  []created_by
+  []note
+  []current
+  []tasks
+  []fields
+  []columns
+
+==== document --apply --dry-run --json
+  applied
+  dry_run
+  requires_confirmation
+  schema_version
+  document
+  document.version
+  document.media
+  document.setup_type
+  document.tasks
+  document.tasks.[]key
+  document.tasks.[]name
+  document.tasks.[]type
+  document.tasks.[]config
+  document.tasks.[]classes
+  document.tasks.[]classes.[]name
+  document.tasks.[]classes.[]attributes
+  document.tasks.[]classes.[]attributes.[]key
+  document.tasks.[]classes.[]attributes.[]type
+  document.tasks.[]classes.[]attributes.[]options
+  document.tasks.[]classes.[]attributes.[]default
+  document.tasks.[]classes.[]attributes.[]required
+  document.tasks.[]classes.[]attributes.[]scope
+  document.tasks.[]classes.[]attributes.[]hotkey
+  document.tasks.[]classes.[]attributes.[]description
+  document.tasks.[]classes.[]attributes.[]min
+  document.tasks.[]classes.[]attributes.[]max
+  document.tasks.[]classes.[]attributes.[]pattern
+  document.tasks.[]classes.[]attributes.[]tolerance
+  document.tasks.[]classes.[]attributes.[]show_if
+  document.tasks.[]classes.[]attributes.[]group
+  document.tasks.[]classes.[]attributes.[]default_from
+  document.tasks.[]classes.[]attributes.[]derive
+  document.tasks.[]classes.[]skeleton
+  document.tasks.[]classes.[]hotkey
+  document.tasks.[]archived
+  document.tasks.[]position
+  document.tasks.[]agreement_weight
+  document.fields
+  document.columns
+  document.field_weights
+  impact
+  recompute_job_id
+
+==== document --apply --json
+  applied
+  dry_run
+  requires_confirmation
+  schema_version
+  document
+  document.version
+  document.media
+  document.setup_type
+  document.tasks
+  document.tasks.[]key
+  document.tasks.[]name
+  document.tasks.[]type
+  document.tasks.[]config
+  document.tasks.[]classes
+  document.tasks.[]classes.[]name
+  document.tasks.[]classes.[]attributes
+  document.tasks.[]classes.[]attributes.[]key
+  document.tasks.[]classes.[]attributes.[]type
+  document.tasks.[]classes.[]attributes.[]options
+  document.tasks.[]classes.[]attributes.[]default
+  document.tasks.[]classes.[]attributes.[]required
+  document.tasks.[]classes.[]attributes.[]scope
+  document.tasks.[]classes.[]attributes.[]hotkey
+  document.tasks.[]classes.[]attributes.[]description
+  document.tasks.[]classes.[]attributes.[]min
+  document.tasks.[]classes.[]attributes.[]max
+  document.tasks.[]classes.[]attributes.[]pattern
+  document.tasks.[]classes.[]attributes.[]tolerance
+  document.tasks.[]classes.[]attributes.[]show_if
+  document.tasks.[]classes.[]attributes.[]group
+  document.tasks.[]classes.[]attributes.[]default_from
+  document.tasks.[]classes.[]attributes.[]derive
+  document.tasks.[]classes.[]skeleton
+  document.tasks.[]classes.[]hotkey
+  document.tasks.[]archived
+  document.tasks.[]position
+  document.tasks.[]agreement_weight
+  document.fields
+  document.columns
+  document.field_weights
+  impact
+  recompute_job_id
+
+==== templates --save --json
+  key
+  name
+  description
+  media
+  builtin
+  document
+  document.version
+  document.media
+  document.setup_type
+  document.tasks
+  document.fields
+  document.columns
+  document.field_weights
+  created_at
+
+==== templates --json
+  []key
+  []name
+  []description
+  []media
+  []builtin
+  []document
+  []created_at
+
+==== templates --show --json
+  key
+  name
+  description
+  media
+  builtin
+  document
+  document.version
+  document.media
+  document.setup_type
+  document.tasks
+  document.fields
+  document.columns
+  document.field_weights
+  created_at
+
+==== templates --delete --json
+
+==== preannotate --json
+  id
+  kind
+  target
+  state
+  progress
+  detail
+  result
+  request_id
+  started_at
+  eta_s
+  counts
+  error_code
+  incident
+
+==== similar --build --json
+  id
+  kind
+  target
+  state
+  progress
+  detail
+  result
+  request_id
+  started_at
+  eta_s
+  counts
+  error_code
+  incident
+
+==== similar --json
+  []image
+  []image_id
+  []score
+  []project
+
+==== depth --models --json
+  []name
+  []label
+  []backend
+  []parameters_m
+  []predicts_intrinsics
+  []note
+  []default
+
+==== depth --json
+  image
+  model
+  min_depth
+  max_depth
+  width
+  height
+  url
+  preview_url
+  camera
+
+==== depth --all --json
+  id
+  kind
+  target
+  state
+  progress
+  detail
+  result
+  request_id
+  started_at
+  eta_s
+  counts
+  error_code
+  incident
+
+==== ocr --json
+  image
+  engine
+  text
+  regions
+  regions.[]bbox
+  regions.[]polygon
+  regions.[]rotation
+  regions.[]text
+  regions.[]confidence
+  regions.[]text_meta
+  regions.[]text_meta.language
+  regions.[]text_meta.script
+  regions.[]text_meta.legibility
+  regions.[]text_meta.granularity
+  regions.[]text_meta.confidence
+
+==== ocr --preannotate --json
+  id
+  kind
+  target
+  state
+  progress
+  detail
+  result
+  request_id
+  started_at
+  eta_s
+  counts
+  error_code
+  incident
+
+==== ocr --search --json
+  q
+  total
+  matches
+
+==== track --json
+  id
+  kind
+  target
+  state
+  progress
+  detail
+  result
+  request_id
+  started_at
+  eta_s
+  counts
+  error_code
+  incident
+
+==== tracks --json
+  []id
+  []video_id
+  []label
+  []attributes
+  []created_by
+  []created_at
+
+==== track-attr --json
+  track_id
+  key
+  value
+  scope
+  from_frame
+  until
+  frames
+  updated
+
+==== track-split --json
+  track
+  track.id
+  track.video_id
+  track.label
+  track.attributes
+  track.created_by
+  track.created_at
+  etags
+  etags.6
+
+==== track-merge --json
+  track
+  track.id
+  track.video_id
+  track.label
+  track.attributes
+  track.created_by
+  track.created_at
+  etags
+  etags.6
+
+==== track-class --json
+  id
+  video_id
+  label
+  attributes
+  created_by
+  created_at
+
+==== track-delete --json
+  track
+  etags
+  etags.0
+  etags.6
+
+==== webhooks create --json
+  id
+  name
+  url
+  events
+  enabled
+  scope
+  project
+  org
+  created_at
+  last_status
+  last_delivery_at
+  secret
+
+==== webhooks --json
+  []id
+  []name
+  []url
+  []events
+  []enabled
+  []scope
+  []project
+  []org
+  []created_at
+  []last_status
+  []last_delivery_at
+
+==== webhooks update --json
+  id
+  name
+  url
+  events
+  enabled
+  scope
+  project
+  org
+  created_at
+  last_status
+  last_delivery_at
+
+==== webhooks secret --json
+  id
+  name
+  url
+  events
+  enabled
+  scope
+  project
+  org
+  created_at
+  last_status
+  last_delivery_at
+  secret
+
+==== webhooks test --json
+  id
+  webhook_id
+  event
+  event_id
+  status
+  attempts
+  response_status
+  response_excerpt
+  error
+  duration_ms
+  created_at
+  completed_at
+  next_attempt_at
+
+==== webhooks redeliver --json
+  id
+  webhook_id
+  event
+  event_id
+  status
+  attempts
+  response_status
+  response_excerpt
+  error
+  duration_ms
+  created_at
+  completed_at
+  next_attempt_at
+
+==== webhooks deliveries --json
+  []id
+  []webhook_id
+  []event
+  []event_id
+  []status
+  []attempts
+  []response_status
+  []response_excerpt
+  []error
+  []duration_ms
+  []created_at
+  []completed_at
+  []next_attempt_at
+
+==== webhooks delete --json
+
+==== admin signup --json
+  agents_enabled
+  agents_may_administer
+  install_admins
+  signup
+  signup.mode
+  signup.require_two_factor
+
+==== admin overview --json
+  kpis
+  kpis.users
+  kpis.active_users
+  kpis.disabled_users
+  kpis.organisations
+  kpis.projects
+  kpis.archived_projects
+  kpis.images
+  kpis.annotations
+  kpis.pending_predictions
+  kpis.storage_bytes
+  kpis.free_bytes
+  kpis.open_incidents
+  usage
+  usage.days
+  usage.tz
+  usage.series
+  usage.by_org
+  usage.note
+  storage_by_org
+  storage_by_org.[]name
+  storage_by_org.[]org
+  storage_by_org.[]bytes
+  projects_by_type
+  projects_by_type.[]key
+  projects_by_type.[]count
+  live
+  live.jobs
+  live.sessions
+  live.segmenter_loaded
+  live.weights
+  live.agent_sessions
+  live.agents
+  attention
+  recent
+  recent.[]id
+  recent.[]ts
+  recent.[]username
+  recent.[]actor
+  recent.[]channel
+  recent.[]action
+  recent.[]target
+  recent.[]details
+
+==== admin users --json
+  []id
+  []username
+  []email
+  []name
+  []created_at
+  []last_seen_at
+  []admin
+  []disabled
+  []two_factor
+  []organisations
+  []projects
+
+==== admin orgs --json
+  []slug
+  []name
+  []personal
+  []owners
+  []members
+  []projects
+  []bytes
+  []created_at
+
+==== admin projects --json
+  []name
+  []title
+  []org
+  []setup_type
+  []images
+  []bytes
+  []created_by
+  []created_at
+  []archived
+
+==== admin storage --json
+  total_bytes
+  free_bytes
+  projects_bytes
+  weights_bytes
+  database_bytes
+  by_org
+  by_org.[]name
+  by_org.[]org
+  by_org.[]bytes
+  by_project
+  by_project.[]name
+  by_project.[]org
+  by_project.[]bytes
+
+==== admin audit --json
+  []id
+  []ts
+  []username
+  []actor
+  []channel
+  []action
+  []target
+  []details
+
+==== incidents list --json
+  []id
+  []source
+  []status
+  []title
+  []message
+  []culprit
+  []release
+  []first_seen
+  []last_seen
+  []count
+  []people
+  []daily
+  []latest
+
+==== incidents show --json
+  id
+  source
+  status
+  title
+  message
+  culprit
+  release
+  first_seen
+  last_seen
+  count
+  people
+  daily
+  latest
+  latest.id
+  latest.ts
+  latest.request_id
+  latest.username
+  latest.project
+  latest.route
+  latest.method
+  latest.status
+  latest.duration_ms
+  latest.message
+  latest.traceback
+  latest.breadcrumbs
+  latest.context
+  latest.user_agent
+  latest.release
+  latest.trace_id
+  latest.trace_url
+
+==== incidents resolve --json
+  id
+  source
+  status
+  title
+  message
+  culprit
+  release
+  first_seen
+  last_seen
+  count
+  people
+  daily
+  latest
+  latest.id
+  latest.ts
+  latest.request_id
+  latest.username
+  latest.project
+  latest.route
+  latest.method
+  latest.status
+  latest.duration_ms
+  latest.message
+  latest.traceback
+  latest.breadcrumbs
+  latest.context
+  latest.user_agent
+  latest.release
+  latest.trace_id
+  latest.trace_url

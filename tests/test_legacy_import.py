@@ -94,16 +94,16 @@ def upgraded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
 
 
 def test_accounts_keep_their_identity(upgraded: Settings) -> None:
-    from visiofirm.db.accounts import get_account_store
+    from visiofirm.db.users import get_account_store
 
     accounts = get_account_store().users()
     assert [(a.id, a.username, a.api_key) for a in accounts] == [(1, "olduser", "legacy-key-1")]
 
 
 def test_the_project_lands_in_the_first_account_workspace(upgraded: Settings) -> None:
-    from visiofirm.db.accounts import get_account_store
+    from visiofirm.db.organisations import get_organisation_store
 
-    store = get_account_store()
+    store = get_organisation_store()
     record = store.project_record("OldProject")
     assert record is not None
     assert store.organisation(record.org_id).slug == "olduser"
@@ -113,26 +113,26 @@ def test_the_project_lands_in_the_first_account_workspace(upgraded: Settings) ->
 
 def test_annotations_classes_and_reviews_survive(upgraded: Settings) -> None:
     repo = ProjectRepository.open(upgraded.projects_dir / "OldProject")
-    info = repo.info()
+    info = repo.project.info()
     assert info.name == "OldProject"
     assert info.description == "from 1.3"
     # The original creation date is data, not metadata about the upgrade.
     assert info.created_at.startswith("2024-05-01")
-    assert repo.classes() == ["car", "truck"]
+    assert repo.classes.names() == ["car", "truck"]
 
-    statuses = {status.path: status for status in repo.image_statuses()}
+    statuses = {status.path: status for status in repo.browser.statuses()}
     assert statuses["/data/a.png"].annotated and statuses["/data/a.png"].reviewed
     assert statuses["/data/a.png"].reviewer_id == 1
     assert statuses["/data/b.png"].predicted and not statuses["/data/b.png"].reviewed
 
-    stats = repo.statistics()
+    stats = repo.statistics.summary()
     assert stats.total_images == 2
     assert stats.annotated_images == 2
     assert stats.class_distribution == {"car": 1, "truck": 1}
 
     # 1.3 spelled a box 'bbox'; nothing since does.
-    first = repo.image_by_path("/data/a.png")
-    assert [str(a.kind) for a in repo.annotations(first.image_id)] == ["rect"]
+    first = repo.images.find("/data/a.png")
+    assert [str(a.kind) for a in repo.annotations.of_image(first.image_id)] == ["rect"]
 
 
 def test_the_old_files_are_kept_but_retired(upgraded: Settings) -> None:

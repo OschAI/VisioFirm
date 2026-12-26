@@ -4,50 +4,29 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
-import time
 import zipfile
 from pathlib import Path
 
-import httpx
 import numpy as np
 import pytest
+from live_server import serving
 from scene_fixtures import SOLIDS, ply_bytes, room
 
-from visiofirm.services import scenes
+from visiofirm.services.scenes import support
 
-pytestmark = pytest.mark.skipif(bool(scenes.missing_modules()), reason="the scenes extra is not installed")
+pytestmark = pytest.mark.skipif(bool(support.missing_modules()), reason="the scenes extra is not installed")
 
 
 @pytest.fixture(scope="module")
 def server():
-    import uvicorn
-
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Scene", "Sdk", "scenesdk", "scenesdk@test.local", "pw", "acme")
     key = generate_api_key(get_user_by_username("scenesdk").id)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "key": key}
-    srv.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "key": key}
 
 
 def test_a_scene_project_from_upload_to_export(server, tmp_path: Path) -> None:

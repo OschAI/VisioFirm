@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, Response, status
 
 from visiofirm.api.deps import CurrentUser, ReadableProject, WritingUser
 from visiofirm.api.v1.annotations import image_id_of
-from visiofirm.schemas import CommentCreate, CommentKind, CommentOut, CommentPatch
+from visiofirm.schemas.comments import CommentCreate, CommentKind, CommentOut, CommentPatch
 from visiofirm.services import comments
 
 router = APIRouter(prefix="/projects/{name}", tags=["comments"])
@@ -29,7 +29,7 @@ def image_comments(name: str, filename: str, user: CurrentUser, repo: ReadablePr
 def add_comment(
     name: str, filename: str, body: CommentCreate, user: WritingUser, repo: ReadableProject
 ) -> CommentOut:
-    """``@username`` names a member of the project's organisation, who then finds it under
+    """``@username`` names a member of the project's workspace, who then finds it under
     ``GET /comments?mentions=me``. ``kind: issue`` files an issue, under a ``category``."""
     return comments.create(repo, image_id_of(repo, name, filename), user.id, body)
 

@@ -2,8 +2,8 @@
 {% block title %}Assistant &amp; MCP{% endblock %}
 {% block settings %}
     <h1>Assistant &amp; MCP</h1>
-    <p class="vf-muted">Let an AI label with VisioFirm's tools: in a chat right here, or from the agent you already use.
-        Everything it does lands as <strong>predictions</strong> for you to review, and anything that deletes data asks first.</p>
+    <p class="vf-muted">Let an AI annotate with VisioFirm's tools: in a chat right here, or from the agent you already use.
+        Everything it does lands as <strong>suggestions</strong> for you to review, and anything that deletes data asks first.</p>
 
     <div id="agents-banner" class="vf-flash vf-flash-error" hidden>
         An administrator has turned agents off on this install: the chat panel and MCP access are unavailable.
@@ -46,5 +46,5 @@
     <p class="vf-muted">Every connected agent has its own access token. See and revoke them, or make one for a script,
         under <a href="/settings/security#tokens">Security</a>.</p>
 
-<script type="module" src="/static/js/assistantSettings.js"></script>
+{{ script('assistantSettings') }}
 {% endblock %}

@@ -8,9 +8,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from itertools import islice
-from typing import Generic, Self, TypeVar, overload
+from typing import TYPE_CHECKING, Generic, Self, TypeVar, overload
 
 T = TypeVar("T")
+if TYPE_CHECKING:
+    Slice = slice[int | None, int | None, int | None]
+else:
+    Slice = slice  # takes no arguments at run time before Python 3.14
 
 # (cursor, offset, limit) -> (items, the next page's cursor or None on the last)
 Fetch = Callable[[str | None, int, int], tuple[list[T], str | None]]
@@ -71,10 +75,6 @@ class Page(Generic[T]):
     def first(self) -> T | None:
         return next(iter(self._narrowed(1)), None)
 
-    def list(self, n: int | None = None) -> list[T]:
-        """Everything, or the first ``n``, fetched in as few pages as that takes."""
-        return [*iter(self._narrowed(n))]  # iter(): list() of the page itself would count first
-
     def __len__(self) -> int:
         return self._window.length(self._count())
 
@@ -84,8 +84,8 @@ class Page(Generic[T]):
     @overload
     def __getitem__(self, index: int) -> T: ...
     @overload
-    def __getitem__(self, index: slice) -> list[T]: ...
-    def __getitem__(self, index: int | slice) -> T | list[T]:
+    def __getitem__(self, index: Slice) -> list[T]: ...
+    def __getitem__(self, index: int | Slice) -> T | list[T]:
         """``page[i]`` and ``page[i:j]`` fetch from where they start; a negative index counts first."""
         if isinstance(index, slice):
             if _negative(index) or (index.step or 1) < 0:
@@ -100,8 +100,12 @@ class Page(Generic[T]):
             raise IndexError(index)
         return found
 
+    def list(self, n: int | None = None) -> list[T]:
+        """Everything, or the first ``n``, fetched in as few pages as that takes."""
+        return [*iter(self._narrowed(n))]  # iter(): list() of the page itself would count first
 
-def _negative(index: slice) -> bool:
+
+def _negative(index: Slice) -> bool:
     return any(bound is not None and bound < 0 for bound in (index.start, index.stop))
 
 

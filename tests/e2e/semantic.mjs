@@ -2,7 +2,7 @@
  * The Semantic Segmentation editor in a real browser.
  *
  * A label map is painted with the brush, filled with the bucket, a polygon
- * or one SAM click, and erased; "Unlabelled only" keeps what is labelled
+ * or one SAM click, and erased; "Unpainted only" keeps what is labelled
  * already. Each stroke is one undo step and one draft save on release; redo
  * puts it back. Approve stores one mask per class, and a project exported as
  * label PNGs imports into another with the same pixels.
@@ -13,7 +13,7 @@
  * folder for screenshots.
  */
 
-import { chromium } from 'playwright';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = 'Streets';
@@ -28,7 +28,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
 page.on('pageerror', (e) => pageErrors.push(e.message));
 page.on('dialog', (d) => d.accept());
@@ -45,46 +45,32 @@ await Promise.all([page.waitForURL(/dashboard/), page.click('button[type="submit
 
 const api = (path, init) => page.evaluate(async ([p, i]) => (await fetch(`/api/v1${p}`, i)).json(), [path, init]);
 /** Labelled pixels per class on an image, from the server. */
-const areas = async (image = 'street0.png') => {
-    const page_ = await api(`/projects/${PROJECT}/images/${image}/annotations`);
+const areas = async (image = 'street0.png', project = PROJECT) => {
+    const page_ = await api(`/projects/${project}/images/${image}/annotations`);
     const out = {};
-    for (const a of page_.annotations) {
+    for (const a of page_.annotations ?? []) {
         out[a.label] = (out[a.label] ?? 0) + a.mask.counts.filter((_, i) => i % 2).reduce((s, n) => s + n, 0);
     }
     return out;
-};
-/** Poll the page: an async predicate is a promise, which waitForFunction takes as true at once. */
-const eventually = async (read, accept) => {
-    let value = await read();
-    for (let i = 0; i < 480 && !accept(value); i++) {
-        await page.waitForTimeout(250);
-        value = await read();
-    }
-    return value;
-};
-/** Wait for the draft saves to land: the editor queues them one after another. */
-const settle = async () => {
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(150);
 };
 
 /** Open street0.png in the editor, once its annotations are in. */
 const openFirst = async () => {
     await page.locator('#image-grid .vb-cell[data-tip="street0.png"]').click();
-    await eventually(() => page.evaluate(async () => (await import('/static/js/globals.js')).currentImageKey),
+    await eventually(() => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.url),
                      (key) => key?.endsWith('street0.png'));
-    await page.waitForLoadState('networkidle');
+    await settled(page);
 };
 // From a blank map, so the suite can run again on the same server.
 await page.evaluate(async (project) => fetch(`/api/v1/projects/${project}/images/street0.png/annotations`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ annotations: [] }),
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ annotations: [], draft: true }),
 }), PROJECT);
-await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/annotation/${PROJECT}`);
 await openFirst();
 
 /** Where an image pixel is on the page. */
 const at = (x, y) => page.evaluate(async ([ix, iy]) => {
-    const { viewport, canvas } = await import('/static/js/globals.js');
+    const { viewport, canvas } = (await import('/dev/js/editor.js')).editor;
     const box = canvas.getBoundingClientRect();
     return { x: box.left + viewport.x + ix * viewport.zoom, y: box.top + viewport.y + iy * viewport.zoom };
 }, [x, y]);
@@ -118,7 +104,7 @@ step('the label map strip is shown', await page.isVisible('#mask-bar'));
 await pickClass('ground');
 saves.length = 0;
 await drag([[20, 440], [120, 440], [220, 440]]);
-await settle();
+await settled(page);
 step('one brush stroke is one save, a draft', saves.length === 1 && saves[0].draft === true,
      `${saves.length} saves`);
 let found = await areas();
@@ -127,11 +113,11 @@ step('the stroke is stored as the active class\'s mask', found.ground > 3000 && 
 const stroke = found.ground;
 
 await page.keyboard.press('Control+z');
-await settle();
+await settled(page);
 found = await areas();
 step('undo takes the stroke back, and saves that', !found.ground && saves.length === 2, JSON.stringify(found));
 await page.keyboard.press('Control+y');
-await settle();
+await settled(page);
 found = await areas();
 step('redo puts it back', found.ground === stroke, JSON.stringify(found));
 
@@ -141,10 +127,10 @@ await page.click('#magic-mode');
 saves.length = 0;
 await click(190, 200);
 await eventually(() => page.evaluate(async () => {
-    const { annotations } = await import('/static/js/globals.js');
+    const { annotations } = (await import('/dev/js/editor.js')).editor;
     return annotations.some((a) => a.label === 'disc');
 }), Boolean);
-await settle();
+await settled(page);
 found = await areas();
 const disc = Math.PI * 110 * 110;
 step('a SAM click fills the disc with the active class', Math.abs(found.disc - disc) / disc < 0.1,
@@ -158,9 +144,9 @@ await page.click('#brush-mode');
 await page.check('#mask-only-unlabelled');
 const before = found.disc;
 await drag([[150, 200], [400, 200], [450, 200]]);
-await settle();
+await settled(page);
 found = await areas();
-step('"Unlabelled only" paints round what is labelled', found.disc === before && found.block > 2000,
+step('"Unpainted only" paints round what is labelled', found.disc === before && found.block > 2000,
      JSON.stringify(found));
 await page.uncheck('#mask-only-unlabelled');
 
@@ -170,7 +156,7 @@ step('F takes the fill bucket', await page.locator('#fill-mode.active').count() 
 await pickClass('ground');
 await page.check('#mask-only-unlabelled');
 await click(620, 20);
-await settle();
+await settled(page);
 found = await areas();
 const unlabelled = 640 * 480 - Object.values(found).reduce((s, n) => s + n, 0);
 step('the bucket fills the unlabelled ground round the shapes', found.disc === before && unlabelled < 640 * 480 * 0.2,
@@ -181,7 +167,7 @@ await pickClass('block');
 await page.keyboard.press('p');
 for (const [x, y] of [[360, 150], [580, 150], [580, 380], [360, 380]]) await click(x, y);
 await click(360, 150);
-await settle();
+await settled(page);
 found = await areas();
 step('a closed polygon fills the block', found.block >= 220 * 230 * 0.95, JSON.stringify(found));
 await snap('semantic-editor');
@@ -204,24 +190,24 @@ await page.keyboard.down('Control');
 await page.mouse.wheel(0, -100);
 await page.keyboard.up('Control');
 // With another class picked, the eraser leaves the disc alone.
-const picked = () => page.evaluate(async () => (await import('/static/js/globals.js')).selectedClass);
+const picked = () => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.className);
 await pickClass('block');
 step('the eraser is picked for the block', await eventually(picked, (c) => c === 'block') === 'block');
 await drag([[110, 200], [270, 200]]);
-await settle();
+await settled(page);
 const kept = await areas();
 step('the eraser leaves classes that are not picked', kept.disc === found.disc, `${found.disc} -> ${kept.disc}`);
 await pickClass('disc');
 await eventually(picked, (c) => c === 'disc');
 await drag([[110, 200], [270, 200]]);
-await settle();
+await settled(page);
 const erased = await areas();
 step('the eraser clears the picked class', erased.disc < found.disc - 3000 && erased.block === found.block,
      `${found.disc} -> ${erased.disc}`);
 
 // ------------------------------------------------------------ Shift and drag pans, and paints nothing
 const view = () => page.evaluate(async () => {
-    const { viewport, canvas } = await import('/static/js/globals.js');
+    const { viewport, canvas } = (await import('/dev/js/editor.js')).editor;
     return { x: viewport.x, y: viewport.y, ready: canvas.classList.contains('vf-pan-ready'),
              panning: canvas.classList.contains('vf-panning') };
 });
@@ -242,13 +228,13 @@ await page.keyboard.up('Shift');
 const after = await view();
 step('Shift and drag pans the view', Math.abs(after.x - viewBefore.x + 60) < 2 && Math.abs(after.y - viewBefore.y + 30) < 2,
      `${viewBefore.x},${viewBefore.y} -> ${after.x},${after.y}`);
-await settle();
+await settled(page);
 const panned = await areas();
 step('panning with the eraser erases nothing', JSON.stringify(panned) === JSON.stringify(erased), JSON.stringify(panned));
 
 // ------------------------------------------------------------ approve, export, import
 await page.click('#approve-btn');
-await settle();
+await settled(page);
 const status = await api(`/projects/${PROJECT}/images?annotated=true`);
 step('Approve stores the image as annotated', status.some((i) => i.filename === 'street0.png' && i.reviewed),
      JSON.stringify(status.map((i) => [i.filename, i.reviewed])));
@@ -277,14 +263,7 @@ const roundTrip = await page.evaluate(async (project) => {
     });
     return { exported: exported.status, made: made.status };
 }, PROJECT);
-let again = {};
-for (let i = 0; i < 40 && !Object.keys(again).length; i++) {
-    const page_ = await api('/projects/StreetsAgain/images/street0.png/annotations');
-    for (const a of page_.annotations ?? []) {
-        again[a.label] = a.mask.counts.filter((_, j) => j % 2).reduce((s, n) => s + n, 0);
-    }
-    if (!Object.keys(again).length) await page.waitForTimeout(250);
-}
+const again = await eventually(() => areas('street0.png', 'StreetsAgain'), (found) => Object.keys(found).length);
 step('label PNGs export and import into another project, pixel for pixel',
      roundTrip.exported === 200 && JSON.stringify(Object.entries(again).sort())
          === JSON.stringify(Object.entries(erased).sort()),
@@ -292,13 +271,38 @@ step('label PNGs export and import into another project, pixel for pixel',
 await page.evaluate(async () => (await fetch('/api/v1/projects/StreetsAgain', { method: 'DELETE' })).status);
 
 // ------------------------------------------------------------ the map survives a reload
-await page.reload({ waitUntil: 'networkidle' });
-await openFirst();
+await page.reload();
+await settled(page);
 const painted = await eventually(() => page.evaluate(async () => {
-    const { annotations } = await import('/static/js/globals.js');
+    const { annotations } = (await import('/dev/js/editor.js')).editor;
     return annotations.filter((a) => a.type === 'mask').length;
 }), (n) => n === Object.keys(erased).length);
 step('the label map is back after a reload', painted === Object.keys(erased).length, `${painted} masks`);
+
+// ------------------------------------------------------------ the scene models on offer
+/** What the dialog runs on for a server with this GPU: the device it asks for, whether GPU can be picked, the note. */
+const runsOn = async (gpu) => {
+    await page.route('**/api/v1/devices', (route) => route.fulfill({
+        json: { device: '', cuda_available: gpu === 'cuda', gpu, inference_installed: true },
+    }));
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
+    await page.click('#ai-preannotator-btn');
+    await settled(page);
+    await page.unroute('**/api/v1/devices');
+    return page.evaluate(() => [document.getElementById('processing-unit').value,
+        !document.getElementById('pa-gpu').disabled, !document.getElementById('cpu-warning').hidden].join());
+};
+const placed = [await runsOn('cuda'), await runsOn(null), await runsOn('mps')];
+step("it runs on the server's GPU, NVIDIA's or Apple's, else on the CPU and says so",
+     placed.join(' ') === 'cuda,true,false cpu,false,true mps,true,false', placed.join(' '));
+const offered = await eventually(() => page.evaluate(() => {
+    const menu = document.getElementById('custom-model-select');
+    return { picked: menu.value, labels: [...menu.options].map((o) => o.textContent) };
+}), ({ picked }) => picked);
+step('EoMT small is picked, with EoMT large and UperNet beside it',
+     offered.picked === 'eomt-small-coco'
+         && ['EoMT small', 'EoMT large', 'UperNet ConvNeXt-T'].every((name) => offered.labels.includes(name)),
+     JSON.stringify(offered));
 step('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
 
 console.log(`RESULT ${passed} passed, ${failed} failed`);

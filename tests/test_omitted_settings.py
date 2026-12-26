@@ -8,12 +8,12 @@ import pytest
 import test_sdk_reach
 from test_sdk_reach import account, both, close, got, photos
 
-from visiofirm import twofactor
-from visiofirm.admin import admins, set_admins, signup_policy
+from visiofirm.accounts import twofactor
+from visiofirm.accounts.administrators import admins, set_admins, signup_policy
+from visiofirm.accounts.user import User, get_user_by_username
 from visiofirm.agent import tools
 from visiofirm.cli import main
 from visiofirm.errors import VisioFirmError
-from visiofirm.models.user import User, get_user_by_username
 
 pytestmark = pytest.mark.slow
 
@@ -26,11 +26,11 @@ def boss(url):
     name = "keeper"
     user = get_user_by_username(name)
     if user is None:
-        from visiofirm.models.user import create_user
+        from visiofirm.accounts.user import create_user
 
         create_user("Set", "Tings", name, f"{name}@sdk.test", "pw-long-enough", "acme")
         user = get_user_by_username(name)
-    from visiofirm.models.user import generate_api_key
+    from visiofirm.accounts.user import generate_api_key
 
     before = admins()
     set_admins([*before, user.id])

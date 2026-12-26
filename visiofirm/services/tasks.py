@@ -11,81 +11,102 @@ and the platform imports it when it needs to know what is distributable.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
-from typing import Any
 
+from pydantic import BaseModel, Field, JsonValue
+
+from visiofirm.accounts.access import project_root
+from visiofirm.core import actor
+from visiofirm.db.repository import ProjectRepository
+from visiofirm.domain import UpAxis
+from visiofirm.schemas.predictions import PreannotateRequest
 from visiofirm.services.jobs import JobHandle, task
 
-logger = logging.getLogger(__name__)
+
+class _OfProject(BaseModel):
+    """What every payload has: the folder of the project it works on."""
+
+    project: str
+
+    def repository(self) -> ProjectRepository:
+        """Opened by name, the way the API resolves it."""
+        return ProjectRepository.open(project_root(self.project))
 
 
-def _repository(project: str):
-    """Open a project by name, the way the API resolves it."""
-    from visiofirm.api.deps import project_root
-    from visiofirm.db.repository import ProjectRepository
-
-    return ProjectRepository.open(project_root(project))
+class _Preannotate(_OfProject):
+    request: PreannotateRequest = Field(default_factory=PreannotateRequest)
+    user_id: int | None = None
+    actor_kind: str = "human"
+    session_id: str | None = None
+    channel: actor.Channel = "system"
 
 
 @task("preannotate")
-def preannotate(handle: JobHandle, payload: Mapping[str, Any]) -> dict[str, int]:
+def preannotate(handle: JobHandle, payload: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     """Run AI pre-annotation over a project's un-annotated images."""
-    from visiofirm import actor
-    from visiofirm.schemas import PreannotateRequest
-    from visiofirm.services.preannotate import run_preannotation
+    from visiofirm.services.preannotate.running import run_preannotation
 
-    repo = _repository(payload["project"])
-    request = PreannotateRequest.model_validate(payload.get("request") or {})
+    sent = _Preannotate.model_validate(payload)
     who = actor.Actor(
-        user_id=payload.get("user_id"),
-        kind=str(payload.get("actor_kind") or "human"),
-        session_id=payload.get("session_id"),
-        channel=payload.get("channel") or "system",
+        user_id=sent.user_id, kind=sent.actor_kind, session_id=sent.session_id, channel=sent.channel
     )
     with actor.acting_as(who):
-        return run_preannotation(repo, request, handle)
+        return run_preannotation(sent.repository(), sent.request, handle)
+
+
+class _BlindTrust(_OfProject):
+    user_id: int | None = None
+    min_confidence: float = 0.5
+    video_id: int | None = None
 
 
 @task("blind_trust")
-def blind_trust(handle: JobHandle, payload: Mapping[str, Any]) -> dict[str, int]:
+def blind_trust(handle: JobHandle, payload: Mapping[str, JsonValue]) -> dict[str, int]:
     """Accept every model proposal at or above a confidence threshold."""
-    from visiofirm.services import annotating
+    from visiofirm.services.annotating import proposals
 
-    repo = _repository(payload["project"])
-    accepted = annotating.trust(
-        repo,
-        user_id=payload.get("user_id"),
-        min_confidence=float(payload.get("min_confidence", 0.5)),
-        video_id=payload.get("video_id"),
+    sent = _BlindTrust.model_validate(payload)
+    accepted = proposals.trust(
+        sent.repository(),
+        user_id=sent.user_id,
+        min_confidence=sent.min_confidence,
+        video_id=sent.video_id,
     )
     handle.progress(100, f"{accepted} accepted")
     return {"accepted": accepted}
 
 
-@task("recompute_columns")
-def recompute_columns(handle: JobHandle, payload: Mapping[str, Any]) -> dict[str, int]:
-    """Re-materialise custom column values after a column definition changed."""
-    from visiofirm.services.columns import recompute_all
+class _Columns(_OfProject):
+    keys: list[str] | None = None
 
-    repo = _repository(payload["project"])
-    keys = payload.get("keys")
-    return recompute_all(repo, keys=list(keys) if keys else None, handle=handle)
+
+@task("recompute_columns")
+def recompute_columns(handle: JobHandle, payload: Mapping[str, JsonValue]) -> dict[str, int]:
+    """Re-materialise custom column values after a column definition changed."""
+    from visiofirm.services.columns import recompute_in_job
+
+    sent = _Columns.model_validate(payload)
+    return recompute_in_job(sent.repository(), sent.keys or [], handle)
+
+
+class _Scene(_OfProject):
+    image_id: int
+    up_axis: UpAxis = "auto"
 
 
 @task("scene")
-def convert_scene(handle: JobHandle, payload: Mapping[str, Any]) -> dict[str, int]:
+def convert_scene(handle: JobHandle, payload: Mapping[str, JsonValue]) -> dict[str, int]:
     """Convert one imported 3D scene into what the viewer streams."""
-    from visiofirm.services.scenes import convert
+    from visiofirm.services.scenes.converting import convert
 
-    repo = _repository(payload["project"])
-    header = convert(repo, int(payload["image_id"]), payload.get("up_axis", "auto"))
+    sent = _Scene.model_validate(payload)
+    header = convert(sent.repository(), sent.image_id, sent.up_axis)
     return {"points": header.points, "faces": header.faces}
 
 
 @task("bulk")
-def bulk_action(handle: JobHandle, payload: Mapping[str, Any]) -> dict[str, Any]:
+def bulk_action(handle: JobHandle, payload: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
     """Run one bulk action over selected or matching images."""
     from visiofirm.services.bulk import run_bulk_payload
 
-    return run_bulk_payload(handle, dict(payload))
+    return run_bulk_payload(handle, payload)

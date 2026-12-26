@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from visiofirm.domain import Box3D
+
 FLOOR = (180, 180, 180)
 
 
@@ -91,3 +93,13 @@ def ply_bytes(points: np.ndarray, colours: np.ndarray | None = None, *, ascii: b
         return head + vertex.tobytes()
     rows = (" ".join(str(value) for value in row) for row in vertex.tolist())
     return head + "\n".join(rows).encode() + b"\n"
+
+
+def kitti_to_box(line: str) -> Box3D:
+    """Read a KITTI line back, so the conversion can be checked both ways."""
+    fields = line.split()
+    height, width, length = (float(v) for v in fields[8:11])
+    cx, base_y, cz = (float(v) for v in fields[11:14])
+    return Box3D(
+        cx=cx, cy=base_y - height / 2, cz=cz, length=length, width=width, height=height, yaw=float(fields[14])
+    )

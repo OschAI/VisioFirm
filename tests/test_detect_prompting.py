@@ -1,6 +1,6 @@
 """Prompt phrases -> detector caption -> project classes."""
 
-from visiofirm.services.detect import prompting
+from visiofirm.services.preannotate.prompting import prompting
 
 
 def test_phrases_split_both_ways_and_map_to_classes():

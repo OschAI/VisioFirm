@@ -12,7 +12,7 @@
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.E2E_SHOTS ?? join(tmpdir(), 'visiofirm-shots', 'incidents');
@@ -28,7 +28,7 @@ function step(name, ok, detail = '') {
     console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(62)} ${detail}`);
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 1200 }, acceptDownloads: true });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 const page = await context.newPage();
@@ -60,7 +60,7 @@ async function pick(text) {
 }
 
 async function section() {
-    await page.goto(`${BASE}/admin/incidents`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/admin/incidents`);
     await page.locator('.inc-tbl').waitFor();
 }
 
@@ -85,7 +85,7 @@ try {
 
     // reportError() for the feedback UI, and incidentRef() of an ApiError.
     const reported = await page.evaluate(async () => {
-        const { reportError, incidentRef, ApiError } = await import('/static/js/errorReporter.js');
+        const { reportError, incidentRef, ApiError } = await import('/dev/js/core/errorReporter.js');
         const id = await reportError(new RangeError('the e2e session asked for this'), { action: 'save annotations' });
         const ref = incidentRef(new ApiError('boom', 500, 'internal_error', 'req-0000abcd', 'abcdef123456', {}));
         const refused = await reportError(new ApiError('nope', 404, 'not_found', 'req-0000abce', null, {}));
@@ -132,6 +132,7 @@ try {
     await page.getByRole('button', { name: /^Source: all/ }).click();
     await page.getByRole('menuitemradio', { name: 'job' }).click();
     await page.locator('.inc-tbl').waitFor();
+    await settled(page);
     await page.waitForFunction(() => [...document.querySelectorAll('.inc-tbl tbody .adm-pill')].every((s) => s.textContent === 'job'));
     step('the source filter keeps that source', (await rows().count()) === 1, `${all} -> ${await rows().count()}`);
     await page.screenshot({ path: `${SHOTS}/admin-incidents-source-menu.png` });
@@ -192,7 +193,7 @@ try {
     step('the support bundle downloads', /^visiofirm-support-.*\.zip$/.test(download.suggestedFilename()), download.suggestedFilename());
 
     // ------------------------------------------------------------- overview
-    await page.goto(`${BASE}/admin/overview`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/admin/overview`);
     const tile = page.locator('.adm-kpi', { hasText: 'Open incidents' });
     await tile.waitFor();
     step('the Overview has an Open incidents tile', Number(await tile.locator('.adm-kpi__value').textContent()) >= 5);

@@ -38,7 +38,10 @@ def current_revision() -> str | None:
 
 
 def head_revision() -> str:
-    return ScriptDirectory.from_config(_config()).get_current_head()
+    head = ScriptDirectory.from_config(_config()).get_current_head()
+    if head is None:
+        raise RuntimeError(f"No migrations in {MIGRATIONS}: the installation is incomplete")
+    return head
 
 
 def migrate() -> str:

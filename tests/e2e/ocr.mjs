@@ -11,8 +11,8 @@
  * for screenshots.
  */
 
-import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const PROJECT = 'Signs';
@@ -28,7 +28,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 page.on('pageerror', (e) => pageErrors.push(e.message));
 const snap = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -53,15 +53,6 @@ const api = (path, init) => page.evaluate(async ([p, i]) => {
     return { status: r.status, body: r.status === 204 ? null : await r.json() };
 }, [path, init]);
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-const eventually = async (read, accept) => {
-    let value = await read();
-    for (let i = 0; i < 120 && !accept(value); i++) {
-        await page.waitForTimeout(200);
-        value = await read();
-    }
-    return value;
-};
-
 // Reset the seeded project so the suite can run again on the same server.
 await api(`/projects/${PROJECT}/images/sign1.png/annotations`, json('PUT', { annotations: [] }));
 await api(`/projects/${PROJECT}/images/sign0.png/annotations`, json('PUT', {
@@ -89,7 +80,7 @@ await api(`/projects/${PROJECT}/images/sign0.png/predictions`, json('PUT', {
 await api(`/projects/${NEW_PROJECT}`, { method: 'DELETE' });
 
 // ---------------------------------------------------- creating an OCR project
-await page.goto(`${BASE}/projects/new`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/projects/new`);
 await page.locator('.np-row[data-type="Text Recognition (OCR)"]').click();
 const heroTitle = await page.locator('#task-hero [data-title]').textContent();
 const hint = await page.locator('#classes-hint').textContent();
@@ -107,7 +98,7 @@ await page.locator('#create-zone input[data-files]').setInputFiles([{ name: 'pag
 await page.locator('#create-zone [data-label]', { hasText: /ready to import/ }).waitFor();
 await snap('new-project-ocr');
 await axe('the new-project OCR form', '#new-project');
-await Promise.all([page.waitForURL(/dashboard/), page.click('#create-btn')]);
+await Promise.all([page.waitForURL(/\/annotation\//), page.click('#create-btn')]);
 const created = (await api(`/projects/${NEW_PROJECT}`)).body;
 step('the OCR preset creates one text_region task with its default language',
     created?.setup_type === 'Text Recognition (OCR)' && created?.tasks?.length === 1
@@ -116,7 +107,7 @@ step('the OCR preset creates one text_region task with its default language',
     JSON.stringify({ setup: created?.setup_type, tasks: created?.tasks, classes: created?.classes }));
 
 // ------------------------------------------------------------- the editor
-await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+await visit(page, `${BASE}/annotation/${PROJECT}`);
 // Grid: the Text column and full-text search in the grid filters.
 const cellText = await eventually(
     () => page.locator('#image-grid .vb-cell[data-tip="sign0.png"] [data-col="text"]').textContent().catch(() => null),
@@ -147,7 +138,7 @@ await page.locator('.pa-close').click();
 
 await page.locator('#image-grid .vb-cell[data-tip="sign0.png"]').click();
 const key = await eventually(
-    () => page.evaluate(async () => (await import('/static/js/globals.js')).currentImageKey),
+    () => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.url),
     (value) => value?.endsWith('sign0.png'),
 );
 step('sign0.png opens in the editor', Boolean(key), String(key));
@@ -167,6 +158,7 @@ step('the summary counts accepted lines and those still to check',
 // A selected line shows its metadata below the list, and it can be edited.
 await page.locator('#ocr-list .ocr-input').nth(2).click();
 await page.locator('#ocr-detail').waitFor();
+await settled(page);
 const detailTitle = await page.locator('#ocr-detail-title').textContent();
 const detailLanguage = await page.locator('#ocr-detail .ocr-lang').inputValue();
 step('selecting a line shows its language, script and legibility',
@@ -174,7 +166,7 @@ step('selecting a line shows its language, script and legibility',
     `${detailTitle} | ${detailLanguage}`);
 await page.locator('#ocr-detail button', { hasText: 'Handwritten' }).click();
 const script = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return g.annotations.find((a) => a.text === 'Main St')?.textMeta?.script;
 });
 step('the selected line metadata can be edited', script === 'handwritten', String(script));
@@ -193,7 +185,7 @@ await page.locator('#ocr-low-only').uncheck();
 await page.locator('#ocr-accept').click();
 const afterAccept = await page.locator('#ocr-summary').textContent();
 const states = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return g.annotations.filter((a) => a.task === 'text_region').map((a) => [a.text, a.isPreannotation]);
 });
 step('Accept >= 0.90 accepts only the 0.96 line', afterAccept === '3 lines · 2 accepted · 1 to check'
@@ -210,7 +202,7 @@ step('Enter moves to the next line', focused === 'Text of line 2', String(focuse
 // Edit inline: update the second line and confirm it is in the canvas state.
 await page.keyboard.type(' SITE');
 const edited = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return g.annotations.find((a) => a.text === 'CONSTRUCTION SITE') !== undefined;
 });
 step('the inline editor edits the transcription', edited);
@@ -221,7 +213,7 @@ let order = await page.locator('#ocr-list .ocr-input').evaluateAll((inputs) => i
 step('Alt+Down moves the focused line down',
     JSON.stringify(order) === '["60606","Main St","CONSTRUCTION SITE"]', JSON.stringify(order));
 const orderNums = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return g.annotations.filter((a) => a.task === 'text_region')
         .sort((a, b) => (a.readingOrder ?? 99) - (b.readingOrder ?? 99))
         .map((a) => `${a.readingOrder}:${a.text}`);
@@ -233,7 +225,7 @@ await page.locator('#ocr-list .ocr-input').nth(1).click();
 await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
 await page.keyboard.press('Alt+ArrowUp');
 const afterUp = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return g.annotations.filter((a) => a.task === 'text_region')
         .sort((a, b) => (a.readingOrder ?? 99) - (b.readingOrder ?? 99))
         .map((a) => a.text);
@@ -243,11 +235,11 @@ step('Alt+Up on the selected line moves it up',
 
 // Keyboard tool shortcuts: O picks the reading-order tool, T the text box.
 await page.keyboard.press('o');
-step('O picks the reading-order tool', await page.evaluate(async () => (await import('/static/js/globals.js')).mode === 'order'));
+step('O picks the reading-order tool', await page.evaluate(async () => (await import('/dev/js/editor.js')).editor.tool === 'order'));
 
 // Reading-order tool: click the regions in sequence.
 const points = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     const canvas = document.getElementById('labeling-canvas').getBoundingClientRect();
     const rects = g.annotations.filter((a) => a.task === 'text_region' && a.type !== 'polygon');
     return rects.map((a) => ({
@@ -260,14 +252,15 @@ const byText = Object.fromEntries(points.map((p) => [p.text, p]));
 // The handle that turns a line hangs over its neighbour: a click there means the neighbour.
 // Told in the canvas's own terms, so whichever line the handle of "Main St" lies over is moved under it.
 const handle = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
-    const { ROTATION_LIFT } = await import('/static/js/obbHandles.js');
+    const { editor: g } = await import('/dev/js/editor.js');
+    const { ROTATION_LIFT } = await import('/dev/js/core/annotypes/obbHandles.js');
     const rects = g.annotations.filter((a) => a.task === 'text_region' && a.type !== 'polygon');
     const line = rects.find((a) => a.text === 'Main St');
     const above = rects.find((a) => a.text === 'CONSTRUCTION SITE');
     const lift = ROTATION_LIFT / g.viewport.zoom;
     const was = above.y;
     above.y = line.y - lift - above.height / 2;
+    g.annotationsChanged();
     const canvas = document.getElementById('labeling-canvas').getBoundingClientRect();
     return {
         was,
@@ -277,12 +270,13 @@ const handle = await page.evaluate(async () => {
 });
 await page.mouse.click(handle.x, handle.y);
 const overHandle = await page.evaluate(async (was) => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     const first = g.annotations.find((a) => a.readingOrder === 1);
     g.annotations.find((a) => a.text === 'CONSTRUCTION SITE').y = was;
-    return { text: first.text, rotating: g.isRotating };
+    g.annotationsChanged();
+    return { text: first.text, handle: g.point };
 }, handle.was);
-step('a click on a line under another line\'s handle picks the line', overHandle.text === 'CONSTRUCTION SITE' && !overHandle.rotating,
+step('a click on a line under another line\'s handle picks the line', overHandle.text === 'CONSTRUCTION SITE' && overHandle.handle < 0,
     JSON.stringify(overHandle));
 // Picking the tool again starts a new run.
 await page.click('#order-mode');
@@ -290,7 +284,7 @@ for (const text of ['Main St', 'CONSTRUCTION SITE', '60606']) {
     await page.mouse.click(byText[text].x, byText[text].y);
 }
 const toolOrder = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return g.annotations.filter((a) => a.task === 'text_region')
         .sort((a, b) => (a.readingOrder ?? 99) - (b.readingOrder ?? 99))
         .map((a) => `${a.readingOrder}:${a.text}`);
@@ -342,14 +336,14 @@ await page.locator('#export-modal').waitFor({ state: 'hidden' });
 // Read a region: open sign1.png, press T, draw a box; the text fills at once.
 await page.locator('#image-grid .vb-cell[data-tip="sign1.png"]').click();
 await eventually(
-    () => page.evaluate(async () => (await import('/static/js/globals.js')).currentImageKey),
+    () => page.evaluate(async () => (await import('/dev/js/editor.js')).editor.url),
     (value) => value?.endsWith('sign1.png'),
 );
 await eventually(() => page.locator('#ocr-summary').textContent(), (text) => text?.startsWith('0 lines'));
 await page.locator('#labeling-canvas').waitFor({ state: 'visible' });
 const canvasBox = await page.locator('#labeling-canvas').boundingBox();
 await page.keyboard.press('t');
-step('T picks the text box tool', await page.evaluate(async () => (await import('/static/js/globals.js')).mode === 'rect'));
+step('T picks the text box tool', await page.evaluate(async () => (await import('/dev/js/editor.js')).editor.tool === 'rect'));
 await page.mouse.move(canvasBox.x + canvasBox.width * 0.35, canvasBox.y + canvasBox.height * 0.35);
 await page.mouse.down();
 await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.62, { steps: 8 });
@@ -360,7 +354,7 @@ const readValue = await eventually(
 );
 step('drawing a text box fills its transcription at once', readValue === 'Read 60606', readValue);
 const readState = await page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return g.annotations.filter((a) => a.task === 'text_region').map((a) => ({
         text: a.text, order: a.readingOrder, conf: a.textMeta?.confidence, proposal: a.isPreannotation,
     }));

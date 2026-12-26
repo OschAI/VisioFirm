@@ -10,13 +10,16 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Iterable, Sequence
+from typing import TextIO
 
-_COLOUR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+from visiofirm.core.addresses import shown_in
+
 _CODES = {"dim": "2", "bold": "1", "red": "31", "green": "32", "yellow": "33", "cyan": "36"}
 
 
-def paint(text: str, style: str) -> str:
-    if not _COLOUR or style not in _CODES:
+def paint(text: str, style: str, to: TextIO | None = None) -> str:
+    """The text in a style, if where it is printed (standard output, or ``to``) is a terminal."""
+    if style not in _CODES or os.environ.get("NO_COLOR") or not (to or sys.stdout).isatty():
         return text
     return f"\033[{_CODES[style]}m{text}\033[0m"
 
@@ -35,7 +38,7 @@ def hint(text: str) -> None:
 
 def detail(text: str) -> None:
     """More about an error, or progress: beside the answer, so a script reading that is not given it."""
-    print(paint(text, "dim"), file=sys.stderr)
+    print(paint(shown_in(text), "dim", sys.stderr), file=sys.stderr)
 
 
 def success(text: str) -> None:
@@ -43,11 +46,11 @@ def success(text: str) -> None:
 
 
 def warn(text: str) -> None:
-    print(f"{paint('!', 'yellow')} {text}", file=sys.stderr)
+    print(f"{paint('!', 'yellow', sys.stderr)} {shown_in(text)}", file=sys.stderr)
 
 
 def error(text: str) -> None:
-    print(f"{paint('✗', 'red')} {text}", file=sys.stderr)
+    print(f"{paint('✗', 'red', sys.stderr)} {shown_in(text)}", file=sys.stderr)
 
 
 def table(headers: Sequence[str], rows: Iterable[Sequence[object]]) -> None:
@@ -109,7 +112,7 @@ def choose(prompt: str, options: Sequence[tuple[str, str]], default: int = 0) ->
         raw = input(f"Choice [{default + 1}]: ").strip()
         if not raw:
             return options[default][0]
-        if raw.isdigit() and 1 <= int(raw) <= len(options):
+        if raw.isdecimal() and 1 <= int(raw) <= len(options):
             return options[int(raw) - 1][0]
         error(f"Enter a number between 1 and {len(options)}.")
 

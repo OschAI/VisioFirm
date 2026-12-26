@@ -1,0 +1,15 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "polyline",
+  "box": [2.0, 3.0, 10.5, 10.0],
+  "geometry": {"points": [[2.0, 3.0], [12.5, 3.0], [12.0, 13.0]]},
+  "attributes": {"colour": "a, \"b\"", "difficult": true, "score": 3, "tags": ["x|y", "=1"]}
+}
+==== refused
+annotations.xml: classes that the project does not have, left out with their annotations: zebra (1)
+annotations.xml: imported without what cannot be stored: attribute 'unknown' that the class does not have: 1
+==== log
+annotations.xml: classes that the project does not have, left out with their annotations: zebra (1)
+annotations.xml: imported without what cannot be stored: attribute 'unknown' that the class does not have: 1
+annotations.xml: skipped 12 of 13 annotations (no geometry: 10, no matching class: 1, image not in the project: 1)

@@ -1,0 +1,50 @@
+3 pictures or frames
+det/det_gt.txt: 5 texts without a class of the project were given its first, 'unused'
+=1+1..é🚗.png, object 1, class: "=2+3"
+  -> "unused"
+=1+1..é🚗.png, object 1, text: "cannot be read"
+  -> "###"
+=1+1..é🚗.png, proposed, object 1, proposals: is gone
+=1+1..é🚗.png, proposed, object 2, proposals: is gone
+a & b, 'c'.png, object 1, box: [14.0, 7.0, 14.0, 6.0]
+  -> null
+a & b, 'c'.png, object 1, class: "=2+3"
+  -> "unused"
+a & b, 'c'.png, object 1, confidence: 0.5
+  -> null
+a & b, 'c'.png, object 1, kind: "obbox"
+  -> "polygon"
+a & b, 'c'.png, object 1, polygon: null
+  -> [16.437822, 3.901924, 28.562178, 10.901924, 25.562178, 16.098076, 13.437822, 9.098076]
+a & b, 'c'.png, object 1, rotation: 30.0
+  -> null
+a & b, 'c'.png, object 1, script: "handwritten"
+  -> "printed"
+a & b, 'c'.png, object 2, class: "R&D <x>, \"1\""
+  -> "unused"
+a & b, 'c'.png, object 2, granularity: "block"
+  -> "line"
+a & b, 'c'.png, object 2, language: "de-CH"
+  -> "en"
+a & b, 'c'.png, object 3, box: null
+  -> [16.0, 2.0, 14.0, 20.0]
+a & b, 'c'.png, object 3, class: "two\nlines 🚗"
+  -> "unused"
+a & b, 'c'.png, object 3, granularity: "word"
+  -> "line"
+a & b, 'c'.png, object 3, kind: "polygon"
+  -> "rect"
+a & b, 'c'.png, object 3, polygon: [16.0, 2.0, 30.0, 6.0, 20.0, 22.0]
+  -> null
+a & b, 'c'.png, object 3, reading order: null
+  -> 3
+plain.png, object 1, box: null
+  -> [7.0, 3.0, 20.0, 11.0]
+plain.png, object 1, class: "R&D <x>, \"1\""
+  -> "unused"
+plain.png, object 1, kind: "polygon"
+  -> "rect"
+plain.png, object 1, legibility: "partly"
+  -> "legible"
+plain.png, object 1, polygon: [7.0, 3.0, 27.0, 3.0, 27.0, 14.0, 7.0, 14.0]
+  -> null

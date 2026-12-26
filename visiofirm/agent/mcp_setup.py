@@ -17,25 +17,31 @@ Everyone else gets the same snippets to paste, with a fresh token filled in.
 from __future__ import annotations
 
 import ipaddress
-import json
 import os
 import shutil
 import subprocess
 import sys
-from typing import Any
+from importlib.util import find_spec
 
 from fastapi import Request
+from pydantic import TypeAdapter
 
-from visiofirm import settings_store, tokens
+from visiofirm.accounts import tokens
+from visiofirm.db import settings as settings_store
 from visiofirm.errors import AuthorizationFailed, ValidationFailed
+from visiofirm.schemas.agent import McpClientOut, McpConnected, McpDisconnected, McpInstalled
 
 ENABLED = "mcp_enabled"
 SOURCE_ENV = "VISIOFIRM_MCP_SOURCE"
 PACKAGE = "visiofirm-mcp"
-# Where pip and uvx get the server. Until visiofirm-mcp is on PyPI, its git
-# repository; after the first PyPI release, PACKAGE.
-DEFAULT_SOURCE = "git+https://github.com/OschAI/visiofirm-mcp.git"
+# Where pip and uvx get the server: the releases of this VisioFirm's own version line.
+DEFAULT_SOURCE = f"{PACKAGE}~=2.0.0"
 TIMEOUT = 300
+# What visiofirm-mcp prints where a setup has the key.
+KEY_NOT_SHOWN = "<API_KEY>"
+
+_CLIENTS = TypeAdapter(list[McpClientOut])
+_CONNECTED = TypeAdapter(list[McpConnected])
 
 
 def is_local(request: Request) -> bool:
@@ -97,7 +103,7 @@ def _revoke_tokens(user_id: int, client_id: str | None = None, keep: int | None 
 
 def source() -> str:
     """Where ``pip`` gets the server from: PyPI by default, or a path / URL."""
-    return os.environ.get(SOURCE_ENV) or settings_store.install_get("mcp_source", DEFAULT_SOURCE)
+    return os.environ.get(SOURCE_ENV) or str(settings_store.install_get("mcp_source", DEFAULT_SOURCE))
 
 
 def uvx_argv() -> list[str]:
@@ -116,9 +122,7 @@ def command() -> list[str] | None:
     found = shutil.which("visiofirm-mcp")
     if found:
         return [found]
-    try:
-        import visiofirm_mcp  # noqa: F401
-    except ImportError:
+    if find_spec("visiofirm_mcp") is None:
         return None
     return [sys.executable, "-m", "visiofirm_mcp"]
 
@@ -133,7 +137,7 @@ def _run(
     # (tests, or a service account's), for file-based and CLI clients alike.
     if os.environ.get("VISIOFIRM_MCP_HOME"):
         env["HOME"] = os.environ["VISIOFIRM_MCP_HOME"]
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, check=False)  # noqa: S603
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, check=False)
 
 
 def version() -> str | None:
@@ -144,17 +148,17 @@ def version() -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def install_server() -> dict[str, Any]:
+def install_server() -> McpInstalled:
     """``pip install`` the server into this environment."""
     done = _run([sys.executable, "-m", "pip", "install", "--upgrade", source()])
     if done.returncode != 0:
         raise ValidationFailed("Installing visiofirm-mcp failed", output=(done.stderr or done.stdout)[-2000:])
-    return {"installed": True, "version": version(), "output": done.stdout[-2000:]}
+    return McpInstalled(installed=True, version=version(), output=done.stdout[-2000:])
 
 
 def clients(
     base_url: str, token: str = "<YOUR_TOKEN>", project: str | None = None, remote_url: str | None = None
-) -> list[dict[str, Any]]:
+) -> list[McpClientOut]:
     """Every known client, whether it is installed here, and its snippet."""
     found = command()
     if not found:
@@ -164,46 +168,53 @@ def clients(
         argv += ["--project", project]
     if remote_url:
         argv += ["--remote-url", remote_url]
-    done = _run(argv, timeout=60, api_key=token)
+    done = _run(argv, timeout=60, api_key=KEY_NOT_SHOWN)
     if done.returncode != 0:
         raise ValidationFailed("visiofirm-mcp could not list clients", output=done.stderr[-1000:])
-    return json.loads(done.stdout)
+    try:
+        listed = _CLIENTS.validate_json(done.stdout)
+    except ValueError as exc:
+        raise ValidationFailed("visiofirm-mcp listed its clients in another form", output=str(exc)) from exc
+    return [
+        client.model_copy(update={"snippet": client.snippet and client.snippet.replace(KEY_NOT_SHOWN, token)})
+        for client in listed
+    ]
 
 
 def connect(
     user_id: int, base_url: str, client_ids: list[str], project: str | None = None
-) -> list[dict[str, Any]]:
+) -> list[McpConnected]:
     """Register the server with each client, each with its own token."""
     found = command()
     if not found:
         raise ValidationFailed("Install visiofirm-mcp first")
-    known = {c["id"]: c for c in clients(base_url)}
-    results = []
-    for client_id in client_ids:
-        if client_id not in known:
-            results.append({"client": client_id, "ok": False, "message": "unknown client"})
-            continue
-        raw, token = tokens.create(user_id, f"MCP: {known[client_id]['name']}", client_id=f"mcp:{client_id}")
-        argv = [*found, "install", client_id, "--json", "--url", base_url]
-        if project:
-            argv += ["--project", project]
-        done = _run(argv, api_key=raw)
-        try:
-            outcome = json.loads(done.stdout)[0]
-        except (ValueError, IndexError):
-            outcome = {"client": client_id, "ok": False, "message": (done.stderr or done.stdout)[-500:]}
-        if outcome.get("ok"):
-            # The agent now holds the new token: a reconnect must not leave the
-            # one it replaced still working.
-            _revoke_tokens(user_id, client_id, keep=token.id)
-        else:
-            tokens.revoke(token.id)
-        outcome["token_id"] = token.id
-        results.append(outcome)
-    return results
+    names = {client.id: client.name for client in clients(base_url)}
+    options = ["--json", "--url", base_url, *(["--project", project] if project else [])]
+    return [
+        _connect(user_id, client_id, names[client_id], [*found, "install", client_id, *options])
+        if client_id in names
+        else McpConnected(client=client_id, ok=False, message="unknown client")
+        for client_id in client_ids
+    ]
 
 
-def disconnect(user_id: int, client_id: str) -> dict[str, Any]:
+def _connect(user_id: int, client_id: str, name: str, argv: list[str]) -> McpConnected:
+    raw, token = tokens.create(user_id, f"MCP: {name}", client_id=f"mcp:{client_id}")
+    done = _run(argv, api_key=raw)
+    try:
+        outcome = _CONNECTED.validate_json(done.stdout)[0]
+    except (ValueError, IndexError):
+        outcome = McpConnected(client=client_id, ok=False, message=(done.stderr or done.stdout)[-500:])
+    if outcome.ok:
+        # The agent now holds the new token: a reconnect must not leave the
+        # one it replaced still working.
+        _revoke_tokens(user_id, client_id, keep=token.id)
+    else:
+        tokens.revoke(token.id)
+    return outcome.model_copy(update={"token_id": token.id})
+
+
+def disconnect(user_id: int, client_id: str) -> McpDisconnected:
     """Remove the server from a client and revoke the tokens it was given."""
     found = command()
     message = "visiofirm-mcp is not installed"
@@ -211,4 +222,4 @@ def disconnect(user_id: int, client_id: str) -> dict[str, Any]:
         done = _run([*found, "uninstall", client_id])
         message = (done.stdout or done.stderr).strip()[-500:]
     revoked = _revoke_tokens(user_id, client_id)
-    return {"client": client_id, "message": message, "revoked_tokens": revoked}
+    return McpDisconnected(client=client_id, message=message, revoked_tokens=revoked)

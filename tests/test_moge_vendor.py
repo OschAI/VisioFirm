@@ -9,15 +9,15 @@ not crash -- it would quietly bias the focal length MoGe solves for, and every
 from __future__ import annotations
 
 import importlib.util
-import os
 
 import pytest
+from cached_models import moge_cached
 
 torch = pytest.importorskip("torch", reason="depth needs the inference extra")
 
 from visiofirm.inference.depth import DEFAULT_MODEL, DEPTH_MODELS, model_named  # noqa: E402
-from visiofirm.inference.moge import REPOSITORIES  # noqa: E402
 from visiofirm.inference.moge import _utils3d as shim  # noqa: E402
+from visiofirm.inference.moge.estimating import REPOSITORIES  # noqa: E402
 
 # Installed only when someone is comparing against upstream; see VENDOR.md.
 HAS_REFERENCE = importlib.util.find_spec("utils3d_moge") is not None
@@ -141,8 +141,7 @@ def test_every_shimmed_function_matches_utils3d() -> None:
 
 # --------------------------------------------------------------- the real thing
 @pytest.mark.skipif(
-    os.environ.get("VISIOFIRM_TEST_DEPTH") != "1",
-    reason="set VISIOFIRM_TEST_DEPTH=1 to download ~140 MB and run the model",
+    not moge_cached("moge-2-vits-normal"), reason="moge-2-vits is not among the model weights"
 )
 def test_moge_returns_metric_depth_and_a_camera() -> None:
     """The claim the 3D feature rests on: metres, not disparity."""

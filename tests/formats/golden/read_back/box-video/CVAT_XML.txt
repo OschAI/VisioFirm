@@ -1,0 +1,10 @@
+3 pictures or frames
+=1+1..é🚗.mp4, frame 25, object 1, attributes: null
+  -> {"difficult": false}
+=1+1..é🚗.mp4, frame 25, proposed, object 1, proposals: is gone
+a & b, 'c'.mp4, frame 0, object 1, attributes: null
+  -> {"difficult": false}
+a & b, 'c'.mp4, frame 0, object 1, track: null
+  -> {"class": "=2+3", "attributes": {}}
+a & b, 'c'.mp4, frame 0, proposed, object 1, proposals: is gone
+a & b, 'c'.mp4, frame 12, proposed, object 1, proposals: is gone

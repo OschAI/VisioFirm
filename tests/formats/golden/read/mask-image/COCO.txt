@@ -1,0 +1,14 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "=2+3", "kind": "mask",
+  "box": [3.0, 3.0, 10.0, 11.0],
+  "mask": [75, 11, 13, 11, 13, 11, 13, 11, 13, 11, 13, 11, 13, 11, 13, 11, 13, 11, 13, 11, 466],
+  "attributes": {"difficult": false}
+}
+{"class": "R&D <x>, \"1\"", "kind": "mask", "box": [1.0, 0.0, 2.0, 24.0], "mask": [24, 48, 696]}
+==== refused
+instances.json: 1 annotation left out, as several pictures have this name: val/nothing drawn.png
+==== log
+instances.json: 1 annotation left out, as several pictures have this name: val/nothing drawn.png
+instances.json: skipped 4 of 6 annotations (bad geometry: 2, no geometry: 1, several pictures have this name: 1)

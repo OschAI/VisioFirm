@@ -1,36 +1,27 @@
-"""Typed error hierarchy and the response handlers that render it.
+"""Typed error hierarchy.
 
 Failures the application raises on purpose carry an HTTP status and a message
-that is safe to show a client.  Anything else is a bug: it is logged with a
-full traceback, filed as an incident (:mod:`visiofirm.observability.incidents`)
-and the client is told only the incident's id. Every error envelope carries
-the request's id too, as does its ``X-Request-ID`` header.
-That keeps ``detail=str(e)`` -- which used to leak SQL, filesystem paths and
-stack internals straight into HTTP responses -- out of the API surface while
-leaving every traceback greppable in the logs.
+that is safe to show a client.  Anything else is a bug. How both are answered
+over HTTP is :mod:`visiofirm.api.errors`.
 """
 
 from __future__ import annotations
 
-import logging
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
-if TYPE_CHECKING:  # pragma: no cover - import-time typing only
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse
-
-logger = logging.getLogger(__name__)
+from pydantic import ValidationError
 
 
-def validation_detail(exc: BaseException) -> object:
+def validation_detail(exc: ValueError) -> object:
     """A pydantic ValidationError's errors as JSON-safe dicts, else the exception text."""
-    errors = getattr(exc, "errors", None)
-    if callable(errors):
-        try:
-            return errors(include_url=False, include_context=False)
-        except TypeError:
-            return errors()
+    if isinstance(exc, ValidationError):
+        return exc.errors(include_url=False, include_context=False)
     return str(exc)
+
+
+def problems_in(exc: ValidationError) -> list[str]:
+    """Each thing that is wrong, in a line that starts with where unless it is the whole."""
+    return [": ".join(filter(None, (".".join(map(str, e["loc"])), e["msg"]))) for e in exc.errors()]
 
 
 class VisioFirmError(Exception):
@@ -42,8 +33,10 @@ class VisioFirmError(Exception):
 
     status_code: ClassVar[int] = 500
     code: ClassVar[str] = "internal_error"
+    # Whether an administrator has something to look at when it is answered with a 5xx: an incident is filed then.
+    is_ours: ClassVar[bool] = True
     # Seconds after which the same request may well succeed: sent as ``Retry-After``.
-    retry_after: ClassVar[int | None] = None
+    retry_after: int | None = None
 
     def __init__(self, detail: str, **context: object) -> None:
         super().__init__(detail)
@@ -78,6 +71,16 @@ class VisioFirmError(Exception):
         return payload
 
 
+class InvalidSettings(VisioFirmError):
+    """A setting in the environment or a settings file cannot be used; no value is in ``problems``."""
+
+    code = "invalid_settings"
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
 class ValidationFailed(VisioFirmError):
     """Client sent something the domain rejects."""
 
@@ -92,11 +95,52 @@ class LimitExceeded(ValidationFailed):
     code = "limit_exceeded"
 
 
+class NumberTooLarge(ValidationFailed):
+    """A number that the database's integers do not hold; in an address it names nothing (``api/errors.py``)."""
+
+    status_code = 422
+
+
+class UnfitName(ValidationFailed):
+    """Nothing new can be called this: the name is too long, or an address with it leads elsewhere."""
+
+    status_code = 422
+
+
+class IncompleteScope(ValidationFailed):
+    """What to change is named by halves, frames without their video for example: nothing is taken for "all"."""
+
+    status_code = 422
+    code = "incomplete_scope"
+
+
 class AuthenticationFailed(VisioFirmError):
     """No credentials, or credentials that do not verify."""
 
     status_code = 401
     code = "unauthenticated"
+
+
+class AnotherAccount(AuthenticationFailed):
+    """The request is of a page made for somebody else than who is signed in now: nothing of it was done."""
+
+    code = "another_account"
+
+    def __init__(self) -> None:
+        super().__init__("This page is another person's: somebody else is signed in now")
+
+
+class WrongCredential(AuthenticationFailed):
+    """The password or passkey a signed-in person gave is not right; their session is as it was."""
+
+    code = "wrong_credential"
+
+
+class TooManyAttempts(AuthenticationFailed):
+    """Too many wrong passwords or codes: the next try has to wait ``context["retry_after"]`` seconds."""
+
+    status_code = 429
+    code = "too_many_attempts"
 
 
 class AuthorizationFailed(VisioFirmError):
@@ -138,10 +182,36 @@ class Conflict(VisioFirmError):
     code = "conflict"
 
 
+class AlreadyStored(Conflict):
+    """The database has a row like this one: somebody stored it after this request looked."""
+
+
 class ProjectArchived(Conflict):
     """The project is archived: it can be read, unarchived, transferred or deleted, nothing else."""
 
     code = "archived"
+
+
+class ClassesLocked(Conflict):
+    """The class list is locked for the caller: nothing was changed.
+
+    ``context`` has the ``changes`` refused, and with ``can_ask`` each can be asked for as it is
+    (``POST /projects/{name}/classes/requests``); ``decided_by`` says who decides.
+    """
+
+    code = "classes_locked"
+
+    @property
+    def changes(self) -> list[dict[str, object]]:
+        """The changes refused, each as ``request_class_change`` takes it."""
+        found = self.context.get("changes")
+        return [dict(change) for change in found] if isinstance(found, list) else []
+
+
+class FramesChanged(Conflict):
+    """Somebody saved some of these frames since they were read: ``context["frames"]``. Nothing was stored."""
+
+    code = "frames_changed"
 
 
 class PreconditionFailed(VisioFirmError):
@@ -175,12 +245,70 @@ class InferenceFailed(VisioFirmError):
     code = "inference_failed"
 
 
+class EndpointFailed(InferenceFailed):
+    """The language model of somebody's LLM endpoint did not answer, or not as one does. This server is well."""
+
+    status_code = 502
+    code = "endpoint_failed"
+    is_ours = False
+
+
+class NothingThere(ValidationFailed):
+    """Where a person pointed there is nothing to take; ``detail`` says what to do instead."""
+
+    status_code = 422
+    code = "nothing_there"
+
+
+class AllLeftOut(VisioFirmError):
+    """A run had pictures to do and did none of them; what kept it from each one is in ``detail``."""
+
+    status_code = 422
+    code = "all_left_out"
+
+
+class ModelUnavailable(InferenceFailed):
+    """A model cannot run here at all: its package or its weights are missing."""
+
+
+class OutOfGpuMemory(InferenceFailed):
+    """The graphics card is full. The same work can go on on the CPU."""
+
+    status_code = 503
+    code = "cuda_oom"
+
+    def __init__(self, detail: str = "The GPU ran out of memory.", **context: object) -> None:
+        super().__init__(
+            detail, **{"hint": "run it again on the CPU, or close what else uses the card", **context}
+        )
+
+
 class DatabaseBusy(VisioFirmError):
     """Another writer held the database for longer than a request waits."""
 
     status_code = 503
     code = "database_busy"
     retry_after = 1
+
+
+class StorageUnavailable(VisioFirmError):
+    """The object storage that keeps the media failed or did not answer."""
+
+    status_code = 503
+    code = "storage_unavailable"
+    retry_after = 5
+
+
+# What stops work on a project's files whatever the file: the next one would fail as well.
+NO_FILES = (StorageFull, StorageUnavailable)
+# The same of the model that looks at them.
+NO_MODEL = (ModelUnavailable, OutOfGpuMemory)
+
+
+class PluginIncomplete(VisioFirmError):
+    """An installed plugin lacks something this version calls: the server does not start with it."""
+
+    code = "plugin_incomplete"
 
 
 class Unreachable(VisioFirmError):
@@ -192,112 +320,3 @@ class Unreachable(VisioFirmError):
 
 # What a refused If-Match means to a script: someone changed the data since it was read.
 Stale = PreconditionFailed
-
-
-def request_id_of(request: Request) -> str:
-    """The id the request-id middleware gave this request."""
-    from visiofirm.observability.context import current_request_id, new_request_id
-
-    return request.scope.get("state", {}).get("request_id") or current_request_id() or new_request_id()
-
-
-def error_response(
-    request: Request, status_code: int, payload: dict[str, object], *, retry_after: int | None = None
-) -> JSONResponse:
-    """The error envelope, with the request id in the body and the ``X-Request-ID`` header."""
-    from fastapi.responses import JSONResponse
-
-    from visiofirm.observability.context import HEADER
-
-    request_id = request_id_of(request)
-    return JSONResponse(
-        status_code=status_code,
-        content={**payload, "request_id": request_id},
-        headers={HEADER: request_id} | ({} if retry_after is None else {"Retry-After": str(retry_after)}),
-    )
-
-
-async def _record(request: Request, exc: Exception, status_code: int) -> str:
-    """File the error as a server incident, off the event loop; its id."""
-    from starlette.concurrency import run_in_threadpool
-
-    from visiofirm.observability import incidents
-
-    def record() -> str:
-        try:
-            where = incidents.where_from_request(request, status_code)
-        except Exception:  # noqa: BLE001 - describing the request must not stop the incident
-            logger.exception("Could not describe the failed request")
-            where = incidents.Where(
-                request_id=request_id_of(request), method=request.method, status=status_code
-            )
-        return incidents.record_exception(
-            "server", exc, culprit=f"{request.method} {where.route}", where=where
-        )
-
-    return await run_in_threadpool(record)
-
-
-async def answer_unexpected(request: Request, exc: Exception) -> JSONResponse:
-    """A bug: logged with its traceback, filed as an incident, answered without internals."""
-    logger.exception("unhandled error on %s %s", request.method, request.url.path)
-    incident = await _record(request, exc, 500)
-    return error_response(
-        request,
-        500,
-        {
-            "error": "internal_error",
-            "detail": "An unexpected error occurred. The administrator can see it under Incidents.",
-            "incident": incident,
-        },
-    )
-
-
-def install_error_handlers(app: FastAPI) -> None:
-    """Register the JSON renderers for :class:`VisioFirmError` and for bugs."""
-    from fastapi.exceptions import RequestValidationError
-
-    @app.exception_handler(RequestValidationError)
-    async def _handle_invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
-        """Render FastAPI's own validation failures in the envelope above.
-
-        Left alone, these come back as ``{"detail": [ ... ]}`` -- no ``error``
-        code, and ``detail`` a list rather than a sentence. Both clients read
-        ``detail`` as a message, so a rejected field reached the user as a
-        stringified Python list.
-        """
-        problems = [
-            {
-                "field": ".".join(str(part) for part in error.get("loc", ()) if part != "body"),
-                "message": error.get("msg", "invalid value"),
-            }
-            for error in exc.errors()
-        ]
-        summary = problems[0]["message"] if len(problems) == 1 else f"{len(problems)} fields are invalid"
-        if len(problems) == 1 and problems[0]["field"]:
-            summary = f"{problems[0]['field']}: {summary}"
-        logger.warning("invalid_request on %s %s: %s", request.method, request.url.path, problems)
-        return error_response(
-            request, 422, {"error": "invalid_request", "detail": summary, "context": {"problems": problems}}
-        )
-
-    @app.exception_handler(VisioFirmError)
-    async def _handle_known(request: Request, exc: VisioFirmError) -> JSONResponse:
-        payload = exc.as_payload()
-        if exc.status_code >= 500 and exc.retry_after is None:
-            # Raised on purpose, but still the server failing: an administrator wants to see it.
-            logger.error("%s on %s %s: %s", exc.code, request.method, request.url.path, exc.detail)
-            payload["incident"] = await _record(request, exc, exc.status_code)
-        else:
-            logger.warning(
-                "%s on %s %s: %s",
-                exc.code,
-                request.method,
-                request.url.path,
-                exc.detail,
-                extra={"context": exc.context},
-            )
-        return error_response(request, exc.status_code, payload, retry_after=exc.retry_after)
-
-    # Also the request-id middleware's answer; this registration covers anything outside it.
-    app.add_exception_handler(Exception, answer_unexpected)

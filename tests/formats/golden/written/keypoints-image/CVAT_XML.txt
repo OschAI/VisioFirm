@@ -1,0 +1,152 @@
+Cats & 'dogs', é_CVAT_XML.zip
+==== images/train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== images/val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== images/hold/plain.png (copy of plain.png)
+==== annotations/annotations.xml (text)
+<?xml version="1.0" encoding="utf-8"?>
+<annotations>
+  <version>1.1</version>
+  <meta>
+    <task>
+      <id>0</id>
+      <name>Cats &amp; 'dogs', é</name>
+      <size>0</size>
+      <mode>annotation</mode>
+      <overlap>0</overlap>
+      <bugtracker />
+      <created />
+      <updated />
+      <start_frame>0</start_frame>
+      <stop_frame>0</stop_frame>
+      <frame_filter />
+      <z_order>False</z_order>
+      <labels>
+        <label>
+          <name>R&amp;D &lt;x&gt;, "1"</name>
+          <color>#c06060</color>
+          <type>skeleton</type>
+          <sublabels>
+            <label>
+              <name>top, "1"</name>
+              <color>#00ff10</color>
+            </label>
+            <label>
+              <name>left &amp; &lt;l&gt;</name>
+              <color>#c06060</color>
+            </label>
+            <label>
+              <name>=right 🚗</name>
+              <color>#c06060</color>
+            </label>
+          </sublabels>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>False</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+            <attribute>
+              <name>colour</name>
+              <mutable>False</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>red
+a, "b"</values>
+            </attribute>
+            <attribute>
+              <name>tags</name>
+              <mutable>False</mutable>
+              <input_type>select</input_type>
+              <default_value />
+              <values>x|y
+z, w
+=1</values>
+            </attribute>
+            <attribute>
+              <name>score</name>
+              <mutable>False</mutable>
+              <input_type>number</input_type>
+              <default_value />
+              <values />
+            </attribute>
+            <attribute>
+              <name>note</name>
+              <mutable>False</mutable>
+              <input_type>text</input_type>
+              <default_value />
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>=2+3</name>
+          <color>#c06060</color>
+          <type>skeleton</type>
+          <sublabels>
+            <label>
+              <name>a</name>
+              <color>#c06060</color>
+            </label>
+            <label>
+              <name>b</name>
+              <color>#c06060</color>
+            </label>
+          </sublabels>
+          <attributes>
+            <attribute>
+              <name>difficult</name>
+              <mutable>False</mutable>
+              <input_type>checkbox</input_type>
+              <default_value>False</default_value>
+              <values />
+            </attribute>
+          </attributes>
+        </label>
+        <label>
+          <name>two
+lines 🚗</name>
+          <color>#c06060</color>
+          <type>skeleton</type>
+        </label>
+        <label>
+          <name>unused</name>
+          <color>#c06060</color>
+          <type>skeleton</type>
+        </label>
+      </labels>
+    </task>
+  </meta>
+  <image id="0" name="=1+1..é🚗.png" width="24" height="32">
+    <skeleton label="=2+3" source="manual" occluded="0" z_order="0">
+      <points label="a" occluded="0" outside="0" points="3.0,18.0" z_order="0" />
+      <points label="b" occluded="0" outside="0" points="12.0,30.0" z_order="0" />
+      <attribute name="difficult">False</attribute>
+    </skeleton>
+  </image>
+  <image id="1" name="a &amp; b, 'c'.png" width="32" height="24">
+    <skeleton label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual" occluded="0" z_order="0">
+      <points label="top, &quot;1&quot;" occluded="0" outside="0" points="4.5,3.0" z_order="0" />
+      <points label="left &amp; &lt;l&gt;" occluded="1" outside="0" points="2.0,14.123456789" z_order="0" />
+      <points label="=right 🚗" occluded="0" outside="1" points="0.0,0.0" z_order="0" />
+      <attribute name="colour">a, "b"</attribute>
+      <attribute name="difficult">True</attribute>
+      <attribute name="note">=1+1, "q" &amp; &lt;z&gt;; é
+next 🚗</attribute>
+      <attribute name="score">2.5</attribute>
+      <attribute name="tags">["x|y", "z, w"]</attribute>
+    </skeleton>
+    <skeleton label="two&#10;lines 🚗" source="manual" occluded="0" z_order="0">
+      <points label="p0" occluded="0" outside="0" points="16.0,2.0" z_order="0" />
+      <points label="p1" occluded="0" outside="0" points="30.0,20.0" z_order="0" />
+    </skeleton>
+  </image>
+  <image id="2" name="plain.png" width="32" height="24">
+    <skeleton label="R&amp;D &lt;x&gt;, &quot;1&quot;" source="manual" occluded="0" z_order="0">
+      <points label="top, &quot;1&quot;" occluded="1" outside="0" points="8.0,3.0" z_order="0" />
+      <points label="left &amp; &lt;l&gt;" occluded="0" outside="0" points="26.0,5.0" z_order="0" />
+      <points label="=right 🚗" occluded="0" outside="0" points="17.0,19.0" z_order="0" />
+    </skeleton>
+  </image>
+</annotations>

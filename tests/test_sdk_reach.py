@@ -10,9 +10,7 @@ import asyncio
 import inspect
 import io
 import json
-import socket
 import subprocess
-import threading
 import time
 from pathlib import Path
 
@@ -21,10 +19,12 @@ import numpy as np
 import pyotp
 import pytest
 from fake_llm import FakeLLM
+from live_server import serving
 from PIL import Image
 
 import visiofirm
 from visiofirm import AsyncClient, Client
+from visiofirm.config import PROJECTS_FOLDER
 from visiofirm.errors import AuthenticationFailed, VisioFirmError
 
 pytestmark = pytest.mark.slow
@@ -57,7 +57,7 @@ async def close(client) -> None:
 
 def account(prefix: str, kind: type) -> tuple[str, str, int]:
     """A fresh account: its name, API key and id."""
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username
 
     name = f"{prefix}{'async' if kind is AsyncClient else 'sync'}"
     create_user("Sdk", "Reach", name, f"{name}@sdk.test", PASSWORD, "acme")
@@ -67,29 +67,11 @@ def account(prefix: str, kind: type) -> tuple[str, str, int]:
 
 @pytest.fixture(scope="module")
 def url():
-    import uvicorn
-
-    from visiofirm.models.user import init_db
+    from visiofirm.accounts.user import init_db
 
     init_db()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    live = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=live.run, daemon=True)
-    thread.start()
-    address = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{address}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield address
-    live.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as address:
+        yield address
 
 
 def photos(folder: Path, count: int = 3) -> Path:
@@ -162,7 +144,7 @@ async def test_two_step_sign_in_from_start_to_end(kind, url):
 
 @both
 async def test_an_administrator_makes_admin_tokens(kind, url):
-    from visiofirm.admin import admins, set_admins
+    from visiofirm.accounts.administrators import admins, set_admins
 
     name, key, user_id = account("boss", kind)
     before = admins()
@@ -182,24 +164,12 @@ async def test_an_administrator_makes_admin_tokens(kind, url):
 # ------------------------------------------------------------------ the assistant
 @both
 async def test_the_assistant_answers_through_its_own_endpoint(kind, url, tmp_path, monkeypatch):
-    from visiofirm.admin import admins, set_admins
-    from visiofirm.agent import mcp_setup
+    from visiofirm.accounts.administrators import admins, set_admins
 
-    def installer(argv, *_args, **_kwargs):
-        listed = [
-            {"id": "codex", "name": "Codex", "detected": False, "kind": "cli", "snippet": "codex mcp add"}
-        ]
-        return subprocess.CompletedProcess(argv, 0, json.dumps(listed), "")
-
-    # visiofirm-mcp is a package of its own, which this machine may not have.
-    monkeypatch.setattr(mcp_setup, "command", lambda: ["visiofirm-mcp"])
-    monkeypatch.setattr(mcp_setup, "_run", installer)
-
-    name, key, user_id = account("chat", kind)
+    _name, key, user_id = account("chat", kind)
     before = admins()
     set_admins([*before, user_id])  # only an administrator may add an endpoint on this machine
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("VISIOFIRM_MCP_HOME", str(tmp_path))
     try:
         with FakeLLM() as llm:
             vf = kind(url, api_key=key)
@@ -228,20 +198,41 @@ async def test_the_assistant_answers_through_its_own_endpoint(kind, url, tmp_pat
             assert talk.id not in {session.id for session in await got(chat.sessions())}
             await got(chat.delete_provider(made.id))
             assert await got(chat.providers()) == []
-
-            assert [client.id for client in (await got(chat.mcp())).clients] == ["codex"]
-            for browser_only in (lambda: chat.set_mcp(True), lambda: chat.connect_mcp(["codex"])):
-                with pytest.raises(VisioFirmError):
-                    await got(browser_only())
-            me = await got(kind.sign_in(url, name, PASSWORD))
-            assert await got(me.assistant.set_mcp(True)) is True
-            shown = await got(me.assistant.mcp_snippets(token_name="Laptop"))
-            assert shown.token.startswith("vfp_")
-            assert await got(me.assistant.set_mcp(False)) is False
-            await close(me)
             await close(vf)
     finally:
         set_admins(before)
+
+
+@both
+async def test_mcp_access_is_switched_on_in_a_browser_session_only(kind, url, tmp_path, monkeypatch):
+    from visiofirm.agent import mcp_setup
+
+    def installer(argv, *_args, **_kwargs):
+        listed = [
+            {"id": "codex", "name": "Codex", "detected": False, "kind": "cli", "snippet": "codex mcp add"}
+        ]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(listed), "")
+
+    # visiofirm-mcp is a package of its own, which this machine may not have.
+    monkeypatch.setattr(mcp_setup, "command", lambda: ["visiofirm-mcp"])
+    monkeypatch.setattr(mcp_setup, "_run", installer)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("VISIOFIRM_MCP_HOME", str(tmp_path))
+
+    name, key, _user_id = account("mcp", kind)
+    vf = kind(url, api_key=key)
+    chat = vf.assistant
+    assert [client.id for client in (await got(chat.mcp())).clients] == ["codex"]
+    for browser_only in (lambda: chat.set_mcp(True), lambda: chat.connect_mcp(["codex"])):
+        with pytest.raises(VisioFirmError):
+            await got(browser_only())
+    me = await got(kind.sign_in(url, name, PASSWORD))
+    assert await got(me.assistant.set_mcp(True)) is True
+    shown = await got(me.assistant.mcp_snippets(token_name="Laptop"))
+    assert shown.token.startswith("vfp_")
+    assert await got(me.assistant.set_mcp(False)) is False
+    await close(me)
+    await close(vf)
 
 
 # ------------------------------------------------------------------ the project
@@ -298,9 +289,8 @@ async def test_predictions_take_every_filter_the_api_has(kind, url, tmp_path):
 @both
 async def test_depth_preview_and_cloud(kind, url, tmp_path, monkeypatch):
     from visiofirm.inference import depth
-    from visiofirm.services.depth import DEFAULT_MODEL
 
-    def flat(image, *, model=DEFAULT_MODEL, device=None):
+    def flat(image, *, model=depth.DEFAULT_MODEL, device=None):
         return depth.DepthMap(data=np.full(image.shape[:2], 4.0, np.float32), model=model)
 
     monkeypatch.setattr(depth, "estimate", flat)
@@ -310,7 +300,17 @@ async def test_depth_preview_and_cloud(kind, url, tmp_path, monkeypatch):
     project = await got(
         vf.create_project(f"D{kind.__name__}", setup_type="3D Bounding Box", classes=["box"], files=[folder])
     )
+    assert (await got(project.camera("p0.png"))).has_depth is False, "nothing is estimated by asking"
     await got(project.depth("p0.png"))
+    assert (await got(project.camera("p0.png"))).has_depth is True
+    # Its file gone, or no picture any more, the map would have to be estimated again.
+    [stored] = Path(PROJECTS_FOLDER).glob(f"D{kind.__name__}/depth/*.png")
+    kept = stored.read_bytes()
+    stored.write_bytes(b"cut off")
+    assert (await got(project.camera("p0.png"))).has_depth is False
+    stored.unlink()
+    assert (await got(project.camera("p0.png"))).has_depth is False
+    stored.write_bytes(kept)
     preview = Image.open(io.BytesIO(await got(project.depth_preview("p0.png"))))
     assert preview.size == (50, 40)
     cloud = await got(project.point_cloud("p0.png", stride=2))
@@ -325,9 +325,9 @@ async def test_depth_preview_and_cloud(kind, url, tmp_path, monkeypatch):
 async def test_a_scene_as_points(kind, url, tmp_path):
     from scene_fixtures import ply_bytes, room
 
-    from visiofirm.services import scenes
+    from visiofirm.services.scenes import support
 
-    if scenes.missing_modules():
+    if support.missing_modules():
         pytest.skip("the scenes extra is not installed")
     _, key, _ = account("scan", kind)
     vf = kind(url, api_key=key)

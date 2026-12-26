@@ -1,0 +1,107 @@
+Cats & 'dogs', é_PASCAL_VOC.zip
+==== VOC2007/JPEGImages/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== VOC2007/Annotations/=1+1..é🚗.xml (text without a line end)
+<annotation>
+    <folder>Cats &amp; 'dogs', é</folder>
+    <filename>=1+1..é🚗.png</filename>
+    <size>
+        <width>24</width>
+        <height>32</height>
+        <depth>3</depth>
+    </size>
+ <object>
+        <name>=2+3</name>
+        <bndbox>
+            <xmin>1.0</xmin>
+            <ymin>20.0</ymin>
+            <xmax>9.0</xmax>
+            <ymax>26.0</ymax>
+        </bndbox>
+        <attributes>
+            <attribute>
+                <name>difficult</name>
+                <value>false</value>
+            </attribute>
+        </attributes>
+    </object>
+</annotation>
+==== VOC2007/ImageSets/Main/train.txt (text without a line end)
+=1+1..é🚗
+==== VOC2007/JPEGImages/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== VOC2007/Annotations/a & b, 'c'.xml (text without a line end)
+<annotation>
+    <folder>Cats &amp; 'dogs', é</folder>
+    <filename>a &amp; b, 'c'.png</filename>
+    <size>
+        <width>32</width>
+        <height>24</height>
+        <depth>3</depth>
+    </size>
+ <object>
+        <name>R&amp;D &lt;x&gt;, "1"</name>
+        <bndbox>
+            <xmin>3.25</xmin>
+            <ymin>5.123456789</ymin>
+            <xmax>13.75</xmax>
+            <ymax>12.123456788999999</ymax>
+        </bndbox>
+        <attributes>
+            <attribute>
+                <name>colour</name>
+                <value>a, "b"</value>
+            </attribute>
+            <attribute>
+                <name>difficult</name>
+                <value>true</value>
+            </attribute>
+            <attribute>
+                <name>note</name>
+                <value>=1+1, "q" &amp; &lt;z&gt;; é
+next 🚗</value>
+            </attribute>
+            <attribute>
+                <name>score</name>
+                <value>2.5</value>
+            </attribute>
+            <attribute>
+                <name>tags</name>
+                <value>x|y|z, w</value>
+            </attribute>
+        </attributes>
+    </object>
+ <object>
+        <name>two
+lines 🚗</name>
+        <bndbox>
+            <xmin>16.0</xmin>
+            <ymin>2.0</ymin>
+            <xmax>25.0</xmax>
+            <ymax>22.0</ymax>
+        </bndbox>
+    </object>
+</annotation>
+==== VOC2007/ImageSets/Main/val.txt (text without a line end)
+a & b, 'c'
+==== VOC2007/ImageSets/Main/test.txt (empty)
+==== VOC2007/JPEGImages/plain.png (copy of plain.png)
+==== VOC2007/Annotations/plain.xml (text without a line end)
+<annotation>
+    <folder>Cats &amp; 'dogs', é</folder>
+    <filename>plain.png</filename>
+    <size>
+        <width>32</width>
+        <height>24</height>
+        <depth>3</depth>
+    </size>
+ <object>
+        <name>R&amp;D &lt;x&gt;, "1"</name>
+        <bndbox>
+            <xmin>7.0</xmin>
+            <ymin>3.0</ymin>
+            <xmax>27.125</xmax>
+            <ymax>14.0</ymax>
+        </bndbox>
+    </object>
+</annotation>
+==== VOC2007/ImageSets/Main/hold.txt (text without a line end)
+plain

@@ -1,0 +1,226 @@
+<div class="modal" id="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
+    <div class="modal-content">
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
+        <h2 class="modal-title" id="export-title">Export</h2>
+        <div class="vf-modal-form">
+            <div class="tab-headers" role="tablist">
+                <button type="button" class="tab-btn tab-link active" data-tab="format-tab" role="tab" aria-selected="true" aria-controls="format-tab">1. Format</button>
+                <button type="button" class="tab-btn tab-link" data-tab="split-tab" role="tab" aria-selected="false" aria-controls="split-tab">2. Split</button>
+            </div>
+            <p class="export-scope" id="export-scope" role="status"></p>
+            <label class="split-toggle" id="export-unannotated-row" hidden>
+                <input type="checkbox" class="vf-check" id="export-unannotated">
+                <span id="export-unannotated-label"></span>
+            </label>
+            <div id="format-tab" class="tab-content active" role="tabpanel">
+                <div class="format-options">
+                    {# The formats every task of the project can be exported to. #}
+                    {% if 'COCO' in export_formats and 'mask' not in task_types %}
+                    <button type="button" class="format-card" data-format="COCO">
+                        <i class="fas fa-object-group" aria-hidden="true"></i>
+                        <strong>COCO</strong>
+                        <span>One JSON file for boxes and polygons.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'PASCAL_VOC' in export_formats %}
+                    <button type="button" class="format-card" data-format="PASCAL_VOC">
+                        <i class="fas fa-file-code" aria-hidden="true"></i>
+                        <strong>Pascal VOC</strong>
+                        <span>One XML file per image.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'MASK' in export_formats and 'mask' in task_types %}
+                    <button type="button" class="format-card" data-format="MASK">
+                        <video src="/static/img/semseg_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <strong>Class PNGs</strong>
+                        <span>One indexed PNG per image, Pascal VOC style, and a classes.json.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'COCO' in export_formats and 'mask' in task_types %}
+                    <button type="button" class="format-card" data-format="COCO">
+                        <i class="fas fa-object-group" aria-hidden="true"></i>
+                        <strong>COCO</strong>
+                        <span>COCO-Stuff style: one RLE mask per class per image.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'MASK' in export_formats and 'mask' not in task_types %}
+                    <button type="button" class="format-card" data-format="MASK">
+                        <video src="/static/img/mask_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <strong>Mask PNG</strong>
+                        <span>One mask image per image, for semantic segmentation.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'KITTI_3D' in export_formats %}
+                    <button type="button" class="format-card" data-format="KITTI_3D">
+                        <video src="/static/img/box3d_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <strong>KITTI 3D</strong>
+                        <span>One text file per {% if media == "scene" %}scene{% else %}image{% endif %}: class, size, centre and yaw.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'NUSCENES' in export_formats %}
+                    <button type="button" class="format-card" data-format="NUSCENES">
+                        <video src="/static/img/box3d_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <strong>nuScenes</strong>
+                        <span>Sample annotations as JSON, with the full yaw, pitch and roll.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'YOLO' in export_formats %}
+                    <button type="button" class="format-card" data-format="YOLO">
+                        <i class="fas fa-vector-square" aria-hidden="true"></i>
+                        <strong>YOLO</strong>
+                        <span>Annotations as TXT and a data.yaml, ready to train. No attributes.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'CVAT_XML' in export_formats %}
+                    <button type="button" class="format-card" data-format="CVAT_XML">
+                        <i class="fas fa-file-code" aria-hidden="true"></i>
+                        <strong>CVAT XML</strong>
+                        <span>CVAT 1.1: boxes, polygons, polylines, points, skeletons and attributes.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'LABEL_STUDIO' in export_formats %}
+                    <button type="button" class="format-card" data-format="LABEL_STUDIO">
+                        <i class="fas fa-list-check" aria-hidden="true"></i>
+                        <strong>Label Studio</strong>
+                        <span>JSON tasks with regions as percentages, attributes and suggestions.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'LABELME' in export_formats %}
+                    <button type="button" class="format-card" data-format="LABELME">
+                        <i class="fas fa-draw-polygon" aria-hidden="true"></i>
+                        <strong>LabelMe</strong>
+                        <span>JSON shapes beside each image: rectangles, polygons, linestrips and points.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'DOTA' in export_formats %}
+                    <button type="button" class="format-card" data-format="DOTA">
+                        <i class="fas fa-rotate" aria-hidden="true"></i>
+                        <strong>DOTA</strong>
+                        <span>Oriented boxes as labelTxt rows: four corners, class and difficult flag.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'COCO_TEXT' in export_formats %}
+                    <button type="button" class="format-card" data-format="COCO_TEXT">
+                        <i class="fas fa-file-code" aria-hidden="true"></i>
+                        <strong>COCO-Text</strong>
+                        <span>COCO-Text v2 JSON: utf8_string, legibility, language, bbox and polygon.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'ICDAR_2013' in export_formats %}
+                    <button type="button" class="format-card" data-format="ICDAR_2013">
+                        <i class="fas fa-file-lines" aria-hidden="true"></i>
+                        <strong>ICDAR 2013</strong>
+                        <span>Word-level text localisation and recognition, as CVAT reads it.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'ICDAR_2015' in export_formats %}
+                    <button type="button" class="format-card" data-format="ICDAR_2015">
+                        <i class="fas fa-file-lines" aria-hidden="true"></i>
+                        <strong>ICDAR 2015</strong>
+                        <span>Incidental scene text quadrilaterals with their transcriptions.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'PAGE_XML' in export_formats %}
+                    <button type="button" class="format-card" data-format="PAGE_XML">
+                        <i class="fas fa-file-code" aria-hidden="true"></i>
+                        <strong>PAGE-XML</strong>
+                        <span>TextRegion, TextLine, Coords, TextEquiv and ReadingOrder per image.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'PADDLEOCR' in export_formats %}
+                    <button type="button" class="format-card" data-format="PADDLEOCR">
+                        <i class="fas fa-crop-simple" aria-hidden="true"></i>
+                        <strong>PaddleOCR</strong>
+                        <span>Detection and recognition files, with recognition crops.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'TXT' in export_formats %}
+                    <button type="button" class="format-card" data-format="TXT">
+                        <i class="fas fa-font" aria-hidden="true"></i>
+                        <strong>Plain TXT</strong>
+                        <span>One text file per image, lines in reading order.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'JSONL' in export_formats %}
+                    <button type="button" class="format-card" data-format="JSONL">
+                        <i class="fas fa-file-lines" aria-hidden="true"></i>
+                        <strong>JSONL</strong>
+                        <span>One JSON object per text region, with its metadata.</span>
+                    </button>
+                    {% endif %}
+                    {% if 'CSV' in export_formats %}
+                    <button type="button" class="format-card" data-format="CSV">
+                        <i class="fas fa-file-csv" aria-hidden="true"></i>
+                        <strong>CSV</strong>
+                        <span>One row per annotation.</span>
+                    </button>
+                    {% endif %}
+                    {% for name in (export_formats - own_formats)|sort %}
+                    <button type="button" class="format-card" data-format="{{ name }}">
+                        <i class="fas fa-puzzle-piece" aria-hidden="true"></i>
+                        <strong>{{ name }}</strong>
+                        <span>From a plugin.</span>
+                    </button>
+                    {% endfor %}
+                    {# VisioFirm's own: every task in one file, nothing lost. #}
+                    <button type="button" class="format-card" data-format="VISIOFIRM_JSONL">
+                        <i class="fas fa-file-lines" aria-hidden="true"></i>
+                        <strong>VisioFirm JSONL</strong>
+                        <span>Every task of every {% if media == "scene" %}scene{% else %}image{% endif %}, one JSON line each.</span>
+                    </button>
+                    {% if parquet %}
+                    <button type="button" class="format-card" data-format="VISIOFIRM_PARQUET">
+                        <i class="fas fa-table" aria-hidden="true"></i>
+                        <strong>VisioFirm Parquet</strong>
+                        <span>The same as one table, for pandas, Polars or DuckDB.</span>
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+            <div id="split-tab" class="tab-content" role="tabpanel">
+                <div class="split-options">
+                    <label class="split-toggle">
+                        <input type="checkbox" class="vf-check" id="enable-splitting">
+                        <span>Split into train, test and validation sets</span>
+                    </label>
+                    <div class="split-selection">
+                        <label class="split-choice"><input type="checkbox" class="vf-check" id="train-split" name="split" value="train" checked disabled> Train</label>
+                        <label class="split-choice"><input type="checkbox" class="vf-check" id="test-split" name="split" value="test"> Test</label>
+                        <label class="split-choice"><input type="checkbox" class="vf-check" id="val-split" name="split" value="val"> Validation</label>
+                    </div>
+                    <div class="split-ratios">
+                        <div class="ratio-control" data-split="train">
+                            <label for="train-ratio">Train</label>
+                            <input type="range" class="vf-slider" id="train-ratio" min="0" max="100" value="70" step="5">
+                            <input type="text" data-stepper="sm" inputmode="numeric" id="train-ratio-value" min="0" max="100" value="70" aria-label="Train percent">
+                            <span>%</span>
+                        </div>
+                        <div class="ratio-control" data-split="test" hidden>
+                            <label for="test-ratio">Test</label>
+                            <input type="range" class="vf-slider" id="test-ratio" min="0" max="100" value="15" step="5">
+                            <input type="text" data-stepper="sm" inputmode="numeric" id="test-ratio-value" min="0" max="100" value="15" aria-label="Test percent">
+                            <span>%</span>
+                        </div>
+                        <div class="ratio-control" data-split="val" hidden>
+                            <label for="val-ratio">Validation</label>
+                            <input type="range" class="vf-slider" id="val-ratio" min="0" max="100" value="15" step="5">
+                            <input type="text" data-stepper="sm" inputmode="numeric" id="val-ratio-value" min="0" max="100" value="15" aria-label="Validation percent">
+                            <span>%</span>
+                        </div>
+                    </div>
+                    <div class="ratio-summary">
+                        <span>Total: <strong id="ratio-total-value">100</strong>%</span>
+                        <span class="ratio-error" id="ratio-error" hidden>The shares must add up to 100%.</span>
+                    </div>
+                </div>
+            </div>
+            <div class="vf-modal-actions">
+                <button type="button" class="vf-btn" id="cancel-export" data-close>Cancel</button>
+                <button type="button" class="vf-btn" id="back-export-button" data-back hidden>Back</button>
+                <span class="vf-muted" id="export-pick">Pick a format to go on.</span>
+                <button type="button" class="vf-btn vf-btn--primary" id="next-export-button" aria-describedby="export-pick" disabled>Next</button>
+                <button type="button" class="vf-btn vf-btn--primary" id="confirm-export" hidden>Export</button>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,56 @@
+{# The image's details and its comments; folds to its rail. See editor/panels/side.ts. #}
+<aside class="ma-panel" id="side-panel" aria-label="Image details">
+    <div class="ma-panel__rail">
+        <button type="button" class="ma-rail-btn" data-pane="object" aria-label="Objects" data-tip="Objects">
+            <i class="fa-solid fa-crosshairs" aria-hidden="true"></i></button>
+        <button type="button" class="ma-rail-btn" data-pane="info" aria-label="Info" data-tip="Info">
+            <i class="fa-solid fa-circle-info" aria-hidden="true"></i></button>
+        <button type="button" class="ma-rail-btn" id="rail-fields" data-pane="fields" aria-label="Fields" data-tip="Item fields" hidden>
+            <i class="fa-solid fa-rectangle-list" aria-hidden="true"></i></button>
+        <button type="button" class="ma-rail-btn" data-pane="history" data-action="history.open" aria-label="History" data-tip="History">
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
+        <button type="button" class="ma-rail-btn" data-pane="comments" data-tip="Comments">
+            <i class="fa-solid fa-comment" aria-hidden="true"></i><span class="vf-sr-only">Comments</span><span class="ma-badge" id="comments-badge" hidden></span></button>
+        {% if 'text_region' in task_types %}
+        <button type="button" class="ma-rail-btn" data-pane="text" aria-label="Text lines" data-tip="Text lines">
+            <i class="fa-solid fa-font" aria-hidden="true"></i><span class="ma-badge" id="text-badge" aria-hidden="true" hidden></span></button>
+        {% endif %}
+        <span class="ma-spacer"></span>
+        <button type="button" class="ma-rail-btn" id="side-panel-fold" data-action="panel.fold" aria-label="Fold the panel" data-tip="Fold the panel">
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+    </div>
+    <div class="ma-panel__body">
+        {# The list of the objects, and the attributes and joints of the selected one: see editor/panels/object.ts. #}
+        <section class="ma-pane" data-pane="object" id="pane-object" aria-label="Objects"></section>
+        <section class="ma-pane" data-pane="info" id="pane-info" aria-label="Info"></section>
+        {# Item fields and the columns shown in the editor: see editor/panels/fields.ts. #}
+        <section class="ma-pane" data-pane="fields" id="pane-fields" aria-label="Item fields">
+            <div id="editor-columns"></div>
+            <div id="editor-fields"></div>
+            <div id="editor-meta"></div>
+        </section>
+        {% if 'text_region' in task_types %}
+        <section class="ma-pane ma-pane--ocr" data-pane="text" id="pane-text" aria-label="Text lines"></section>
+        {% endif %}
+        {# The undo stack and every save of the image: see editor/panels/history.ts. #}
+        <section class="ma-pane" data-pane="history" id="pane-history" aria-label="History"></section>
+        <section class="ma-pane" data-pane="comments" aria-label="Comments">
+            <div class="ma-comments" id="comment-list"></div>
+            <form class="ma-comment-form" id="comment-form">
+                <p class="ma-muted" id="comment-reply" hidden></p>
+                {# A plain comment or an issue, under a category; either may be pinned to a point. #}
+                <div class="wf-comment-kind">
+                    <div class="vb-segmented" id="comment-kind" role="group" aria-label="Kind">
+                        <button type="button" data-kind="comment">Comment</button>
+                        <button type="button" data-kind="issue">Issue</button>
+                    </div>
+                    <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost" id="comment-pin"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> <span id="comment-pin-label">Pin to the image</span></button>
+                </div>
+                <div class="vb-segmented wf-categories" id="comment-categories" role="group" aria-label="Issue category" hidden></div>
+                <textarea class="vf-input" id="comment-body" rows="3" maxlength="10000"
+                          placeholder="Comment&hellip; @username to ask someone" aria-label="Comment"></textarea>
+                <button type="submit" class="vf-btn vf-btn--sm vf-btn--primary" id="comment-send">Comment</button>
+            </form>
+        </section>
+    </div>
+</aside>

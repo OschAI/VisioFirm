@@ -9,7 +9,47 @@
 #
 # Both can be combined. Each overlay both starts its service and points the
 # platform at it.
+
+# What the server and its workers both get. A worker reads the same settings: it opens what the server
+# sealed with the secret key, writes to the same database and storage, sends webhooks and files incidents.
+# So all are here, once, and a service adds only what is its own.
 #
+# A name without a value is passed on if your shell or your .env file sets it, and else left out:
+# `KEY: ${KEY:-}` would define it as an empty string.
+x-settings: &settings
+  # Unset: a key is generated and kept on the volume, for the server and the workers.
+  # Set it when you run more than one server.
+  VISIOFIRM_SECRET_KEY:
+  # Unset: one SQLite file on the data volume. docker-compose.postgres.yml sets it.
+  VISIOFIRM_DATABASE_URL:
+  # The address people open, for the links VisioFirm hands out.
+  VISIOFIRM_PUBLIC_URL:
+  # Turn on behind TLS so session cookies carry the Secure flag.
+  VISIOFIRM_SECURE_COOKIES: ${VISIOFIRM_SECURE_COOKIES:-false}
+  VISIOFIRM_TOKEN_TTL_DAYS:
+  VISIOFIRM_MAX_UPLOAD_BYTES:
+  VISIOFIRM_MEDIA_MAX_AGE:
+  # Set to /_media only when running behind the nginx profile.
+  VISIOFIRM_MEDIA_ACCEL_PREFIX:
+  # docker-compose.queue.yml sets redis.
+  VISIOFIRM_JOB_BACKEND: ${VISIOFIRM_JOB_BACKEND:-inprocess}
+  VISIOFIRM_REDIS_URL: redis://redis:6379/0
+  VISIOFIRM_JOB_WORKERS:
+  VISIOFIRM_JOB_HISTORY:
+  VISIOFIRM_JOB_HISTORY_SECONDS:
+  VISIOFIRM_LOG_LEVEL:
+  VISIOFIRM_SENTRY_DSN:
+  VISIOFIRM_TRACE_URL:
+  VISIOFIRM_DEVICE: ${VISIOFIRM_DEVICE:-auto}
+  VISIOFIRM_BATCH_SIZE:
+  VISIOFIRM_DETECTOR_IMAGE_SIZE:
+  VISIOFIRM_TORCH_THREADS:
+  # Plugins, and the object storage of VisioFirm Enterprise. Its licence is a file on the volume.
+  VISIOFIRM_PLUGINS:
+  VISIOFIRM_OBJECT_STORAGE:
+  # Never contact the Hugging Face Hub: the models are on the volume or in the image.
+  HF_HUB_OFFLINE:
+  OTEL_EXPORTER_OTLP_ENDPOINT:
 
 services:
   visiofirm:
@@ -19,25 +59,10 @@ services:
     image: visiofirm:platform
     ports:
       - "${VISIOFIRM_PORT:-8000}:8000"
-    # List form, not the map form: compose omits a bare name when the host has
-    # not set it, where `KEY: ${KEY:-}` would define it as an empty string.
-    # VisioFirm treats empty as unset too, but the list keeps the two agreeing.
     environment:
-      # Unset: a key is generated and persisted on the volume. Set it
-      # explicitly when running more than one replica so sessions survive.
-      - VISIOFIRM_SECRET_KEY
-      # Unset: one SQLite file on the data volume. The postgres profile sets
-      # this for you; see docker-compose.postgres.yml.
-      - VISIOFIRM_DATABASE_URL
-      # Set to /_media only when running behind the nginx profile.
-      - VISIOFIRM_MEDIA_ACCEL_PREFIX
-      # Turn on behind TLS so session cookies carry the Secure flag.
-      - VISIOFIRM_SECURE_COOKIES=${VISIOFIRM_SECURE_COOKIES:-false}
+      <<: *settings
       # Proxies whose X-Forwarded-For uvicorn believes; see docs/deployment/nginx.md.
-      - FORWARDED_ALLOW_IPS
-      - VISIOFIRM_DEVICE=${VISIOFIRM_DEVICE:-auto}
-      - VISIOFIRM_JOB_BACKEND=${VISIOFIRM_JOB_BACKEND:-inprocess}
-      - VISIOFIRM_REDIS_URL=redis://redis:6379/0
+      FORWARDED_ALLOW_IPS:
     depends_on:
       postgres:
         condition: service_healthy
@@ -91,18 +116,23 @@ services:
     image: visiofirm:inference
     command: ["visiofirm", "worker"]
     environment:
-      - VISIOFIRM_JOB_BACKEND=redis
-      - VISIOFIRM_REDIS_URL=redis://redis:6379/0
-      - VISIOFIRM_DEVICE=${VISIOFIRM_DEVICE:-auto}
-      # Set to /_media only when running behind the nginx profile.
-      - VISIOFIRM_MEDIA_ACCEL_PREFIX
-      # Workers write annotations too, so they need the same database.
-      - VISIOFIRM_DATABASE_URL
+      <<: *settings
+      VISIOFIRM_JOB_BACKEND: redis
+    # The image's asks a web server, which a worker is not.
+    healthcheck:
+      disable: true
+    # A job in progress is finished first, if it takes no longer than this.
+    stop_grace_period: 5m
+    # One that is stopped while it starts ends at once: as the container's first process it would not hear of it.
+    init: true
     volumes:
       # The same project storage the platform writes to.
       - visiofirm-data:/data
     depends_on:
       redis:
+        condition: service_healthy
+      # Which moves the database to its version first, after an upgrade.
+      visiofirm:
         condition: service_healthy
     restart: unless-stopped
 

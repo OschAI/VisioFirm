@@ -14,7 +14,7 @@ be written as either.
 | `Oriented Bounding Box` | rectangles plus a rotation | YOLO-OBB, CSV |
 | `Segmentation` | polygons | COCO, YOLO-seg, masks |
 | `Semantic Segmentation` | a class for every pixel ([guide](guides/semantic-segmentation.md)) | label PNGs, COCO (RLE) |
-| `Classification` | one label per image | CSV |
+| `Classification` | one class per image | CSV |
 | `Video Detection` | boxes on frames | the video formats: COCO video, MOT, masks |
 | `Video Segmentation` | polygons on frames | the video formats except MOT |
 | `Video Keypoints` | skeleton poses on frames, with persistent tracks | COCO video with keypoints |
@@ -24,15 +24,15 @@ be written as either.
 Each project has a folder under `projects/` holding its media. The annotations
 live in the database, not in that folder.
 
-## Annotations and predictions
+## Annotations and suggestions
 
 They are the same thing, distinguished by one field: an annotation with a
 **confidence** came from a model, and one without came from a person. That is
-why *accepting* a prediction is a single update rather than a copy — the
+why *accepting* a suggestion is a single update rather than a copy — the
 confidence is cleared and the annotator's id is recorded.
 
 Saving an image marks it **reviewed** and replaces everything on it, including
-any predictions still pending. Accepting a frame means its proposals have been
+any suggestions still pending. Accepting a frame means its suggestions have been
 adjudicated, so leaving some behind would be misleading.
 
 ## Workspaces
@@ -62,34 +62,40 @@ is read-only and leaves the dashboard for the *Archived* tab. See the
 [Danger zone](guides/settings.md#danger-zone).
 
 The **workspace switcher** at the top of every page chooses which workspace
-the dashboard shows: *All workspaces*, *Personal*, or one organisation, with
+the dashboard shows: *All workspaces*, *Personal*, or one shared workspace, with
 your role in each. The choice is saved with your account, so it follows you to
 any browser, and it is where a new project goes unless you pick another. In
 *All workspaces* each project card carries its workspace's emblem and name.
-An organisation's emblem is the logo an owner uploaded, or a geometric mark
+A workspace's emblem is the logo an owner uploaded, or a geometric mark
 drawn from its name; your personal workspace's mark is round.
+
+**Share**, on a project's card, in its editor and in its settings, does it all in
+one dialog: a project in your personal workspace moves to a shared one, picked
+or made there, and you invite people into it. Members see every project of the
+workspace that is not private. Who may not invite sees who the members are.
 
 To bring people in, an owner adds an existing account by username or email,
 or **invites** anyone else: by email (the invitation works for that address
 only) or with a **link** anyone holding it may use, each with a role and an
 expiry of 1 to 90 days. VisioFirm sends no email; the owner copies the link
 and passes it on. Someone without an account signs up through the link and
-lands in the organisation; someone signed in joins at once. Owners see the
-pending invitations and can cancel them.
+lands in the workspace; someone signed in is shown who invites them, to
+what and as which role, and joins only by pressing *Accept and join*. Owners
+see the pending invitations and can cancel them.
 
-Manage workspaces under **Settings > Organisations**, or with
+Manage workspaces under **Settings > Workspaces**, or with
 [`visiofirm workspaces`](cli.md#visiofirm-workspaces) and the SDK's
 [`invite`](guides/python-sdk.md#workspaces-and-invitations).
 
 ## Administrators
 
-An **install administrator** runs the whole server; an organisation owner runs
-only their organisation. The first account on an install is its
+An **install administrator** runs the whole server; a workspace owner runs
+only their workspace. The first account on an install is its
 administrator until others are named. Administrators have the
 [admin console](guides/settings.md#the-admin-console) at `/admin`: usage,
-accounts, organisations, project sizes, the sign-up policy, agents, storage
+accounts, workspaces, project sizes, the sign-up policy, agents, storage
 and the audit trail. They see which projects exist and how big they are, but
-open a project's data only by joining its organisation, like anyone else.
+open a project's data only by joining its workspace, like anyone else.
 
 ## Jobs
 

@@ -12,6 +12,9 @@ PLATFORM_REQUIRES = [
     "uvicorn>=0.55.0",
     "pydantic>=2.14",
     "pydantic-settings>=2.0.0",
+    # A TypedDict that pydantic takes on Python 3.11 too.
+    "typing-extensions>=4.12",
+    "python-dotenv>=1.0",
     # One schema definition, two dialects: SQLite by default, PostgreSQL when a
     # deployment outgrows a single file.  Alembic carries the upgrade path.
     "SQLAlchemy>=2.0.36",
@@ -31,9 +34,10 @@ PLATFORM_REQUIRES = [
     "Pillow>=11.0.0",
     "numpy>=1.26",
     # contrib for the legacy trackers, headless because VisioFirm never opens a
-    # window.  ultralytics declares a hard `opencv-python` requirement, so
-    # installing the [ultralytics] extra pulls a second build into the same
-    # `cv2` package; the Dockerfile and CI both reinstall contrib last to undo that.
+    # window.  docTR and ultralytics declare a hard `opencv-python` requirement and
+    # RapidOCR `opencv-python-headless`, so [doctr], [ultralytics], [ocr] and [all] unpack another
+    # build into the same `cv2` package; the Dockerfile and CI reinstall contrib last to
+    # undo that, and `visiofirm doctor` gives everybody else the command.
     "opencv-contrib-python-headless>=5.1",
     "PyYAML>=6.0.2",
     "filelock>=3.16",
@@ -60,14 +64,16 @@ INFERENCE_REQUIRES = [
     # visiofirm/inference/moge/VENDOR.md for why it is vendored rather than
     # installed -- MoGe is not on PyPI and pulls a CUDA extension.
     "huggingface-hub>=0.26",
-    # OCR: docTR is the second engine, for document-like projects.
-    "python-doctr>=0.9",
 ]
 
 # OCR: local, permissively licensed recognition. RapidOCR runs PP-OCRv5 ONNX
 # models through onnxruntime (Apache-2.0 code and models); Tesseract is used
 # when its system binary is on PATH. EasyOCR and Surya are not shipped.
 OCR_REQUIRES = ["rapidocr>=3", "onnxruntime>=1.20"]
+
+# The second OCR engine, for documents. An extra of its own, not part of [all]: it requires
+# `opencv-python`, with which VisioFirm does not start on a Linux without a desktop.
+DOCTR_REQUIRES = ["python-doctr>=0.9"]
 
 # Optional and AGPL-3.0: the YOLO detectors and YOLO26 depth heads. Kept out
 # of [inference] and [all] so the default model stack stays permissively
@@ -114,8 +120,16 @@ DOCS_REQUIRES = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 DEV_REQUIRES = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
+    "pytest-xdist>=3.6",
     "httpx>=0.27",
-    "ruff>=0.17",
+    "ruff>=0.17.8",
+    # The guards: types, one-way imports, dead code. See docs/contributing.md.
+    "mypy>=2.5.0",
+    "scipy-stubs>=1.16",
+    "types-PyYAML>=6.0.12",
+    "types-tqdm>=4.67",
+    "import-linter>=2.18",
+    "vulture>=2.16",
     "pre-commit>=4.0",
 ] + DOCS_REQUIRES
 
@@ -139,6 +153,8 @@ setup(
     # find_packages() would not carry them into the wheel on its own.
     package_data={
         "visiofirm": [
+            # Tells type checkers that the types here are meant for them.
+            "py.typed",
             "db/migrations/*.py",
             "db/migrations/*.mako",
             "db/migrations/versions/*.py",
@@ -148,13 +164,14 @@ setup(
             "inference/moge/vendor/LICENSE",
         ]
     },
-    # Platform: the API, the UI and storage.  No torch -- roughly 120 MB of
-    # dependencies rather than 1.9 GB, so a server that only serves annotation
+    # Platform: the API, the UI and storage.  No torch -- roughly 300 MB of
+    # dependencies (500 MB on Linux) rather than 1.6 GB and more with CUDA, so a server that only serves annotation
     # work does not carry a machine-learning stack it never calls.
     install_requires=PLATFORM_REQUIRES,
     extras_require={
         "inference": INFERENCE_REQUIRES,
         "ocr": OCR_REQUIRES,
+        "doctr": INFERENCE_REQUIRES + DOCTR_REQUIRES,
         "ultralytics": INFERENCE_REQUIRES + ULTRALYTICS_REQUIRES,
         "scenes": SCENES_REQUIRES,
         "plots": PLOTS_REQUIRES,

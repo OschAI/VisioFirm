@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from visiofirm.api.deps import CurrentUser, Projects, ReadableProject
-from visiofirm.schemas import OcrRequest, OcrResult, ReadingOrderRequest, ReadingOrderResult, TextSearch
+from visiofirm.schemas.ocr import OcrRequest, OcrResult, ReadingOrderRequest, ReadingOrderResult, TextSearch
 from visiofirm.services import ocr
 
 router = APIRouter(prefix="/projects/{name}", tags=["ocr"])
@@ -21,8 +21,8 @@ def read_ocr(
 ) -> OcrResult:
     """Runs a local OCR engine (RapidOCR by default, docTR or Tesseract) and returns the
     transcription and its regions in image pixels. Nothing is stored: write annotations or
-    predictions to keep it. With ``region`` only that part of the image is read."""
-    record = repo.require_image(repo.image_path(filename))
+    suggestions to keep it. With ``region`` only that part of the image is read."""
+    record = repo.images.named(filename)
     return ocr.read_image(repo, record, body)
 
 
@@ -35,7 +35,7 @@ def set_reading_order(
     name: str, filename: str, body: ReadingOrderRequest, user: CurrentUser, repo: Projects
 ) -> ReadingOrderResult:
     """Numbers the named annotations 1..n, in the order given."""
-    record = repo.require_image(repo.image_path(filename))
+    record = repo.images.named(filename)
     return ocr.set_reading_order(repo, record.image_id, body.annotation_ids, task=body.task)
 
 
@@ -48,5 +48,5 @@ def search_text(
     limit: int = Query(default=200, ge=1, le=1000),
     task: str | None = Query(default=None, max_length=64, description="Only this task's text regions."),
 ) -> TextSearch:
-    """Every annotation and prediction whose transcription contains ``q``, across the project."""
+    """Every annotation and suggestion whose transcription contains ``q``, across the project."""
     return ocr.search_text(repo, q, limit=limit, task=task)

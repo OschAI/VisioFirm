@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import io
 import json
-import socket
-import threading
-import time
 
 import httpx
 import pytest
+from live_server import serving
 from PIL import Image
 from png_headers import claimed_png
 
@@ -21,11 +19,9 @@ def install():
     A live server rather than a TestClient so the SDK and the CLI are tested
     as they are used: over HTTP.
     """
-    import uvicorn
-
     import visiofirm
-    from visiofirm.admin import admins, set_admins
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.administrators import admins, set_admins
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     keys, ids = {}, {}
@@ -35,24 +31,8 @@ def install():
         keys[name] = generate_api_key(ids[name])
     before = admins()
     set_admins([ids["boss"]])
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(visiofirm.create_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(f"{url}/api/v1/health").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    yield {"url": url, "keys": keys, "ids": ids}
-    server.should_exit = True
-    thread.join(timeout=10)
+    with serving(visiofirm.create_app()) as url:
+        yield {"url": url, "keys": keys, "ids": ids}
     set_admins(before)
 
 
@@ -76,7 +56,7 @@ def _refused(response: httpx.Response, reason: str) -> None:
 
 # --------------------------------------------------------------- refusals
 def test_a_non_admin_session_and_token_are_refused_with_a_reason(install):
-    from visiofirm import tokens
+    from visiofirm.accounts import tokens
 
     _refused(_api(install, "member").get("/admin/overview"), "not_admin")
     member = _browser(install, "member")
@@ -92,7 +72,7 @@ def test_a_non_admin_session_and_token_are_refused_with_a_reason(install):
 
 
 def test_an_admin_token_without_the_admin_scope_is_refused(install):
-    from visiofirm import tokens
+    from visiofirm.accounts import tokens
 
     raw, _ = tokens.create(install["ids"]["boss"], "read only", scopes=["read"])
     response = _api(install, token=raw).get("/admin/overview")
@@ -101,8 +81,8 @@ def test_an_admin_token_without_the_admin_scope_is_refused(install):
 
 
 def test_an_admin_token_stops_working_when_its_owner_stops_being_an_admin(install):
-    from visiofirm import tokens
-    from visiofirm.admin import set_admins
+    from visiofirm.accounts import tokens
+    from visiofirm.accounts.administrators import set_admins
 
     raw, _ = tokens.create(install["ids"]["owner"], "owner's admin token")
     set_admins([install["ids"]["boss"], install["ids"]["owner"]])
@@ -111,8 +91,17 @@ def test_an_admin_token_stops_working_when_its_owner_stops_being_an_admin(instal
     _refused(_api(install, token=raw).get("/admin/users"), "not_admin")
 
 
+def test_the_mcp_server_is_an_agent_with_an_administrators_own_key_too(install):
+    """Without a session of an agent, `serve --no-session` say, only its name tells."""
+    server = _api(install, "boss")
+    assert "admin_users" in {t["name"] for t in server.get("/agent/tools").json()}
+    server.headers["User-Agent"] = "visiofirm-mcp"
+    assert not any(t["admin"] for t in server.get("/agent/tools").json())
+    _refused(server.get("/admin/users"), "agents_off")
+
+
 def test_mcp_agents_get_no_admin_tools_until_the_switch_is_on(install):
-    from visiofirm import tokens
+    from visiofirm.accounts import tokens
     from visiofirm.agent import mcp_setup
 
     for name in ("boss", "member"):
@@ -235,8 +224,8 @@ def test_user_actions_disable_sign_out_and_keep_an_administrator(install):
     with pytest.raises(AuthenticationFailed):
         Client(install["url"], api_key=install["keys"]["member"]).me()
     # A plugin's authenticator is held to the same rule.
-    from visiofirm.actor import Actor
-    from visiofirm.models.user import User, get_user_by_username
+    from visiofirm.accounts.user import User, get_user_by_username
+    from visiofirm.core.actor import Actor
     from visiofirm.plugins import registry
 
     def plugin(token: str, request: object) -> tuple[User, Actor] | None:
@@ -330,7 +319,7 @@ def test_an_emailed_invitation_is_for_that_address_and_existing_accounts_join_at
     assert "another+email" in wrong.headers["location"] or "another%20email" in wrong.headers["location"]
     # A signed-in account with that address is asked first: opening the link
     # (which another site can make a browser do) joins nobody.
-    from visiofirm.models.user import create_user
+    from visiofirm.accounts.user import create_user
 
     create_user("Some", "One", "someone", "someone@elsewhere.test", "pw-long-enough")
     someone = _browser(install, "someone")
@@ -403,7 +392,7 @@ def test_the_sign_up_policy_is_enforced_on_register(install):
         assert "closed" in refused and "Policy" not in refused
     finally:
         admin.set_signup("open")
-    assert "Registration+successful" in _register(install["url"], "opened").headers["location"].replace(
+    assert "Your+account+is+ready" in _register(install["url"], "opened").headers["location"].replace(
         "%20", "+"
     )
     assert any(e.action == "settings.signup" for e in admin.audit(search="settings"))
@@ -412,7 +401,8 @@ def test_the_sign_up_policy_is_enforced_on_register(install):
 def test_required_two_factor_sends_a_browser_to_set_it_up(install):
     import pyotp
 
-    from visiofirm import Client, tokens, twofactor
+    from visiofirm import Client
+    from visiofirm.accounts import tokens, twofactor
     from visiofirm.errors import TwoFactorRequired
 
     # The administrator has it, so their key keeps working under the rule.

@@ -30,7 +30,6 @@ def _scan(guard, tmp_path, monkeypatch, name: str, text: str) -> list[str]:
     monkeypatch.setattr(guard, "ROOT", tmp_path)
     monkeypatch.setattr(guard, "TEMPLATES", tmp_path / "templates")
     monkeypatch.setattr(guard, "SOURCES", tmp_path / "ts")
-    monkeypatch.setattr(guard, "VENDORED", tmp_path / "ts" / "jslib")
     return [f.rule.name for f in guard.findings()]
 
 

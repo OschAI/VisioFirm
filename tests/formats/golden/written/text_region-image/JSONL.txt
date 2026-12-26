@@ -1,0 +1,40 @@
+Cats & 'dogs', é_JSONL.zip
+==== ocr.jsonl (JSON lines with ', ' and ': ', UTF-8)
+{
+  "split": "train", "image": "=1+1..é🚗.png", "annotation_id": <object 4>, "label": "=2+3",
+  "text": "###", "language": "en", "script": "printed", "legibility": "illegible",
+  "granularity": "line", "reading_order": 1, "confidence": null, "x": 1.0, "y": 20.0, "width": 8.0,
+  "height": 6.0, "rotation": 0.0,
+  "polygon": [1.0, 20.0, 9.0, 20.0, 9.0, 26.0, 1.0, 26.0]
+}
+{
+  "split": "val", "image": "a & b, 'c'.png", "annotation_id": <object 2>, "label": "=2+3",
+  "text": "=a\tb, c", "language": "en", "script": "handwritten", "legibility": "legible",
+  "granularity": "line", "reading_order": 1, "confidence": 0.5, "x": 13.44, "y": 3.9,
+  "width": 15.12, "height": 12.2, "rotation": 30.0,
+  "polygon": [
+    16.437822173508927, 3.901923788646684, 28.562177826491073, 10.901923788646684,
+    25.562177826491073, 16.098076211353316, 13.437822173508929, 9.098076211353316
+  ]
+}
+{
+  "split": "val", "image": "a & b, 'c'.png", "annotation_id": <object 1>, "label": "R&D <x>, \"1\"",
+  "text": "=1+1, \"q\" & <z>; é\nnext 🚗", "language": "de-CH", "script": "printed",
+  "legibility": "legible", "granularity": "block", "reading_order": 2, "confidence": null,
+  "x": 3.25, "y": 5.13, "width": 10.5, "height": 7.0, "rotation": 0.0,
+  "polygon": [3.25, 5.126, 13.75, 5.126, 13.75, 12.126000000000001, 3.25, 12.126000000000001]
+}
+{
+  "split": "val", "image": "a & b, 'c'.png", "annotation_id": <object 3>, "label": "two\nlines 🚗",
+  "text": "no order", "language": "en", "script": "printed", "legibility": "legible",
+  "granularity": "word", "reading_order": null, "confidence": null, "x": 16.0, "y": 2.0,
+  "width": 14.0, "height": 20.0, "rotation": 0.0,
+  "polygon": [16.0, 2.0, 30.0, 6.0, 20.0, 22.0]
+}
+{
+  "split": "hold", "image": "plain.png", "annotation_id": <object 5>, "label": "R&D <x>, \"1\"",
+  "text": "", "language": "en", "script": "printed", "legibility": "partly", "granularity": "line",
+  "reading_order": 1, "confidence": null, "x": 7.0, "y": 3.0, "width": 20.0, "height": 11.0,
+  "rotation": 0.0,
+  "polygon": [7.0, 3.0, 27.0, 3.0, 27.0, 14.0, 7.0, 14.0]
+}

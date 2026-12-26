@@ -9,11 +9,16 @@ preset or a full template before it is stored.
 from __future__ import annotations
 
 from visiofirm import events
+from visiofirm.core.fields import ClassSchema, parse_attribute_schema
+from visiofirm.core.keys import normalize_class_key
+from visiofirm.core.skeletons import parse_skeleton
+from visiofirm.db.engine import connection
+from visiofirm.db.project_schema import build_document, record_change
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.fields import ClassSchema, parse_attribute_schema
-from visiofirm.keys import normalize_class_key
-from visiofirm.schemas import ClassSchemaIn, ClassSchemaOut
-from visiofirm.skeletons import parse_skeleton
+from visiofirm.schema.hotkeys import check_class_hotkeys
+from visiofirm.schemas.classes import ClassSchemaIn, ClassSchemaOut
+from visiofirm.services.etags import check_tag, schema_etag
+from visiofirm.services.project_schema.reading import schema_version
 
 
 def schema_out(schema: ClassSchema) -> ClassSchemaOut:
@@ -27,50 +32,49 @@ def schema_out(schema: ClassSchema) -> ClassSchemaOut:
 
 def read_class_schema(repo: ProjectRepository, class_name: str) -> ClassSchemaOut:
     """A class's attributes and skeleton, from the task the repository is bound to."""
-    return schema_out(repo.class_schema(class_name))
+    return schema_out(repo.classes.schema(class_name))
 
 
-def set_class_schema(repo: ProjectRepository, class_name: str, body: ClassSchemaIn) -> ClassSchemaOut:
-    """Replace the fields the body names; an omitted field keeps its current value."""
-    current = repo.class_schema(class_name)
+def set_class_schema(
+    repo: ProjectRepository, class_name: str, body: ClassSchemaIn, *, if_match: str | None = None
+) -> tuple[ClassSchemaOut, int]:
+    """Replace the fields the body names, unless the project's schema changed since ``if_match``; an omitted
+    field keeps its current value. What is stored, and the version of the schema that this makes."""
     sent = body.model_fields_set
-    attributes = current.attributes
-    if "attributes" in sent:
-        attributes = tuple(parse_attribute_schema(body.attributes or [], media=repo.setup_type.media))
-    skeleton = current.skeleton
-    if "skeleton" in sent:
-        skeleton = parse_skeleton(body.skeleton)
-    hotkey = current.hotkey
-    if "hotkey" in sent:
-        hotkey = _free_hotkey(repo, class_name, body.hotkey)
-    stored = repo.set_class_schema(class_name, attributes=attributes, skeleton=skeleton, hotkey=hotkey)
-    if "attributes" in sent:
-        repo.reconcile_class_attributes(class_name, attributes)
-    events.emit(
-        "class.schema_updated",
-        project_id=repo.project_id,
-        target=class_name,
-        attributes=len(stored.attributes),
-        has_skeleton=stored.skeleton is not None,
-        hotkey=stored.hotkey or "",
-    )
-    from visiofirm.schema.service import record_change
-
-    record_change(repo, note=f"class schema updated: {class_name}")
-    return schema_out(stored)
+    with repo.project_scope.changing() as conn:
+        if if_match:
+            check_tag(schema_etag(schema_version(repo)), if_match, "The schema changed since you read it")
+        current = repo.classes.schema(class_name)
+        attributes = current.attributes
+        if "attributes" in sent:
+            media = repo.setup_type.media
+            attributes = tuple(parse_attribute_schema(body.attributes or [], media=media))
+        skeleton = parse_skeleton(body.skeleton) if "skeleton" in sent else current.skeleton
+        hotkey = _free_hotkey(repo, class_name, body.hotkey) if "hotkey" in sent else current.hotkey
+        stored = repo.classes.set_schema(class_name, attributes=attributes, skeleton=skeleton, hotkey=hotkey)
+        if attributes != current.attributes:
+            repo.classes.reconcile(class_name, attributes)
+        events.emit(
+            "class.schema_updated",
+            project_id=repo.project_id,
+            target=class_name,
+            attributes=len(stored.attributes),
+            has_skeleton=stored.skeleton is not None,
+            hotkey=stored.hotkey or "",
+        )
+        made = record_change(conn, repo.project_scope, note=f"class schema updated: {class_name}")
+    return schema_out(stored), made.version
 
 
 def _free_hotkey(repo: ProjectRepository, class_name: str, hotkey: str | None) -> str | None:
     """The key in its one spelling, refused where something in this task's editor already has it."""
-    from visiofirm.schema.hotkeys import check_class_hotkeys
-    from visiofirm.schema.service import build_document
-
     if not hotkey:
         return None
     key = normalize_class_key(hotkey)
-    stored = build_document(repo)
+    with connection() as conn:
+        stored = build_document(conn, repo.project_scope)
     document = stored.model_copy(deep=True)
-    task = next(task for task in document.tasks if task.key == repo.task.key)
+    task = next(task for task in document.tasks if task.key == repo.tasks.current().key)
     next(cls for cls in task.classes if cls.name == class_name).hotkey = key
     check_class_hotkeys(document, repo.setup_type.media, stored=stored)
     return key

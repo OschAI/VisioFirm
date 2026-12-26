@@ -1,0 +1,64 @@
+<div class="control-panel">
+    {% if tasks|length > 1 %}
+    <span class="class-bar-task" id="class-bar-task"></span>
+    {% endif %}
+    <div class="label-search">
+        <input type="search" id="class-search-input" placeholder="Search classes&hellip;" aria-label="Search classes">
+    </div>
+    <div class="class-selector">
+        <div id="class-tags-container" data-tour="classes"></div>
+    </div>
+    <div class="tag-bar" id="tag-bar" hidden></div>
+    <span id="save-chip-host"></span>
+    <div class="control-panel__end">
+        <button type="button" class="vf-val-chip" data-validation-chip hidden aria-live="polite">
+            <i class="fas fa-circle-check" aria-hidden="true"></i> <span data-validation-text></span>
+        </button>
+        {% if workflow %}
+        <div class="wf-actions">
+            <span class="vf-popover" id="skip-popover">
+                <button type="button" class="vf-btn vf-btn--sm" aria-haspopup="true" aria-expanded="false"
+                        aria-controls="skip-form">Skip</button>
+                <form class="vf-popover__panel wf-panel" id="skip-form" hidden>
+                    <label class="pf-legend" for="skip-reason">Why skip it?</label>
+                    <textarea class="vf-input" id="skip-reason" rows="2" maxlength="2000"
+                              placeholder="{{ 'Required' if skip_comment else 'Optional' }}"></textarea>
+                    <div class="wf-panel__actions">
+                        <button type="submit" class="vf-btn vf-btn--sm vf-btn--primary">Skip</button>
+                    </div>
+                </form>
+            </span>
+            {% if can_review %}
+            <span class="vf-popover" id="reject-popover" hidden>
+                <button type="button" class="vf-btn vf-btn--sm vf-btn--danger" aria-haspopup="true"
+                        aria-expanded="false" aria-controls="reject-form">Send back</button>
+                <form class="vf-popover__panel wf-panel" id="reject-form" hidden>
+                    <span class="pf-legend">What is wrong</span>
+                    <div class="vb-segmented wf-categories" id="reject-categories" role="group" aria-label="Issue category"></div>
+                    <label class="pf-legend" for="reject-comment">What should change</label>
+                    <textarea class="vf-input" id="reject-comment" rows="3" maxlength="10000" required></textarea>
+                    <div class="wf-panel__actions">
+                        <button type="submit" class="vf-btn vf-btn--sm vf-btn--danger">Send back</button>
+                    </div>
+                </form>
+            </span>
+            {% endif %}
+            <label class="wf-order">
+                <span class="vf-sr-only">Next task order</span>
+                <select id="queue-order" class="vf-select" data-size="sm" aria-label="Next task order">
+                    <option value="default">Next: default order</option>
+                    <option value="least_confident">Least confident</option>
+                    <option value="margin">Smallest margin</option>
+                    <option value="no_predictions_above">No suggestions above</option>
+                </select>
+            </label>
+            <span id="queue-threshold-wrap" hidden>
+                <input type="text" data-stepper="sm" id="queue-threshold" value="0.5"
+                       min="0" max="1" step="0.05" aria-label="No suggestions above confidence">
+            </span>
+            <button type="button" class="vf-btn vf-btn--sm" id="next-task-btn">Next task</button>
+        </div>
+        {% endif %}
+        <button class="approve-btn" id="approve-btn" data-tour="approve" data-action="image.approve" data-tip="Done with this image"{% if not can_write %} disabled{% endif %}>Approve</button>
+    </div>
+</div>

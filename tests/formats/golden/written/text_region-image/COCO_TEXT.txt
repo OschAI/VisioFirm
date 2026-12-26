@@ -1,0 +1,92 @@
+Cats & 'dogs', é_COCO_TEXT.zip
+==== images/train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== annotations/coco_text_train.json (JSON, indent 2, ASCII)
+{
+  "info": {
+    "year": <this year>, "Software": "VisioFirm", "contributor": "", "date_created": "<today>",
+    "project_name": "Cats & 'dogs', é", "project_description": "=About <them>\n🐈"
+  },
+  "images": [{"id": <image 2>, "file_name": "=1+1..é🚗.png", "width": 24, "height": 32}],
+  "annotations": [
+    {
+      "id": 1, "image_id": <image 2>, "category_id": 1,
+      "bbox": [1.0, 20.0, 8.0, 6.0],
+      "area": 48.0, "iscrowd": 0, "utf8_string": "###", "legibility": "illegible", "language": "en",
+      "script": "printed", "granularity": "line",
+      "polygon": [1.0, 20.0, 9.0, 20.0, 9.0, 26.0, 1.0, 26.0],
+      "reading_order": 1
+    }
+  ],
+  "categories": [{"id": 1, "name": "=2+3"}]
+}
+==== images/val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== annotations/coco_text_val.json (JSON, indent 2, ASCII)
+{
+  "info": {
+    "year": <this year>, "Software": "VisioFirm", "contributor": "", "date_created": "<today>",
+    "project_name": "Cats & 'dogs', é", "project_description": "=About <them>\n🐈"
+  },
+  "images": [{"id": <image 1>, "file_name": "a & b, 'c'.png", "width": 32, "height": 24}],
+  "annotations": [
+    {
+      "id": 1, "image_id": <image 1>, "category_id": 1,
+      "bbox": [13.437822173508929, 3.901923788646684, 15.124355652982144, 12.196152422706632],
+      "area": 84.00000000000003, "iscrowd": 0, "utf8_string": "=a\tb, c", "legibility": "legible",
+      "language": "en", "script": "handwritten", "granularity": "line",
+      "polygon": [
+        16.437822173508927, 3.901923788646684, 28.562177826491073, 10.901923788646684,
+        25.562177826491073, 16.098076211353316, 13.437822173508929, 9.098076211353316
+      ],
+      "reading_order": 1
+    },
+    {
+      "id": 2, "image_id": <image 1>, "category_id": 2,
+      "bbox": [3.25, 5.126, 10.5, 7.0],
+      "area": 73.50000000000001, "iscrowd": 0, "utf8_string": "=1+1, \"q\" & <z>; é\nnext 🚗",
+      "legibility": "legible", "language": "de-CH", "script": "printed", "granularity": "block",
+      "polygon": [3.25, 5.126, 13.75, 5.126, 13.75, 12.126000000000001, 3.25, 12.126000000000001],
+      "reading_order": 2
+    },
+    {
+      "id": 3, "image_id": <image 1>, "category_id": 3,
+      "bbox": [16.0, 2.0, 14.0, 20.0],
+      "area": 132.0, "iscrowd": 0, "utf8_string": "no order", "legibility": "legible",
+      "language": "en", "script": "printed", "granularity": "word",
+      "polygon": [16.0, 2.0, 30.0, 6.0, 20.0, 22.0]
+    }
+  ],
+  "categories": [
+    {"id": 1, "name": "=2+3"},
+    {"id": 2, "name": "R&D <x>, \"1\""},
+    {"id": 3, "name": "two\nlines 🚗"}
+  ]
+}
+==== annotations/coco_text_test.json (JSON, indent 2, ASCII)
+{
+  "info": {
+    "year": <this year>, "Software": "VisioFirm", "contributor": "", "date_created": "<today>",
+    "project_name": "Cats & 'dogs', é", "project_description": "=About <them>\n🐈"
+  },
+  "images": [], "annotations": [],
+  "categories": [{"id": 1, "name": "text"}]
+}
+==== images/hold/plain.png (copy of plain.png)
+==== annotations/coco_text_hold.json (JSON, indent 2, ASCII)
+{
+  "info": {
+    "year": <this year>, "Software": "VisioFirm", "contributor": "", "date_created": "<today>",
+    "project_name": "Cats & 'dogs', é", "project_description": "=About <them>\n🐈"
+  },
+  "images": [{"id": <image 3>, "file_name": "plain.png", "width": 32, "height": 24}],
+  "annotations": [
+    {
+      "id": 1, "image_id": <image 3>, "category_id": 1,
+      "bbox": [7.0, 3.0, 20.0, 11.0],
+      "area": 220.0, "iscrowd": 0, "utf8_string": "", "legibility": "partly", "language": "en",
+      "script": "printed", "granularity": "line",
+      "polygon": [7.0, 3.0, 27.0, 3.0, 27.0, 14.0, 7.0, 14.0],
+      "reading_order": 1
+    }
+  ],
+  "categories": [{"id": 1, "name": "R&D <x>, \"1\""}]
+}

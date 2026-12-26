@@ -5,10 +5,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from visiofirm.errors import ValidationFailed
-from visiofirm.fields import (
+from visiofirm.core.fields import (
     AttributeDef,
-    attribute_conditions,
+    clean_value,
     dump_attribute_schema,
     dump_values,
     load_attribute_schema,
@@ -16,9 +15,12 @@ from visiofirm.fields import (
     missing_required,
     normalize_values,
     parse_attribute_schema,
+    parse_field_schema,
     reconcile_values,
 )
-from visiofirm.skeletons import COCO17, dump_skeleton, flip_map, load_skeleton, parse_skeleton
+from visiofirm.core.skeletons import COCO17, dump_skeleton, load_skeleton, parse_skeleton
+from visiofirm.db.field_conditions import attribute_conditions
+from visiofirm.errors import ValidationFailed
 
 SCHEMA = [
     {"key": "occluded", "type": "bool", "hotkey": "1"},
@@ -154,7 +156,6 @@ def test_coco17_skeleton_preset_and_validation():
     assert COCO17.name == "COCO person"
     assert len(COCO17.points) == 17 and COCO17.points[0].name == "nose"
     assert [5, 7] in [list(edge) for edge in COCO17.edges]
-    assert flip_map(COCO17)[1] == 2 and flip_map(COCO17)[2] == 1 and flip_map(COCO17)[0] == 0
     assert parse_skeleton("coco17") == COCO17
     assert parse_skeleton(None) is None
     with pytest.raises(ValidationFailed):
@@ -179,12 +180,9 @@ def test_coco17_skeleton_preset_and_validation():
 
 
 def test_keypoint_helpers_mirror_and_oks():
-    from visiofirm.annotypes.keypoints import (
-        KeypointsGeometry,
-        mirror_points,
-        oks,
-        points_of,
-    )
+    from visiofirm.annotypes.agreement import oks
+    from visiofirm.annotypes.coordinates import points_of
+    from visiofirm.annotypes.keypoints import KeypointsGeometry, mirror_points
     from visiofirm.domain import Annotation, AnnotationKind
 
     geometry = KeypointsGeometry(points=[(10, 10, 2), (20, 20, 2), (30, 30, 2)]).model_dump_json()
@@ -217,7 +215,7 @@ def keypoints_geometry_shifted(pose):
 
 
 def _pose_points(pose):
-    from visiofirm.annotypes.keypoints import points_of
+    from visiofirm.annotypes.coordinates import points_of
 
     return points_of(pose)
 
@@ -289,3 +287,107 @@ def test_mixed_type_filters_do_not_cast_other_classes_rows():
         "sqlite",
     )
     assert mixed
+
+
+def _that_rain_shows(**said) -> list:
+    """A field shown when it rains, listed before the one that says so."""
+    return parse_attribute_schema(
+        [
+            {"key": "drops", "type": "count", "show_if": {"field": "sky", "equals": "rain"}, **said},
+            {"key": "sky", "type": "select", "options": ["sun", "rain"], "default": "rain"},
+        ]
+    )
+
+
+def test_a_required_field_that_is_hidden_is_not_missing():
+    defs = _that_rain_shows(required=True)
+    assert missing_required(defs, {"sky": "sun"}) == []
+    assert missing_required(defs, {"sky": "rain"}) == ["drops"]
+
+
+def test_a_default_shows_the_fields_before_it():
+    defs = _that_rain_shows(default=7)
+    assert normalize_values(defs, {}) == {"sky": "rain", "drops": 7}
+    assert normalize_values(defs, {"sky": "sun"}) == {"sky": "sun"}
+
+
+@pytest.mark.parametrize("kind", ["date", "datetime"])
+def test_an_emptied_date_is_no_value(kind):
+    defs = parse_attribute_schema([{"key": "day", "type": kind}])
+    assert normalize_values(defs, {"day": ""}) == {}
+
+
+# ---------------------------------------------------------------- field engine
+def test_new_field_types_and_options():
+    choice = AttributeDef.model_validate({"key": "t", "type": "choice", "options": ["a", "b"]})
+    assert choice.type == "choice"
+    boolean = AttributeDef.model_validate({"key": "b", "type": "boolean"})
+    assert boolean.type == "boolean"
+    count = parse_field_schema(
+        [{"key": "n", "type": "count", "min": 0, "max": 5, "derive": {"task": "ev", "mode": "must_match"}}]
+    )[0]
+    assert clean_value(count, 3) == 3
+    with pytest.raises(ValueError):
+        clean_value(count, -1)
+    with pytest.raises(ValueError):
+        clean_value(count, 1.5)
+    rating = AttributeDef.model_validate({"key": "r", "type": "rating", "min": 1, "max": 5})
+    assert clean_value(rating, 5) == 5
+    with pytest.raises(ValueError):
+        clean_value(rating, 6)
+    date = AttributeDef.model_validate({"key": "d", "type": "date"})
+    assert clean_value(date, "2026-01-02") == "2026-01-02"
+    with pytest.raises(ValueError):
+        clean_value(date, "2026-13-01")
+    moment = AttributeDef.model_validate({"key": "t", "type": "datetime"})
+    assert clean_value(moment, "2026-01-02T03:04:05Z").startswith("2026-01-02")
+    with pytest.raises(ValueError):
+        clean_value(moment, "not a time")
+    assert clean_value(moment, "2026-01-02T03:04:05+15:59") == "2026-01-02T03:04:05+15:59"
+    for far in ("+16:00", "-20:00"):  # PostgreSQL takes no such offset
+        with pytest.raises(ValueError, match="under 16 hours"):
+            clean_value(moment, f"2026-01-02T03:04:05{far}")
+    text = AttributeDef.model_validate({"key": "code", "type": "text", "pattern": r"[A-Z]{2}\d{2}"})
+    assert clean_value(text, "AB12") == "AB12"
+    with pytest.raises(ValueError):
+        clean_value(text, "ab12")
+    with pytest.raises(ValidationError):
+        AttributeDef.model_validate({"key": "x", "type": "number", "min": 5, "max": 1})
+    with pytest.raises(ValidationError):
+        AttributeDef.model_validate({"key": "x", "type": "text", "pattern": "("})
+    with pytest.raises(ValidationError):
+        AttributeDef.model_validate({"key": "x", "type": "number", "derive": {"task": "ev"}})
+    with pytest.raises(ValidationFailed):
+        parse_field_schema(
+            [{"key": "a", "type": "text"}, {"key": "b", "type": "text", "show_if": {"field": "missing"}}]
+        )
+    with pytest.raises(ValidationFailed):
+        parse_field_schema(
+            [
+                {"key": "a", "type": "text", "show_if": {"field": "b", "equals": "x"}},
+                {"key": "b", "type": "text", "show_if": {"field": "c", "equals": "y"}},
+                {"key": "c", "type": "text"},
+            ]
+        )
+    nested = parse_field_schema(
+        [
+            {"key": "a", "type": "text"},
+            {"key": "b", "type": "text", "show_if": {"field": "a", "in": ["x", "y"]}},
+        ]
+    )
+    assert nested[1].show_if is not None and nested[1].show_if.matches("x")
+
+
+def test_default_from_metadata_fills_missing_values():
+    defs = parse_field_schema(
+        [
+            {"key": "device", "type": "text", "default_from": "meta.device"},
+            {"key": "site", "type": "text", "default_from": "meta.missing"},
+            {"key": "count", "type": "number", "default": 2},
+        ]
+    )
+    values = normalize_values(defs, {}, meta={"device": "TC52"})
+    assert values == {"device": "TC52", "count": 2}
+    # An explicit answer wins over the metadata default.
+    assert normalize_values(defs, {"device": "X"}, meta={"device": "TC52"})["device"] == "X"
+    assert normalize_values(defs, {}, meta={"device": 12}) == {"count": 2}  # wrong type ignored

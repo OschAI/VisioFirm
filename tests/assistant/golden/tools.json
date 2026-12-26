@@ -1,0 +1,7061 @@
+{
+ "accept_predictions": {
+  "name": "accept_predictions",
+  "description": "Accept suggestions: they become annotations (those from min_confidence up, or only some images / ids / classes / one origin, run or video). A review action: prefer leaving this to a person.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these images."
+    },
+    "annotation_ids": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these classes."
+    },
+    "origin": {
+     "type": "string",
+     "description": "Only this origin; * is a wildcard, e.g. model:*."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Only what this model run wrote (see list_runs)."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "min_confidence": {
+     "type": "number",
+     "description": "Only suggestions this sure: 0.5 when left out, no limit when annotation_ids names them."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "add_classes": {
+  "name": "add_classes",
+  "description": "Add classes to a project (to its first task, or to 'task').",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "classes"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "add_column": {
+  "name": "add_column",
+  "description": "Add a custom grid column (at most 10 per project). Sources: item field, metadata key, count per task and class, task/field agreement, aggregate over objects or events, suggestion stat. Its values are computed for existing items by a background job.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "column": {
+     "type": "object",
+     "description": "A column definition: {name, source: {type: field|meta|count|agreement|aggregate|prediction, ...}, key?, format?, show_in_editor?}."
+    }
+   },
+   "required": [
+    "project",
+    "column"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "add_comment": {
+  "name": "add_comment",
+  "description": "Comment on an image, or reply in a thread with parent_id; @username asks a member. issue: file it as an issue under that category; x and y pin it to a point, in pixels.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "body": {
+     "type": "string"
+    },
+    "parent_id": {
+     "type": "integer"
+    },
+    "issue": {
+     "type": "string",
+     "enum": [
+      "wrong_class",
+      "missing_object",
+      "extra_object",
+      "inaccurate_shape",
+      "other"
+     ]
+    },
+    "x": {
+     "type": "number"
+    },
+    "y": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "body"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "add_field": {
+  "name": "add_field",
+  "description": "Add (or replace) one item field on the project: a typed value per image/video per set. Types: number, count, text, choice/select, multi, boolean/bool, rating, date, datetime; options include required, min/max, pattern, show_if, group, hotkey, default_from, derive (count from an event task).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "field": {
+     "type": "object",
+     "description": "A field definition: {key, type, options?, required?, ...}"
+    },
+    "position": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Its place, from 0; last by default."
+    },
+    "confirm": {
+     "type": "boolean"
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "archive",
+      "map"
+     ]
+    }
+   },
+   "required": [
+    "project",
+    "field"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "add_task": {
+  "name": "add_task",
+  "description": "Add a task to an image project: boxes, rotated boxes, polygons and image classification can share one. Its classes are its own.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "key": {
+     "type": "string",
+     "description": "Lower-case letters, digits, - and _; unique in the project."
+    },
+    "type": {
+     "type": "string",
+     "description": "An annotation type's key, from list_annotation_types."
+    },
+    "name": {
+     "type": "string",
+     "description": "Shown in the editor; the type's label when omitted."
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "config": {
+     "type": "object",
+     "description": "The type's per-task options; see its config_schema in list_annotation_types."
+    }
+   },
+   "required": [
+    "project",
+    "key",
+    "type"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "admin_audit": {
+  "name": "admin_audit",
+  "description": "Install administrators: the audit trail, newest first -- invitations, members, sign-ups, administrators, tokens, policy, projects moved or deleted -- with the channel each came through.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "days": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 365,
+     "description": "How many days back; default 30."
+    },
+    "channel": {
+     "type": "string",
+     "enum": [
+      "web",
+      "api",
+      "mcp",
+      "cli",
+      "system",
+      "agent"
+     ]
+    },
+    "search": {
+     "type": "string",
+     "description": "Match the action, the target or the username."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "admin_orgs": {
+  "name": "admin_orgs",
+  "description": "Install administrators: every workspace, its owners, members and size.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "admin_overview": {
+  "name": "admin_overview",
+  "description": "Install administrators: accounts, projects, storage, work per day (people vs accepted predictions), live jobs and what needs attention.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "days": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 365,
+     "description": "How many days back; default 30."
+    },
+    "org": {
+     "type": "string",
+     "description": "Also the work per day of this workspace, by its slug."
+    },
+    "tz": {
+     "type": "string",
+     "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "admin_projects": {
+  "name": "admin_projects",
+  "description": "Install administrators: every project's name, workspace, type and size (not its data).",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "admin_set_signup": {
+  "name": "admin_set_signup",
+  "description": "Install administrators: who may sign up (open, invite, closed) and whether two-step sign-in is required; left out, that rule stays as it is.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "mode": {
+     "type": "string",
+     "enum": [
+      "open",
+      "invite",
+      "closed"
+     ]
+    },
+    "require_two_factor": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "mode"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "admin_storage": {
+  "name": "admin_storage",
+  "description": "Install administrators: disk use per workspace and project.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "admin_user_action": {
+  "name": "admin_user_action",
+  "description": "Install administrators: disable or enable an account, reset its two-step sign-in, make or remove an administrator, or sign it out everywhere.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "username": {
+     "type": "string"
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "disable",
+      "enable",
+      "reset_two_factor",
+      "make_admin",
+      "remove_admin",
+      "sign_out_everywhere"
+     ]
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "username",
+    "action"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "admin_users": {
+  "name": "admin_users",
+  "description": "Install administrators: every account with its role, last sign-in, two-step sign-in and state.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "search": {
+     "type": "string",
+     "description": "Match username, email or name."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "archive_project": {
+  "name": "archive_project",
+  "description": "Archive a project (read-only, hidden from the dashboard) or, with archived=false, unarchive it. Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "archived": {
+     "type": "boolean",
+     "default": true
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "assign_images": {
+  "name": "assign_images",
+  "description": "Give images to people (usernames) to annotate or review, replacing their open tasks; an empty 'to' returns them to the pool. split shares them evenly. Needs the review permission.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Filenames."
+    },
+    "to": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Usernames."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "annotate",
+      "review"
+     ],
+     "description": "annotate (default), or review."
+    },
+    "split": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project",
+    "images"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "build_similarity_index": {
+  "name": "build_similarity_index",
+  "description": "Compute CLIP embeddings for the project's images (background job).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "bulk_images": {
+  "name": "bulk_images",
+  "description": "Start a background job on selected images or all matching a filter tree: assign, status, accept_predictions, discard_predictions, split, tag, flag, export or delete. Destructive actions (delete, accept/reject suggestions) return a dry run unless confirm=true.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "assign",
+      "status",
+      "accept_predictions",
+      "discard_predictions",
+      "split",
+      "tag",
+      "flag",
+      "export",
+      "delete"
+     ]
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "filter": {
+     "type": "object",
+     "description": "Structured filter tree: {op: and|or|not, rules: [...]}. A rule is {key, op, value}; the operators of each key: class, attribute, reviewer, stage, split, track: eq ne in not_in has exists; tag, origin: eq ne in not_in has contains exists; annotator, status: eq ne in not_in has; id, size: eq ne in not_in gte gt lte lt between; confidence, agreement, comments, objects, predictions: eq ne in not_in gte gt lte lt between exists; updated: gte gt lte lt between exists; text: eq ne contains exists; filename: eq ne in not_in contains exists; flagged: eq ne exists; similarity: eq; meta: eq ne in not_in gte gt lte lt between contains exists; field: eq ne in not_in gte gt lte lt between contains has exists; col: eq ne in gte gt lte lt contains has exists. attribute/field/meta/col rules name it in name or column, a field takes the operators of its type, updated between takes [from, to], similarity takes image and min_score, or text and limit (its scores are low, so only the best count)."
+    },
+    "queue": {
+     "type": "string",
+     "enum": [
+      "annotate",
+      "review"
+     ]
+    },
+    "to": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "annotate",
+      "review"
+     ]
+    },
+    "split_evenly": {
+     "type": "boolean"
+    },
+    "stage": {
+     "type": "string"
+    },
+    "min_confidence": {
+     "type": "number",
+     "description": "accept_predictions: only suggestions this sure, 0.5 when left out. discard_predictions: only those this sure, every one when left out."
+    },
+    "origin": {
+     "type": "string"
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "split": {
+     "type": "string"
+    },
+    "field": {
+     "type": "string"
+    },
+    "value": {
+     "description": "Tag value (string, or list for a multi field)."
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "set",
+      "add",
+      "remove"
+     ]
+    },
+    "reason": {
+     "type": "string"
+    },
+    "format": {
+     "type": "string"
+    },
+    "tasks": {
+     "type": "object"
+    },
+    "split_choices": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "split_ratios": {
+     "type": "object"
+    },
+    "ref": {
+     "type": "string"
+    },
+    "extract_frames": {
+     "type": "boolean"
+    },
+    "unannotated": {
+     "type": "boolean",
+     "description": "export: also the images that nobody annotated."
+    },
+    "semantic": {
+     "type": "boolean"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "action"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "cancel_invitation": {
+  "name": "cancel_invitation",
+  "description": "Cancel a pending invitation (its id is in list_orgs with org). Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, as list_orgs returns it."
+    },
+    "invitation_id": {
+     "type": "integer"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "org",
+    "invitation_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "cancel_job": {
+  "name": "cancel_job",
+  "description": "Cancel one of your background jobs.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "job_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "claim_image": {
+  "name": "claim_image",
+  "description": "Say you are working on an image, so others see it and the queue does not hand it out; a claim lapses after ten minutes and never blocks a save. release: you are done with it.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "release": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "class_balance": {
+  "name": "class_balance",
+  "description": "Is the dataset balanced? Per class: accepted annotations, images (frames for video) carrying it, pending suggestions, share, size spread (COCO small/medium/large), and for video frames and tracks; then the imbalance ratio (largest/smallest class), the under-represented classes, objects per image, unlabelled images, and suggested next steps. Use it to answer questions about the label distribution. In a project of several tasks it is one task's: the first, or the one named.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "classify_images": {
+  "name": "classify_images",
+  "description": "Classification projects: propose a class per image, e.g. {\"img1.jpg\": \"cat\"}. Stored as suggestions replacing earlier ones; accept_predictions makes them the labels. For a model's opinion first, detect on a classification project runs CLIP.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "labels": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     }
+    },
+    "confidence": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "default": 1
+    }
+   },
+   "required": [
+    "project",
+    "labels"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "commit": {
+  "name": "commit",
+  "description": "Snapshot the current annotations as a dataset version.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "message": {
+     "type": "string"
+    },
+    "branch": {
+     "type": "string"
+    },
+    "allow_empty": {
+     "type": "boolean",
+     "description": "Commit even when nothing changed."
+    }
+   },
+   "required": [
+    "project",
+    "message"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "compare_annotations": {
+  "name": "compare_annotations",
+  "description": "Match the submitted passes of an image object by object (IoU >= 0.5): each object agreed, a label conflict, or missing from someone's pass, with the image's agreement (mean pairwise F1).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "include_ai": {
+     "type": "boolean",
+     "description": "Count the suggestions as one more participant."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Count only this model run as the model (see list_runs)."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "convert_scene": {
+  "name": "convert_scene",
+  "description": "3D Scene projects: convert a scene's file again, when its conversion failed or never ran. Boxes stay: they are in the file's own frame. Returns a job id for wait_job.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Scene filename within the project."
+    },
+    "up_axis": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "+z",
+      "+y",
+      "-y"
+     ],
+     "description": "3D scenes: the files' up axis; auto levels each scan on its floor, -y is a camera frame."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "create_org": {
+  "name": "create_org",
+  "description": "Create a workspace to share projects in; you become its owner.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "create_project": {
+  "name": "create_project",
+  "description": "Create a project. With upload_id (from files the user attached in the chat) its images, videos, zip archives and COCO/YOLO annotation files are imported. Video setup types take videos; 3D Scene takes point clouds and meshes (PLY, PCD, LAS/LAZ, OBJ, GLB, glTF, STL), converted in the background.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "description": "Project name; one is made up when omitted."
+    },
+    "setup_type": {
+     "type": "string",
+     "enum": [
+      "Bounding Box",
+      "Oriented Bounding Box",
+      "Segmentation",
+      "Classification",
+      "Video Detection",
+      "Video Segmentation",
+      "Video Keypoints",
+      "3D Bounding Box",
+      "3D Scene",
+      "Semantic Segmentation",
+      "Multi-task",
+      "Text Recognition (OCR)"
+     ],
+     "description": "A preset, with classes; or Multi-task, with tasks."
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1
+    },
+    "attributes": {
+     "type": "object",
+     "description": "With classes: attributes by class, {class: [{key, type, options}]}; inspect_upload gives those of the files."
+    },
+    "tasks": {
+     "type": "array",
+     "description": "Multi-task only: [{key, type, name, classes}], type from list_annotation_types.",
+     "items": {
+      "type": "object"
+     }
+    },
+    "description": {
+     "type": "string"
+    },
+    "upload_id": {
+     "type": "string",
+     "description": "The upload id the user's chat message carries."
+    },
+    "target_fps": {
+     "type": "number",
+     "default": 5,
+     "description": "Video: frames sampled per second."
+    },
+    "up_axis": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "+z",
+      "+y",
+      "-y"
+     ],
+     "description": "3D scenes: the files' up axis; auto levels each scan on its floor, -y is a camera frame."
+    },
+    "org": {
+     "type": "string",
+     "description": "Workspace slug; your personal workspace by default."
+    },
+    "ocr_language": {
+     "type": "string",
+     "description": "OCR projects: the default language of their text, BCP-47 (en, fr, ja)."
+    }
+   },
+   "required": [
+    "setup_type"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "create_project_from_template": {
+  "name": "create_project_from_template",
+  "description": "Create a project from a template key (list_templates): it gets the template's tasks, item fields and columns, and with upload_id the files the user attached.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "template": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "org": {
+     "type": "string"
+    },
+    "upload_id": {
+     "type": "string",
+     "description": "The upload id the user's chat message carries."
+    },
+    "target_fps": {
+     "type": "number"
+    },
+    "up_axis": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "+z",
+      "+y",
+      "-y"
+     ],
+     "description": "3D scenes: the files' up axis; auto levels each scan on its floor, -y is a camera frame."
+    }
+   },
+   "required": [
+    "template"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "create_sample_project": {
+  "name": "create_sample_project",
+  "description": "Give the person a small project to practise on: drawings of a harbour, some already labelled and some with stored suggestions to check, so it needs no model. If they have one in that workspace, it is returned as it is, with created=false. For someone new who wants to try VisioFirm.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "org": {
+     "type": "string",
+     "description": "Workspace slug; the workspace they are working in by default."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "create_tag": {
+  "name": "create_tag",
+  "description": "Name a version (e.g. v3-train) so it can be exported reproducibly.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "name": {
+     "type": "string"
+    },
+    "ref": {
+     "type": "string"
+    },
+    "protected": {
+     "type": "boolean",
+     "description": "Nobody can move or delete it; refused where the server has no protected tags."
+    }
+   },
+   "required": [
+    "project",
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "create_track": {
+  "name": "create_track",
+  "description": "Start a persistent track on a video for one class, optionally with per-track attribute values.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "label": {
+     "type": "string",
+     "description": "A class of the project."
+    },
+    "attributes": {
+     "type": "object",
+     "description": "Per-track attribute values, keyed by attribute key (scope: track)."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "video_id",
+    "label"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "create_webhook": {
+  "name": "create_webhook",
+  "description": "Subscribe an http(s) address to a project's or workspace's events. Needs the editor role on the project, or an owner of the workspace. The signing secret is never shown to you.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, instead of a project: its own and its projects'."
+    },
+    "url": {
+     "type": "string",
+     "description": "The http(s) address VisioFirm POSTs each signed event to."
+    },
+    "events": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Event names or globs such as annotations.*, from list_webhooks; every event when omitted."
+    },
+    "name": {
+     "type": "string",
+     "description": "A label for the subscription."
+    },
+    "enabled": {
+     "type": "boolean",
+     "default": true
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_annotation": {
+  "name": "delete_annotation",
+  "description": "Delete one annotation or suggestion by its id.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "annotation_id": {
+     "type": "integer"
+    },
+    "if_match": {
+     "type": "string",
+     "description": "The etag from get_annotations."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "annotation_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_annotation_set": {
+  "name": "delete_annotation_set",
+  "description": "Delete one person's pass of an image (its id is in list_annotation_sets): your own, or as a reviewer anyone's. The final annotation stays.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "set_id": {
+     "type": "integer"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "set_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_annotations": {
+  "name": "delete_annotations",
+  "description": "Delete a set of annotations and/or suggestions in one step: several ids on one image, every box of some classes on some images, everything from one origin. Filters combine; at least one is required. Shows what would go, per class, before anything is deleted. On more than one image it needs the review permission.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these images."
+    },
+    "annotation_ids": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these classes."
+    },
+    "origin": {
+     "type": "string",
+     "description": "Only this origin; * is a wildcard, e.g. model:*."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Only what this model run wrote (see list_runs)."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "predictions",
+      "annotations",
+      "all"
+     ],
+     "default": "all",
+     "description": "predictions (suggestions nobody accepted yet), annotations (accepted) or all."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Only on this video, or its frames from start to end."
+    },
+    "start_frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "end_frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_class": {
+  "name": "delete_class",
+  "description": "Delete a class (and, with delete_annotations, its annotations).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "name": {
+     "type": "string"
+    },
+    "delete_annotations": {
+     "type": "boolean"
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_column": {
+  "name": "delete_column",
+  "description": "Delete a custom column and its values; what they were computed from stays.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "key": {
+     "type": "string"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "key"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_field": {
+  "name": "delete_field",
+  "description": "Remove an item field from the project. Answers already given stay archived with the schema version that had it; the dry run says how many there are.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "key": {
+     "type": "string",
+     "description": "The field's key."
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "archive",
+      "map"
+     ],
+     "description": "How to treat old data."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "key"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_images": {
+  "name": "delete_images",
+  "description": "Delete images from a project, with every annotation on them, for good.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "description": "Image filename within the project."
+     },
+     "minItems": 1
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "images"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_project": {
+  "name": "delete_project",
+  "description": "Delete a project with its images, annotations and versions, for good. Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_tag": {
+  "name": "delete_tag",
+  "description": "Delete a version tag (the commit stays).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "name": {
+     "type": "string"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_task": {
+  "name": "delete_task",
+  "description": "Delete an empty task with its classes. One that holds annotations is never deleted: with archive=true it is hidden from the editor and the exports, and its work is kept.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "key": {
+     "type": "string",
+     "description": "The task's key, as list_tasks returns it."
+    },
+    "archive": {
+     "type": "boolean",
+     "description": "Archive the task if it holds annotations."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "key"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_template": {
+  "name": "delete_template",
+  "description": "Delete a saved custom template (built-in templates cannot be deleted).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "type": "string"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "key"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_track": {
+  "name": "delete_track",
+  "description": "Delete a track with all its objects, suggestions too, on every frame of the video.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "track_id": {
+     "type": "integer"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "track_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "delete_webhook": {
+  "name": "delete_webhook",
+  "description": "Delete a webhook and its delivery log.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "webhook_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Webhook id, as list_webhooks returns it."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "webhook_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "detect": {
+  "name": "detect",
+  "description": "Run the open-vocabulary detector on one image now with any prompt and return the boxes. Nothing is saved unless save_as_predictions. Use it to tune prompts and thresholds before a batch run. The first call after a while loads the model and can take a minute. Needs the right to annotate, also when nothing is saved: a viewer is refused.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "prompt": {
+     "type": "string",
+     "description": "Phrases separated by commas or ' . ', e.g. 'red car, traffic cone'. Overrides classes; each phrase is labelled with the project class it names ('red car' -> car)."
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these project classes."
+    },
+    "prompt_map": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "description": "Phrase per class, e.g. {\"worker\": \"person wearing a hard hat\"}"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "zero-shot",
+      "custom-model",
+      "clip"
+     ],
+     "default": "zero-shot",
+     "description": "custom-model runs the weights or model named by model; clip classifies the image."
+    },
+    "box_threshold": {
+     "type": "number",
+     "default": 0.2
+    },
+    "model": {
+     "type": "string",
+     "default": "tiny"
+    },
+    "device": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "cpu",
+      "cuda",
+      "mps"
+     ],
+     "default": "auto",
+     "description": "Where the model runs; 'cpu' when the GPU is out of memory."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "save_as_predictions": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "detect_frame": {
+  "name": "detect_frame",
+  "description": "Run the open-vocabulary detector on one video frame (same prompts as detect); nothing is saved. Save the right detections as that frame's keyframe with set_frame_annotations, then track_video. Needs the right to annotate: a viewer is refused.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "prompt": {
+     "type": "string",
+     "description": "Phrases separated by commas or ' . ', e.g. 'red car, traffic cone'. Overrides classes; each phrase is labelled with the project class it names ('red car' -> car)."
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these project classes."
+    },
+    "prompt_map": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "description": "Phrase per class, e.g. {\"worker\": \"person wearing a hard hat\"}"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "zero-shot",
+      "custom-model",
+      "clip"
+     ],
+     "default": "zero-shot",
+     "description": "custom-model runs the weights or model named by model; clip classifies the image."
+    },
+    "box_threshold": {
+     "type": "number",
+     "default": 0.2
+    },
+    "model": {
+     "type": "string",
+     "default": "tiny"
+    },
+    "device": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "cpu",
+      "cuda",
+      "mps"
+     ],
+     "default": "auto",
+     "description": "Where the model runs; 'cpu' when the GPU is out of memory."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "video_id",
+    "frame"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "diff_versions": {
+  "name": "diff_versions",
+  "description": "What changed between two versions (default: last commit vs now): boxes added, removed, relabelled, moved.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "from": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "discard_predictions": {
+  "name": "discard_predictions",
+  "description": "Delete (reject) predictions: some images, ids, classes, an origin, a run, or below a confidence.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these images."
+    },
+    "annotation_ids": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these classes."
+    },
+    "origin": {
+     "type": "string",
+     "description": "Only this origin; * is a wildcard, e.g. model:*."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Only what this model run wrote (see list_runs)."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "max_confidence": {
+     "type": "number"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "discard_upload": {
+  "name": "discard_upload",
+  "description": "Delete an upload that was not imported, with its files.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "upload_id": {
+     "type": "string",
+     "description": "The upload id the user's chat message carries."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "upload_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "estimate_depth": {
+  "name": "estimate_depth",
+  "description": "3D projects: the depth map of an image: the depth range in metres and the camera. One that is there is read, whichever model made it unless you name one; otherwise it is estimated and stored, which needs the right to write. lift_box3d needs it and computes it when missing; the first call loads the model. With all_images instead of image, every image without a depth map is estimated in the background.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "all_images": {
+     "type": "boolean",
+     "description": "The whole project; returns a job id for wait_job."
+    },
+    "model": {
+     "type": "string",
+     "description": "One of get_server_info's depth_models."
+    },
+    "refresh": {
+     "type": "boolean",
+     "description": "Estimate again even where a depth map is cached."
+    },
+    "device": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "cpu",
+      "cuda",
+      "mps"
+     ],
+     "default": "auto",
+     "description": "Where the model runs; 'cpu' when the GPU is out of memory."
+    },
+    "hfov": {
+     "type": "number",
+     "minimum": 10,
+     "maximum": 170,
+     "description": "The lens's horizontal field of view in degrees, when you know it: the camera is worked out from it."
+    },
+    "preview": {
+     "type": "boolean",
+     "description": "Also return the depth map as a picture."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "evaluate_run": {
+  "name": "evaluate_run",
+  "description": "Evaluate a model run against the Final (human) annotations: per task, per-class precision, recall, F1, AP, mAP@.5 and mAP@.5:.95, confusion matrix, per-image FP/FN counts, and for OCR detection F1, CER, WER and per-language accuracy. without_predictions: measured images the run says nothing about; if it did not go over them, their objects still count as missed. Pass baseline_run_id to evaluate two runs side by side.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Model run id, as list_runs returns it."
+    },
+    "task": {
+     "type": "string",
+     "description": "Evaluate only this task."
+    },
+    "baseline_run_id": {
+     "type": "string",
+     "description": "Second run to evaluate side by side."
+    },
+    "iou_threshold": {
+     "type": "number",
+     "default": 0.5,
+     "minimum": 0.05,
+     "maximum": 0.95
+    },
+    "confidence_threshold": {
+     "type": "number",
+     "default": 0.0,
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "project",
+    "run_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "export_dataset": {
+  "name": "export_dataset",
+  "description": "Export the dataset and return a download link: in a format of its type (YOLO, COCO, PASCAL_VOC, CSV, MASK, KITTI_3D, NUSCENES...; list_annotation_types has each type's), in one format per task, or as VISIOFIRM_JSONL or VISIOFIRM_PARQUET with every task, item field, event, column and metadata. split_ratios e.g. {\"train\": 80, \"val\": 20} with split_choices [\"train\", \"val\"]. It has the annotated images and those approved as empty; contents says how many, and how many it left out.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "format": {
+     "type": "string",
+     "description": "Every task's format; or give tasks."
+    },
+    "tasks": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "description": "Task key to its format, to export only those tasks."
+    },
+    "ref": {
+     "type": "string",
+     "description": "A tag, branch or commit; main's current state by default."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "videos": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these videos."
+    },
+    "unannotated": {
+     "type": "boolean",
+     "description": "Also the images that nobody annotated, without labels."
+    },
+    "split_choices": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "split_ratios": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "number"
+     }
+    },
+    "extract_frames": {
+     "type": "boolean",
+     "description": "Video: include the annotated frames as images."
+    },
+    "semantic": {
+     "type": "boolean",
+     "description": "MASK_SEQUENCE: pixels hold the class instead of the object."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [
+   "export"
+  ],
+  "policy": "allow"
+ },
+ "find_similar": {
+  "name": "find_similar",
+  "description": "Images similar to an example image, or matching a text description. Needs the similarity index (build_similarity_index), and the right to annotate: a viewer is refused.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "text": {
+     "type": "string"
+    },
+    "k": {
+     "type": "integer",
+     "default": 10
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "fit_scene_box": {
+  "name": "fit_scene_box",
+  "description": "3D Scene projects: shrink or grow a box3d to the points inside it (and a little beyond), keeping its orientation. Use it to tighten a box before saving it.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string"
+    },
+    "box3d": {
+     "type": "object",
+     "description": "{cx, cy, cz, length, width, height, yaw, pitch, roll}"
+    },
+    "save_as_prediction": {
+     "type": "string"
+    },
+    "confidence": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "box3d"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "flag_for_review": {
+  "name": "flag_for_review",
+  "description": "Ask a person to look at an image or one annotation, with a reason. Use this instead of guessing when unsure.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "reason": {
+     "type": "string"
+    },
+    "annotation_id": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "reason"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_annotations": {
+  "name": "get_annotations",
+  "description": "The annotations and suggestions of one image, as data (ids, labels, boxes, confidence): the first of each up to limit; total says how many there are.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "ref": {
+     "type": "string"
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 200,
+     "description": "At most this many in the list, for an image with very many."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_attributes": {
+  "name": "get_attributes",
+  "description": "Each class's attribute schema (keys, types, options, required) and keypoint skeleton; with class_name, one class's. Read it before writing attributes or keypoints.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "class_name": {
+     "type": "string",
+     "description": "Only this class."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of the task holding the classes; the first when omitted."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_evaluation": {
+  "name": "get_evaluation",
+  "description": "One stored evaluation by id, with its run and optional baseline results.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "evaluation_id": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project",
+    "evaluation_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_frame_annotations": {
+  "name": "get_frame_annotations",
+  "description": "The boxes on one frame of a video: annotations (keyframes) and suggestions (tracked), with ids.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "video_id",
+    "frame"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_incident": {
+  "name": "get_incident",
+  "description": "Install administrators: one incident with its latest event -- request id, route, timing, redacted traceback and the breadcrumbs that led to it.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "incident": {
+     "type": "string",
+     "description": "The incident's id, as list_incidents gives it."
+    },
+    "events": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100,
+     "description": "Also this many of its events, newest first."
+    }
+   },
+   "required": [
+    "incident"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_preferences": {
+  "name": "get_preferences",
+  "description": "Your preferences in the editor: opacity, line thickness, labels, handles, zoom, autosave, and your own shortcuts by action id.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_project": {
+  "name": "get_project",
+  "description": "One project: type, classes, labelling guide, progress, class distribution, versions. Read this (especially the labelling guide) before labelling.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_project_settings": {
+  "name": "get_project_settings",
+  "description": "A project's settings: display name, description, guide, classes, annotation layout, pre-annotation defaults, workspace, visibility and whether it is archived.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_response": {
+  "name": "get_response",
+  "description": "One item's answers: item field values and, on video, timeline events and segments.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "item_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Item id: image id, or video id on a video project."
+    },
+    "set": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "0 for the final answer; an annotation set id."
+    }
+   },
+   "required": [
+    "project",
+    "item_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_run": {
+  "name": "get_run",
+  "description": "One model run by id, with its parameters and counts.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Model run id, as list_runs returns it."
+    }
+   },
+   "required": [
+    "project",
+    "run_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_schema": {
+  "name": "get_schema",
+  "description": "The project's schema document (project.json): tasks with their classes and object attributes, item fields, custom columns and field weights; optionally a past version.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "version": {
+     "type": "integer",
+     "minimum": 1
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_server_info": {
+  "name": "get_server_info",
+  "description": "This VisioFirm server: its version, the account you act as, its processor or GPU, and the detection, segmentation, OCR and depth models it can run. Where separate workers run the jobs, device and models are theirs, and without_a_job has what the server itself can use on one image.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "get_video_tracks": {
+  "name": "get_video_tracks",
+  "description": "A video's tracks at a glance: per class, the keyframe frame numbers, and the frame spans [first, last] holding tracked suggestions with their origin (tracker:interpolate, tracker:csrt, tracker:sam2...).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "video_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "import_upload": {
+  "name": "import_upload",
+  "description": "Add the files of an upload (attached in the chat) to an existing project: images or videos, archives, and annotation files, which are attached to their images.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "upload_id": {
+     "type": "string",
+     "description": "The upload id the user's chat message carries."
+    },
+    "target_fps": {
+     "type": "number"
+    },
+    "up_axis": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "+z",
+      "+y",
+      "-y"
+     ],
+     "description": "3D scenes: the files' up axis; auto levels each scan on its floor, -y is a camera frame."
+    }
+   },
+   "required": [
+    "project",
+    "upload_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "inspect_upload": {
+  "name": "inspect_upload",
+  "description": "What an upload holds before it is imported: its files by kind, files still arriving, and the classes its COCO and YOLO annotation files name, matched to the classes you give.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "upload_id": {
+     "type": "string",
+     "description": "The upload id the user's chat message carries."
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "The project's classes, to see which names match."
+    }
+   },
+   "required": [
+    "upload_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "invite_member": {
+  "name": "invite_member",
+  "description": "Invite an email address into a workspace. An address that has an account is added at once; any other gets an invitation, whose link a person copies from the workspace's page. Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, as list_orgs returns it."
+    },
+    "email": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "owner",
+      "editor",
+      "viewer"
+     ],
+     "description": "owner manages members and projects, editor annotates, viewer only looks.",
+     "default": "editor"
+    },
+    "expires_in_days": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 90,
+     "default": 7
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "org",
+    "email"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "lift_box3d": {
+  "name": "lift_box3d",
+  "description": "3D projects: stand a metric 3D box in a 2D box [x, y, w, h] (take it from detect). With fit_to_object the object is segmented inside the box first, so the 3D box follows its shape and heading. With save_as_prediction=<label> it is stored as a suggestion.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "bbox": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4
+    },
+    "fit_to_object": {
+     "type": "boolean",
+     "default": true
+    },
+    "polygon": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+     },
+     "minItems": 3,
+     "description": "The object's outline [[x, y], ...], used instead of segmenting it."
+    },
+    "model": {
+     "type": "string",
+     "description": "Depth model; the cached map's by default."
+    },
+    "device": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "cpu",
+      "cuda",
+      "mps"
+     ],
+     "default": "auto",
+     "description": "Where the model runs; 'cpu' when the GPU is out of memory."
+    },
+    "save_as_prediction": {
+     "type": "string",
+     "description": "Class label to store the box under."
+    },
+    "confidence": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "bbox"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_annotation_sets": {
+  "name": "list_annotation_sets",
+  "description": "The people who annotated an image on their own, each pass's state and objects. In blind mode a pass stays hidden from you until you submit your own.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_annotation_types": {
+  "name": "list_annotation_types",
+  "description": "What a project's task can be: each annotation type's media, scope (objects or one per image), geometry, options and export formats.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_comments": {
+  "name": "list_comments",
+  "description": "Comments on one image, or across the project: only unresolved ones, only those that @mention you, or only the issues.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "unresolved": {
+     "type": "boolean"
+    },
+    "mentions_me": {
+     "type": "boolean"
+    },
+    "issues": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_commits": {
+  "name": "list_commits",
+  "description": "Dataset version history, branches and tags, and how many images changed since the last version.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "ref": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_evaluations": {
+  "name": "list_evaluations",
+  "description": "Stored evaluations of a project's model runs, newest first.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Model run id, as list_runs returns it."
+    },
+    "limit": {
+     "type": "integer",
+     "default": 50
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_flags": {
+  "name": "list_flags",
+  "description": "Open review flags in a project.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "include_resolved": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_images": {
+  "name": "list_images",
+  "description": "List or sample images, filtered by status, class, confidence, box count, flags or origin.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "annotated": {
+     "type": "boolean"
+    },
+    "predicted": {
+     "type": "boolean"
+    },
+    "reviewed": {
+     "type": "boolean"
+    },
+    "has_class": {
+     "type": "string"
+    },
+    "min_confidence": {
+     "type": "number"
+    },
+    "max_confidence": {
+     "type": "number"
+    },
+    "min_boxes": {
+     "type": "integer"
+    },
+    "max_boxes": {
+     "type": "integer"
+    },
+    "flagged": {
+     "type": "boolean"
+    },
+    "origin": {
+     "type": "string",
+     "description": "A part of the origin, e.g. 'agent' or 'model:yolo'; * is a wildcard."
+    },
+    "random": {
+     "type": "integer",
+     "description": "Random sample of this size."
+    },
+    "seed": {
+     "type": "integer"
+    },
+    "limit": {
+     "type": "integer",
+     "default": 50
+    },
+    "offset": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_incidents": {
+  "name": "list_incidents",
+  "description": "Install administrators: unexpected errors from the server, background jobs, agents and browsers, grouped by where they happen, most recently seen first, with counts and a 14-day trend.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "status": {
+     "type": "string",
+     "enum": [
+      "open",
+      "resolved",
+      "ignored"
+     ]
+    },
+    "source": {
+     "type": "string",
+     "enum": [
+      "server",
+      "browser",
+      "job",
+      "agent"
+     ]
+    },
+    "search": {
+     "type": "string",
+     "description": "Match the type, message, place, incident or request id."
+    },
+    "since": {
+     "type": "string",
+     "description": "Only those seen since this ISO 8601 time."
+    },
+    "release": {
+     "type": "string",
+     "description": "Only those last seen on this release."
+    },
+    "project_name": {
+     "type": "string",
+     "description": "Only those with an event in this project."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_jobs": {
+  "name": "list_jobs",
+  "description": "Your background jobs still running or queued.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_orgs": {
+  "name": "list_orgs",
+  "description": "The workspaces you belong to, with your role; with org, that one's members and, for its owners, the invitations still pending. A token limited to some projects lists their workspaces only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, as list_orgs returns it."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_projects": {
+  "name": "list_projects",
+  "description": "Projects you can open, with type, classes and progress.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_runs": {
+  "name": "list_runs",
+  "description": "Model runs of a project, newest first: model, version, parameters, who, when and counts. Every pre-annotation, detection, tracker, agent and import write has one.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "task": {
+     "type": "string",
+     "description": "Only this task's runs."
+    },
+    "kind": {
+     "type": "string",
+     "description": "Only this kind: preannotate, detect, track, agent, import, manual."
+    },
+    "limit": {
+     "type": "integer",
+     "default": 100
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_tasks": {
+  "name": "list_tasks",
+  "description": "A project's tasks, in order, each with its annotation type and classes. A preset project has one; pass a task's key as 'task' to other tools to work on that task only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "archived": {
+     "type": "boolean",
+     "description": "Include archived tasks."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_templates": {
+  "name": "list_templates",
+  "description": "List the built-in project.json templates (Driving scenes, Retail shelf audit, Medical study, Street multimodal, Count events in a video) and saved custom templates; pass key for one template.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_tracking_methods": {
+  "name": "list_tracking_methods",
+  "description": "Tracking methods this server can run: interpolate, cv2 with its OpenCV tracker types, sam2 with its models.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_tracks": {
+  "name": "list_tracks",
+  "description": "A video's persistent tracks: id, label, per-track attribute values, and the frame spans they cover.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "video_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_videos": {
+  "name": "list_videos",
+  "description": "The videos of a video project: id, fps, frame count, size, and how many frames carry keyframes (boxes a person drew) and tracked boxes.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_webhook_deliveries": {
+  "name": "list_webhook_deliveries",
+  "description": "The delivery log of a project's or workspace's webhooks, newest first: event, status, attempts, response status and an excerpt, error, latency and when it is next retried.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, instead of a project: its own and its projects'."
+    },
+    "webhook_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Only this subscription's deliveries; needs no project or org."
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "pending",
+      "success",
+      "failed"
+     ]
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "list_webhooks": {
+  "name": "list_webhooks",
+  "description": "A project's or workspace's webhook subscriptions (where events are POSTed, which events, enabled or not, last delivery result) and the documented event names a subscription can use. A project's list has its workspace's too (scope org).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, instead of a project: its own and its projects'."
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "log_time": {
+  "name": "log_time",
+  "description": "Report active seconds spent on one image visit (idle gaps above a minute are left out).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "seconds": {
+     "type": "number",
+     "minimum": 0.01
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "seconds"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "merge_classes": {
+  "name": "merge_classes",
+  "description": "Fold some classes into one (e.g. van -> car) across all annotations.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "sources": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "target": {
+     "type": "string"
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "sources",
+    "target"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "merge_tracks": {
+  "name": "merge_tracks",
+  "description": "Put all objects of a track on another one of the same video and class, when both are one object; the first track is gone. Refused, with the frames, where both are on one.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "track_id": {
+     "type": "integer"
+    },
+    "into": {
+     "type": "integer",
+     "description": "The track that stays, and keeps its values."
+    }
+   },
+   "required": [
+    "project",
+    "track_id",
+    "into"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "next_task": {
+  "name": "next_task",
+  "description": "Claim the next image of your queue (assigned to you first, then rework, then the pool) and say how many remain. peek: only the counts, nothing claimed. image is null when the queue is empty or you reached the project's task limit. order picks the next image by uncertainty: least_confident, margin or no_predictions_above threshold.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "annotate",
+      "review"
+     ],
+     "description": "annotate (default), or review."
+    },
+    "peek": {
+     "type": "boolean"
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "default",
+      "least_confident",
+      "margin",
+      "no_predictions_above"
+     ],
+     "description": "Label next by uncertainty instead of image order."
+    },
+    "threshold": {
+     "type": "number",
+     "default": 0.5,
+     "minimum": 0,
+     "maximum": 1
+    },
+    "task": {
+     "type": "string",
+     "description": "Task whose suggestions rank uncertainty."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Only this model run's suggestions."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "ocr_region": {
+  "name": "ocr_region",
+  "description": "OCR: transcribe the text inside one region of an image, a bbox [x, y, width, height] or a polygon in pixels. Runs a local engine synchronously; nothing is stored.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "region": {
+     "type": "object",
+     "description": "The part of the image to read: bbox [x, y, width, height] in pixels, or polygon [x1, y1, x2, y2, ...].",
+     "properties": {
+      "bbox": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 4,
+       "maxItems": 4
+      },
+      "polygon": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "rotation": {
+       "type": "number"
+      }
+     }
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "engine": {
+     "type": "string",
+     "description": "OCR engine: auto (RapidOCR when installed), rapidocr, doctr or tesseract."
+    },
+    "languages": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "BCP-47 language codes."
+    },
+    "granularity": {
+     "type": "string",
+     "enum": [
+      "word",
+      "line",
+      "block"
+     ]
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "region"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "project_analytics": {
+  "name": "project_analytics",
+  "description": "A project's analytics for a period: per person (images, objects, active time per image, review and suggestion accept/reject rates, agreement and accuracy) and per day (throughput, active time, accepted/rejected suggestions). format=csv returns the tables as CSV.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "from": {
+     "type": "string",
+     "description": "First day, YYYY-MM-DD."
+    },
+    "to": {
+     "type": "string",
+     "description": "Last day, YYYY-MM-DD, inclusive."
+    },
+    "days": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 3660,
+     "default": 30
+    },
+    "tz": {
+     "type": "string",
+     "description": "IANA time zone the days are in, such as Europe/Paris; UTC when omitted."
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "json",
+      "csv"
+     ],
+     "default": "json"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "query_images": {
+  "name": "query_images",
+  "description": "Query a project's images with a structured filter tree and sort: classes, attributes, tags, annotators, reviewers, status, stage, confidence, agreement, comments, size, origin, updated range, similarity, item fields, metadata, custom columns and AND/OR/NOT groups. Sorts by updated, confidence, agreement, uncertainty, objects, comments, similarity or col:<key>; with a similarity rule the best match comes first.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "filter": {
+     "type": "object",
+     "description": "Structured filter tree: {op: and|or|not, rules: [...]}. A rule is {key, op, value}; the operators of each key: class, attribute, reviewer, stage, split, track: eq ne in not_in has exists; tag, origin: eq ne in not_in has contains exists; annotator, status: eq ne in not_in has; id, size: eq ne in not_in gte gt lte lt between; confidence, agreement, comments, objects, predictions: eq ne in not_in gte gt lte lt between exists; updated: gte gt lte lt between exists; text: eq ne contains exists; filename: eq ne in not_in contains exists; flagged: eq ne exists; similarity: eq; meta: eq ne in not_in gte gt lte lt between contains exists; field: eq ne in not_in gte gt lte lt between contains has exists; col: eq ne in gte gt lte lt contains has exists. attribute/field/meta/col rules name it in name or column, a field takes the operators of its type, updated between takes [from, to], similarity takes image and min_score, or text and limit (its scores are low, so only the best count)."
+    },
+    "order": {
+     "type": "string",
+     "description": "id, name, updated, min_confidence, max_confidence, confidence, agreement, agreement_ai, uncertainty, objects, comments, similarity, col:<key>; prefix - descending. Default: id, or -similarity (best match first) with one similarity rule."
+    },
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "query_items": {
+  "name": "query_items",
+  "description": "Query the project's items with custom column filters and sorting: where={'col.pedestrians__gte': 2}, order='-col:vehicles', columns=['pedestrians', 'cases_placed'].",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "where": {
+     "type": "object",
+     "description": "Filters: col.<key>[__op]: value, or a list with eq, ne and in; or image filters."
+    },
+    "order": {
+     "type": "string",
+     "description": "id, name, or col:<key> / -col:<key>."
+    },
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "read_text": {
+  "name": "read_text",
+  "description": "OCR: find and transcribe every text region on one image, in reading order. Runs a local engine (RapidOCR by default) synchronously; nothing is stored.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "engine": {
+     "type": "string",
+     "description": "OCR engine: auto (RapidOCR when installed), rapidocr, doctr or tesseract."
+    },
+    "languages": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "BCP-47 language codes."
+    },
+    "granularity": {
+     "type": "string",
+     "enum": [
+      "word",
+      "line",
+      "block"
+     ]
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "relabel_annotations": {
+  "name": "relabel_annotations",
+  "description": "Give a set of annotations and/or suggestions another class (which must exist): some ids, one class on some images (e.g. classes=['truck'], to='bus'). Unlike rename_class, it touches only what the filters match.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these images."
+    },
+    "annotation_ids": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these classes."
+    },
+    "origin": {
+     "type": "string",
+     "description": "Only this origin; * is a wildcard, e.g. model:*."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Only what this model run wrote (see list_runs)."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "predictions",
+      "annotations",
+      "all"
+     ],
+     "default": "all",
+     "description": "predictions (suggestions nobody accepted yet), annotations (accepted) or all."
+    },
+    "to": {
+     "type": "string"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "to"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "remove_member": {
+  "name": "remove_member",
+  "description": "Remove a member from a workspace: they lose its projects, which stay. Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, as list_orgs returns it."
+    },
+    "member": {
+     "type": "string",
+     "description": "Username or email of an existing account."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "org",
+    "member"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "rename_class": {
+  "name": "rename_class",
+  "description": "Rename a class and relabel everything carrying it.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "name": {
+     "type": "string"
+    },
+    "new_name": {
+     "type": "string"
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "name",
+    "new_name"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "reorder_classes": {
+  "name": "reorder_classes",
+  "description": "Put a project's classes in a new order (every class, once); it numbers them in a YOLO export.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "classes"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "request_class_change": {
+  "name": "request_class_change",
+  "description": "Ask for a change of a locked class list. Only after a tool was refused as the list is locked, with can_ask true, and only if the person wants it asked: nothing changes until whoever decides approves.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "change": {
+     "type": "object",
+     "description": "One of context.changes as it is, such as {action: add, classes: [truck]} or {action: rename, from: car, to: van}; also merge, delete, reorder, recolour."
+    }
+   },
+   "required": [
+    "project",
+    "change"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "resolve_flag": {
+  "name": "resolve_flag",
+  "description": "Close a review flag once its question is answered.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "flag_id": {
+     "type": "integer"
+    },
+    "resolution": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project",
+    "flag_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "review_image": {
+  "name": "review_image",
+  "description": "Accept a submitted image, or reject it with a comment, which becomes an issue on the image; the rework goes where the project says, or to assignee. Not your own work. Needs the review permission.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "decision": {
+     "type": "string",
+     "enum": [
+      "accept",
+      "reject"
+     ]
+    },
+    "comment": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string",
+     "enum": [
+      "wrong_class",
+      "missing_object",
+      "extra_object",
+      "inaccurate_shape",
+      "other"
+     ]
+    },
+    "assignee": {
+     "type": "string",
+     "description": "Username to give the rework to."
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "decision"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "run_preannotation": {
+  "name": "run_preannotation",
+  "description": "Start the detector over many images in the background (all unlabelled images, or the listed ones). Results are stored as suggestions. Returns a job id for wait_job.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "images": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "classes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "prompt_map": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     }
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "zero-shot",
+      "custom-model",
+      "clip",
+      "ocr"
+     ],
+     "default": "zero-shot",
+     "description": "'ocr' reads text regions on a Text Recognition (OCR) task."
+    },
+    "engine": {
+     "type": "string",
+     "default": "auto",
+     "description": "OCR mode: 'auto', 'rapidocr', 'doctr' or 'tesseract'."
+    },
+    "languages": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "OCR mode: BCP-47 codes."
+    },
+    "granularity": {
+     "type": "string",
+     "enum": [
+      "word",
+      "line",
+      "block"
+     ],
+     "default": "line"
+    },
+    "box_threshold": {
+     "type": "number",
+     "default": 0.2
+    },
+    "device": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "cpu",
+      "cuda",
+      "mps"
+     ],
+     "default": "auto",
+     "description": "Where the model runs; 'cpu' when the GPU is out of memory."
+    },
+    "segmenter": {
+     "type": "string",
+     "default": "auto",
+     "description": "Segmentation projects: the model that outlines what the detector found, one of get_server_info's models; auto is SAM 2.1 tiny."
+    },
+    "model": {
+     "type": "string",
+     "default": "tiny",
+     "description": "'tiny' or 'base' (Grounding DINO), a YOLO weight, or on a Semantic Segmentation project a scene model: 'eomt-small-coco', 'eomt-large-ade', 'upernet-convnext-tiny', 'segformer-b0-ade' or a yolo26*-sem weight."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "save_annotation_set": {
+  "name": "save_annotation_set",
+  "description": "Your own pass of an image, beside its final annotation, to compare with other people's: starts it if you have none, replaces its annotations, and with submit=true marks it done.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "annotations": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "description": "One annotation: label plus bbox [x, y, width, height] in image pixels, or segmentation [x1, y1, x2, y2, ...] for polygons. Semantic Segmentation projects take mask (COCO RLE); paint them with segment(save_as_prediction=...) instead of writing RLE.",
+      "properties": {
+       "label": {
+        "type": "string"
+       },
+       "task": {
+        "type": "string",
+        "description": "Key of the task it answers, on a project of several."
+       },
+       "bbox": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4
+       },
+       "segmentation": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       },
+       "rotation": {
+        "type": "number"
+       },
+       "confidence": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       },
+       "mask": {
+        "type": "object",
+        "description": "Semantic Segmentation: the class's pixels as COCO's uncompressed RLE, {size: [height, width], counts: [...]}, down the columns, unlabelled run first."
+       },
+       "keypoints": {
+        "type": "array",
+        "description": "Keypoints tasks: [[x, y, v], ...] in the class skeleton's template order; v is 0 not labelled, 1 occluded, 2 visible.",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        }
+       },
+       "points": {
+        "type": "array",
+        "description": "Polyline or point coordinates: [{x, y}, ...] in pixels.",
+        "items": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "number"
+          },
+          "y": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "x",
+          "y"
+         ]
+        }
+       },
+       "attributes": {
+        "type": "object",
+        "description": "Values for the class's attributes (see set_attributes), keyed by attribute key."
+       },
+       "track_id": {
+        "type": "integer",
+        "description": "Video: the persistent track this object belongs to (see list_tracks)."
+       },
+       "box3d": {
+        "type": "object",
+        "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than estimating it."
+       },
+       "text": {
+        "type": "string",
+        "description": "OCR text regions: the transcription."
+       },
+       "reading_order": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "OCR: 1..n in reading order."
+       },
+       "text_meta": {
+        "type": "object",
+        "description": "OCR text metadata: language (BCP-47), script (printed|handwritten), legibility (legible|partly|illegible), granularity (word|line|block)."
+       }
+      },
+      "required": [
+       "label"
+      ]
+     },
+     "description": "All of the set's objects."
+    },
+    "start": {
+     "type": "string",
+     "enum": [
+      "blank",
+      "predictions",
+      "final"
+     ],
+     "description": "A new set's first content, without annotations: nothing, the image's predictions, or its final annotation."
+    },
+    "submit": {
+     "type": "boolean",
+     "description": "Mark it done, so it counts in the agreement."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "save_annotations": {
+  "name": "save_annotations",
+  "description": "Replace the final annotations of one or more images, as a person's save does; on a Semantic Segmentation project, their label maps (mask). Only when you were asked for final annotations: write_predictions leaves them to a person's review. Classes must exist (add_classes). All images are saved, or none.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "annotations": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "description": "One annotation: label plus bbox [x, y, width, height] in image pixels, or segmentation [x1, y1, x2, y2, ...] for polygons. Semantic Segmentation projects take mask (COCO RLE); paint them with segment(save_as_prediction=...) instead of writing RLE.",
+       "properties": {
+        "label": {
+         "type": "string"
+        },
+        "task": {
+         "type": "string",
+         "description": "Key of the task it answers, on a project of several."
+        },
+        "bbox": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 4,
+         "maxItems": 4
+        },
+        "segmentation": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         }
+        },
+        "rotation": {
+         "type": "number"
+        },
+        "confidence": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1
+        },
+        "mask": {
+         "type": "object",
+         "description": "Semantic Segmentation: the class's pixels as COCO's uncompressed RLE, {size: [height, width], counts: [...]}, down the columns, unlabelled run first."
+        },
+        "keypoints": {
+         "type": "array",
+         "description": "Keypoints tasks: [[x, y, v], ...] in the class skeleton's template order; v is 0 not labelled, 1 occluded, 2 visible.",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+         }
+        },
+        "points": {
+         "type": "array",
+         "description": "Polyline or point coordinates: [{x, y}, ...] in pixels.",
+         "items": {
+          "type": "object",
+          "properties": {
+           "x": {
+            "type": "number"
+           },
+           "y": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "x",
+           "y"
+          ]
+         }
+        },
+        "attributes": {
+         "type": "object",
+         "description": "Values for the class's attributes (see set_attributes), keyed by attribute key."
+        },
+        "track_id": {
+         "type": "integer",
+         "description": "Video: the persistent track this object belongs to (see list_tracks)."
+        },
+        "box3d": {
+         "type": "object",
+         "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than estimating it."
+        },
+        "text": {
+         "type": "string",
+         "description": "OCR text regions: the transcription."
+        },
+        "reading_order": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "OCR: 1..n in reading order."
+        },
+        "text_meta": {
+         "type": "object",
+         "description": "OCR text metadata: language (BCP-47), script (printed|handwritten), legibility (legible|partly|illegible), granularity (word|line|block)."
+        }
+       },
+       "required": [
+        "label"
+       ]
+      }
+     },
+     "description": "Image filename to the annotations that replace all it has."
+    },
+    "predictions": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "description": "One annotation: label plus bbox [x, y, width, height] in image pixels, or segmentation [x1, y1, x2, y2, ...] for polygons. Semantic Segmentation projects take mask (COCO RLE); paint them with segment(save_as_prediction=...) instead of writing RLE.",
+       "properties": {
+        "label": {
+         "type": "string"
+        },
+        "task": {
+         "type": "string",
+         "description": "Key of the task it answers, on a project of several."
+        },
+        "bbox": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 4,
+         "maxItems": 4
+        },
+        "segmentation": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         }
+        },
+        "rotation": {
+         "type": "number"
+        },
+        "confidence": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1
+        },
+        "mask": {
+         "type": "object",
+         "description": "Semantic Segmentation: the class's pixels as COCO's uncompressed RLE, {size: [height, width], counts: [...]}, down the columns, unlabelled run first."
+        },
+        "keypoints": {
+         "type": "array",
+         "description": "Keypoints tasks: [[x, y, v], ...] in the class skeleton's template order; v is 0 not labelled, 1 occluded, 2 visible.",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+         }
+        },
+        "points": {
+         "type": "array",
+         "description": "Polyline or point coordinates: [{x, y}, ...] in pixels.",
+         "items": {
+          "type": "object",
+          "properties": {
+           "x": {
+            "type": "number"
+           },
+           "y": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "x",
+           "y"
+          ]
+         }
+        },
+        "attributes": {
+         "type": "object",
+         "description": "Values for the class's attributes (see set_attributes), keyed by attribute key."
+        },
+        "track_id": {
+         "type": "integer",
+         "description": "Video: the persistent track this object belongs to (see list_tracks)."
+        },
+        "box3d": {
+         "type": "object",
+         "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than estimating it."
+        },
+        "text": {
+         "type": "string",
+         "description": "OCR text regions: the transcription."
+        },
+        "reading_order": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "OCR: 1..n in reading order."
+        },
+        "text_meta": {
+         "type": "object",
+         "description": "OCR text metadata: language (BCP-47), script (printed|handwritten), legibility (legible|partly|illegible), granularity (word|line|block)."
+        }
+       },
+       "required": [
+        "label"
+       ]
+      }
+     },
+     "description": "Image filename to the suggestions that replace its earlier ones."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "mark_reviewed": {
+     "type": "boolean",
+     "default": true
+    },
+    "draft": {
+     "type": "boolean",
+     "description": "Work in progress: annotations with a confidence stay suggestions, and the images are not marked reviewed. Suggestions you leave out are dropped."
+    },
+    "if_match": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "description": "Image filename to its etag from get_annotations, to refuse stale writes."
+    },
+    "stage": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "enum": [
+       "new",
+       "in_progress",
+       "submitted",
+       "in_review",
+       "rework",
+       "done"
+      ]
+     },
+     "description": "Image filename to the stage you read it at, so that a call sent again does not accept, as its reviewer, what the first one submitted."
+    },
+    "origin": {
+     "type": "string",
+     "description": "What proposed the suggestions, e.g. 'model:mine'; yourself by default."
+    },
+    "ref": {
+     "type": "string",
+     "description": "A branch to write the annotations to instead of main."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "save_template": {
+  "name": "save_template",
+  "description": "Save a template from a project's schema (project=) or a project.json document.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "key": {
+     "type": "string"
+    },
+    "document": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "scene_box": {
+  "name": "scene_box",
+  "description": "3D Scene projects: one click. Give a point on an object -- [x, y, z] in the file's frame, or [x, z] read off view_scene, which takes the highest point there -- and get the box fitted round it: the floor or table under it is set aside and the points joined to it are boxed. With save_as_prediction=<label> it is stored as a suggestion.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string"
+    },
+    "point": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 3
+    },
+    "save_as_prediction": {
+     "type": "string",
+     "description": "Class label to store the box under."
+    },
+    "confidence": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "point"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "search_text": {
+  "name": "search_text",
+  "description": "OCR: find every annotation and suggestion in a project whose transcription contains this text.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "q": {
+     "type": "string",
+     "description": "Text to look for, case-insensitive."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "q"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "segment": {
+  "name": "segment",
+  "description": "Segment the object at one or more points (x, y in image pixels) or inside a rough box [x, y, w, h] with the click model; returns a tight box (and polygon in segmentation projects, the pixel count in semantic segmentation projects; in oriented box projects the turned box that fits it best: bbox is that box before turning, about the object's centre, so it may reach past the image edge; pass bbox and rotation on unchanged). With save_as_prediction=<label> it is stored as a suggestion.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      }
+     }
+    },
+    "labels": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "1 include, 0 exclude"
+    },
+    "box": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "whole_object": {
+     "type": "boolean",
+     "default": true,
+     "description": "false takes the best-scored part instead: a jacket rather than its wearer."
+    },
+    "mask": {
+     "type": "boolean",
+     "description": "Also return the mask, as COCO's uncompressed RLE."
+    },
+    "box3d": {
+     "type": "boolean",
+     "description": "Also fit a metric 3D box to it, from the depth map."
+    },
+    "model": {
+     "type": "string",
+     "description": "box3d: the depth model; the cached map's by default."
+    },
+    "save_as_prediction": {
+     "type": "string",
+     "description": "Class label to store the result under."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "segment_frame": {
+  "name": "segment_frame",
+  "description": "Segment the object at points or inside a box [x, y, w, h] on one video frame; returns its mask as a polygon ('segmentation') and bounds. Nothing is saved: pass it to set_frame_annotations.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      }
+     }
+    },
+    "labels": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "1 include, 0 exclude"
+    },
+    "box": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "whole_object": {
+     "type": "boolean",
+     "default": true,
+     "description": "false takes the best-scored part instead: a jacket rather than its wearer."
+    }
+   },
+   "required": [
+    "project",
+    "video_id",
+    "frame"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "send_webhook": {
+  "name": "send_webhook",
+  "description": "POST a test event to a webhook's address now and return what it answered; with delivery_id, deliver that past event again instead (list_webhook_deliveries has the result).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "webhook_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Webhook id, as list_webhooks returns it."
+    },
+    "delivery_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "A delivery to send again."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "webhook_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_attributes": {
+  "name": "set_attributes",
+  "description": "Set a class's attribute schema, keypoint skeleton and/or hotkey: attributes is a list of {key, type: select|multi|bool|number|text, options, default, required, scope, hotkey}; skeleton is a template object, the preset 'coco17', or null to clear it.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "class_name": {
+     "type": "string",
+     "description": "The class to change."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of the task holding the class; the first when omitted."
+    },
+    "attributes": {
+     "type": "array",
+     "description": "The class's attributes, replacing its list; [] clears them.",
+     "items": {
+      "type": "object",
+      "properties": {
+       "key": {
+        "type": "string"
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "select",
+         "multi",
+         "bool",
+         "number",
+         "text"
+        ]
+       },
+       "options": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "default": {},
+       "required": {
+        "type": "boolean"
+       },
+       "scope": {
+        "type": "string",
+        "enum": [
+         "track",
+         "frame"
+        ]
+       },
+       "hotkey": {
+        "type": "string",
+        "pattern": "^[1-9]$"
+       }
+      },
+      "required": [
+       "key",
+       "type"
+      ]
+     }
+    },
+    "hotkey": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "The key that picks the class in the editors: a letter or 1-9, alone or with Shift ('c', 'shift+3'); null for none. Refused when the editor already uses it."
+    },
+    "if_match": {
+     "type": "string",
+     "description": "The version from get_attributes."
+    },
+    "skeleton": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "coco17"
+       ]
+      },
+      {
+       "type": "object",
+       "description": "A skeleton template: points [{name, color}], edges [[a, b]], flip [[a, b]]."
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "A skeleton template, the preset 'coco17', or null to clear it."
+    }
+   },
+   "required": [
+    "project",
+    "class_name"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_class_style": {
+  "name": "set_class_style",
+  "description": "Change how one class (or, without class, every class by default) is drawn in the editor: stroke_color and fill_color '#rrggbb', stroke_width, fill_opacity 0-1, render_mode; and the hotkey that picks a class. Other settings stay.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "class": {
+     "type": "string",
+     "description": "Class name; omit for the defaults."
+    },
+    "stroke_color": {
+     "type": "string",
+     "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "fill_color": {
+     "type": "string",
+     "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "stroke_width": {
+     "type": "number",
+     "minimum": 0
+    },
+    "fill_opacity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "render_mode": {
+     "type": "string",
+     "enum": [
+      "outline",
+      "fill",
+      "outline_fill"
+     ]
+    },
+    "hotkey": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "The key that picks the class in the editors: a letter or 1-9, alone or with Shift ('c', 'shift+3'); null for none. Refused when the editor already uses it."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_frame_annotations": {
+  "name": "set_frame_annotations",
+  "description": "Correct one frame of a video: replace its annotations with these (it becomes a keyframe) and drop its suggestions. Prefer boxes from get_frame_annotations, moved, over coordinates you estimate.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "annotations": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "description": "One annotation: label plus bbox [x, y, width, height] in image pixels, or segmentation [x1, y1, x2, y2, ...] for polygons. Semantic Segmentation projects take mask (COCO RLE); paint them with segment(save_as_prediction=...) instead of writing RLE.",
+      "properties": {
+       "label": {
+        "type": "string"
+       },
+       "task": {
+        "type": "string",
+        "description": "Key of the task it answers, on a project of several."
+       },
+       "bbox": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4
+       },
+       "segmentation": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       },
+       "rotation": {
+        "type": "number"
+       },
+       "confidence": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       },
+       "mask": {
+        "type": "object",
+        "description": "Semantic Segmentation: the class's pixels as COCO's uncompressed RLE, {size: [height, width], counts: [...]}, down the columns, unlabelled run first."
+       },
+       "keypoints": {
+        "type": "array",
+        "description": "Keypoints tasks: [[x, y, v], ...] in the class skeleton's template order; v is 0 not labelled, 1 occluded, 2 visible.",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        }
+       },
+       "points": {
+        "type": "array",
+        "description": "Polyline or point coordinates: [{x, y}, ...] in pixels.",
+        "items": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "number"
+          },
+          "y": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "x",
+          "y"
+         ]
+        }
+       },
+       "attributes": {
+        "type": "object",
+        "description": "Values for the class's attributes (see set_attributes), keyed by attribute key."
+       },
+       "track_id": {
+        "type": "integer",
+        "description": "Video: the persistent track this object belongs to (see list_tracks)."
+       },
+       "box3d": {
+        "type": "object",
+        "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than estimating it."
+       },
+       "text": {
+        "type": "string",
+        "description": "OCR text regions: the transcription."
+       },
+       "reading_order": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "OCR: 1..n in reading order."
+       },
+       "text_meta": {
+        "type": "object",
+        "description": "OCR text metadata: language (BCP-47), script (printed|handwritten), legibility (legible|partly|illegible), granularity (word|line|block)."
+       }
+      },
+      "required": [
+       "label"
+      ]
+     }
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "if_match": {
+     "type": "string",
+     "description": "The etag from get_frame_annotations."
+    },
+    "mark_reviewed": {
+     "type": "boolean",
+     "default": true
+    },
+    "draft": {
+     "type": "boolean",
+     "description": "Work in progress: items with a confidence stay suggestions, and the frame is not marked reviewed. Suggestions you leave out are dropped."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "video_id",
+    "frame",
+    "annotations"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_incident_status": {
+  "name": "set_incident_status",
+  "description": "Install administrators: resolve, ignore or reopen an incident. A resolved one reopens by itself if it happens again on a newer release.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "incident": {
+     "type": "string",
+     "description": "The incident's id, as list_incidents gives it."
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "open",
+      "resolved",
+      "ignored"
+     ]
+    }
+   },
+   "required": [
+    "incident",
+    "status"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": true,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_labeling_guide": {
+  "name": "set_labeling_guide",
+  "description": "Replace the project's labelling guide (class definitions, edge cases).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "guide": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project",
+    "guide"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_member": {
+  "name": "set_member",
+  "description": "Add an existing account to a workspace, or change a member's role. Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "org": {
+     "type": "string",
+     "description": "Workspace slug, as list_orgs returns it."
+    },
+    "member": {
+     "type": "string",
+     "description": "Username or email of an existing account."
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "owner",
+      "editor",
+      "viewer"
+     ],
+     "description": "owner manages members and projects, editor annotates, viewer only looks."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "org",
+    "member",
+    "role"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_meta": {
+  "name": "set_meta",
+  "description": "Set read-only item metadata (device, site, shift...): one item with item_id and meta, or many by filename with items={filename: {...}}. Null removes a key; merge=false replaces.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "item_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Item id: image id, or video id on a video project."
+    },
+    "meta": {
+     "type": "object"
+    },
+    "replace": {
+     "type": "boolean"
+    },
+    "items": {
+     "type": "object",
+     "description": "Filename -> metadata object."
+    },
+    "merge": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_preferences": {
+  "name": "set_preferences",
+  "description": "Change some of your preferences; the others stay. Opacity and thickness scale each project's annotation layout (1 = as the project sets it). shortcuts replaces all of your own keys, so send back the ones get_preferences shows with your change. reset puts every one except shortcuts and the tours seen back to its default first.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "annotation_opacity": {
+     "default": 1.0,
+     "description": "Opacity of annotations.",
+     "maximum": 1.0,
+     "minimum": 0.1,
+     "title": "Annotation Opacity",
+     "type": "number"
+    },
+    "annotation_thickness": {
+     "default": 1.0,
+     "description": "Multiplies the project's line width for annotations.",
+     "maximum": 4.0,
+     "minimum": 0.25,
+     "title": "Annotation Thickness",
+     "type": "number"
+    },
+    "prediction_opacity": {
+     "default": 1.0,
+     "description": "Opacity of suggestions.",
+     "maximum": 1.0,
+     "minimum": 0.1,
+     "title": "Prediction Opacity",
+     "type": "number"
+    },
+    "prediction_thickness": {
+     "default": 1.0,
+     "description": "Multiplies the project's line width for suggestions.",
+     "maximum": 4.0,
+     "minimum": 0.25,
+     "title": "Prediction Thickness",
+     "type": "number"
+    },
+    "prediction_outline": {
+     "default": "dashed",
+     "description": "How a suggestion's outline is drawn.",
+     "enum": [
+      "dashed",
+      "dotted",
+      "solid"
+     ],
+     "title": "Prediction Outline",
+     "type": "string"
+    },
+    "show_labels": {
+     "default": false,
+     "description": "Write the class beside every shape, not only on hover.",
+     "title": "Show Labels",
+     "type": "boolean"
+    },
+    "show_confidence": {
+     "default": true,
+     "description": "Add a suggestion's confidence to its class name.",
+     "title": "Show Confidence",
+     "type": "boolean"
+    },
+    "label_font_size": {
+     "default": 12,
+     "description": "Label text size, in pixels.",
+     "maximum": 28,
+     "minimum": 9,
+     "title": "Label Font Size",
+     "type": "integer"
+    },
+    "handle_size": {
+     "default": 4,
+     "description": "Radius of vertex and resize handles, in pixels.",
+     "maximum": 14,
+     "minimum": 2,
+     "title": "Handle Size",
+     "type": "integer"
+    },
+    "crosshair": {
+     "default": false,
+     "description": "Guide lines across the image at the pointer.",
+     "title": "Crosshair",
+     "type": "boolean"
+    },
+    "dim_unselected": {
+     "default": false,
+     "description": "Fade every shape but the selected one.",
+     "title": "Dim Unselected",
+     "type": "boolean"
+    },
+    "initial_zoom": {
+     "default": "fit",
+     "description": "Open each image fitted to the view, or at 100%.",
+     "enum": [
+      "fit",
+      "actual"
+     ],
+     "title": "Initial Zoom",
+     "type": "string"
+    },
+    "autosave": {
+     "default": true,
+     "description": "Save your edits as a draft a second after the last one, and when you leave the image or the video. What is approved waits for a save of your own.",
+     "title": "Autosave",
+     "type": "boolean"
+    },
+    "confirm_delete": {
+     "default": false,
+     "description": "Ask before the Delete key removes a shape.",
+     "title": "Confirm Delete",
+     "type": "boolean"
+    },
+    "browser_layout": {
+     "default": "grid",
+     "description": "How the image browser opens.",
+     "enum": [
+      "grid",
+      "list"
+     ],
+     "title": "Browser Layout",
+     "type": "string"
+    },
+    "thumbnail_size": {
+     "default": "medium",
+     "description": "Thumbnail size in the image browser's grid.",
+     "enum": [
+      "small",
+      "medium",
+      "large"
+     ],
+     "title": "Thumbnail Size",
+     "type": "string"
+    },
+    "workspace": {
+     "anyOf": [
+      {
+       "maxLength": 120,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "The workspace (its slug) the dashboard shows and new projects go to; none for all of them.",
+     "title": "Workspace"
+    },
+    "offer_tour": {
+     "default": false,
+     "description": "A new account is offered a guided tour, once; the app sets this to false when it has been.",
+     "title": "Offer Tour",
+     "type": "boolean"
+    },
+    "tours_seen": {
+     "description": "The guided tours you have started, by name.",
+     "items": {
+      "maxLength": 40,
+      "type": "string"
+     },
+     "maxItems": 40,
+     "title": "Tours Seen",
+     "type": "array"
+    },
+    "shortcuts": {
+     "additionalProperties": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "description": "Your own keys for the editors' actions, by action id: the ones you changed, replacing that set. GET /me/shortcuts lists every action, its keys and its default.",
+     "title": "Shortcuts",
+     "type": "object"
+    },
+    "reset": {
+     "type": "boolean"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_project_visibility": {
+  "name": "set_project_visibility",
+  "description": "Who sees a project in its workspace: 'organisation' (every member) or 'private' (its creator and the workspace's owners). Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "visibility": {
+     "type": "string",
+     "enum": [
+      "organisation",
+      "private"
+     ]
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project",
+    "visibility"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_reading_order": {
+  "name": "set_reading_order",
+  "description": "OCR: set an image's text regions' reading order, 1..n, from the annotation ids in the order given.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "annotation_ids": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "minItems": 1
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "annotation_ids"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_scene_up": {
+  "name": "set_scene_up",
+  "description": "3D Scene projects: level a scene's view on another up, when it lies on its side or upside down. Only the view turns: points and boxes keep their coordinates.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Scene filename within the project."
+    },
+    "up": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "+z",
+      "+y",
+      "-y",
+      "flip"
+     ],
+     "description": "A file axis, auto to read it off the scan again, or flip to turn it over."
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "up"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_schema": {
+  "name": "set_schema",
+  "description": "Replace the project's schema document (tasks, item fields, columns). Use dry_run=true to draft a schema for review without saving. Destructive changes return an impact preview; resend with confirm=true and strategy archive or map to apply.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "document": {
+     "type": "object",
+     "description": "project.json: {tasks: [...], fields: [...], columns: [...], field_weights: {...}}."
+    },
+    "tasks": {
+     "type": "array",
+     "description": "Shorthand for document.tasks."
+    },
+    "fields": {
+     "type": "array",
+     "description": "Shorthand for document.fields (item fields)."
+    },
+    "columns": {
+     "type": "array",
+     "description": "Shorthand for document.columns (custom columns)."
+    },
+    "field_weights": {
+     "type": "object",
+     "description": "Shorthand for document.field_weights."
+    },
+    "dry_run": {
+     "type": "boolean",
+     "description": "Preview only: validate and report the impact, change nothing."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Apply a destructive change."
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "archive",
+      "map"
+     ],
+     "description": "How to treat old data."
+    },
+    "note": {
+     "type": "string",
+     "description": "Version note."
+    },
+    "if_match": {
+     "type": "string",
+     "description": "The version from get_schema."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "set_track_attribute": {
+  "name": "set_track_attribute",
+  "description": "Set one attribute on a video track. A track-scoped attribute changes the whole track; a frame-scoped one changes from from_frame for this frame only (until='frame'), until the next change (until='next', the default), or to the end of the track (until='end'). Null clears it.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "track_id": {
+     "type": "integer"
+    },
+    "key": {
+     "type": "string",
+     "description": "Attribute key on the track's class."
+    },
+    "value": {
+     "description": "The value; null clears the attribute."
+    },
+    "from_frame": {
+     "type": "integer",
+     "description": "First frame of the change (per-frame attributes)."
+    },
+    "until": {
+     "type": "string",
+     "enum": [
+      "next",
+      "end",
+      "frame"
+     ],
+     "default": "next",
+     "description": "How long a per-frame change lasts."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "track_id",
+    "key"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "skip_image": {
+  "name": "skip_image",
+  "description": "Leave an image of your queue for now, with a reason (posted as a comment; some projects require one). The project decides whether it comes back to you.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "reason": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "annotate",
+      "review"
+     ],
+     "description": "annotate (default), or review."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "split_track": {
+  "name": "split_track",
+  "description": "Split a track where it goes over to another object: what it has from at_frame on becomes a new track of the same class and values. All of it, or nothing.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "track_id": {
+     "type": "integer"
+    },
+    "at_frame": {
+     "type": "integer",
+     "description": "The first frame of the new track."
+    }
+   },
+   "required": [
+    "project",
+    "track_id",
+    "at_frame"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "track_video": {
+  "name": "track_video",
+  "description": "Track objects through a video from the annotations people saved (keyframes) between start_frame and end_frame. kind shape: method interpolate blends boxes between keyframes; cv2 runs an OpenCV tracker; sam2 follows masks with SAM 2.1. kind keypoints: interpolate blends joints per point; flow follows each joint with Lucas-Kanade optical flow, snapping to keyframes; pose runs a YOLO-pose model and associates detections by OKS. Results replace the tracked labels' suggestions in the range; returns a job id for wait_job.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "start_frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "end_frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "shape",
+      "keypoints"
+     ],
+     "default": "shape",
+     "description": "keypoints tracks skeleton joints instead of boxes."
+    },
+    "method": {
+     "type": "string",
+     "enum": [
+      "interpolate",
+      "cv2",
+      "sam2",
+      "flow",
+      "pose"
+     ],
+     "description": "shape: cv2, interpolate or sam2 (default cv2); keypoints: interpolate, flow or pose (default flow)."
+    },
+    "tracker_type": {
+     "type": "string",
+     "description": "See list_tracking_methods; without it the best there is: csrt, if it is there."
+    },
+    "use_keyframes": {
+     "type": "boolean",
+     "default": false
+    },
+    "sam_model": {
+     "type": "string",
+     "default": "facebook/sam2.1-hiera-tiny"
+    },
+    "pose_model": {
+     "type": "string",
+     "default": "yolo26n-pose.pt"
+    },
+    "device": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "cpu",
+      "cuda",
+      "mps"
+     ],
+     "default": "auto",
+     "description": "Where the model runs; 'cpu' when the GPU is out of memory."
+    },
+    "output_type": {
+     "type": "string",
+     "enum": [
+      "bbox",
+      "mask"
+     ],
+     "description": "Store boxes, or with sam2 outlines; the project's kind by default."
+    },
+    "bbox_padding_px": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Grow each keyframe's box by this before tracking."
+    }
+   },
+   "required": [
+    "project",
+    "video_id",
+    "start_frame",
+    "end_frame"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "transfer_project": {
+  "name": "transfer_project",
+  "description": "Hand a project to a workspace you own (org: its slug) or to a person's personal workspace (user: username or email). Give exactly one. Owners only.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "org": {
+     "type": "string"
+    },
+    "user": {
+     "type": "string"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "uncertain_images": {
+  "name": "uncertain_images",
+  "description": "Active-learning lite: images ordered by uncertainty — least_confident (lowest top suggestion confidence), margin (top minus next distinct confidence) or no_predictions_above a threshold.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "least_confident",
+      "margin",
+      "no_predictions_above"
+     ],
+     "description": "least_confident, margin or no_predictions_above."
+    },
+    "threshold": {
+     "type": "number",
+     "default": 0.5,
+     "minimum": 0,
+     "maximum": 1
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Only this run's suggestions."
+    },
+    "task": {
+     "type": "string",
+     "description": "Only this task's suggestions."
+    },
+    "limit": {
+     "type": "integer",
+     "default": 50
+    },
+    "offset": {
+     "type": "integer",
+     "default": 0
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "undo_my_session": {
+  "name": "undo_my_session",
+  "description": "Restore every image this agent session changed in a project.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "update_annotation": {
+  "name": "update_annotation",
+  "description": "Move one annotation or suggestion, or change its class, by its id.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "annotation_id": {
+     "type": "integer"
+    },
+    "label": {
+     "type": "string"
+    },
+    "bbox": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "rotation": {
+     "type": "number"
+    },
+    "segmentation": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "keypoints": {
+     "type": "array",
+     "description": "Keypoints: [[x, y, v], ...] in template order.",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+     }
+    },
+    "points": {
+     "type": "array",
+     "description": "Polyline or point coordinates: [{x, y}, ...].",
+     "items": {
+      "type": "object",
+      "properties": {
+       "x": {
+        "type": "number"
+       },
+       "y": {
+        "type": "number"
+       }
+      }
+     }
+    },
+    "attributes": {
+     "type": "object",
+     "description": "Attribute values, keyed by attribute key."
+    },
+    "box3d": {
+     "type": "object",
+     "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than estimating it."
+    },
+    "confidence": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "track_id": {
+     "type": "integer",
+     "description": "Video: the persistent track this object belongs to (see list_tracks)."
+    },
+    "text": {
+     "type": "string",
+     "description": "OCR: the transcription."
+    },
+    "reading_order": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "OCR: 1..n in reading order."
+    },
+    "text_meta": {
+     "type": "object",
+     "description": "OCR: language, script, legibility, granularity."
+    },
+    "if_match": {
+     "type": "string"
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "annotation_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "update_column": {
+  "name": "update_column",
+  "description": "Change a custom column: its name, source, format, place or where it shows. A new source or format recomputes its values in the background.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "key": {
+     "type": "string",
+     "description": "The column's key, from get_schema."
+    },
+    "name": {
+     "type": "string"
+    },
+    "source": {
+     "type": "object",
+     "description": "As add_column takes it."
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "text",
+      "number",
+      "percent",
+      "ratio",
+      "date",
+      "datetime",
+      "choice",
+      "boolean",
+      "badge"
+     ]
+    },
+    "position": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sortable": {
+     "type": "boolean"
+    },
+    "filterable": {
+     "type": "boolean"
+    },
+    "show_in_grid": {
+     "type": "boolean"
+    },
+    "show_in_editor": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project",
+    "key"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "update_project_settings": {
+  "name": "update_project_settings",
+  "description": "Change some of a project's settings; what is left out stays.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "name": {
+     "type": "string",
+     "description": "Display name; the folder (URL) never changes."
+    },
+    "description": {
+     "type": "string"
+    },
+    "labeling_guide": {
+     "type": "string"
+    },
+    "annotation_style": {
+     "type": "object",
+     "description": "The project's annotation layout. defaults: {render_mode: outline|fill|outline_fill, stroke_width, fill_opacity}; selected: {stroke_color, stroke_width}; preannotation: {fill_opacity}; classes: {<class>: {stroke_color '#rrggbb', fill_color, stroke_width, fill_opacity, render_mode}}. Each of the four is replaced as a whole; one left out stays."
+    },
+    "preannotation": {
+     "type": "object",
+     "properties": {
+      "box_threshold": {
+       "type": "number",
+       "minimum": 0.05,
+       "maximum": 0.95
+      },
+      "review_threshold": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      }
+     },
+     "additionalProperties": false
+    },
+    "annotators": {
+     "type": "object",
+     "description": "{blind}: whether annotators see others' sets before submitting their own."
+    },
+    "workflow": {
+     "type": "object",
+     "description": "How work is handed out and reviewed: {overlap, review: off|all|sample, review_sample, self_review, skip, skip_comment, reject, task_limit}; get_project_settings has the current one, and what is left out stays."
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "update_task": {
+  "name": "update_task",
+  "description": "Rename a task, change its options, move it among the others, or bring an archived one back.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "key": {
+     "type": "string",
+     "description": "The task's key, as list_tasks returns it."
+    },
+    "name": {
+     "type": "string"
+    },
+    "config": {
+     "type": "object",
+     "description": "The type's options, replacing the task's; see list_annotation_types."
+    },
+    "position": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Its place among the tasks, from 0."
+    },
+    "archived": {
+     "type": "boolean",
+     "description": "false brings an archived task back."
+    }
+   },
+   "required": [
+    "project",
+    "key"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "update_track": {
+  "name": "update_track",
+  "description": "Change a track's label, which all its objects get, and/or its per-track attribute values.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "track_id": {
+     "type": "integer"
+    },
+    "label": {
+     "type": "string"
+    },
+    "attributes": {
+     "type": "object",
+     "description": "Per-track attribute values, keyed by attribute key (scope: track)."
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    }
+   },
+   "required": [
+    "project",
+    "track_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "update_webhook": {
+  "name": "update_webhook",
+  "description": "Change a webhook's address, events or name, or turn it off and on (enabled).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "webhook_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Webhook id, as list_webhooks returns it."
+    },
+    "url": {
+     "type": "string",
+     "description": "The http(s) address VisioFirm POSTs each signed event to."
+    },
+    "events": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "The events it receives from now on, replacing its list."
+    },
+    "name": {
+     "type": "string"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "confirm": {
+     "type": "boolean",
+     "description": "Must be true to actually do it; otherwise a dry run is returned."
+    }
+   },
+   "required": [
+    "webhook_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": true,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ },
+ "view_frame": {
+  "name": "view_frame",
+  "description": "Look at one frame of a video with its boxes and masks drawn, labelled '#id label confidence'.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "video_id": {
+     "type": "integer",
+     "description": "Video id, as list_videos returns it."
+    },
+    "frame": {
+     "type": "integer",
+     "description": "Frame number, from 0."
+    },
+    "crop": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4
+    },
+    "max_side": {
+     "type": "integer",
+     "default": 1024
+    }
+   },
+   "required": [
+    "project",
+    "video_id",
+    "frame"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "view_image": {
+  "name": "view_image",
+  "description": "Look at an image with its annotations and suggestions drawn; each box is labelled '#id label confidence'. Use crop [x,y,w,h] to zoom. Returns the picture and the list of boxes, the first up to limit; total says how many there are.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "overlay": {
+     "type": "string",
+     "enum": [
+      "annotations",
+      "predictions",
+      "both",
+      "none"
+     ]
+    },
+    "crop": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4
+    },
+    "max_side": {
+     "type": "integer",
+     "default": 1024
+    },
+    "ref": {
+     "type": "string",
+     "description": "Branch, tag or commit; default main."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 200,
+     "description": "At most this many in the list, for an image with very many."
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "view_scene": {
+  "name": "view_scene",
+  "description": "3D Scene projects: look at a point cloud or mesh from above, coloured by height, with each box's footprint drawn and labelled '#id label', levelled on its floor. The reply says how pixels map to x and z in metres, for scene_box; boxes stay in the file's own frame.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Scene filename within the project."
+    },
+    "max_side": {
+     "type": "integer",
+     "default": 1024
+    }
+   },
+   "required": [
+    "project",
+    "image"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "wait_job": {
+  "name": "wait_job",
+  "description": "Wait for a background job to finish (up to timeout seconds) and return its status: state, progress, counts (done of total images or frames), eta_s while it runs, and on failure an error_code ('cuda_oom' means retry with device 'cpu') and an incident id to quote.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "job_id": {
+     "type": "string"
+    },
+    "timeout": {
+     "type": "number",
+     "default": 60
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "read",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "write_predictions": {
+  "name": "write_predictions",
+  "description": "Store proposed annotations on an image for a person to review (never overwrites human annotations). Prefer boxes from detect or segment over coordinates you estimate yourself.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "image": {
+     "type": "string",
+     "description": "Image filename within the project."
+    },
+    "predictions": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "description": "One annotation: label plus bbox [x, y, width, height] in image pixels, or segmentation [x1, y1, x2, y2, ...] for polygons. Semantic Segmentation projects take mask (COCO RLE); paint them with segment(save_as_prediction=...) instead of writing RLE.",
+      "properties": {
+       "label": {
+        "type": "string"
+       },
+       "task": {
+        "type": "string",
+        "description": "Key of the task it answers, on a project of several."
+       },
+       "bbox": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4
+       },
+       "segmentation": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       },
+       "rotation": {
+        "type": "number"
+       },
+       "confidence": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+       },
+       "mask": {
+        "type": "object",
+        "description": "Semantic Segmentation: the class's pixels as COCO's uncompressed RLE, {size: [height, width], counts: [...]}, down the columns, unlabelled run first."
+       },
+       "keypoints": {
+        "type": "array",
+        "description": "Keypoints tasks: [[x, y, v], ...] in the class skeleton's template order; v is 0 not labelled, 1 occluded, 2 visible.",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        }
+       },
+       "points": {
+        "type": "array",
+        "description": "Polyline or point coordinates: [{x, y}, ...] in pixels.",
+        "items": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "number"
+          },
+          "y": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "x",
+          "y"
+         ]
+        }
+       },
+       "attributes": {
+        "type": "object",
+        "description": "Values for the class's attributes (see set_attributes), keyed by attribute key."
+       },
+       "track_id": {
+        "type": "integer",
+        "description": "Video: the persistent track this object belongs to (see list_tracks)."
+       },
+       "box3d": {
+        "type": "object",
+        "description": "3D projects: {cx, cy, cz, length, width, height, yaw, pitch, roll} in metres and radians: in a 3D Bounding Box project the camera frame (+x right, +y down, +z forward), in a 3D Scene project the scene file's own frame. Get one from lift_box3d or scene_box rather than estimating it."
+       },
+       "text": {
+        "type": "string",
+        "description": "OCR text regions: the transcription."
+       },
+       "reading_order": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "OCR: 1..n in reading order."
+       },
+       "text_meta": {
+        "type": "object",
+        "description": "OCR text metadata: language (BCP-47), script (printed|handwritten), legibility (legible|partly|illegible), granularity (word|line|block)."
+       }
+      },
+      "required": [
+       "label"
+      ]
+     }
+    },
+    "task": {
+     "type": "string",
+     "description": "Key of one of the project's tasks (list_tasks), to work on it only; omit for every task when reading, the first task when writing."
+    },
+    "replace": {
+     "type": "boolean",
+     "description": "Drop this image's earlier suggestions first."
+    },
+    "if_match": {
+     "type": "string",
+     "description": "The etag from get_annotations, to refuse stale writes."
+    },
+    "origin": {
+     "type": "string",
+     "description": "What proposed them, e.g. 'model:mine'; yourself by default."
+    },
+    "run_id": {
+     "type": "string",
+     "description": "Add them to this model run (see list_runs)."
+    }
+   },
+   "required": [
+    "project",
+    "image",
+    "predictions"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": false,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "allow"
+ },
+ "write_response": {
+  "name": "write_response",
+  "description": "Write an item's answers (fields, and on video events/segments); validated against the schema and ETag-checked. With validate_only=true, only validate and return blocking/warning issues.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Project name (folder), as list_projects returns it."
+    },
+    "item_id": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Item id: image id, or video id on a video project."
+    },
+    "set": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "0 for the final answer; an annotation set id."
+    },
+    "values": {
+     "type": "object",
+     "description": "Item field values keyed by field key."
+    },
+    "events": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     },
+     "description": "Video events: {label, frame, values?, task?}."
+    },
+    "segments": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     },
+     "description": "Video segments: {label, frame, end_frame, values?, task?}."
+    },
+    "draft": {
+     "type": "boolean",
+     "description": "Allow missing required fields and count mismatches."
+    },
+    "validate_only": {
+     "type": "boolean",
+     "description": "Validate without saving."
+    },
+    "if_match": {
+     "type": "string"
+    },
+    "schema_version": {
+     "type": "integer"
+    },
+    "origin": {
+     "type": "string"
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "run_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project",
+    "item_id"
+   ],
+   "additionalProperties": false
+  },
+  "scope": "write",
+  "destructive": false,
+  "asks_first": true,
+  "feature": null,
+  "admin": false,
+  "aliases": [],
+  "policy": "approve"
+ }
+}

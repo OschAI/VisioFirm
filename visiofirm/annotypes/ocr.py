@@ -10,20 +10,19 @@ legibility and granularity.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
-from io import BytesIO
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from visiofirm.annotypes.base import Agreement, ExportJob, TaskExporter
+from visiofirm.annotypes.agreement import cer, iou
+from visiofirm.annotypes.base import Agreement, Scope, TaskExporter
+from visiofirm.annotypes.formats import exporters_of
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Media, Polygon
 from visiofirm.errors import ValidationFailed
 
-if TYPE_CHECKING:  # pragma: no cover
-    from visiofirm.db.repository import ProjectRepository
-    from visiofirm.schemas import AnnotationIn
-    from visiofirm.utils.export_utils import Splits
+if TYPE_CHECKING:
+    from visiofirm.schemas.annotations import AnnotationIn
 
 _IMAGE: frozenset[Media] = frozenset({"image"})
 
@@ -69,9 +68,19 @@ def default_meta(config: str | Mapping[str, object] | None = None) -> dict[str, 
     try:
         parsed = json.loads(config) if isinstance(config, str) else dict(config or {})
         options = TextRegionConfig.model_validate(parsed)
-    except Exception:  # noqa: BLE001 - a broken config falls back to the defaults
+    except (TypeError, ValueError):  # a broken config falls back to the defaults
         options = TextRegionConfig()
     return options.model_dump()
+
+
+def _numbers(*values: JsonValue) -> list[float]:
+    try:
+        found = [float(value) for value in values if isinstance(value, int | float | str)]
+    except ValueError:
+        found = []
+    if len(found) < len(values):
+        raise ValidationFailed("A text region's geometry needs numbers")
+    return found
 
 
 def _shape_of(
@@ -83,13 +92,13 @@ def _shape_of(
     if item.geometry is not None:
         raw_bbox = item.geometry.get("bbox")
         if isinstance(raw_bbox, list) and len(raw_bbox) == 4:
-            box = BBox.from_sequence([float(v) for v in raw_bbox])
+            box = BBox.from_sequence(_numbers(*raw_bbox))
         raw_points = item.geometry.get("points")
         if polygon is None and isinstance(raw_points, list) and len(raw_points) >= 6:
-            polygon = Polygon.from_flat([float(v) for v in raw_points])
+            polygon = Polygon.from_flat(_numbers(*raw_points))
         raw_rotation = item.geometry.get("rotation")
         if raw_rotation is not None:
-            rotation = float(raw_rotation)
+            (rotation,) = _numbers(raw_rotation)
     if polygon is not None:
         return AnnotationKind.POLYGON, None, polygon, 0.0
     if box is None:
@@ -102,12 +111,13 @@ class TextRegionType:
     """Text regions transcribed in reading order; optional classes are entity types."""
 
     key = "text_region"
+    exporters: Mapping[str, TaskExporter] = exporters_of("text_region")
     version = 1
     label = "Text region"
     icon = "font"
     media: frozenset[Media] = _IMAGE
     shares: frozenset[Media] = _IMAGE
-    scope = "object"
+    scope: Scope = "object"
     # Boxes, rotated boxes and polygons are kept in their built-in columns.
     kind = AnnotationKind.RECT
     geometry: type[BaseModel] = TextRegionGeometry
@@ -118,46 +128,18 @@ class TextRegionType:
     importers: frozenset[str] = frozenset({"COCO_TEXT", "ICDAR", "PAGE_XML", "PADDLEOCR"})
 
     def __init__(self) -> None:
-        self.agreement = Agreement("ocr", self._agreement)
-        self.exporters: Mapping[str, TaskExporter] = self._exporters()
+        self.agreement: Agreement | None = Agreement("ocr", self._agreement)
 
     @staticmethod
     def _agreement(a: Annotation, b: Annotation) -> float:
-        from visiofirm.services.agreement import cer, iou
-
         overlap = iou(a, b)
         if overlap <= 0:
             return 0.0
         return overlap * (1.0 - min(1.0, cer(a.text or "", b.text or "")))
 
-    @staticmethod
-    def _exporters() -> Mapping[str, TaskExporter]:
-        module = "visiofirm.utils.ocr_formats"
-
-        def lazy(name: str) -> Callable[[ExportJob], BytesIO]:
-            def write(job: ExportJob) -> BytesIO:
-                from importlib import import_module
-
-                found: Callable[[ProjectRepository, Splits], BytesIO] = getattr(import_module(module), name)
-                return found(job.repo, dict(job.splits or {}))
-
-            return write
-
-        names = {
-            "COCO_TEXT": "generate_coco_text_export",
-            "ICDAR_2013": "generate_icdar_2013_export",
-            "ICDAR_2015": "generate_icdar_2015_export",
-            "PAGE_XML": "generate_page_xml_export",
-            "PADDLEOCR": "generate_paddleocr_export",
-            "TXT": "generate_txt_export",
-            "CSV": "generate_ocr_csv_export",
-            "JSONL": "generate_ocr_jsonl_export",
-        }
-        return {name: TaskExporter(media=_IMAGE, write=lazy(fn)) for name, fn in names.items()}
-
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
         kind, box, polygon, rotation = _shape_of(item)
-        label = item.label.strip() or "text"
+        label = item.label if item.label.strip() else "text"
         if item.text_meta is not None:
             meta = item.text_meta.model_dump(mode="json")
         else:

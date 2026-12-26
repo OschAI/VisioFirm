@@ -13,9 +13,15 @@ on:
     types: [published]
   workflow_dispatch:
 
+# Named explicitly, bash runs with pipefail: a failure before a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       id-token: write
     environment: publish
@@ -41,11 +47,13 @@ jobs:
         run: |
           npm ci
           npm run build
-          # static/js is generated from static/ts and committed so that a plain
+          # static/dist is generated from static/ts and committed so that a plain
           # `pip install visiofirm` ships a working UI with no Node toolchain.
           # A diff here means someone edited the output instead of the source.
-          git diff --exit-code -- visiofirm/static/js \
-            || { echo "::error::visiofirm/static/js is out of date; run 'npm run build' and commit"; exit 1; }
+          # --intent-to-add makes the diff show new files too.
+          git add --intent-to-add visiofirm/static/dist
+          git diff --exit-code --stat -- visiofirm/static/dist \
+            || { echo "::error::visiofirm/static/dist is out of date; run 'npm run build' and commit"; exit 1; }
 
       - name: Build and check distribution
         run: |
@@ -77,6 +85,7 @@ jobs:
     needs: publish
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:

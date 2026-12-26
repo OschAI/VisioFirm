@@ -14,21 +14,27 @@ permission, as approving an image does.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
-from sqlalchemy import select
+from collections.abc import Collection, Mapping, Sequence
+from functools import partial
+from itertools import combinations
+from statistics import fmean
 
 from visiofirm import events
-from visiofirm.annotypes import AnnotationType
-from visiofirm.db.accounts import Role, get_account_store
-from visiofirm.db.engine import connection
-from visiofirm.db.repository import AnnotationSetRecord, ProjectRepository, SetStatus
-from visiofirm.db.tables import annotation_save, as_utc, users
+from visiofirm.accounts.user import user_initials
+from visiofirm.annotypes import AnnotationType, get_type
+from visiofirm.annotypes.agreement import f1 as object_f1
+from visiofirm.db.engine import after_commit, connection
+from visiofirm.db.organisations import Role, get_organisation_store
+from visiofirm.db.project_schema import build_document
+from visiofirm.db.records import AnnotationSetRecord, SetStatus
+from visiofirm.db.repository import ProjectRepository
+from visiofirm.db.runs import get_run
 from visiofirm.domain import Annotation, Media
 from visiofirm.errors import AuthorizationFailed, NotFound, ValidationFailed
-from visiofirm.models.user import user_initials
-from visiofirm.schemas import (
-    AnnotationOut,
+from visiofirm.schema.document import ProjectSchemaDocument
+from visiofirm.schemas.annotations import AnnotationOut
+from visiofirm.schemas.runs import PredictionRunOut
+from visiofirm.schemas.sets import (
     AnnotationSetOut,
     AnnotationSets,
     CompareObject,
@@ -40,14 +46,14 @@ from visiofirm.schemas import (
     SetStart,
     TaskAgreement,
 )
-from visiofirm.services import field_agreement, history, workflow
+from visiofirm.services import field_agreement, team, workflow
 from visiofirm.services.agreement import Participant, compare
-from visiofirm.services.agreement import f1 as object_f1
+from visiofirm.services.annotation_checks import carried, check_new, check_required
 from visiofirm.services.project_settings import annotator_settings
 
 
 def _leads(repo: ProjectRepository, user_id: int) -> bool:
-    accounts = get_account_store()
+    accounts = get_organisation_store()
     record = accounts.project_record(repo.folder)
     return record is not None and accounts.role_in(record.org_id, user_id) is Role.OWNER
 
@@ -60,28 +66,28 @@ def _out(record: AnnotationSetRecord, user_id: int, *, hidden: bool) -> Annotati
         initials=user_initials(record.owner_id),
         status=record.status,
         objects=record.objects,
-        updated_at=as_utc(record.updated_at).isoformat(),
-        submitted_at=as_utc(record.submitted_at).isoformat() if record.submitted_at else None,
+        updated_at=record.updated_at.isoformat(),
+        submitted_at=record.submitted_at.isoformat() if record.submitted_at else None,
         mine=record.owner_id == user_id,
         hidden=hidden,
     )
 
 
 def list_sets(repo: ProjectRepository, image_id: int, user_id: int) -> AnnotationSets:
-    records = repo.annotation_sets(image_id)
+    records = repo.sets.of_image(image_id)
     blind = annotator_settings(repo).blind
     submitted = any(r.owner_id == user_id and r.status == "submitted" for r in records)
     sees_all = not blind or submitted or _leads(repo, user_id)
     return AnnotationSets(
         sets=[_out(r, user_id, hidden=not sees_all and r.owner_id != user_id) for r in records],
         blind=blind,
-        can_review=workflow.can_review(repo, user_id),
+        can_review=team.can_review(repo, user_id),
     )
 
 
 def _visible(repo: ProjectRepository, set_id: int, user_id: int) -> AnnotationSetOut:
     """The set, if the caller may see its objects; blind mode answers 404 otherwise."""
-    record = repo.annotation_set(set_id)
+    record = repo.sets.get(set_id)
     listed = next(s for s in list_sets(repo, record.image_id, user_id).sets if s.id == set_id)
     if listed.hidden:
         raise NotFound("Annotation set not found", set_id=set_id)
@@ -100,27 +106,30 @@ def supported(media: Media, kinds: Sequence[AnnotationType]) -> bool:
 
 def supported_by(repo: ProjectRepository) -> bool:
     """:func:`supported`, for the project's own tasks."""
-    return supported(repo.setup_type.media, [task.type for task in repo.tasks()])
+    return supported(repo.setup_type.media, [task.type for task in repo.tasks.all()])
 
 
 def read_set(repo: ProjectRepository, set_id: int, user_id: int) -> tuple[AnnotationSetOut, list[Annotation]]:
-    return _visible(repo, set_id, user_id), repo.set_annotations(set_id)
+    return _visible(repo, set_id, user_id), repo.sets.objects(set_id)
 
 
 def create_set(repo: ProjectRepository, image_id: int, user_id: int, start: SetStart) -> AnnotationSetOut:
     """Start the caller's own set of an image: empty, from the predictions or from the final set."""
     if not supported_by(repo):
         raise ValidationFailed(
-            "This kind of project keeps one annotation per image", setup_type=str(repo.setup_type)
+            "This kind of project keeps one annotation per image",
+            setup_type=str(repo.setup_type),
         )
-    seed = [] if start == "blank" else repo.annotations(image_id, predictions=start == "predictions")
-    record = repo.create_annotation_set(image_id, user_id, seed)
-    history.record(repo, image_id, "started", record.objects, set_id=record.set_id)
+    with repo.project_scope.holding([image_id]):
+        proposed = start == "predictions"
+        seed = [] if start == "blank" else repo.annotations.of_image(image_id, predictions=proposed)
+        record = repo.sets.create(image_id, user_id, seed)
+        repo.saves.record(image_id, "started", record.objects, set_id=record.set_id)
     return _out(record, user_id, hidden=False)
 
 
 def _owned(repo: ProjectRepository, set_id: int, user_id: int) -> AnnotationSetRecord:
-    record = repo.annotation_set(set_id)
+    record = repo.sets.get(set_id)
     if record.owner_id != user_id:
         raise AuthorizationFailed("Only its annotator can change an annotation set", set_id=set_id)
     return record
@@ -129,21 +138,22 @@ def _owned(repo: ProjectRepository, set_id: int, user_id: int) -> AnnotationSetR
 def save_set(
     repo: ProjectRepository, set_id: int, user_id: int, annotations: list[Annotation], *, submit: bool
 ) -> AnnotationSetOut:
-    before = _owned(repo, set_id, user_id)
-    if submit:
-        from visiofirm.services.annotating import check_required
-
-        check_required(repo, annotations)
+    image_id = _owned(repo, set_id, user_id).image_id
     status: SetStatus = "submitted" if submit else "draft"
-    record = repo.replace_set_annotations(set_id, annotations, status=status)
-    history.record(repo, record.image_id, status, record.objects, set_id=set_id)
-    refresh_agreement(repo, record.image_id)
-    workflow.set_saved(repo, record.image_id, user_id, submitted=submit)
+    with repo.project_scope.holding([image_id]):
+        before = repo.sets.get(set_id)
+        check_new(repo, {image_id: annotations}, draft=False, there=partial(carried, repo))
+        if submit:
+            check_required(repo, annotations)
+        record = repo.sets.replace(set_id, annotations, status=status)
+        repo.saves.record(image_id, status, record.objects, set_id=set_id)
+        refresh_agreement(repo, image_id)
+        workflow.set_saved(repo, image_id, user_id, submitted=submit)
     if submit and before.status != "submitted":
         events.emit(
             "annotation_set.submitted",
             project_id=repo.project_id,
-            image_id=record.image_id,
+            image_id=image_id,
             set_id=set_id,
             objects=record.objects,
         )
@@ -153,33 +163,22 @@ def save_set(
 def saves(repo: ProjectRepository, image_id: int, user_id: int, *, limit: int) -> ImageHistory:
     """The image's saves, newest first: of the final annotation and of every set."""
     sets = {s.id: s for s in list_sets(repo, image_id, user_id).sets}
-    statement = (
-        select(annotation_save, users.c.first_name, users.c.last_name)
-        .outerjoin(users, users.c.id == annotation_save.c.user_id)
-        .where(annotation_save.c.image_id == image_id)
-        .order_by(annotation_save.c.id.desc())
-        .limit(limit)
-    )
-    with connection() as conn:
-        rows = conn.execute(statement).mappings().all()
     found = []
-    for row in rows:
-        own = sets.get(row["set_id"])
+    for save in repo.saves.of_image(image_id, limit):
+        own = sets.get(save.set_id) if save.set_id is not None else None
         found.append(
             SavedAnnotation(
-                id=row["id"],
-                action=row["action"],
-                set_id=row["set_id"],
+                id=save.save_id,
+                action=save.action,
+                set_id=save.set_id,
                 owner=own.owner if own else None,
-                user=f"{row['first_name']} {row['last_name']}".strip()
-                if row["first_name"] is not None
-                else None,
-                initials=user_initials(row["user_id"]),
-                agent=(row["origin"] or "human") != "human",
-                mine=row["user_id"] == user_id,
+                user=save.user_name,
+                initials=user_initials(save.user_id),
+                agent=(save.origin or "human") != "human",
+                mine=save.user_id == user_id,
                 hidden=own is not None and own.hidden,
-                objects=row["objects"],
-                saved_at=as_utc(row["created_at"]).isoformat(),
+                objects=save.objects,
+                saved_at=save.saved_at.isoformat(),
             )
         )
     return ImageHistory(saves=found)
@@ -187,8 +186,8 @@ def saves(repo: ProjectRepository, image_id: int, user_id: int, *, limit: int) -
 
 def deletable(repo: ProjectRepository, set_id: int, user_id: int) -> AnnotationSetRecord:
     """The set, if the caller may delete it: its annotator, or a reviewer."""
-    record = repo.annotation_set(set_id)
-    if record.owner_id != user_id and not workflow.can_review(repo, user_id):
+    record = repo.sets.get(set_id)
+    if record.owner_id != user_id and not team.can_review(repo, user_id):
         raise AuthorizationFailed(
             "Only its annotator or a reviewer can delete an annotation set", set_id=set_id
         )
@@ -196,14 +195,16 @@ def deletable(repo: ProjectRepository, set_id: int, user_id: int) -> AnnotationS
 
 
 def delete_set(repo: ProjectRepository, set_id: int, user_id: int) -> None:
-    record = deletable(repo, set_id, user_id)
-    repo.delete_annotation_set(set_id)
-    refresh_agreement(repo, record.image_id)
+    image_id = deletable(repo, set_id, user_id).image_id
+    with repo.project_scope.holding([image_id]):
+        repo.sets.delete(set_id)
+        refresh_agreement(repo, image_id)
 
 
 # ---------------------------------------------------------------- comparison
 FINAL = "final"
 AI = "ai"
+FINAL_SET = 0  # under which the final answers are kept, beside those of each set
 
 
 def _participants(
@@ -218,14 +219,14 @@ def _participants(
     pass checked against what was already approved is still worth a score.
     ``run_id`` narrows the model participant to one prediction run.
     """
-    objects = repo.sets_annotations(image_id)
+    objects = repo.sets.objects_of_image(image_id)
     people = [
         Participant(f"set:{r.set_id}", objects.get(r.set_id, [])) for r in records if r.status == "submitted"
     ]
-    final = repo.annotations(image_id, predictions=False)
+    final = repo.annotations.of_image(image_id, predictions=False)
     if len(people) < 2 and final:
         people.append(Participant(FINAL, final))
-    predictions = repo.annotations(image_id, predictions=True)
+    predictions = repo.annotations.of_image(image_id, predictions=True)
     if run_id is not None:
         predictions = [p for p in predictions if p.run_id == run_id]
     return people, Participant(AI, predictions) if predictions else None
@@ -236,15 +237,33 @@ def _store_scores(
 ) -> None:
     """The image's agreement, kept on it for the browser to show and filter on."""
     score_ai = compare([*people, ai]).agreement if ai and people else None
-    repo.set_agreement(image_id, compare(people).agreement, score_ai)
+    repo.images.set_agreement(image_id, compare(people).agreement, score_ai)
 
 
 def refresh_agreement(repo: ProjectRepository, image_id: int) -> None:
-    records = repo.annotation_sets(image_id)
-    if records:
-        _store_scores(repo, image_id, *_participants(repo, image_id, records))
-    else:
-        repo.set_agreement(image_id, None, None)
+    """Work out again how far an image's sets agree, once nobody else is changing them."""
+    with repo.project_scope.holding([image_id]):
+        records = repo.sets.of_image(image_id)
+        if records:
+            _store_scores(repo, image_id, *_participants(repo, image_id, records))
+        else:
+            repo.images.forget_agreement([image_id])
+
+
+def refresh_agreements(repo: ProjectRepository, image_ids: Collection[int]) -> None:
+    """The same for many images that the caller holds.
+
+    Few have sets, and comparing those is slow: that is done after the commit, one image at a time.
+    """
+    compared = repo.sets.images_with_any(image_ids)
+    repo.images.forget_agreement(set(image_ids) - compared)
+
+    def compare_again() -> None:
+        for image_id in sorted(compared):
+            refresh_agreement(repo, image_id)
+
+    if compared:
+        after_commit(compare_again)
 
 
 def comparison(
@@ -255,93 +274,27 @@ def comparison(
     prediction run counts as the model participant."""
     if any(s.hidden for s in list_sets(repo, image_id, user_id).sets):
         raise AuthorizationFailed("Submit your own annotation of this image to compare it", image_id=image_id)
-    records = repo.annotation_sets(image_id)
-    people, ai_all = _participants(repo, image_id, records)
-    owners = {f"set:{r.set_id}": r for r in records}
-    chosen_run = None
-    if run_id is not None:
-        from visiofirm.services import runs
-
-        chosen_run = runs.get_run(repo, run_id)
-    run_people, ai = _participants(repo, image_id, records, run_id=run_id)
-    show_ai = (with_ai or run_id is not None) and ai is not None
-    shown = [*run_people, ai] if show_ai and ai else run_people
+    with repo.project_scope.holding([image_id]):
+        records = repo.sets.of_image(image_id)
+        _store_scores(repo, image_id, *_participants(repo, image_id, records))
+    run = get_run(repo.project_scope, run_id) if run_id is not None else None
+    people, ai = _participants(repo, image_id, records, run_id=run_id)
+    shown = [*people, ai] if ai is not None and (with_ai or run is not None) else people
     result = compare(shown)
-    _store_scores(repo, image_id, people, ai_all)
-    stored = repo.rows_by_id([image_id])[0]
+    stored = repo.browser.rows([image_id])[0]
     agreement_ai = stored.agreement_ai
-    if run_id is not None:
-        agreement_ai = (
-            round(result.agreement, 4)
-            if show_ai and len(shown) >= 2 and result.agreement is not None
-            else None
-        )
+    if run is not None:
+        agreement_ai = _rounded(result.agreement) if ai is not None and people else None
 
-    def described(key: str) -> CompareParticipant:
-        if key in owners:
-            owner = owners[key]
-            return CompareParticipant(key=key, name=owner.owner_name, initials=user_initials(owner.owner_id))
-        if key == AI and chosen_run is not None:
-            return CompareParticipant(key=key, name=f"Model · {chosen_run.model or chosen_run.kind}")
-        return CompareParticipant(key=key, name="Final" if key == FINAL else "AI")
-
-    from visiofirm.db.tables import item_response
-    from visiofirm.fields import load_values
-    from visiofirm.schema.service import build_document
-
-    doc = build_document(repo)
     with connection() as conn:
-        responses = {
-            int(row["set_id"]): load_values(row["values"])
-            for row in conn.execute(
-                select(item_response.c.set_id, item_response.c["values"]).where(
-                    item_response.c.image_id == image_id
-                )
-            ).mappings()
-        }
-    response_by_key: dict[str, dict] = {}
-    for participant in shown:
-        if participant.key == AI:
-            continue
-        if participant.key == FINAL:
-            response_by_key[participant.key] = responses.get(0, {})
-        elif participant.key.startswith("set:"):
-            try:
-                set_id = int(participant.key.split(":", 1)[1])
-            except ValueError:
-                set_id = -1
-            response_by_key[participant.key] = responses.get(set_id, {})
-        else:
-            response_by_key[participant.key] = {}
-    fields_table = field_agreement.compare_fields(doc.fields, response_by_key, doc.field_weights)
-
-    task_rows = {task.key: task.task_id for task in repo.tasks()}
-    doc_tasks = {task.key: task for task in doc.tasks}
-    task_agreements: list[TaskAgreement] = []
-    for key, task_id in task_rows.items():
-        weights = doc_tasks[key].agreement_weight if key in doc_tasks else 1.0
-        task_doc = doc_tasks.get(key)
-        metric = task_doc.type if task_doc is not None else None
-        try:
-            from visiofirm.annotypes import get_type
-
-            kind = get_type(metric) if metric else None
-            metric_name = kind.agreement.name if kind is not None and kind.agreement else None
-        except Exception:  # noqa: BLE001 - a missing plugin type just has no metric name
-            metric_name = None
-        subsets = [[a for a in participant.objects if a.task_id == task_id] for participant in shown]
-        if len(subsets) < 2 or not any(subsets):
-            score = None
-        else:
-            from itertools import combinations
-            from statistics import fmean
-
-            pairs = [object_f1(subsets[i], subsets[j]) for i, j in combinations(range(len(subsets)), 2)]
-            score = round(fmean(pairs), 4) if pairs else None
-        task_agreements.append(TaskAgreement(task=key, metric=metric_name, weight=weights, agreement=score))
-
+        doc = build_document(conn, repo.project_scope)
+        answers = repo.answers.by_set(conn, image_id)
+    owners = {f"set:{record.set_id}": record for record in records}
+    set_ids = {FINAL: FINAL_SET, **{key: record.set_id for key, record in owners.items()}}
+    tasks = _task_agreements(repo, doc, shown)
+    answered = {p.key: answers.get(set_ids[p.key], {}) for p in shown if p.key != AI}
     return Comparison(
-        participants=[described(p.key) for p in shown],
+        participants=[_described(participant.key, owners, run) for participant in shown],
         objects=[
             CompareObject(
                 state=c.state(len(shown)),
@@ -356,6 +309,57 @@ def comparison(
         pairwise=[PairAgreement(a=a, b=b, f1=round(f, 3)) for (a, b), f in result.pairwise.items()],
         agreement=stored.agreement,
         agreement_ai=agreement_ai,
-        fields=fields_table,
-        tasks=task_agreements,
+        fields=field_agreement.compare_fields(doc.fields, answered, doc.field_weights),
+        tasks=tasks,
     )
+
+
+def _rounded(agreement: float | None) -> float | None:
+    return None if agreement is None else round(agreement, 4)
+
+
+def _described(
+    key: str, owners: Mapping[str, AnnotationSetRecord], run: PredictionRunOut | None
+) -> CompareParticipant:
+    if key in owners:
+        owner = owners[key]
+        return CompareParticipant(key=key, name=owner.owner_name, initials=user_initials(owner.owner_id))
+    if key == AI and run is not None:
+        return CompareParticipant(key=key, name=f"Model · {run.model or run.kind}")
+    return CompareParticipant(key=key, name="Final" if key == FINAL else "AI")
+
+
+def _task_agreements(
+    repo: ProjectRepository, doc: ProjectSchemaDocument, shown: Sequence[Participant]
+) -> list[TaskAgreement]:
+    """How far the participants agree on each task's objects, with what the document says of the task."""
+    described = {task.key: task for task in doc.tasks}
+    found = []
+    for task in repo.tasks.all():
+        about = described.get(task.key)
+        found.append(
+            TaskAgreement(
+                task=task.key,
+                metric=_metric_of(about.type) if about is not None else None,
+                weight=about.agreement_weight if about is not None else 1.0,
+                agreement=_task_agreement(task.task_id, shown),
+            )
+        )
+    return found
+
+
+def _metric_of(type_key: str) -> str | None:
+    """The name of the measure a type of annotation is compared by; none of a type whose plugin is gone."""
+    try:
+        agreement = get_type(type_key).agreement
+    except ValidationFailed:
+        return None
+    return agreement.name if agreement else None
+
+
+def _task_agreement(task_id: int, shown: Sequence[Participant]) -> float | None:
+    """The mean of every two participants; ``None`` with fewer, or when nobody drew anything."""
+    drawn = [[a for a in participant.objects if a.task_id == task_id] for participant in shown]
+    if len(drawn) < 2 or not any(drawn):
+        return None
+    return round(fmean(object_f1(one, other) for one, other in combinations(drawn, 2)), 4)

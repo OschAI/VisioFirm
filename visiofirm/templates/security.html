@@ -12,9 +12,9 @@
                 <label class="vf-span">Current password
                     <input name="current" type="password" class="vf-input" required autocomplete="current-password"></label>
                 <label>New password
-                    <input name="next" type="password" class="vf-input" required minlength="8" autocomplete="new-password"></label>
+                    <input name="next" type="password" class="vf-input" required minlength="{{ least_password }}" autocomplete="new-password"></label>
                 <label>Repeat it
-                    <input name="again" type="password" class="vf-input" required minlength="8" autocomplete="new-password"></label>
+                    <input name="again" type="password" class="vf-input" required minlength="{{ least_password }}" autocomplete="new-password"></label>
             </div>
             <button type="submit" class="vf-btn vf-btn--primary">Change password</button>
             <span class="vf-muted">Every other browser is signed out.</span>
@@ -92,7 +92,7 @@
 </div>
 
 <dialog id="password-dialog" class="vf-dialog">
-    <form method="dialog">
+    <form method="dialog" class="vf-dialog__form">
         <p id="password-dialog-label"></p>
         <input name="password" type="password" class="vf-input" required autocomplete="current-password" aria-label="Your password">
         <div class="vf-inline">
@@ -101,5 +101,5 @@
         </div>
     </form>
 </dialog>
-<script type="module" src="/static/js/security.js"></script>
+{{ script('security') }}
 {% endblock %}

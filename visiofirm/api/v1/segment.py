@@ -4,8 +4,9 @@ See :mod:`visiofirm.services.click_segment` for why it runs here rather than
 in the browser, and for when its model is in memory.
 
 Reads as far as permissions go, like the depth endpoints: a click derives a
-mask from the image and stores nothing. Keeping the result is a separate,
-authenticated write through the annotations endpoint.
+mask from the image and stores nothing, except the depth map that a 3D box
+needs and the image lacks, which asks for write. Keeping the result is a
+separate, authenticated write through the annotations endpoint.
 """
 
 from __future__ import annotations
@@ -14,19 +15,20 @@ import cv2
 import numpy as np
 from fastapi import APIRouter, status
 
-from visiofirm.api.deps import CurrentUser, ReadableProject
-from visiofirm.errors import InferenceFailed, ValidationFailed
-from visiofirm.schemas import Box3DIn, MaskIn, SegmentClient, SegmentOut, SegmentRequest
+from visiofirm.accounts.user import User
+from visiofirm.api.deps import CurrentUser, Picture, ReadableProject
+from visiofirm.errors import NothingThere, ValidationFailed
+from visiofirm.schemas.annotations import Box3DIn, MaskIn
+from visiofirm.schemas.segment import SegmentClient, SegmentOut, SegmentRequest
 from visiofirm.services import semantic
-from visiofirm.services.click_segment import SEGMENTER
-from visiofirm.services.depth import lift_object
-from visiofirm.services.preannotate import mask_to_polygon
-from visiofirm.storage import local_path
+from visiofirm.services.click_segment import NOTHING_FOUND, SEGMENTER
+from visiofirm.services.depth.lifting import lift_object
+from visiofirm.services.outlines import mask_to_polygon
 
 router = APIRouter(tags=["segment"])
 
 
-def _client(body: SegmentClient, user) -> str:  # noqa: ANN001
+def _client(body: SegmentClient, user: User) -> str:
     """The editor's id, or one per account for a stateless caller.
 
     A script or an agent sends no heartbeat; the click itself counts as one,
@@ -41,7 +43,7 @@ def _client(body: SegmentClient, user) -> str:  # noqa: ANN001
     summary="Segment the object under a click",
 )
 def segment(
-    name: str, filename: str, body: SegmentRequest, user: CurrentUser, repo: ReadableProject
+    name: str, filename: str, body: SegmentRequest, user: CurrentUser, repo: ReadableProject, image: Picture
 ) -> SegmentOut:
     """The object at the clicked points, as an outline and its bounds, and
     with ``mask`` as its pixels too.
@@ -49,7 +51,8 @@ def segment(
     The first click on an image encodes it (tens of milliseconds on a GPU,
     about a second on a CPU); later clicks on the same image reuse that.
     With ``box3d`` the mask is also lifted into a metric 3D box, using the
-    image's depth map.
+    image's depth map; an image without one gets it, which needs the right
+    to write.
 
     Synchronous and ``def``: the work is GPU-bound, and Starlette runs a sync
     handler in its threadpool rather than stalling the event loop.
@@ -57,9 +60,8 @@ def segment(
     if len(body.labels) != len(body.points):
         raise ValidationFailed("Give one label per point", points=len(body.points), labels=len(body.labels))
 
-    image = repo.require_image(repo.image_path(filename))
     found = SEGMENTER.click(
-        local_path(image.path),
+        image.path,
         _client(body, user),
         list(body.points),
         list(body.labels),
@@ -68,7 +70,7 @@ def segment(
     )
     polygon = mask_to_polygon(found.mask)
     if polygon is None:
-        raise InferenceFailed("Nothing was found at that point")
+        raise NothingThere(NOTHING_FOUND)
     # The mask's pixels, not the outline through their centres: one wider.
     x, y, width, height = cv2.boundingRect(found.mask.astype(np.uint8))
     box3d = (
@@ -94,10 +96,9 @@ def segment(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Load the click model and encode an image ahead of a click",
 )
-def prepare(name: str, filename: str, body: SegmentClient, user: CurrentUser, repo: ReadableProject) -> None:
+def prepare(name: str, filename: str, body: SegmentClient, user: CurrentUser, image: Picture) -> None:
     """Sent when the annotator picks the one-click tool or moves to another
     image with it, so the first click does not also pay for loading the model."""
-    image = repo.require_image(repo.image_path(filename))
     SEGMENTER.prepare(image.path, _client(body, user))
 
 

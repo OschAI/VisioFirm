@@ -1,21 +1,28 @@
 /**
  * The save chip beside Approve: one control that always says what state the
- * work in view is in. Six states: saved; n unsaved edits; saving; saved
- * moments ago; offline, queued for a retry; not saved, with Retry.
+ * work in view is in. Ten states: saved; n unsaved edits; saving; saved
+ * moments ago; offline, a server that does not answer, has a full disk or is
+ * in other trouble, all queued for a retry; signed out; not saved, with Retry.
  *
  * A click shows the last saves (or retries, after a failure). Changes of
  * state, not every edit counted, are read out.
  */
-import { h } from '../dom.js';
-import { placeNear, uid } from './place.js';
+import { h } from '../core/dom.js';
+import { placeNear, uid } from '../core/place.js';
+
+/** Why a save is queued: the server cannot be reached, does not answer, has no room, or could not take it now. */
+export type WaitsFor = 'offline' | 'silent' | 'full' | 'waiting';
 
 export type SaveState =
     | { kind: 'clean' }
     | { kind: 'dirty'; edits: number }
     | { kind: 'saving' }
     | { kind: 'saved'; at: number; draft: boolean }
-    | { kind: 'offline'; queued: number }
+    | { kind: WaitsFor; queued: number }
+    | { kind: 'signedout' }
     | { kind: 'error'; reason: string };
+
+const WAITS: Record<WaitsFor, string> = { offline: 'Offline', silent: 'No answer', full: 'Server disk full', waiting: 'Not saved' };
 
 export interface SaveLogEntry {
     at: number;
@@ -82,9 +89,16 @@ export function mountSaveChip(host: HTMLElement, { retry, log }: { retry: () => 
             refresh = window.setTimeout(render, 5000);
             break;
         case 'offline':
+        case 'silent':
+        case 'full':
+        case 'waiting':
             icon.className = 'fas fa-cloud-arrow-up';
-            label.textContent = 'Offline · will retry';
+            label.textContent = `${WAITS[state.kind]} · will retry`;
             small.textContent = `· ${state.queued} queued`;
+            break;
+        case 'signedout':
+            icon.className = 'fas fa-triangle-exclamation';
+            label.textContent = 'Signed out · not saved';
             break;
         case 'error':
             icon.className = 'fas fa-triangle-exclamation';
@@ -108,7 +122,7 @@ export function mountSaveChip(host: HTMLElement, { retry, log }: { retry: () => 
 
     // The chip opens the log as the panel's invoker; after a failure it retries instead.
     chip.addEventListener('click', (event) => {
-        if (state.kind === 'error' || state.kind === 'offline') {
+        if (state.kind === 'error' || state.kind === 'signedout' || state.kind in WAITS) {
             event.preventDefault();
             retry();
         } else {

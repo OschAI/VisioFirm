@@ -82,19 +82,30 @@ Every failure has the same JSON body:
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `invalid_request` | the request does not make sense for this project, or a file is over `VISIOFIRM_MAX_UPLOAD_BYTES` |
+| 400 | `invalid_request` | the request does not make sense for this project, its body cannot be read, or a file is over `VISIOFIRM_MAX_UPLOAD_BYTES` |
 | 401 | `unauthenticated` | no credential, an expired or revoked one, or a browser-only endpoint called with a token |
+| 401 | `another_account` | the request names the person a page was made for (`X-VisioFirm-Page-User`), and somebody else is signed in on that browser now; nothing was read or changed. Only pages send it |
+| 401 | `wrong_credential` | a password given to confirm a change of your account is wrong, or a passkey is not known or not verified; it says nothing of your session |
 | 403 | `forbidden` | your role or your token does not allow it |
 | 403 | `admin_required` | an `/admin` route for someone who is not an install administrator; `context.reason` is `not_admin`, `token_scope`, `token_projects` or `agents_off` |
 | 403 | `two_factor_required` | the install requires two-step sign-in and this browser session has not set it up |
 | 404 | `not_found` | no such thing, or one you may not see |
+| 405 | `method_not_allowed` | the address is there, but not for this method; `Allow` names those it has |
 | 409 | `conflict`, `archived` | it exists already, something is already running, or the project is archived |
-| 412 | `stale` | `If-Match` no longer matches: someone changed the annotations since you read them |
+| 409 | `classes_locked` | the class list is locked for you; nothing was changed. `context` has the `reason`, the `changes` refused, who decides (`decided_by`), and whether they can be asked for (`can_ask`, with `POST /projects/{name}/classes/requests`) |
+| 412 | `stale` | `If-Match` no longer matches: someone changed the annotations, the answers or the schema since you read them |
 | 422 | `invalid_request` | the body or a parameter failed validation; `context.problems` lists each field |
+| 422 | `nothing_there` | a click or a box is where there is nothing to take, such as no points of a scene; `detail` says what to do |
+| 422 | `incomplete_scope` | what to change is named by halves, such as frames without their `video_id`, or by a query parameter that the endpoint does not have or takes only once; nothing was changed |
+| 422 | `all_left_out` | the `error_code` of a job, never of a request: a run of a model had to leave out every image; `detail` counts the reasons |
+| 429 | `too_many_attempts` | a password was wrong too often: wait `Retry-After` seconds |
+| 429 | `quota_exceeded` | a limit is reached, such as the errors a page may report in a minute; `detail` says which |
 | 500 | `inference_failed` | a model could not load or run; `detail` says which |
 | 500 | `internal_error` | a bug; the body carries an `incident` id that matches a traceback in the server log |
+| 502 | `endpoint_failed` | the language model of an LLM endpoint did not answer, or not as one does; `detail` says why |
 | 503 | `database_busy` | another change held the database (SQLite) for over ten seconds: send the request again after `Retry-After` seconds |
-| 507 | `insufficient_storage` | not enough disk space for an upload |
+| 503 | `storage_unavailable` | the object storage that a plugin keeps the media in does not answer: try again after `Retry-After` seconds |
+| 507 | `insufficient_storage` | the server has not enough disk space for what was asked: free some, then send it again. Also the `error_code` of a job |
 
 A validation failure names each field:
 
@@ -149,7 +160,7 @@ go through the resumable `/uploads` endpoints the browser uses; see
 ## Concurrent edits: ETag and If-Match
 
 `GET .../images/{file}/annotations` returns an `ETag` header (also `etag` in
-the body) that fingerprints the image's annotations and predictions. Send it
+the body) that fingerprints the image's annotations and suggestions (`predictions` in the API). Send it
 back as `If-Match` on a write, and the write is refused with `412 stale` if
 someone changed the image in between, and the body's `context.current_etag`
 holds the new value:
@@ -163,13 +174,46 @@ curl -X PUT "$BASE/projects/Harbour/images/quay.jpg/annotations" \
      -H 'Content-Type: application/json' -d '{"annotations":[]}'
 ```
 
-`If-Match` is accepted by `PUT .../annotations`, `PUT .../predictions`, and
-`PATCH` and `DELETE .../annotations/{id}`. Without it, the last write wins.
+A video's frames have tags as well. `GET .../videos/{id}/annotations` gives each
+frame's `etag`; a frame it does not list has no annotation, and its tag is the
+video's `empty_frame_etag`, in `GET .../videos`. Send it with
+`PUT .../videos/{id}/frames/{n}/annotations`. `PUT .../videos/{id}/annotations`
+takes up to 10,000 frames at once (`frames_at_once`), each with its `etag`.
+
+`If-Match` is accepted by `PUT .../annotations`, also a frame's, `PUT .../predictions`,
+`PATCH` and `DELETE .../annotations/{id}`, `PUT .../items/{id}/response`,
+`PUT /projects/{name}/schema` and `PUT .../classes/{class}/schema`, each with the `ETag` of its own `GET`.
+The last two share one: any change of the project's schema makes a new one. **Without `If-Match`, the last
+write wins**, and replaces what others stored since you read, without a word.
 Every successful write returns the new `ETag`.
 
-A `PUT .../annotations` replaces everything on the image, pending predictions
+A `PUT .../annotations` replaces everything on the image, pending suggestions
 included, and marks it reviewed. `"mark_reviewed": false` leaves it
-unreviewed; `"draft": true` keeps predictions as predictions.
+unreviewed; `"draft": true` keeps suggestions as suggestions.
+
+A call that would remove the annotations or suggestions of more than one image,
+and gives those images nothing in their place, needs the review permission (403
+otherwise). The frames of one video count as one image.
+
+What a person saves (`PUT .../annotations`, a batch's `annotations`, a video
+frame, someone's own set, a `PATCH` that changes the class) has to use classes
+the task has; otherwise it answers `400` and names the class. Suggestions may
+name any class. Spaces around a class name are dropped, a polygon whose points
+are all on one line is refused, and a mask sent without `bbox` gets the box
+around its pixels. A class or such a polygon that the image already carries, in
+its annotations, its suggestions or someone's own set, may stay as it is.
+
+An object with a `track_id` has to be of the class that its track has when it is
+stored: `400` otherwise, and `404` if the track was merged into another meanwhile.
+
+What changes many frames of a video at once (a track split, merged, deleted or of
+another class, `PUT .../videos/{id}/annotations`) takes `etags` in the body, by frame
+number, in place of `If-Match`. If one is another by now, the answer is
+`409 frames_changed` with those frames in `context.frames`, and nothing is changed.
+
+These endpoints, and those that delete or accept, answer `422 incomplete_scope`
+to a query parameter they do not have, and to one sent twice that takes a single
+value: `DELETE .../annotations?class=car` would otherwise delete everything.
 
 ## Listing images
 
@@ -240,7 +284,7 @@ in [Configuration](../configuration.md#background-jobs)).
 | [Projects](reference.md#projects) | create, list, settings, classes, visibility, transfer, archive, delete, export, import | `/projects`, `/projects/{name}`, `.../settings`, `.../exports`, `.../imports` |
 | [Uploads](reference.md#uploads) | resumable, chunked uploads that an import then consumes | `/uploads` |
 | [Media](reference.md#media) | images and videos: list, page, counts, upload, delete, thumbnails, render | `.../images`, `.../videos` |
-| [Annotations](reference.md#annotations) | read and write annotations and predictions, many images in one request, a semantic segmentation image's label map as a PNG, bulk changes, pre-annotation, accepting, tracking | `.../annotations`, `.../annotations/batch`, `.../mask`, `.../predictions`, `.../tracking` |
+| [Annotations](reference.md#annotations) | read and write annotations and suggestions, many images in one request, a semantic segmentation image's label map as a PNG, bulk changes, pre-annotation, accepting, tracking | `.../annotations`, `.../annotations/batch`, `.../mask`, `.../predictions`, `.../tracking` |
 | [OCR](reference.md#ocr) | read text on an image or region synchronously, set a reading order, search the project's transcriptions | `.../ocr`, `.../reading-order`, `.../text` |
 | [Assist](reference.md#assist) | single-image detection, similarity search, the labelling guide, class rename and merge, review flags, undoing an agent session | `.../detect`, `.../similarity`, `.../guide`, `.../flags` |
 | [Segment](reference.md#segment) | one-click segmentation | `.../segment` |

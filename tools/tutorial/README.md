@@ -1,106 +1,81 @@
-# Tutorial recordings
+# The films of the documentation
 
-The webm screencasts in `docs/videos/` are produced here, not edited by hand.
-Re-record them when the interface changes.
+The films that show VisioFirm at work are played by a script and recorded
+while it plays, never edited by hand. Record them again when a page changes.
 
 ```bash
-# 1. A throwaway instance. The API key lands in <cache>/demo-session.json
-#    once it is up -- written to a file rather than stdout because uvicorn
-#    logs on the same stream and has truncated it mid-line before now.
-python tools/tutorial/serve_demo.py /tmp/vf-demo 8951 &
-KEY=$(python -c "import json;print(json.load(open('/tmp/vf-demo/demo-session.json'))['key'])")
-
-# 2. Seed the projects the later chapters open, and write the target manifest.
-python tools/tutorial/seed.py http://127.0.0.1:8951 "$KEY" cocosample /tmp/targets.json
-
-# 3. Record. One .webm per chapter; omit the names to record all of them.
-VF_BASE=http://127.0.0.1:8951 VF_TARGETS=/tmp/targets.json \
-    node tools/tutorial/record.mjs /tmp/vf-raw create annotate assist segment semantic threeD scenes \
-    video display project security
-
-# 4. Compress and write posters into docs/videos/
-tools/tutorial/encode.sh /tmp/vf-raw docs/videos
+node tools/tutorial/record.mjs --dry            # play all chapters, record nothing
+node tools/tutorial/record.mjs --dry review     # one of them
+node tools/tutorial/record.mjs <folder>         # record all of them into <folder>
+node tools/tutorial/record.mjs <folder> review  # one again; the others stay
 ```
 
-Headless Chrome draws WebGL in software, so the 3D chapters spend long
-stretches waiting for a frame. `encode.sh <raw> <out> --trim-idle` cuts every
-still stretch down to half a second (`trim_idle.py`), leaving each caption on
-screen long enough to read, and shifts the captions to match. `scenes` was
-encoded that way.
+The **dry run** plays the same chapters without a pause. It ends with exit code
+1 when a button is gone, a page has an error, or something that a chapter shows
+does not happen, so it says when a page has moved away from its film. All of
+them take a few minutes.
 
-The chapters share one instance and **run in order**: `create` makes the
-project that `annotate` and `assist` work in, and `display` needs the
-predictions `assist` left. Re-recording one on its own works only if the
-earlier ones have already run. `project` archives, transfers and deletes the
-seeded "Pilot Run" project, so it records once per seeded instance.
-`scenes` creates its own 3D Scene project from `scenes/showroom.ply`, a synthetic
-scan `seed.py` writes beside the manifest, and needs the `scenes` extra; it
-records once per instance, or after deleting the "Showroom" project.
-`semantic` creates its own Semantic Segmentation project, "Street Labels", from
-four of the street images, and pre-annotates it with UperNet; it records once per
-instance, or after deleting that project.
-`security` runs on `localhost` rather than `127.0.0.1` (passkeys refuse an IP
-address), with Chrome's virtual authenticator, and turns two-step sign-in off
-again at the end so the later chapters can still sign in.
+A recording leaves in `<folder>`, for each chapter, `<id>.webm`, `<id>.jpg` (a
+picture to show before it plays) and `<id>.vtt` (its captions); `index.json`,
+which lists the films with their length; and `CREDITS.md`, which says whose
+pictures they show. A page with a film has to show those credits or link to them.
 
-## The agent chapters
+## What it needs
 
-`assistant`, `mcp`, `grid`, `codex`, `chatProjects`, `chatImages` and
-`chatVideo` use real models, so what they say and how long they take are what
-a user gets:
+- Python with VisioFirm and its `inference`, `depth` and `scenes` extras, and
+  `visiofirm-mcp`. `PYTHON` names another one than `.venv/bin/python`.
+- `npm install`, `npx playwright install chromium`, and `ffmpeg`.
+- The first time, the network: photographs, a clip and models are fetched into
+  `VF_WORK` (a folder in the temporary folder by default) and Hugging Face's
+  cache, and are there the next time. `VF_WEIGHTS` names a folder of VisioFirm's
+  own weights that exists already.
 
-* `assistant` and `grid` talk to `VF_LLM_URL` / `VF_LLM_MODEL` (Ollama's
-  OpenAI-compatible endpoint by default). `grid` reuses the endpoint the
-  `assistant` chapter added, and pre-annotates the seeded "City Survey".
-* `mcp` needs the server started with `VISIOFIRM_MCP_HOME` pointing at a
-  throwaway directory holding an empty `.claude/` (so Claude Code is detected
-  and the registration lands there, not in your home), and the same path in
-  `VF_MCP_HOME` for the recorder. It runs `claude -p` with only the
-  `mcp__visiofirm` tools allowed. Set `CLAUDE_CONFIG_DIR` to a throwaway copy
-  of your Claude Code credentials to keep the run out of your own profile.
-* `chatProjects`, `chatImages` and `chatVideo` talk to the same endpoint, on
-  the projects `seed.py` adds for them (Animal Photos, Harbour, Traffic Masks)
-  and the earlier ones. `chatProjects` adds the endpoint itself, drops
-  `street-cars.zip` (written beside the manifest: street images and a COCO
-  file for most of them) on the panel, and deletes the project it made, so it
-  can be recorded again on the same instance. The other two use the endpoint
-  it added: record them after it, or add one in Settings first. They were recorded with
-  `VF_LLM_MODEL=deepseek-v4.1-flash:1017-cloud`, which takes images.
-* `codex` replays a terminal session captured beforehand as an asciicast
-  (`VF_CODEX_CAST`, with its captions in `<cast>.markers.json`) through
-  `terminal.html`. Capture it with `CODEX_HOME` pointing at a throwaway
-  profile, and before `grid`, which works on the same project.
+## How it works
 
-## Where the coordinates come from
+| File | What it has |
+|---|---|
+| `record.mjs` | the command: goes through the chapters, lists what it made |
+| `chapters/` | one file for each film, and `index.mjs` with their order |
+| `stage.mjs` | what a chapter can do: find, click, type, wait, caption |
+| `editing.mjs`, `playing.mjs`, `asking.mjs`, `terminal.mjs` | the same for the image editor, the video editor, the assistant and a command line |
+| `film.mjs`, `encode.mjs`, `credits.mjs`, `hidden.mjs` | recording one chapter, cutting and compressing it, whose pictures it shows, what is not to be seen |
+| `servers.mjs`, `serve.py`, `projects.py`, `seed.py` | a server of its own for each chapter, with the projects it asks for |
+| `material.py`, `pictures.json` | the photographs and the clip, with their authors, licences and what is on them |
+| `cinema.mjs`, `encode.sh`, `trim_idle.py` | the pointer, captions and spotlight, and the encoder; VisioFirm Enterprise records with them too |
 
-Images come from a COCO sample, and COCO ships ground-truth boxes for every
-one of them. `seed.py` extracts those into a manifest, and `record.mjs` turns
-them into screen coordinates through the page's own `toCanvasCoords`, so a
-box lands on the object at whatever zoom the canvas happens to be at.
+Every chapter starts its own server in a throwaway folder, so any of them can be
+recorded alone, and none sees what another one did.
 
-Earlier takes picked positions as fractions of the viewport and drew boxes
-around empty road. A demo that annotates nothing is worse than no demo.
+## Writing a chapter
 
-## cinema.mjs
+- Find things by role and name, as a person does: `s.button('Approve')`.
+- Wait for what happens, never for a time: `s.sees()`, `until()`, and
+  `s.takes()` for a model's work, of which the wait is cut out. `s.hold()` and
+  the time to read a caption are for the viewer, and are nothing in a dry run.
+- Captions are short, plain sentences, in the words of the page
+  ([DESIGN.md](../../docs/DESIGN.md)). A film is 20 to 60 seconds long.
+- Show only pictures that are in `pictures.json` with their licence, the drawn
+  harbour and the scan that `seed.py` makes. Another one makes `CREDITS.md` fail.
+- Say what is real. Detection, segmentation, depth and tracking run while the
+  film is made. No language model does: what the assistant says is prepared in
+  the chapter, the tools that it calls are VisioFirm's own, and a caption says so.
+- Never push in (`zoomTo`) before a click on the canvas: the page is scaled
+  then, and the click lands beside what it shows.
 
-What makes the result watchable rather than a raw capture: a visible cursor,
-click ripples, chapter cards, a spotlight ring, the keyboard reference card,
-and the push-in on whatever control is being used. It drives CSS on the page
-itself, so all of that lands in the recording and no video editor is involved.
+The boxes are drawn where the objects are: COCO has the outline of everything on
+its photographs, and the editor itself says where that is on the screen.
 
-Captions are not drawn on the page. `say()` times them, and `record.mjs`
-writes them beside each video as `<name>.vtt` (plus `<name>.chapters.vtt`
-for a recording with several chapters), which `encode.sh` copies along. A
-player shows them as a text track, so a viewer can turn them off.
+## Where they go
 
-Two things to know about it:
+The films, their captions, `index.json` and `CREDITS.md` go into `public/videos/`
+of the documentation site, which has its own repository; none are kept here. Two
+things made from the same pictures are, and each is made by one command:
 
-* **Never push in before clicking or dragging on the annotation canvas.** The
-  canvas maps a pointer event with `clientX - rect.left`, and `rect` is the
-  *transformed* rect while the canvas's own pixel space is not scaled, so
-  under a 1.35x push-in every canvas click lands 1.35x away from where it
-  looks like it landed. Buttons and form controls are fine. Zoom *after* the
-  click, to show the result.
-* **A navigation throws the injected overlay away.** Call `dressStage` again
-  after one. The helpers are null-safe, so a missed re-dress costs the clip
-  its cursor rather than aborting the recording.
+```bash
+python tools/tutorial/readme_clips.py <folder>            # docs/media/*.webp, the clips of the main README
+python -m tools.tutorial.previews $VF_WORK/pictures       # visiofirm/static/img/*_logo.mp4, the previews of project types
+```
+
+The first cuts its clips out of the films by the second: look at its times when a
+film has changed, and copy the folder's `CREDITS.md` to `docs/media/`. The credits
+of the second are in `visiofirm/static/img/CREDITS.md`.

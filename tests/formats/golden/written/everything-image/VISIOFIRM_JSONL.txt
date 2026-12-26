@@ -1,0 +1,288 @@
+Cats & 'dogs', é_VISIOFIRM_JSONL.zip
+==== visiofirm.jsonl (JSON lines with ',' and ':', ASCII)
+{
+  "item": "nothing drawn.png", "split": "train", "width": 32, "height": 24, "objects": [],
+  "fields": {},
+  "columns": {"camera": {"num": null, "text": null}, "site": {"num": null, "text": null}}
+}
+{
+  "item": "=1+1..é🚗.png", "split": "train", "width": 24, "height": 32,
+  "objects": [
+    {
+      "task": "box", "type": "box", "label": "=2+3",
+      "geometry": {"bbox": [1.0, 20.0, 8.0, 6.0]},
+      "bbox": [1.0, 20.0, 8.0, 6.0],
+      "attributes": {"difficult": false}
+    }
+  ],
+  "fields": {},
+  "columns": {"camera": {"num": null, "text": null}, "site": {"num": null, "text": null}}
+}
+{
+  "item": "a & b, 'c'.png", "split": "train", "width": 32, "height": 24,
+  "objects": [
+    {
+      "task": "box", "type": "box", "label": "R&D <x>, \"1\"",
+      "geometry": {"bbox": [3.25, 5.123456789, 10.5, 7.0]},
+      "bbox": [3.25, 5.123456789, 10.5, 7.0],
+      "attributes": {
+        "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+        "score": 2.5,
+        "tags": ["x|y", "z, w"]
+      }
+    },
+    {
+      "task": "box", "type": "box", "label": "two\nlines 🚗",
+      "geometry": {"bbox": [16.0, 2.0, 9.0, 20.0]},
+      "bbox": [16.0, 2.0, 9.0, 20.0]
+    },
+    {
+      "task": "weather", "type": "classification", "label": "R&D <x>, \"1\"", "geometry": {},
+      "bbox": null,
+      "attributes": {
+        "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+        "score": 2.5,
+        "tags": ["x|y", "z, w"]
+      }
+    }
+  ],
+  "fields": {
+    "people": 2, "remark": "=1+1, \"q\" & <z>; é\nnext 🚗", "seen_on": "2026-02-03",
+    "site": "b, \"c\""
+  },
+  "columns": {"camera": {"num": null, "text": "=dash & 7"}, "site": {"num": null, "text": "b, \"c\""}},
+  "meta": {"camera": "=dash & 7", "place": {"room": "a, \"b\""}, "shift": 2}
+}
+{
+  "item": "plain.png", "split": "hold", "width": 32, "height": 24,
+  "objects": [
+    {
+      "task": "box", "type": "box", "label": "R&D <x>, \"1\"",
+      "geometry": {"bbox": [7.0, 3.0, 20.125, 11.0]},
+      "bbox": [7.0, 3.0, 20.125, 11.0]
+    }
+  ],
+  "fields": {},
+  "columns": {"camera": {"num": null, "text": null}, "site": {"num": null, "text": null}}
+}
+==== tasks.json (JSON, indent 2, ASCII)
+[
+  {
+    "key": "box", "name": "Box", "type": "box", "type_version": 1, "config": {},
+    "classes": ["R&D <x>, \"1\"", "=2+3", "two\nlines 🚗", "unused"],
+    "class_schemas": {
+      "R&D <x>, \"1\"": {
+        "name": "R&D <x>, \"1\"",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "colour", "type": "select",
+            "options": ["red", "a, \"b\""],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "tags", "type": "multi",
+            "options": ["x|y", "z, w", "=1"],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "score", "type": "number", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "note", "type": "text", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": null, "hotkey": "7"
+      },
+      "=2+3": {
+        "name": "=2+3",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": false, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": null, "hotkey": null
+      },
+      "two\nlines 🚗": {"name": "two\nlines 🚗", "attributes": [], "skeleton": null, "hotkey": null},
+      "unused": {"name": "unused", "attributes": [], "skeleton": null, "hotkey": null}
+    }
+  },
+  {
+    "key": "weather", "name": "Weather, \"1\"", "type": "classification", "type_version": 1,
+    "config": {},
+    "classes": ["R&D <x>, \"1\"", "=2+3"],
+    "class_schemas": {
+      "R&D <x>, \"1\"": {
+        "name": "R&D <x>, \"1\"",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "colour", "type": "select",
+            "options": ["red", "a, \"b\""],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "tags", "type": "multi",
+            "options": ["x|y", "z, w", "=1"],
+            "default": null, "required": false, "scope": "frame", "hotkey": null,
+            "description": null, "min": null, "max": null, "pattern": null, "tolerance": null,
+            "show_if": null, "group": null, "default_from": null, "derive": null
+          },
+          {
+            "key": "score", "type": "number", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          },
+          {
+            "key": "note", "type": "text", "options": [], "default": null, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": null, "hotkey": null
+      },
+      "=2+3": {
+        "name": "=2+3",
+        "attributes": [
+          {
+            "key": "difficult", "type": "bool", "options": [], "default": false, "required": false,
+            "scope": "frame", "hotkey": null, "description": null, "min": null, "max": null,
+            "pattern": null, "tolerance": null, "show_if": null, "group": null,
+            "default_from": null, "derive": null
+          }
+        ],
+        "skeleton": null, "hotkey": null
+      }
+    }
+  }
+]
+==== project.json (JSON, indent 2, ASCII)
+{
+  "version": 4, "media": "image", "setup_type": "Bounding Box",
+  "tasks": [
+    {
+      "key": "box", "name": "Box", "type": "box", "config": {},
+      "classes": [
+        {
+          "name": "R&D <x>, \"1\"",
+          "attributes": [
+            {"key": "difficult", "type": "bool", "options": [], "required": false, "scope": "frame"},
+            {
+              "key": "colour", "type": "select",
+              "options": ["red", "a, \"b\""],
+              "required": false, "scope": "frame"
+            },
+            {
+              "key": "tags", "type": "multi",
+              "options": ["x|y", "z, w", "=1"],
+              "required": false, "scope": "frame"
+            },
+            {"key": "score", "type": "number", "options": [], "required": false, "scope": "frame"},
+            {"key": "note", "type": "text", "options": [], "required": false, "scope": "frame"}
+          ],
+          "hotkey": "7"
+        },
+        {
+          "name": "=2+3",
+          "attributes": [
+            {
+              "key": "difficult", "type": "bool", "options": [], "default": false,
+              "required": false, "scope": "frame"
+            }
+          ]
+        },
+        {"name": "two\nlines 🚗", "attributes": []},
+        {"name": "unused", "attributes": []}
+      ],
+      "archived": false, "position": 0, "agreement_weight": 1.0
+    },
+    {
+      "key": "weather", "name": "Weather, \"1\"", "type": "classification", "config": {},
+      "classes": [
+        {
+          "name": "R&D <x>, \"1\"",
+          "attributes": [
+            {"key": "difficult", "type": "bool", "options": [], "required": false, "scope": "frame"},
+            {
+              "key": "colour", "type": "select",
+              "options": ["red", "a, \"b\""],
+              "required": false, "scope": "frame"
+            },
+            {
+              "key": "tags", "type": "multi",
+              "options": ["x|y", "z, w", "=1"],
+              "required": false, "scope": "frame"
+            },
+            {"key": "score", "type": "number", "options": [], "required": false, "scope": "frame"},
+            {"key": "note", "type": "text", "options": [], "required": false, "scope": "frame"}
+          ]
+        },
+        {
+          "name": "=2+3",
+          "attributes": [
+            {
+              "key": "difficult", "type": "bool", "options": [], "default": false,
+              "required": false, "scope": "frame"
+            }
+          ]
+        }
+      ],
+      "archived": false, "position": 1, "agreement_weight": 1.0
+    }
+  ],
+  "fields": [
+    {
+      "key": "site", "type": "select",
+      "options": ["=A1", "b, \"c\""],
+      "required": false, "scope": "frame"
+    },
+    {"key": "remark", "type": "text", "options": [], "required": false, "scope": "frame"},
+    {
+      "key": "people", "type": "count", "options": [], "required": false, "scope": "frame",
+      "min": 0.0
+    },
+    {"key": "seen_on", "type": "date", "options": [], "required": false, "scope": "frame"}
+  ],
+  "columns": [
+    {
+      "key": "site", "name": "Site, <1>",
+      "source": {"type": "field", "field": "site"},
+      "format": "choice", "position": 0, "sortable": true, "filterable": true, "show_in_grid": true,
+      "show_in_editor": false
+    },
+    {
+      "key": "camera", "name": "=Camera",
+      "source": {"type": "meta", "meta": "camera"},
+      "format": "text", "position": 1, "sortable": true, "filterable": true, "show_in_grid": true,
+      "show_in_editor": false
+    }
+  ],
+  "field_weights": {"site": 2.0}
+}

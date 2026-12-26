@@ -22,9 +22,13 @@ PACKAGE = ROOT / "visiofirm"
 
 REQUIRED = [
     "visiofirm",
+    "visiofirm.accounts",
     "visiofirm.api",
     "visiofirm.api.v1",
+    "visiofirm.core",
+    "visiofirm.core.fields",
     "visiofirm.db",
+    "visiofirm.domain",
     "visiofirm.inference",
     "visiofirm.services",
 ]
@@ -64,8 +68,9 @@ def test_the_version_is_not_written_down_anywhere() -> None:
     after the tag had already been pushed.
     """
     init = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
-    assert '__version__ = "' not in init, "__version__ is hard-coded again"
-    assert "_resolve_version" in init
+    version = (PACKAGE / "version.py").read_text(encoding="utf-8")
+    assert '__version__ = "' not in init + version, "__version__ is hard-coded again"
+    assert "_resolve_version" in version
 
     setup = (ROOT / "setup.py").read_text(encoding="utf-8")
     assert "version=" not in setup, "setup.py sets a version setuptools_scm should supply"
@@ -128,3 +133,8 @@ def test_lazy_exports_survive_repeated_access() -> None:
     second = visiofirm.create_app
     assert callable(first) and callable(second)
     assert first is second
+
+
+def test_python_dotenv_is_declared():
+    """config.py reads .env files with it itself, and not only through pydantic-settings."""
+    assert '"python-dotenv>=' in (ROOT / "setup.py").read_text(encoding="utf-8")

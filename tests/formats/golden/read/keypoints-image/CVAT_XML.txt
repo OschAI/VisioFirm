@@ -1,0 +1,21 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "keypoints",
+  "box": [1.0, 2.0, 4.0, 4.0],
+  "geometry": {"points": [[1.0, 2.0, 1.0], [0.0, 0.0, 0.0], [5.0, 6.0, 2.0]]},
+  "attributes": {"colour": "a, \"b\"", "difficult": true, "score": 3, "tags": ["x|y", "=1"]}
+}
+{
+  "class": "=2+3", "kind": "keypoints",
+  "box": [0.0, 0.0, 1.0, 2.0],
+  "geometry": {"points": [[0.0, 0.0, 0.0], [1.0, 2.0, 0.0]]},
+  "attributes": {"difficult": false}
+}
+==== refused
+annotations.xml: classes that the project does not have, left out with their annotations: zebra (1)
+annotations.xml: imported without what cannot be stored: attribute 'unknown' that the class does not have: 1
+==== log
+annotations.xml: classes that the project does not have, left out with their annotations: zebra (1)
+annotations.xml: imported without what cannot be stored: attribute 'unknown' that the class does not have: 1
+annotations.xml: skipped 11 of 13 annotations (no geometry: 9, no matching class: 1, image not in the project: 1)

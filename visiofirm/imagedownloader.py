@@ -23,9 +23,10 @@ import os
 import zipfile
 from pathlib import Path
 
-from visiofirm.config import VALID_IMAGE_EXTENSIONS
+from visiofirm.core.frame_address import is_frame
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.errors import NotFound, ValidationFailed
+from visiofirm.errors import ValidationFailed
+from visiofirm.services.exports.archive import export_file, exporting, new_archive, note_missing
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,9 @@ class VFImageDownloader:
         selected_images: Optional list of filenames (e.g., ['img1.jpg']); None for all.
     """
 
-    def __init__(self, project: ProjectRepository, path: str, selected_images: list[str] | None = None):
+    def __init__(
+        self, project: ProjectRepository, path: str, selected_images: list[str] | None = None
+    ) -> None:
         if not isinstance(project, ProjectRepository):
             raise ValidationFailed("project must be a ProjectRepository")
         path_obj = Path(path)
@@ -51,41 +54,37 @@ class VFImageDownloader:
         self.selected_images = selected_images or []
 
     def _get_images(self) -> list[str]:
-        """Get image paths (all or selected)."""
-        images_path = str(ProjectRepository.of(self.project).images_dir)
-        if not os.path.exists(images_path):
-            raise NotFound("No images directory found", project=self.project.name, path=images_path)
-
-        all_images = [
-            f for f in os.listdir(images_path) if os.path.splitext(f)[1].lower() in VALID_IMAGE_EXTENSIONS
-        ]
-        if self.selected_images:
-            selected = [f for f in all_images if os.path.basename(f) in self.selected_images]
-            if len(selected) != len(self.selected_images):
-                logger.warning(f"Skipped {len(self.selected_images) - len(selected)} missing selected images")
-            return selected
-        return all_images
+        """Paths of the project's image files, all or the selected ones; a name it does not know is noted."""
+        paths = [image.path for image in self.project.images.all() if not is_frame(image.path)]
+        if not self.selected_images:
+            return paths
+        wanted = dict.fromkeys(os.path.basename(name) for name in self.selected_images)
+        known = {os.path.basename(path) for path in paths}
+        for name in wanted:
+            if name not in known:
+                note_missing(name)
+        return [path for path in paths if os.path.basename(path) in wanted]
 
     def download(self) -> str:
-        """Zip and save images. Returns ZIP filepath."""
-        self.path.mkdir(parents=True, exist_ok=True)
-        filenames = self._get_images()
-        if not filenames:
-            raise ValidationFailed(
-                "No images to download", project=self.project.name, selected=len(self.selected_images)
-            )
+        """Zip and save images; ``missing_files.txt`` in it names those that are gone. Returns ZIP filepath."""
+        name = self.project.project.info().name
+        zip_path = self.path / f"{name}_images.zip"
+        with exporting(self.path) as files:
+            added = 0
+            archive = new_archive()
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+                for path in self._get_images():
+                    found = export_file(path)
+                    if found is not None:
+                        zf.write(found, arcname=os.path.basename(path))
+                        added += 1
+            if not added:
+                raise ValidationFailed(
+                    "No images to download",
+                    project=name,
+                    selected=len(self.selected_images),
+                )
+            files.save(archive, zip_path)
 
-        images_path = str(ProjectRepository.of(self.project).images_dir)
-        zip_filename = f"{self.project.name}_images.zip"
-        zip_path = self.path / zip_filename
-
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for filename in filenames:
-                file_path = os.path.join(images_path, filename)
-                if os.path.exists(file_path):
-                    zf.write(file_path, arcname=filename)
-                else:
-                    logger.warning(f"Skipping missing image: {file_path}")
-
-        logger.info(f"Downloaded {len(filenames)} images for {self.project.name} to {zip_path}")
+        logger.info("Downloaded %d images for %s to %s", added, name, zip_path)
         return str(zip_path)

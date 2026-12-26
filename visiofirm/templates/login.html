@@ -1,7 +1,8 @@
 {% extends "_auth.html" %}
-{% block title %}Login{% endblock %}
+{% block title %}Sign in{% endblock %}
 {% block heading %}Sign in{% endblock %}
 {% block card %}
+    {% if next_url and next_url != '/auth/signed-in' %}<p class="auth-lead">Sign in to open the page you asked for.</p>{% endif %}
     <form method="post" action="/auth/login">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         <label>Username or email <input type="text" name="identifier" required autocomplete="username webauthn" autofocus></label>
@@ -20,25 +21,9 @@
     <p id="passkey-error" class="auth-error" role="alert" hidden></p>
 {% endblock %}
 {% block links %}
-        <p>No account? <a href="{{ url_for('auth.register') }}">Register</a></p>
+        <p>No account? <a href="{{ url_for('auth.register') }}">Create one</a></p>
         <p><a href="/auth/reset_password">Change password</a></p>
 {% endblock %}
 {% block scripts %}
-<script type="module">
-import { passkeysSupported, signInWithPasskey } from '/static/js/account.js';
-
-const button = document.getElementById('passkey-sign-in');
-const error = document.getElementById('passkey-error');
-button.hidden = !passkeysSupported();
-button.addEventListener('click', async () => {
-    error.hidden = true;
-    try {
-        window.location.assign(await signInWithPasskey(button.dataset.next));
-    } catch (failure) {
-        if (failure instanceof DOMException && failure.name === 'NotAllowedError') return;  // the prompt was closed
-        error.textContent = failure.message;
-        error.hidden = false;
-    }
-});
-</script>
+{{ script('login') }}
 {% endblock %}

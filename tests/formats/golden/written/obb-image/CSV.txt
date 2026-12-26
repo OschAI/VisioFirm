@@ -1,0 +1,18 @@
+Cats & 'dogs', é_CSV.zip
+==== annotation/train.csv (text without a line end)
+image_id,image_name,class_name,xc,yc,dx,dy,angle,difficult,colour,tags,score,note
+<image 2>,=1+1..é🚗.png,=2+3,11.5,22.0,12.0,8.0,-12.5,false,,,,
+==== train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== annotation/val.csv (text without a line end)
+image_id,image_name,class_name,xc,yc,dx,dy,angle,difficult,colour,tags,score,note
+<image 1>,"a & b, 'c'.png","R&D <x>, ""1""",13.0,10.0,14.0,6.0,30.0,true,"a, ""b""","x|y|z, w",2.5,"=1+1, ""q"" & <z>; é
+next 🚗"
+<image 1>,"a & b, 'c'.png","two
+lines 🚗",20.5,12.0,9.0,20.0,0,,,,,
+==== val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== annotation/test.csv (text without a line end)
+image_id,image_name,class_name,xc,yc,dx,dy,angle,difficult,colour,tags,score,note
+==== annotation/hold.csv (text without a line end)
+image_id,image_name,class_name,xc,yc,dx,dy,angle,difficult,colour,tags,score,note
+<image 3>,plain.png,"R&D <x>, ""1""",14.0,8.5,14.0,11.0,90.0,,,,,
+==== hold/plain.png (copy of plain.png)

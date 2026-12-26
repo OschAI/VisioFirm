@@ -1,0 +1,17 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "unused", "kind": "mask",
+  "box": [0.0, 2.0, 4.0, 4.0],
+  "mask": [2, 4, 20, 4, 20, 4, 20, 4, 690]
+}
+{
+  "class": "=2+3", "kind": "mask",
+  "box": [4.0, 2.0, 4.0, 4.0],
+  "mask": [98, 4, 20, 4, 20, 4, 20, 4, 594],
+  "attributes": {"difficult": false}
+}
+==== refused
+labels/nothing drawn.png: The label PNG must be the size of its image
+==== log
+labels/nothing drawn.png: ignored (The label PNG must be the size of its image)

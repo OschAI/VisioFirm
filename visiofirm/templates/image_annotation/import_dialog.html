@@ -1,0 +1,13 @@
+{% from "_import_zone.html" import import_zone %}
+<div class="modal" id="import-images-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
+    <div class="modal-content">
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
+        <h2 class="modal-title" id="import-title">Import into {{ project_title }}</h2>
+        <form id="import-images-form" class="vf-modal-form">
+            <div class="vf-modal-body">{{ import_zone('import-images-zone') }}</div>
+            <div class="vf-modal-actions">
+                <button type="submit" class="vf-btn vf-btn--primary" disabled>Import</button>
+            </div>
+        </form>
+    </div>
+</div>

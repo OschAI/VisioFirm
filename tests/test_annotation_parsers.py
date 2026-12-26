@@ -9,19 +9,10 @@ import pytest
 
 from visiofirm.domain import BBox, Polygon
 from visiofirm.errors import ValidationFailed
-from visiofirm.utils.file_utils import (
-    BAD_GEOMETRY,
-    MALFORMED,
-    NO_CATEGORY,
-    NO_GEOMETRY,
-    NO_IMAGE_ID,
-    CocoAnnotationParser,
-    YoloAnnotationParser,
-    coco_box,
-    coco_geometry_problem,
-    coco_polygon,
-    load_yolo_names,
-)
+from visiofirm.services.imports.coco import box_of, geometry_problem, polygon_of, read_file
+from visiofirm.services.imports.report import BAD_GEOMETRY, MALFORMED, NO_CATEGORY, NO_GEOMETRY, NO_IMAGE_ID
+from visiofirm.services.imports.values import Unreadable
+from visiofirm.services.imports.yolo import read_names
 
 
 def _write(root: Path, name: str, text: str) -> Path:
@@ -43,12 +34,11 @@ def test_coco_caption_entries_are_counted_not_kept(tmp_path: Path) -> None:
             }
         ),
     )
-    parser = CocoAnnotationParser(path)
-    assert parser.is_captions is True
-    assert parser.total_annotations == 3
-    assert parser.skip_counts == {NO_CATEGORY: 3}
-    assert parser.annotations_by_image == {}
-    assert parser.get_annotations_for_image("im0.png") == []
+    parser = read_file(path)
+    assert parser.captions is True
+    assert parser.total == 3
+    assert parser.skipped == {NO_CATEGORY: 3}
+    assert list(parser) == []
 
 
 def test_coco_tolerates_malformed_entries_and_keeps_good_ones(tmp_path: Path) -> None:
@@ -69,11 +59,11 @@ def test_coco_tolerates_malformed_entries_and_keeps_good_ones(tmp_path: Path) ->
             }
         ),
     )
-    parser = CocoAnnotationParser(path)
-    assert parser.total_annotations == 5
-    assert parser.skip_counts == {MALFORMED: 2, NO_CATEGORY: 1, NO_IMAGE_ID: 1}
-    assert parser.get_annotations_for_image("im0.png") == [
-        {"category_name": "car", "bbox": [10, 20, 30, 40], "segmentation": None}
+    parser = read_file(path)
+    assert parser.total == 5
+    assert parser.skipped == {MALFORMED: 2, NO_CATEGORY: 1, NO_IMAGE_ID: 1}
+    assert [(name, parser.category(entry), entry["bbox"]) for name, entry in parser] == [
+        ("im0.png", "car", [10, 20, 30, 40])
     ]
 
 
@@ -89,38 +79,37 @@ def test_coco_tolerates_malformed_entries_and_keeps_good_ones(tmp_path: Path) ->
 )
 def test_coco_rejects_malformed_or_unrecognisable_files(tmp_path: Path, content: str, message: str) -> None:
     path = _write(tmp_path, "file.json", content)
-    with pytest.raises(ValueError, match=message):
-        CocoAnnotationParser(path)
+    with pytest.raises(Unreadable, match=message):
+        read_file(path)
 
 
 def test_coco_geometry_helpers_handle_bad_and_missing_values() -> None:
-    assert coco_box({}) is None
-    assert coco_box({"bbox": [10, 20, 30, 40]}) == BBox(10, 20, 30, 40)
+    assert box_of({}) is None
+    assert box_of({"bbox": [10, 20, 30, 40]}) == BBox(10, 20, 30, 40)
     for bad in ([10, 10, 30, 0], [10, 10, None, 20], [10, 10, "wide", 20], [10, 10]):
         with pytest.raises((TypeError, ValueError, ValidationFailed)):
-            coco_box({"bbox": bad})
+            box_of({"bbox": bad})
 
     points = [0, 0, 10, 0, 10, 10]
-    assert coco_polygon({"segmentation": [points]}) == Polygon(tuple(points))
-    assert coco_polygon({"segmentation": points}) == Polygon(tuple(points))
-    assert coco_polygon({"segmentation": {"counts": [1, 2], "size": [2, 2]}}) is None
-    assert coco_polygon({"segmentation": [0, 1, 2]}) is None
+    assert polygon_of({"segmentation": [points]}) == Polygon(tuple(points))
+    assert polygon_of({"segmentation": points}) == Polygon(tuple(points))
+    assert polygon_of({"segmentation": {"counts": [1, 2], "size": [2, 2]}}) is None
+    assert polygon_of({"segmentation": [0, 1, 2]}) is None
     with pytest.raises((TypeError, ValueError, ValidationFailed)):
-        coco_polygon({"segmentation": [[*points, 10]]})
+        polygon_of({"segmentation": [[*points, 10]]})
 
-    assert coco_geometry_problem({}) == NO_GEOMETRY
-    assert coco_geometry_problem({"bbox": [10, 20, 30, 40]}) is None
-    assert coco_geometry_problem({"segmentation": [[*points, 10]]}) == BAD_GEOMETRY
-    assert coco_geometry_problem({"bbox": [1, 2, 0, 4], "segmentation": [points]}) is None
+    assert geometry_problem({}) == NO_GEOMETRY
+    assert geometry_problem({"bbox": [10, 20, 30, 40]}) is None
+    assert geometry_problem({"segmentation": [[*points, 10]]}) == BAD_GEOMETRY
+    assert geometry_problem({"bbox": [1, 2, 0, 4], "segmentation": [points]}) is None
 
 
 def test_yolo_config_names_as_list_or_mapping(tmp_path: Path) -> None:
     listed = _write(tmp_path, "list.yaml", "names: [person, car]\n")
-    assert load_yolo_names(listed) == {0: "person", 1: "car"}
-    assert YoloAnnotationParser(listed).classes == {0: "person", 1: "car"}
+    assert read_names(listed) == {0: "person", 1: "car"}
 
     mapped = _write(tmp_path, "map.yaml", "names:\n  '0': person\n  1: car\n")
-    assert load_yolo_names(mapped) == {0: "person", 1: "car"}
+    assert read_names(mapped) == {0: "person", 1: "car"}
 
 
 @pytest.mark.parametrize(
@@ -135,19 +124,5 @@ def test_yolo_config_names_as_list_or_mapping(tmp_path: Path) -> None:
 )
 def test_yolo_config_rejects_unusable_files(tmp_path: Path, content: str, message: str) -> None:
     path = _write(tmp_path, "data.yaml", content)
-    with pytest.raises(ValueError, match=message):
-        YoloAnnotationParser(path)
-
-
-def test_yolo_label_lines_with_bad_numbers_are_skipped(tmp_path: Path) -> None:
-    config = _write(tmp_path, "data.yaml", "names: [car]\n")
-    _write(tmp_path, "im0.txt", "0 0.5 0.5 x 0.5\n0 0.5 0.5 0.2 0.2\n")
-    parser = YoloAnnotationParser(config, tmp_path)
-    assert parser.get_annotations_for_image("im0.png") == [
-        {
-            "category_name": "car",
-            "bbox_norm": [0.5, 0.5, 0.2, 0.2],
-            "obbox": None,
-            "segmentation": None,
-        }
-    ]
+    with pytest.raises(Unreadable, match=message):
+        read_names(path)

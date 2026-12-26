@@ -233,12 +233,15 @@
 .vf-sdialog { width: min(680px, 94vw); max-height: 92vh; }
 .vf-sdialog__form { display: flex; flex-direction: column; max-height: 90vh; overflow: auto; padding: 18px 20px; box-sizing: border-box; }
 .vf-sdialog__form .vf-dialog__head { margin-bottom: 12px; }
+.vf-sdialog__more { margin-top: 14px; }
+.vf-sdialog__more > summary { margin-bottom: 10px; font-size: 13px; font-weight: 600; color: var(--vf-ink-2); cursor: pointer; }
 .vf-sdialog__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .vf-sdialog__row { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--vf-ink-2); }
 .vf-sdialog__row[hidden] { display: none; }
 .vf-sdialog__label { font-weight: 600; font-size: 12px; color: var(--vf-ink-2); }
 .vf-sdialog__control { display: flex; flex-direction: column; gap: 3px; }
 .vf-sdialog__control .vf-input, .vf-sdialog__control .vf-select, .vf-sdialog__control .vf-sel, .vf-sdialog__control .vf-step { width: 100%; box-sizing: border-box; }
+.vf-dialog .vf-sdialog__control .vf-input { margin: 0; }
 .vf-sdialog__source { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .vf-sdialog__form > .vf-flash { margin-top: 10px; }
 /* The buttons stay in view while a long form scrolls under them. */
@@ -256,6 +259,12 @@
     font: inherit; color: var(--vf-ink-2); cursor: pointer;
 }
 .vf-strategy span { font-size: 12px; color: var(--vf-ink-3); }
+/* What two people changed alike: the values as they are, and what fell away. */
+.vf-merge-dialog h3 { margin: 12px 0 8px; font-size: 14px; }
+.vf-merge__one { margin: 0 0 14px; }
+.vf-merge__one > p { margin: 0 0 4px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.vf-merge__one .vf-strategy span { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow: auto; }
+.vf-merge__one textarea { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
 .vf-strategy.is-active { border-color: var(--vf-accent); background: var(--vf-accent-soft); box-shadow: var(--vf-ring); }
 #schema-tab-builder.is-disabled, #schema-tab-json.is-disabled { opacity: .5; pointer-events: none; }
 
@@ -305,5 +314,4 @@
     background: var(--vf-accent-soft); border-top: 1px solid var(--vf-accent-border);
 }
 .vv-timeline-hint[hidden] { display: none; }
-.vv-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .vf-outline-class-key .is-default { opacity: .6; }

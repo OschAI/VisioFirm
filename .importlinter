@@ -1,0 +1,49 @@
+# One-way imports, checked by `lint-imports`. An import inside a function counts, a type-only one does not.
+
+[importlinter]
+root_package = visiofirm
+include_external_packages = True
+exclude_type_checking_imports = True
+
+[importlinter:contract:layers]
+name = A layer imports only from the layers below it
+type = layers
+containers = visiofirm
+# A new module needs a place here.
+exhaustive = True
+layers =
+    __main__ : cli : create_app : routes : templating
+    agent : api
+    auth_client : blindtrust : exporter : imagedownloader : imageplot : imageremover : preannotator : preferences : projects : services
+    accounts : inference
+    audit : events : observability : plugins : storage
+    db : migrate
+    client : sdk
+    annotypes : schema : schemas
+    (_version) : assets : config : core : domain : errors : shortcut_action : shortcuts : version
+
+[importlinter:contract:sql]
+name = Only the database layer, accounts and observability use SQLAlchemy
+type = forbidden
+source_modules = visiofirm
+forbidden_modules = sqlalchemy
+# What they build on it, others use.
+allow_indirect_imports = True
+unmatched_ignored_imports_alerting = error
+ignored_imports =
+    visiofirm.db -> sqlalchemy
+    visiofirm.db.** -> sqlalchemy
+    visiofirm.accounts.* -> sqlalchemy
+    visiofirm.observability.** -> sqlalchemy
+    # Checks that VISIOFIRM_DATABASE_URL is an address, below the database layer.
+    visiofirm.config -> sqlalchemy
+
+[importlinter:contract:services]
+name = The assistant's tools and the command line call services, never the API
+type = forbidden
+source_modules =
+    visiofirm.agent
+    visiofirm.cli
+forbidden_modules = visiofirm.api
+# `visiofirm serve` starts the application, which has the API in it.
+allow_indirect_imports = True

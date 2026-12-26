@@ -19,11 +19,11 @@ from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
-import visiofirm
 from visiofirm.observability.redact import map_strings, redact
-from visiofirm.schemas_incidents import Exporters
+from visiofirm.schemas.incidents import Exporters
+from visiofirm.version import __version__
 
-if TYPE_CHECKING:  # pragma: no cover - import-time typing only
+if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from visiofirm.config import Settings
@@ -69,7 +69,7 @@ def _sentry(dsn: str) -> None:
         return
     sentry_sdk.init(
         dsn=dsn,
-        release=f"visiofirm@{visiofirm.__version__}",
+        release=f"visiofirm@{__version__}",
         send_default_pii=False,
         # Only the logging integration and its defaults: every incident is
         # logged at ERROR once, so nothing reaches Sentry twice.
@@ -97,7 +97,7 @@ def _opentelemetry(app: FastAPI) -> None:
         return
     from visiofirm.db.engine import get_engine
 
-    resource = Resource.create({"service.name": "visiofirm", "service.version": visiofirm.__version__})
+    resource = Resource.create({"service.name": "visiofirm", "service.version": __version__})
     provider = TracerProvider(resource=resource)
     # The exporter reads its endpoint, headers and protocol from the OTEL_* variables.
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))

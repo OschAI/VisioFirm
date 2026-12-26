@@ -1,24 +1,11 @@
 """The project schema document (``project.json``) and its SDK builders.
 
 ``from visiofirm.schema import Number, Choice, Column`` builds field and column
-definitions for :meth:`visiofirm.sdk.client.Project.add_field` and friends; the
+definitions for ``project.fields.add`` and ``project.columns.add`` of the SDK; the
 document itself is :class:`ProjectSchemaDocument`.
 """
 
-from visiofirm.schema.builders import (
-    Bool,
-    Choice,
-    Column,
-    Count,
-    Date,
-    DateTime,
-    Event,
-    Multi,
-    Number,
-    Rating,
-    Segment,
-    Text,
-)
+from visiofirm.schema.column_builders import Column
 from visiofirm.schema.document import (
     MAX_COLUMNS,
     AggregateColumnSource,
@@ -34,6 +21,8 @@ from visiofirm.schema.document import (
     ProjectSchemaDocument,
     TaskDoc,
 )
+from visiofirm.schema.field_builders import Bool, Choice, Count, Date, DateTime, Multi, Number, Rating, Text
+from visiofirm.schema.timeline_items import Event, Segment
 
 __all__ = [
     "MAX_COLUMNS",

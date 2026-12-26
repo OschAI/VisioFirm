@@ -17,19 +17,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
-import test_webhooks
-from test_webhook_delivery import _delivery, _hook, _save
-from test_webhooks import _project, _wait_delivery
+import webhooking
+from webhooking import last_delivery, new_hook, new_project, save, wait_delivery
 
-from visiofirm import netguard
+from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username
 from visiofirm.agent import llm
+from visiofirm.core import netguard
 from visiofirm.errors import InferenceFailed
-from visiofirm.models.user import create_user, generate_api_key, get_user_by_username
-from visiofirm.services import webhooks
+from visiofirm.services.webhooks import sending
 
 pytestmark = pytest.mark.slow
 
-install = test_webhooks.install
+install = webhooking.install
 
 GOOD, OTHER, SILENT = "127.0.0.1", "127.0.0.2", "127.0.0.3"
 COMPLETION = {"choices": [{"message": {"content": "ready"}}], "data": [{"id": "small"}]}
@@ -122,7 +121,7 @@ def forbidden(monkeypatch) -> None:
 
 
 def _webhook(url: str) -> None:
-    assert webhooks._post(url, content=b"{}", headers={}).status_code == 200
+    assert sending.post(url, content=b"{}", headers={}).status_code == 200
 
 
 def _endpoint(url: str) -> llm.Provider:
@@ -177,15 +176,15 @@ def test_each_retry_of_a_delivery_checks_the_address_it_connects_to(
     monkeypatch.setenv("VISIOFIRM_WEBHOOK_BACKOFF", "0,0,0")
     good, other = places
     client = install["client"]
-    folder = _project(client)
+    folder = new_project(client)
     names.answers["hook.test"] = [[GOOD]]
-    hook = _hook(client, folder, f"http://hook.test:{good.port}/cb")
+    hook = new_hook(client, folder, f"http://hook.test:{good.port}/cb")
 
     # The name moves between the attempts: the second one is sent nowhere.
     names.answers["hook.test"], names.lookups = [[GOOD], [OTHER]], []
     good.statuses = [503]
-    _save(client, folder)
-    done = _wait_delivery(client, hook["id"], _delivery(client, hook["id"])["id"])
+    save(client, folder)
+    done = wait_delivery(client, hook["id"], last_delivery(client, hook["id"])["id"])
     assert (done["status"], done["attempts"]) == ("failed", 1) and "disallowed" in done["error"]
     assert good.received == [(f"hook.test:{good.port}", "/cb")] and other.received == []
     assert names.lookups == ["hook.test"] * 2
@@ -194,8 +193,8 @@ def test_each_retry_of_a_delivery_checks_the_address_it_connects_to(
     names.answers["hook.test"], names.lookups = [[GOOD], [GOOD], [OTHER]], []
     good.received.clear()
     good.statuses = [503]
-    _save(client, folder)
-    done = _wait_delivery(client, hook["id"], _delivery(client, hook["id"])["id"])
+    save(client, folder)
+    done = wait_delivery(client, hook["id"], last_delivery(client, hook["id"])["id"])
     assert (done["status"], done["attempts"], len(good.received)) == ("success", 2, 2)
     assert other.received == [] and names.lookups == ["hook.test"] * 2
 
@@ -203,7 +202,7 @@ def test_each_retry_of_a_delivery_checks_the_address_it_connects_to(
 @pytest.fixture
 def administrator(install):
     """The fixture's owner, who is an administrator by default only as the first account."""
-    from visiofirm.admin import admins, set_admins
+    from visiofirm.accounts.administrators import admins, set_admins
 
     before = admins()
     set_admins([get_user_by_username(install["owner"]).id])
@@ -224,11 +223,10 @@ def test_an_ordinary_users_endpoint_cannot_move_into_the_local_network(install, 
     assert made.status_code == 201, made.text
     names.answers["model.test"] = [[GOOD]]
     path = f"/agent/providers/{made.json()['id']}"
-    for answer in (
-        client.post(f"{path}/test", headers=headers),
-        client.get(f"{path}/models", headers=headers),
-    ):
-        assert answer.status_code == 500 and answer.json()["error"] == "inference_failed"
+    tried = client.post(f"{path}/test", headers=headers)
+    assert tried.status_code == 200 and not tried.json()["ok"] and "private address" in tried.json()["reason"]
+    served = client.get(f"{path}/models", headers=headers)
+    assert served.status_code == 502 and served.json()["error"] == "endpoint_failed"
     assert good.received == []
 
     # An administrator's may be local, as when it is added.

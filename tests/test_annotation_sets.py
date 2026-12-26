@@ -24,7 +24,7 @@ def _png(seed: int) -> bytes:
 @pytest.fixture(scope="module")
 def api(cache_dir):
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     keys = {}

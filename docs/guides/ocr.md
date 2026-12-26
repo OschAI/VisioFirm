@@ -41,11 +41,11 @@ The preset is a project with one `text_region` task. Its per-task options
 Open an image in the editor. The right panel opens on **Text lines**:
 
 - each line in reading order, with an **inline editor**, its confidence and
-  `entity · language · script`; dashed borders are model proposals not yet
+  `entity · language · script`; dashed borders are suggestions not yet
   accepted;
 - **Unit**: Word, Line or Block — the granularity of new and selected lines;
 - **Show only confidence < 0.80** to review the unsure lines first;
-- **Accept ≥ 0.90** promotes every proposal at 0.90 or above to your own
+- **Accept ≥ 0.90** promotes every suggestion at 0.90 or above to your own
   annotation; the OCR confidence is kept with the line;
 - the summary counts the lines, accepted and still to check.
 
@@ -63,12 +63,12 @@ usual.
 
 *Pre-annotate* on an OCR task runs the recognition engine over every image
 that has no annotations yet and stores the regions, in reading order, as
-predictions for you to review. Three engines are supported:
+suggestions for you to review. Three engines are supported:
 
 | Engine | Licence | Runtime | Notes |
 |---|---|---|---|
 | **RapidOCR** (PP-OCRv5 ONNX) | Apache-2.0, code and models | onnxruntime, CPU-fast | The **default**; `pip install 'visiofirm[ocr]'` |
-| **docTR** | Apache-2.0 (code) | PyTorch | Document-like projects; installed with `[inference]` |
+| **docTR** | Apache-2.0 (code) | PyTorch | Document-like projects; `pip install 'visiofirm[doctr]'` |
 | **Tesseract** | Apache-2.0 | system binary | Used when `tesseract` is on `PATH`; 100+ languages |
 
 EasyOCR is not shipped (its detector weights carry no stated licence) and
@@ -112,7 +112,7 @@ and add three columns on `annotation` (and `set_annotation`):
 - `text_meta`: JSON `{language, script, legibility, granularity, confidence?}`.
 
 `GET /api/v1/projects/{name}/text?q=60606` searches every annotation and
-prediction's transcription (case-insensitive substring), across the project
+suggestion's transcription (case-insensitive substring), across the project
 or one `task`. The image browser's **Search text** box filters the grid the
 same way (`/images/page?text=60606`), and the **Text** column shows each
 image's transcription in reading order. On PostgreSQL a trigram GIN index

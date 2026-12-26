@@ -1,0 +1,119 @@
+/* The save chip, and the activity tray with its notes. */
+
+/* ======================================================= W2: feedback */
+/* ------------------------------------------------------------- save chip */
+.vf-save {
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 9px; flex: none;
+    /* As wide with "12 unsaved edits" as with "Saved": what stands beside it stays put. */
+    min-width: 146px;
+    font: 600 12px var(--vf-font); color: var(--vf-ink-2); white-space: nowrap;
+    background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-pill); cursor: pointer;
+}
+.vf-save__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vf-ink-4); }
+.vf-save small { font-weight: 500; }
+.vf-save--dirty .vf-save__dot { background: var(--vf-warning); }
+.vf-save--saving { color: var(--vf-accent-hover); border-color: var(--vf-accent-border); background: var(--vf-accent-soft); }
+.vf-save--saved { color: #166534; border-color: #bbf7d0; background: var(--vf-success-soft); }
+.vf-save--saved small { opacity: .85; }
+.vf-save--offline, .vf-save--silent, .vf-save--full, .vf-save--waiting { color: #92400e; border-color: #fde68a; background: var(--vf-warning-soft); }
+.vf-save--error, .vf-save--signedout { color: var(--vf-danger-ink); border-color: #fecaca; background: var(--vf-danger-soft); }
+.vf-save:focus-visible { outline: 2px solid var(--vf-accent); outline-offset: 2px; }
+.vf-spin {
+    flex: none; width: 12px; height: 12px; box-sizing: border-box;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: vf-spin .8s linear infinite;
+}
+@keyframes vf-spin { to { transform: rotate(360deg); } }
+/* In a list with nothing to show yet, or that did not load. */
+.vf-list-state { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12.5px; color: var(--vf-ink-3); }
+.vf-list-state[hidden] { display: none; }
+/* Over a page that loads, in its own colours; not at all when that is quick. */
+.loading-overlay {
+    position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; gap: 10px;
+    font: 500 14px var(--vf-font); color: var(--vf-ink-2); background: var(--vf-canvas); animation: vf-appear .15s .3s both;
+}
+.loading-overlay[hidden] { display: none; }
+@keyframes vf-appear { from { opacity: 0; } }
+/* The image's last saves, under the chip. */
+.vf-save-log { width: 300px; padding: 10px 12px; }
+.vf-save-log h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--vf-ink-3); }
+.vf-save-log ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.vf-save-log li { display: flex; gap: 8px; }
+.vf-save-log time { flex: none; width: 64px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
+.vf-save-log .is-failed { color: var(--vf-danger); }
+
+/* ---------------------------------------------------------- activity tray */
+/* In the editors it stands over the canvas: ui/trayPlace.ts gives the three sizes. */
+.vf-tray {
+    position: fixed; right: var(--vf-tray-right, 20px); bottom: var(--vf-tray-bottom, 20px); z-index: 1100;
+    display: flex; flex-direction: column; gap: 8px; width: 340px; max-width: calc(100vw - var(--vf-tray-right, 20px) - 12px);
+    max-height: min(calc(100vh - 120px), var(--vf-tray-room, 100vh)); overflow-y: auto; overscroll-behavior: contain;
+}
+.vf-tray:empty, .vf-tray[hidden] { display: none; }
+/* While a dialog of the page is open (ui/modal.ts), notes stand under it, and it gives up their height:
+   they can be read and used, and none lies over its buttons. ui/trayPlace.ts gives the height.
+   !important: over the places beside the assistant too. */
+body:has(.modal.is-open) .vf-tray {
+    inset: auto 12px 12px !important; max-width: calc(100vw - 24px); max-height: 40vh !important; margin-inline: auto;
+}
+body:has(.vf-tray:not([hidden])) .modal.is-open { padding: 12px 0 calc(var(--vf-tray-height, 0px) + 24px); }
+body:has(.vf-tray:not([hidden])) .modal.is-open > .modal-content { max-height: calc(100vh - var(--vf-tray-height, 0px) - 36px); }
+.vf-tray__head {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 12px; color: var(--vf-ink-3);
+    background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-pill); box-shadow: var(--vf-shadow);
+}
+.vf-tray__head[hidden] { display: none; }
+.vf-tray__head b { color: var(--vf-ink-2); }
+.vf-tray__head button { margin-left: auto; padding: 2px 6px; font: 500 12px var(--vf-font); color: var(--vf-accent); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.vf-tray__head button:hover { background: var(--vf-accent-soft); }
+.vf-note {
+    position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px;
+    padding: 12px 14px; overflow: hidden; font-size: 13px;
+    background: var(--vf-surface); border: 1px solid var(--vf-line); border-radius: var(--vf-r-lg); box-shadow: var(--vf-shadow-lg);
+    animation: vf-note-in var(--vf-slow) both;
+}
+.vf-note[hidden] { display: none; }
+@keyframes vf-note-in { from { opacity: 0; transform: translateY(8px); } }
+.vf-note__ico {
+    grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px;
+    font-size: 13px; color: var(--vf-accent); background: var(--vf-accent-soft); border-radius: 8px;
+}
+.vf-note--ok .vf-note__ico { color: var(--vf-success); background: var(--vf-success-soft); }
+.vf-note--warn .vf-note__ico { color: var(--vf-warning); background: var(--vf-warning-soft); }
+.vf-note--error { border-color: #fecaca; }
+.vf-note--error .vf-note__ico { color: var(--vf-danger); background: var(--vf-danger-soft); }
+.vf-note__title { align-self: center; font-size: 13px; font-weight: 600; color: var(--vf-ink); overflow-wrap: anywhere; }
+.vf-note__side { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
+.vf-note__x {
+    display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+    font-size: 13px; color: var(--vf-ink-3); background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.vf-note__x:hover { color: var(--vf-ink); background: var(--vf-surface-3); }
+.vf-note__body { grid-column: 2 / 4; margin: 0; font-size: 12px; line-height: 1.45; color: var(--vf-ink-3); }
+.vf-note__body:empty { display: none; }
+.vf-note__bar { grid-column: 2 / 4; height: 6px; margin-top: 6px; overflow: hidden; background: var(--vf-surface-3); border-radius: 3px; }
+.vf-note__bar > i { display: block; height: 100%; background: var(--vf-accent); border-radius: inherit; transition: width var(--vf-slow); }
+.vf-note__bar.is-indeterminate > i { width: 30%; animation: vf-bar-slide 1.4s ease-in-out infinite; }
+@keyframes vf-bar-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.vf-note--error .vf-note__bar > i { background: var(--vf-danger); }
+.vf-note__meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
+.vf-note__meta:empty { display: none; }
+.vf-note__acts { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.vf-note__acts:empty { display: none; }
+.vf-note__acts .vf-btn { padding: 5px 10px; font-size: 12px; }
+.vf-note__timer {
+    position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: var(--vf-success);
+    transform-origin: left; animation: vf-note-timer var(--vf-note-ms, 6s) linear forwards;
+}
+.vf-note:hover .vf-note__timer, .vf-note:focus-within .vf-note__timer { animation-play-state: paused; }
+@keyframes vf-note-timer { to { transform: scaleX(0); } }
+/* Read aloud, never shown. */
+/* The first Tab of a page: past the menus, and shown while it has the focus. */
+.vf-skip { position: absolute; top: 8px; left: 8px; z-index: 2000; padding: 8px 14px; border-radius: var(--vf-r); background: var(--vf-surface); color: var(--vf-accent); box-shadow: var(--vf-shadow-lg); }
+.vf-skip:not(:focus) { opacity: 0; pointer-events: none; }
+body:has(#annotation-view.show) .vf-skip { display: none; }
+main:focus { outline: none; }
+.vf-sr-only {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}

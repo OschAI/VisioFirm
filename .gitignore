@@ -14,6 +14,8 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+# The bundled front end is committed: an install needs no Node.
+!visiofirm/static/dist/
 downloads/
 eggs/
 .eggs/
@@ -29,7 +31,6 @@ share/python-wheels/
 *.egg
 MANIFEST
 *.zip
-!tests/v161/install.zip
 *.tar
 *.7z
 *.rar
@@ -223,3 +224,8 @@ cocosample/
 
 # Written at build time by setuptools_scm from the git tag.
 visiofirm/_version.py
+
+# Everything under tests/ is seen, archives and fixtures of any kind too; only what a run leaves there is not.
+!/tests/**
+/tests/**/__pycache__/
+.DS_Store

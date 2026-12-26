@@ -1,19 +1,26 @@
 /**
- * What the keyboard sessions share: signing in, watching for problems, the
- * API, screenshots, axe, and reading what an editor holds.
+ * What the keyboard and accessibility suites share: their sessions, signing
+ * in, watching for problems, the API, screenshots, axe, and reading what an
+ * editor holds.
  *
  * Any console error, page error or request that fails without being asked to
  * (`refused`) fails the run.
  */
-import { chromium } from 'playwright';
+import { basename } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
+import { SECONDS } from './suites.mjs';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 export const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
+const ONE = process.env.VF_SESSION;
+const SUITE = basename(process.argv[1], '.mjs');
+if (ONE && !(ONE in SECONDS[SUITE])) throw new Error(`${SUITE} has no session "${ONE}" in suites.mjs`);
 export const RUN = Date.now().toString(36);
 
 let passed = 0;
 let failed = 0;
+let sessions = 0;
 export const problems = [];
 /** Requests the test makes the server refuse: "METHOD path". */
 export const refused = new Set();
@@ -23,10 +30,27 @@ export function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-export const browser = await chromium.launch();
+export const browser = await launch();
 
-export async function login(username) {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+/**
+ * One part of a suite, which VF_SESSION runs alone: what breaks it is a
+ * failure, and the next part still runs.
+ */
+export async function session(name, run) {
+    // run.mjs starts the sessions it has a time for: another would never run.
+    if (!(name in SECONDS[SUITE])) step(`${name}: has a time in suites.mjs`, false);
+    if (ONE && name !== ONE) return;
+    sessions++;
+    console.log(`\n== ${name}`);
+    try {
+        await run();
+    } catch (error) {
+        step(`${name}: ran to its end`, false, error.stack);
+    }
+}
+
+export async function login(username, from = browser) {
+    const context = await from.newContext({ viewport: { width: 1440, height: 900 } });
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
     const page = await context.newPage();
     watch(page, username);
@@ -74,13 +98,13 @@ export async function snap(page, name) {
     if (!SHOTS) return;
     for (const [width, height] of [[1440, 900], [1280, 720]]) {
         await page.setViewportSize({ width, height });
-        await page.waitForTimeout(350);
+        await settled(page);
         await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         step(`no sideways scroll: ${name} at ${width}x${height}`, overflow <= 0, `${overflow}px`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(250);
+    await settled(page);
 }
 
 export async function axe(page, name, include) {
@@ -93,13 +117,11 @@ export async function axe(page, name, include) {
         `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')} ${v.nodes[0]?.failureSummary ?? ''}`).join('; ').slice(0, 900));
 }
 
-export async function eventually(read, accept = Boolean) {
-    let value = await read();
-    for (let i = 0; i < 80 && !accept(value); i++) {
-        await new Promise((done) => setTimeout(done, 100));
-        value = await read();
-    }
-    return value;
+export const chip = async (page) => (await page.locator('#save-chip').innerText()).replace(/\s+/g, ' ').trim();
+/** What the save chip says, once the page has done all that was asked of it: never what it said of the save before. */
+export async function chipSays(page, wanted = /^(Draft s|S)aved/) {
+    await settled(page);
+    return eventually(() => chip(page), (text) => wanted.test(text));
 }
 
 /** A key press as another keyboard layout sends it. */
@@ -120,28 +142,30 @@ export async function tabTo(page, selector, key = 'Tab', most = 60) {
 
 /** What the image editor holds: its annotations, its selection, its tool and its view. */
 export const editor = (page) => page.evaluate(async () => {
-    const g = await import('/static/js/globals.js');
+    const { editor: g } = await import('/dev/js/editor.js');
     return {
-        mode: g.mode, selectedClass: g.selectedClass, task: g.activeTask?.key, index: g.currentImageIndex,
-        image: decodeURIComponent((g.currentImageKey ?? '').split('/').pop()),
-        zoom: g.viewport.zoom, x: g.viewport.x, y: g.viewport.y, fit: g.viewport.fitZoom, grid: g.gridEnabled,
-        selected: g.selectedAnnotation ? { label: g.selectedAnnotation.label, x: g.selectedAnnotation.x,
-                                           attributes: g.selectedAnnotation.attributes ?? {} } : null,
+        mode: g.tool, selectedClass: g.className, task: g.task, index: g.index,
+        image: decodeURIComponent((g.url ?? '').split('/').pop()),
+        zoom: g.viewport.zoom, x: g.viewport.x, y: g.viewport.y, fit: g.viewport.fitZoom, grid: g.gridShown,
+        selected: g.selected ? { label: g.selected.label, x: g.selected.x,
+                                           attributes: g.selected.attributes ?? {} } : null,
         labels: g.annotations.map((a) => a.label),
     };
 });
 export const shownKey = (page, name) => page.locator(`.class-tag[data-class="${name}"] .vf-keys`).textContent();
 
+/**
+ * A project's editor, once its first image is in: from then on its keys count.
+ * What is waited for is read at once: `waitForFunction` takes a promise for a yes.
+ */
 export async function openEditor(page, project) {
-    await page.goto(`${BASE}/annotation/${project}`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/annotation/${project}`);
     await page.waitForSelector('#image-grid .vb-cell, #grid-view img');
     await page.locator('#viewport-btn-grid').focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(async () => {
-        const g = await import('/static/js/globals.js');
-        return g.currentImage !== null && document.getElementById('annotation-view').classList.contains('show');
-    });
-    await page.waitForTimeout(250);
+    await page.waitForFunction(() => document.querySelector('.image-info-text').textContent !== ''
+        && document.getElementById('annotation-view').classList.contains('show'));
+    await settled(page);
 }
 
 export const clearFocus = (page) => page.evaluate(() => { document.activeElement instanceof HTMLElement && document.activeElement.blur(); });
@@ -149,14 +173,21 @@ export const dialogOpen = (page, selector) => page.locator(`${selector}:modal`).
 
 /** A video project's editor, once its first video is in. */
 export async function openVideo(page, project) {
-    await page.goto(`${BASE}/annotation/${project}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${project}`);
+    await videoIn(page);
+}
+
+/** The first video of the open page is in, with its first frame. */
+export async function videoIn(page) {
     await page.waitForFunction(() => document.querySelector('#loading-overlay')?.hidden
-        && document.querySelector('#frame-total')?.textContent !== '0', null, { timeout: 25000 });
+        && document.querySelector('#frame-total')?.textContent !== '0');
+    await settled(page);
 }
 
 /** Close the browser, say how it went, and fail the process when anything did. */
 export async function finish() {
     await browser.close();
+    if (ONE) step(`the session "${ONE}" ran`, sessions === 1, `${sessions} did`);
     step('no console error, page error or failed request', problems.length === 0, [...new Set(problems)].join('\n        '));
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);

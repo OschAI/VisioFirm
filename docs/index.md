@@ -45,7 +45,7 @@ server behind nginx and PostgreSQL.
   archive.
 - **An assistant and MCP**: ask a connected model to label in plain words, or
   let Claude Code, Codex and other agents work over MCP. Their work arrives as
-  predictions, and destructive steps wait for approval.
+  suggestions, and destructive steps wait for approval.
 - **Dataset versions**: commits, tags, diffs and exports from a tag.
 - **Sign-in security**: passkeys, two-step sign-in, recovery codes, session
   control and scoped, expiring access tokens.
@@ -60,5 +60,5 @@ browser ──► FastAPI ──► SQLite or PostgreSQL
 
 The platform install carries no machine-learning dependencies at all —
 `create_app()` imports neither torch nor ultralytics — which is what keeps a
-server that only serves annotation work down to ~120 MB of dependencies
-instead of ~1.9 GB. [Architecture](architecture.md) explains the seams.
+server that only serves annotation work down to ~300 MB of dependencies
+(~500 MB on Linux) instead of ~1.6 GB, or some gigabytes more with CUDA. [Architecture](architecture.md) explains the seams.

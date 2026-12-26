@@ -1,11 +1,12 @@
 """Write the blocking SDK from the asynchronous one, so each method is defined once.
 
-``visiofirm/sdk/aio.py``, ``aio_records.py`` and ``aio_me.py`` are the source: edit those, then run
+``visiofirm/sdk/_async`` is the source: edit that, then run
 
     python tools/sync_sdk.py
 
-which writes ``client.py``, ``records.py`` and ``me.py`` without ``async`` and ``await``, and with
-``AsyncClient`` spelled ``Client``. ``tests/test_sdk_parity.py`` fails while they differ.
+which writes every module of it to ``visiofirm/sdk/_sync`` without ``async`` and ``await``, and with
+``AsyncClient`` spelled ``Client``, in the descriptions too. ``tests/test_sdk_twins.py`` fails while they
+differ.
 """
 
 from __future__ import annotations
@@ -19,23 +20,29 @@ import tokenize
 from pathlib import Path
 
 SDK = Path(__file__).resolve().parents[1] / "visiofirm" / "sdk"
-PAIRS = {"aio.py": "client.py", "aio_records.py": "records.py", "aio_me.py": "me.py"}
+SOURCE, TARGET = SDK / "_async", SDK / "_sync"
 
 # Names with a blocking twin of their own; any other AsyncThing is Thing.
 NAMES = {
-    "AsyncTransport": "SyncTransport",
     "AbstractAsyncContextManager": "AbstractContextManager",
+    "asynccontextmanager": "contextmanager",
     "aclose": "close",
-    "aio": "client",
-    "aio_records": "records",
-    "aio_me": "me",
+    "aread": "read",
+    "aiter_bytes": "iter_bytes",
+    "_async": "_sync",
     "__aenter__": "__enter__",
     "__aexit__": "__exit__",
 }
-# An f-string is one STRING token before Python 3.12, and its text parts are tokens of their own after.
-PROSE = {tokenize.STRING, tokenize.COMMENT, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
-# Ends a line of the source that the blocking client has no use for.
-ASYNC_ONLY = "# async only"
+# Said of the blocking client in one line.
+PHRASES = {
+    """in::
+
+            with Client.sign_in(url, "ada", password) as me:
+                me.create_token("CI")
+
+""": """in: ``with Client.sign_in(url, "ada", password) as me: me.create_token("CI")``.
+"""
+}
 HEADER = "# Written by tools/sync_sdk.py from {source}: edit that file, then run the script again.\n"
 
 
@@ -46,7 +53,17 @@ def _renamed(name: str) -> str:
 def _prose(text: str) -> str:
     """A docstring, string or comment for the blocking client."""
     text = re.sub(r"\b(?:async|await) ", "", text)
-    return re.sub(r"\b(?:Async[A-Z]|aclose|aio)\w*", lambda found: _renamed(found.group()), text)
+    text = re.sub(r"\b(?:Async[A-Z]|aclose|_async)\w*", lambda found: _renamed(found.group()), text)
+    for awaited, said in PHRASES.items():
+        text = text.replace(awaited, said)
+    return text
+
+
+def _is_prose(token: tokenize.TokenInfo) -> bool:
+    """An f-string is one STRING token before Python 3.12, and its text parts are tokens of their own after."""
+    return token.type in (tokenize.STRING, tokenize.COMMENT) or (
+        tokenize.tok_name[token.type] == "FSTRING_MIDDLE"
+    )
 
 
 def blocking(source: str) -> str:
@@ -61,7 +78,7 @@ def blocking(source: str) -> str:
             drop = text in ("async", "await")
             new = "" if drop else _renamed(text)
             end += drop  # the space after it
-        elif token.type in PROSE:
+        elif _is_prose(token):
             new = _prose(text)
         else:
             continue
@@ -70,22 +87,28 @@ def blocking(source: str) -> str:
     return "".join(out) + source[done:]
 
 
-def generated(source: str) -> str:
-    _, *module = (
-        (SDK / source).read_text(encoding="utf-8").splitlines(keepends=True)
-    )  # the first says what this script does
-    shared = "".join(line for line in module if not line.rstrip().endswith(ASYNC_ONLY))
-    return HEADER.format(source=f"visiofirm/sdk/{source}") + blocking(shared)
+def twins() -> dict[Path, str]:
+    """Each blocking module and its text, not yet formatted."""
+    return {
+        TARGET / source.relative_to(SOURCE): HEADER.format(
+            source=source.relative_to(SDK.parents[1]).as_posix()
+        )
+        + blocking(source.read_text(encoding="utf-8"))
+        for source in sorted(SOURCE.rglob("*.py"))
+    }
 
 
 def main() -> int:
-    written = []
-    for source, target in PAIRS.items():
-        (SDK / target).write_text(generated(source), encoding="utf-8")
-        written.append(str(SDK / target))
+    written = twins()
+    for gone in {*TARGET.rglob("*.py")} - written.keys():
+        gone.unlink()
+    for target, text in written.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
     ruff = [sys.executable, "-m", "ruff"]
-    subprocess.run([*ruff, "check", "--quiet", "--select", "I", "--fix", *written], check=True)
-    return subprocess.run([*ruff, "format", *written], check=True).returncode
+    files = [str(target) for target in written]
+    subprocess.run([*ruff, "check", "--quiet", "--select", "I", "--fix", *files], check=True)
+    return subprocess.run([*ruff, "format", *files], check=True).returncode
 
 
 if __name__ == "__main__":

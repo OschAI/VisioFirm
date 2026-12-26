@@ -29,12 +29,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 
-from visiofirm.errors import InferenceFailed
-from visiofirm.inference.registry import Segmenter, load
+from visiofirm.core.arrays import Floats, Truths
+from visiofirm.core.pictures import read_rgb
+from visiofirm.errors import NothingThere, ValidationFailed
+from visiofirm.inference.loaded import free_memory
+from visiofirm.inference.segmentation import Segmenter, load_segmenter
+from visiofirm.plugins import registry
 
 logger = logging.getLogger(__name__)
+NOTHING_FOUND = "Nothing was found at that point: click on the middle of an object, or draw a box round it"
 
 # An editor that has not been heard from for this long is gone.
 STALE_AFTER = 90.0
@@ -49,12 +53,12 @@ WHOLE_OBJECT_SCORE = 0.85
 
 @dataclass(frozen=True, slots=True)
 class ClickResult:
-    mask: np.ndarray  # (H, W) bool
+    mask: Truths  # (H, W)
     score: float
     backend: str
 
 
-def choose(masks: np.ndarray, scores: np.ndarray, *, whole_object: bool = False) -> int:
+def choose(masks: Truths, scores: Floats, *, whole_object: bool = False) -> int:
     """Which of SAM's answers to a click to keep.
 
     SAM answers one click with nested masks -- a part, a bigger part, the
@@ -73,7 +77,9 @@ def choose(masks: np.ndarray, scores: np.ndarray, *, whole_object: bool = False)
 class ClickSegmenter:
     """One loaded model, shared by every editor, dropped when none is open."""
 
-    def __init__(self, *, loader: Callable[[], Segmenter] = load, stale_after: float = STALE_AFTER) -> None:
+    def __init__(
+        self, *, loader: Callable[[], Segmenter] = load_segmenter, stale_after: float = STALE_AFTER
+    ) -> None:
         self._loader = loader
         self._stale_after = stale_after
         self._model: Segmenter | None = None
@@ -111,12 +117,7 @@ class ClickSegmenter:
                 self._model.close()
             finally:
                 self._model = None
-            try:
-                import torch
-            except ImportError:
-                return
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            free_memory()
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -124,8 +125,6 @@ class ClickSegmenter:
 
     def pinned(self) -> bool:
         """Whether a plugin keeps the model loaded with no editor open (a shared pool)."""
-        from visiofirm.plugins import registry
-
         return bool(registry.keep_segmenter_loaded and registry.keep_segmenter_loaded())
 
     def reap(self) -> None:
@@ -152,7 +151,7 @@ class ClickSegmenter:
             while not self._stop.wait(REAP_EVERY):
                 try:
                     self.reap()
-                except Exception:  # noqa: BLE001 - a reaper that dies leaks the GPU
+                except Exception:  # a reaper that dies leaks the GPU
                     logger.exception("Click model reaper failed")
 
         self._reaper = threading.Thread(target=loop, name="click-model-reaper", daemon=True)
@@ -171,8 +170,7 @@ class ClickSegmenter:
         if key in self._encodings:
             self._encodings.move_to_end(key)
             return self._encodings[key]
-        with Image.open(path) as image:
-            encoded = self._ensure_model().encode(image.convert("RGB"))
+        encoded = self._ensure_model().encode(read_rgb(path))
         self._encodings[key] = encoded
         while len(self._encodings) > ENCODINGS_KEPT:
             self._encodings.popitem(last=False)
@@ -195,7 +193,7 @@ class ClickSegmenter:
         whole_object: bool = False,
     ) -> ClickResult:
         if not points and box is None:
-            raise InferenceFailed("A click needs at least one point or a box")
+            raise ValidationFailed("A click needs at least one point or a box")
         self.heartbeat(client)
         with self._lock:
             model = self._ensure_model()
@@ -203,10 +201,12 @@ class ClickSegmenter:
                 self._encoded(image_path), points, labels, box, multimask=box is None
             )
             if len(masks) == 0:
-                raise InferenceFailed("Nothing was found at that point")
+                raise NothingThere(NOTHING_FOUND)
             index = choose(masks, scores, whole_object=whole_object)
             return ClickResult(
-                mask=np.asarray(masks[index], dtype=bool), score=float(scores[index]), backend=model.name
+                mask=np.asarray(masks[index], dtype=bool),
+                score=float(np.clip(np.nan_to_num(scores[index]), 0.0, 1.0)),
+                backend=model.name,
             )
 
 

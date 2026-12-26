@@ -2,14 +2,14 @@
  * Workspaces, invitations and the admin console, in a real browser.
  *
  * The switcher in the top bar (desktop and narrow), the dashboard it filters,
- * an invitation link that signs a new person up into an organisation, every
+ * an invitation link that signs a new person up into a workspace, every
  * section of the admin console, and the page a non-administrator gets there.
  * Expects `tests/e2e/serve.py` running: `pwuser` (password `pw-secret`) is
  * the install's first account, so its administrator.
  */
 
-import { chromium } from 'playwright';
 
+import { launch, settled, visit } from './waits.mjs';
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
 const RUN = Date.now().toString(36);
@@ -26,7 +26,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 
 async function open(viewport = { width: 1440, height: 900 }) {
     const page = await (await browser.newContext({ viewport })).newPage();
@@ -56,7 +56,7 @@ try {
 
     // ------------------------------------------------------------- organisations
     const slugs = await admin.evaluate(async ([lab, partners, run]) => {
-        const { api } = await import('/static/js/api.js');
+        const { api } = await import('/dev/js/core/api.js');
         const one = await api.orgs.create(lab);
         const two = await api.orgs.create(partners);
         // A logo for one of them, drawn here: the other keeps its generated emblem.
@@ -88,17 +88,17 @@ try {
     const [labSlug, partnersSlug] = slugs;
 
     // ------------------------------------------------------------------ switcher
-    await admin.goto(`${BASE}/dashboard/?workspace=all`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/dashboard/?workspace=all`);
     await openSwitcher(admin);
     const items = await admin.locator('.ws-menu .ws-item .ws-item__text').allInnerTexts();
-    step('the menu lists All, Personal and each organisation',
+    step('the menu lists All, Personal and each shared one',
         items[0].startsWith('All workspaces') && items.some((t) => t.startsWith('Personal'))
             && items.some((t) => t.startsWith(LAB)) && items.some((t) => t.startsWith(PARTNERS)), items.length);
     const roles = await admin.locator('.ws-menu .ws-item__role').allInnerTexts();
     step('each workspace shows your role', roles.length === items.length - 1
         && roles.every((r) => ['owner', 'editor', 'viewer'].includes(r)), roles.join(','));
     const links = await admin.locator('.ws-menu .ws-link').allInnerTexts();
-    step('create and settings links', links.some((t) => t.includes('Create an organisation')) && links.some((t) => t.includes('Workspace settings')));
+    step('create and settings links', links.some((t) => t.includes('Create a workspace')) && links.some((t) => t.includes('Workspace settings')));
     step('nothing else in the menu', !(await admin.locator('.ws-menu').innerText()).includes('null'));
     const emblems = await admin.locator('.ws-menu .ws-item').evaluateAll((rows) => rows.map((r) => {
         const mark = r.querySelector('.vf-emblem');
@@ -117,7 +117,7 @@ try {
 
     await admin.locator('.ws-item', { hasText: LAB }).click();
     await admin.waitForFunction((name) => document.querySelector('#dash-title')?.textContent === name, LAB);
-    await admin.waitForLoadState('networkidle');
+    await settled(admin);
     step('choosing a workspace filters the dashboard',
         await admin.locator(`.project-card[data-project="Lab${RUN}"]`).count() === 1
             && await admin.locator(`.project-card[data-project="Mine${RUN}"]`).count() === 0
@@ -130,7 +130,7 @@ try {
     step('the switcher shows the choice', (await admin.locator('.ws-button__name').innerText()) === LAB);
     const remembered = await admin.evaluate(async () => (await fetch('/api/v1/me/preferences')).json());
     step('the choice is saved with the account', remembered.workspace === labSlug, remembered.workspace);
-    await admin.goto(`${BASE}/projects/new`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/projects/new`);
     await admin.waitForFunction(() => document.querySelectorAll('#project-org option').length > 1);
     step('new projects default to it', (await admin.locator('#project-org').inputValue()) === labSlug);
 
@@ -144,7 +144,7 @@ try {
     await phone.context().close();
 
     // --------------------------------------------------------------- invitations
-    await admin.goto(`${BASE}/settings/organisations#${labSlug}-invite`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/settings/organisations#${labSlug}-invite`);
     const form = admin.locator(`#${labSlug}-invite`);
     await form.waitFor();
     await form.locator('select.ws-role').selectOption('viewer');
@@ -153,45 +153,55 @@ try {
     await linkField.waitFor();
     const link = await linkField.inputValue();
     step('an owner makes an invite link', link.includes('/auth/invite/'), link.slice(0, 48));
-    await admin.reload({ waitUntil: 'networkidle' });
+    await admin.reload();
+    await settled(admin);
     step('pending invitations are listed', await admin.locator(`#${labSlug} .ws-pending`).count() === 1);
 
     const stranger = await open();
-    await stranger.goto(link, { waitUntil: 'networkidle' });
+    await visit(stranger, link);
     step('the link leads a stranger to sign up', stranger.url().includes('/auth/register?invite=')
         && (await stranger.locator('#invite-note').innerText()).includes(LAB));
-    await stranger.fill('input[name="first_name"]', 'New');
-    await stranger.fill('input[name="last_name"]', 'Comer');
     await stranger.fill('input[name="username"]', NEWCOMER);
     await stranger.fill('input[name="email"]', `${NEWCOMER}@test.local`);
     await stranger.fill('input[name="password"]', 'pw-secret-new');
-    await Promise.all([stranger.waitForURL(/auth\/login/), stranger.click('button[type="submit"]')]);
-    await login(stranger, NEWCOMER, 'pw-secret-new');
-    await stranger.waitForLoadState('networkidle');
-    step('and lands in the organisation', (await stranger.locator('#dash-title').innerText()) === LAB
+    await Promise.all([stranger.waitForURL(/dashboard/), stranger.click('button[type="submit"]')]);
+    await settled(stranger);
+    step('and lands in the workspace', (await stranger.locator('#dash-title').innerText()) === LAB
         && await stranger.locator(`.project-card[data-project="Lab${RUN}"]`).count() === 1);
     step('as the role the link carried', (await stranger.locator('#dash-sub').innerText()).includes('a viewer')
         && await stranger.locator('#ws-invite').count() === 0);
 
+    // Their account is newer than the workspace, which is then first in the list.
+    const newProjectGoesTo = async (workspace) => {
+        await stranger.evaluate((slug) => fetch('/api/v1/me/preferences', {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspace: slug }),
+        }), workspace);
+        await visit(stranger, `${BASE}/projects/new`);
+        await stranger.locator('#project-org-group').waitFor();
+        return stranger.locator('#project-org option:checked').textContent();
+    };
+    step('with all workspaces shown, a new project of theirs is private', await newProjectGoesTo(null) === 'My workspace');
+    step('with one chosen, it goes there', await newProjectGoesTo(labSlug) === LAB);
+
     // Signed in already: the link asks, and only the Accept button joins.
     const existing = await open();
     await login(existing, 'outsider');
-    await existing.goto(link, { waitUntil: 'networkidle' });
+    await visit(existing, link);
     const asked = await existing.locator('#invite-note').innerText();
     const members = async () => (await admin.evaluate(async (slug) => {
-        const { api } = await import('/static/js/api.js');
+        const { api } = await import('/dev/js/core/api.js');
         return (await api.orgs.members(slug)).map((m) => m.username);
     }, labSlug));
     step('a signed-in account is asked before it joins', asked.includes(LAB) && asked.includes('viewer')
         && asked.includes('pwuser') && await existing.locator('#invite-note .vf-emblem').count() === 1
         && !(await members()).includes('outsider'), asked.replace(/\s+/g, ' ').trim());
     await Promise.all([existing.waitForURL(/dashboard/), existing.click('#invite-accept')]);
-    await existing.waitForLoadState('networkidle');
+    await settled(existing);
     step('and joins when it accepts', (await existing.locator('#dash-title').innerText()) === LAB
         && (await members()).includes('outsider'));
     await existing.context().close();
     await admin.evaluate(async (slug) => {
-        const { api } = await import('/static/js/api.js');
+        const { api } = await import('/dev/js/core/api.js');
         await api.orgs.removeMember(slug, 'outsider');
     }, labSlug);
 
@@ -200,8 +210,9 @@ try {
     step('an owner cancels it', await admin.locator(`#${labSlug} .ws-pending`).count() === 0);
 
     // ------------------------------------------------------------ admin console
-    await admin.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/admin`);
     await admin.locator('.adm-kpi').first().waitFor();
+    await settled(admin);
     const kpis = await admin.locator('.adm-kpi').count();
     const users = Number(await admin.locator('.adm-kpi').first().locator('.adm-kpi__value').innerText());
     step('the overview shows its tiles', kpis === 7 && users >= 5, `${kpis} tiles, ${users} users`);
@@ -211,12 +222,13 @@ try {
         && /: [1-9]\d* by people/.test(await admin.locator('.adm-chart .adm-col').last().getAttribute('data-tip')));
     if (SHOTS) await admin.screenshot({ path: `${SHOTS}/admin-overview.png`, fullPage: true });
 
-    await admin.locator('.adm-panel h2 a', { hasText: 'By organisation' }).click();
+    await admin.locator('.adm-panel h2 a', { hasText: 'By workspace' }).click();
     await admin.waitForURL(/\/admin\/usage/);
     await admin.locator('.adm-table').waitFor();
+    await settled(admin);
     step('a panel opens its deeper page', admin.url().endsWith('/admin/usage') && (await admin.locator('.adm-head h1').innerText()) === 'Usage');
     await admin.locator('.adm-range').nth(1).selectOption('90');
-    await admin.waitForFunction(() => !document.querySelector('#admin-main[aria-busy]'));
+    await settled(admin);
     step('with a period to choose', (await admin.locator('.adm-axis span').first().innerText()).length === 10);
     if (SHOTS) await admin.screenshot({ path: `${SHOTS}/admin-usage.png`, fullPage: true });
 
@@ -224,17 +236,17 @@ try {
     for (const section of sections) {
         await admin.locator(`.adm-nav[data-section="${section}"]`).click();
         await admin.waitForURL(new RegExp(`/admin/${section}$`));
-        await admin.waitForFunction(() => !document.querySelector('#admin-main[aria-busy]'));
+        await settled(admin);
         const error = await admin.locator('#admin-main .vf-flash-error').count();
         step(`the ${section} section loads`, error === 0 && (await admin.locator('.adm-head h1').count()) === 1);
     }
-    await admin.goto(`${BASE}/admin/users`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/admin/users`);
     await admin.locator('.adm-table tbody tr').first().waitFor();
     step('users lists the newcomer', (await admin.locator('.adm-table').innerText()).includes(NEWCOMER));
-    await admin.goto(`${BASE}/admin/projects`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/admin/projects`);
     await admin.locator('.adm-table tbody tr').first().waitFor();
     step('projects shows names and sizes', (await admin.locator('.adm-table').innerText()).includes(`Lab${RUN}`));
-    await admin.goto(`${BASE}/admin/access`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/admin/access`);
     await admin.locator('.adm-opt[data-mode="invite"]').click();
     await admin.locator('.adm-opt.is-on[data-mode="invite"]').waitFor();
     const signupPage = await (await browser.newContext()).newPage();
@@ -245,7 +257,7 @@ try {
     await signupPage.reload();
     step('open brings it back', await signupPage.locator('form[action="/auth/register"]').count() === 1);
     await signupPage.context().close();
-    await admin.goto(`${BASE}/admin/audit`, { waitUntil: 'networkidle' });
+    await visit(admin, `${BASE}/admin/audit`);
     await admin.locator('.adm-table tbody tr').first().waitFor();
     const audit = await admin.locator('.adm-table').innerText();
     step('the audit log records the invitation and the sign-up',

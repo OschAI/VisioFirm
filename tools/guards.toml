@@ -1,0 +1,11 @@
+# Read by `python -m tools.guards`. Numbers only go down: a file that improves is lowered here, and the release has none.
+
+# Third-party, migration and generated files.
+exempt = [
+    "visiofirm/inference/moge/vendor/",
+    "visiofirm/db/migrations/versions/",
+    "visiofirm/db/migrations/frozen/",
+    "visiofirm/_version.py",
+]
+
+[files]

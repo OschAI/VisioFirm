@@ -21,7 +21,7 @@ from PIL import Image
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, SetupType
 from visiofirm.exporter import VFExporter
-from visiofirm.services.importing import import_annotations
+from visiofirm.services.imports.project import import_annotations
 
 WIDTH, HEIGHT = 160, 120
 
@@ -30,11 +30,11 @@ def _project(root: Path, setup: SetupType, classes: list[str], image: str = "im0
     repo = ProjectRepository.create(
         root / f"Import-{uuid.uuid4().hex[:8]}", name="Import", setup_type=setup, org_id=ensure_organisation()
     )
-    repo.add_classes(classes)
+    repo.classes.add(classes)
     repo.images_dir.mkdir(parents=True, exist_ok=True)
     path = repo.images_dir / image
     Image.fromarray(np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)).save(path)
-    repo.add_images([(str(path.resolve()), WIDTH, HEIGHT)])
+    repo.images.add([(str(path.resolve()), WIDTH, HEIGHT)])
     return repo
 
 
@@ -47,7 +47,7 @@ def _write(root: Path, files: dict[str, str]) -> Path:
 
 
 def _imported(repo: ProjectRepository) -> list[Annotation]:
-    return repo.annotations(repo.images()[0].image_id)
+    return repo.annotations.of_image(repo.images.all()[0].image_id)
 
 
 def test_label_file_is_matched_whatever_the_case(tmp_path):
@@ -59,7 +59,7 @@ def test_label_file_is_matched_whatever_the_case(tmp_path):
 def test_oriented_box_survives_a_round_trip(tmp_path, rotation):
     drawn = Annotation(label="ship", kind=AnnotationKind.OBBOX, box=BBox(40, 50, 60, 20), rotation=rotation)
     first = _project(tmp_path, SetupType.ORIENTED_BOUNDING_BOX, ["ship"])
-    first.replace_annotations(first.images()[0].image_id, [drawn], user_id=1)
+    first.annotations.replace(first.images.all()[0].image_id, [drawn], user_id=1)
     payload = VFExporter(project=first, path=str(tmp_path), format="YOLO")._generate_export()
     with zipfile.ZipFile(io.BytesIO(payload.getvalue())) as archive:
         archive.extractall(tmp_path / "export")
@@ -91,11 +91,11 @@ def test_turned_box_becomes_its_extents_in_a_box_project(tmp_path):
 def test_a_bad_row_does_not_stop_the_import(tmp_path, caplog):
     repo = _project(tmp_path, SetupType.BOUNDING_BOX, ["car"])
     rows = "0 0.5 0.5 0 0.5\n0 0.5 0.5 x 0.5\n0 0.5 0.5 0.25 0.5\n"
-    with caplog.at_level(logging.WARNING, logger="visiofirm.services.importing"):
+    with caplog.at_level(logging.WARNING, logger="visiofirm.services.imports.report"):
         assert import_annotations(repo, _write(tmp_path / "in", {"im0.txt": rows})) == 1
     (car,) = _imported(repo)
     assert car.box.xywh == pytest.approx((60, 30, 40, 60))
-    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.importing"]
+    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert messages == ["im0.txt: skipped 2 of 3 rows (bad geometry: 2)"]
 
 
@@ -168,9 +168,9 @@ def test_one_warning_summarises_all_skipped_coco_annotations(tmp_path, caplog):
         {"category_id": 1, "bbox": [10, 10, 30, 0]},
         {"category_id": 1, "bbox": [60, 30, 40, 60]},
     )
-    with caplog.at_level(logging.WARNING, logger="visiofirm.services.importing"):
+    with caplog.at_level(logging.WARNING, logger="visiofirm.services.imports.report"):
         assert import_annotations(repo, _write(tmp_path / "in", {"labels.json": labels})) == 1
-    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.importing"]
+    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert messages == [
         "labels.json: skipped 4 of 5 annotations (no category_id: 2, no geometry: 1, bad geometry: 1)"
     ]
@@ -182,6 +182,7 @@ def test_unrecognised_annotation_files_are_ignored_and_reported(tmp_path, caplog
     repo = _project(tmp_path, SetupType.BOUNDING_BOX, ["car"])
     files = {
         "im0.txt": "0 0.5 0.5 0.25 0.5\n",
+        "classes.txt": "car\n",  # without it, nobody knows whose number 0 is: bad.yaml may have said
         "broken.json": "{not json",
         "list.json": "[]",
         "other.json": '{"foo": 1}',
@@ -190,7 +191,7 @@ def test_unrecognised_annotation_files_are_ignored_and_reported(tmp_path, caplog
         "bad.yaml": "names: [car\n",
     }
     rejected = []
-    with caplog.at_level(logging.WARNING, logger="visiofirm.services.importing"):
+    with caplog.at_level(logging.WARNING, logger="visiofirm.services.imports.report"):
         assert import_annotations(repo, _write(tmp_path / "in", files), rejected=rejected) == 1
     assert len(_imported(repo)) == 1
     reasons = {r.filename: r.reason for r in rejected}
@@ -203,12 +204,12 @@ def test_unrecognised_annotation_files_are_ignored_and_reported(tmp_path, caplog
         "bad.yaml",
     }
     assert "malformed JSON" in reasons["broken.json"]
-    assert "expected a JSON object" in reasons["list.json"]
+    assert "a Label Studio file without a task" in reasons["list.json"]
     assert "no images, annotations or categories" in reasons["other.json"]
     assert "no class names" in reasons["no_names.yaml"]
     assert "expected a mapping" in reasons["list.yaml"]
     assert "malformed YAML" in reasons["bad.yaml"]
-    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.importing"]
+    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert len(messages) == 6
     assert all(m.endswith(")") and ": ignored (" in m for m in messages)
 
@@ -233,7 +234,7 @@ def test_semantic_import_skips_bad_and_unrecognised_files(tmp_path, caplog):
     )
     files = {"labels.json": labels, "broken.json": "{", "classes.json": "{}", "maskless.json": maskless}
     rejected = []
-    with caplog.at_level(logging.WARNING, logger="visiofirm.services.importing"):
+    with caplog.at_level(logging.WARNING, logger="visiofirm.services.imports.report"):
         assert import_annotations(repo, _write(tmp_path / "in", files), rejected=rejected) == 1
     assert {a.label for a in _imported(repo)} == {"car"}
     reasons = {r.filename: r.reason for r in rejected}
@@ -241,6 +242,6 @@ def test_semantic_import_skips_bad_and_unrecognised_files(tmp_path, caplog):
     assert "malformed JSON" in reasons["broken.json"]
     assert "expected a JSON list" in reasons["classes.json"]
     assert "no geometry" in reasons["maskless.json"]
-    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.importing"]
+    messages = [r.getMessage() for r in caplog.records if r.name == "visiofirm.services.imports.report"]
     assert len(messages) == 3
     assert any("maskless.json: skipped 1 of 1 annotations (no geometry: 1)" in m for m in messages)

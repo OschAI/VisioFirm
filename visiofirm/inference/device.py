@@ -21,19 +21,27 @@ from dataclasses import dataclass
 
 import torch
 
-from visiofirm.config import DevicePreference, get_settings
+from visiofirm.config import DevicePreference, Gpu, get_settings
 
 
-def _mps_available() -> bool:
-    backend = getattr(torch.backends, "mps", None)
-    return bool(backend and backend.is_available())
+def server_gpu() -> Gpu | None:
+    """The kind of GPU this server has, if any."""
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else None
 
 
 def _has_native_bf16() -> bool:
     try:
-        return torch.cuda.is_bf16_supported(including_emulation=False)
+        return bool(torch.cuda.is_bf16_supported(including_emulation=False))
     except TypeError:  # torch < 2.6 has no such keyword
-        return torch.cuda.get_device_capability()[0] >= 8
+        return int(torch.cuda.get_device_capability()[0]) >= 8
+
+
+def _autocast(device: str) -> tuple[torch.dtype | None, str]:
+    if device == "cuda":
+        return _cuda_autocast()
+    return _cpu_autocast() if device == "cpu" else (None, "autocast is not supported on MPS")
 
 
 def _cuda_autocast() -> tuple[torch.dtype, str]:
@@ -76,24 +84,14 @@ class DevicePolicy:
         wanted = (preference or "auto").lower()
         if wanted == "auto":
             wanted = settings.device
+        gpu = server_gpu()
         if wanted == "auto":
-            wanted = "cuda" if torch.cuda.is_available() else "mps" if _mps_available() else "cpu"
-        if wanted == "cuda" and not torch.cuda.is_available():
-            wanted = "cpu"
-        if wanted == "mps" and not _mps_available():
+            wanted = gpu or "cpu"
+        if wanted != gpu:
             wanted = "cpu"
 
-        if wanted == "cuda":
-            dtype, reason = _cuda_autocast()
-        elif wanted == "cpu":
-            dtype, reason = _cpu_autocast()
-        else:
-            dtype, reason = None, "autocast is not supported on MPS"
+        dtype, reason = _autocast(wanted)
         return cls(device=wanted, autocast_dtype=dtype, reason=reason)
-
-    @property
-    def is_cuda(self) -> bool:
-        return self.device == "cuda"
 
     @property
     def torch_device(self) -> torch.device:
@@ -108,11 +106,6 @@ class DevicePolicy:
             else:
                 with torch.autocast(self.device, dtype=self.autocast_dtype):
                     yield
-
-    def release(self) -> None:
-        """Hand cached blocks back to the driver after a long run."""
-        if self.is_cuda:
-            torch.cuda.empty_cache()
 
     def describe(self) -> str:
         precision = str(self.autocast_dtype).removeprefix("torch.") if self.autocast_dtype else "float32"

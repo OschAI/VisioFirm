@@ -9,29 +9,24 @@ pairs) lives on ``project_class.skeleton``.
 
 from __future__ import annotations
 
-import json
-import math
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from visiofirm.annotypes.base import Agreement
+from visiofirm.annotypes.agreement import oks
+from visiofirm.annotypes.base import Agreement, TaskExporter
+from visiofirm.annotypes.coordinates import derived_bbox, normalise_point, points_of
 from visiofirm.annotypes.extended import (
     ImageGeometryType,
-    derived_bbox,
-    lazy_exporter,
-    lazy_video_exporter,
-    mapping_value,
-    normalise_point,
 )
+from visiofirm.annotypes.formats import exporters_of
+from visiofirm.core.skeletons import Skeleton
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Media
 from visiofirm.errors import ValidationFailed, validation_detail
-from visiofirm.skeletons import Skeleton
-from visiofirm.utils.formats import CVAT_XML, format_exporter
 
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from visiofirm.schemas import AnnotationIn
+if TYPE_CHECKING:
+    from visiofirm.schemas.annotations import AnnotationIn
 
 
 class KeypointsGeometry(BaseModel):
@@ -68,95 +63,50 @@ class KeypointsGeometry(BaseModel):
         if isinstance(value, (list, tuple)):
             if len(value) != 4:
                 raise ValueError("bbox needs [x, y, width, height]")
-            values = tuple(float(v) for v in value)
+            try:
+                values = tuple(float(v) for v in value)
+            except OverflowError:
+                raise ValueError("bbox needs smaller numbers") from None
             if values[2] <= 0 or values[3] <= 0:
                 raise ValueError("bbox needs a positive width and height")
             return values
         return value
 
 
-def _bbox_of(points: Sequence[tuple[float, float, int]]) -> BBox | None:
+def box_of_joints(points: Sequence[tuple[float, float, int]]) -> BBox | None:
     """The box around the labelled joints; all joints when none is labelled."""
     placed = [tuple(point) for point in points if point[2] > 0]
     return derived_bbox(placed or [tuple(point) for point in points])
 
 
-def points_of(annotation: Annotation) -> list[tuple[float, float, int]]:
-    """The keypoints stored on an annotation."""
-    try:
-        stored = json.loads(annotation.geometry or "{}")
-    except json.JSONDecodeError:
-        return []
-    raw = stored.get("points", []) if isinstance(stored, dict) else []
-    found: list[tuple[float, float, int]] = []
-    try:
-        for item in raw:
-            found.append(normalise_point(item))
-    except ValueError:
-        return []
-    return found
+def _geometry_points(item: AnnotationIn) -> Sequence[object]:
+    if item.keypoints:
+        return item.keypoints
+    geometry = item.geometry or {}
+    if isinstance(points := geometry.get("points"), list):
+        return points
+    return item.points or []
 
 
-def _geometry_points(item: object) -> list[object]:
-    from_item = getattr(item, "keypoints", None)
-    if from_item:
-        return list(from_item)
-    geometry = mapping_value(getattr(item, "geometry", None))
-    if geometry is not None and isinstance(geometry.get("points"), (list, tuple)):
-        return list(geometry["points"])  # type: ignore[arg-type]
-    points = getattr(item, "points", None)
-    if points:
-        return list(points)
-    return []
-
-
-def _geometry_bbox(item: object) -> list[float] | None:
-    geometry = mapping_value(getattr(item, "geometry", None))
-    if geometry is not None and geometry.get("bbox") is not None:
-        raw = geometry.get("bbox")
-        if isinstance(raw, (list, tuple)):
-            return [float(v) for v in raw]
-    bbox = getattr(item, "bbox", None)
-    return [float(v) for v in bbox] if bbox else None
-
-
-def oks(a: Annotation, b: Annotation) -> float:
-    """A skeleton overlap score, 0 to 1, for comparing two people's poses."""
-    left, right = points_of(a), points_of(b)
-    if not left or len(left) != len(right):
-        return 0.0
-    box = a.box or derived_bbox(left)
-    if box is None:
-        return 0.0
-    area = max(box.width * box.height, 1.0)
-    sigma = 0.1
-    scored = [
-        math.exp(-((ax - bx) ** 2 + (ay - by) ** 2) / (2 * area * sigma * sigma))
-        for (ax, ay, av), (bx, by, bv) in zip(left, right, strict=True)
-        if av > 0 or bv > 0
-    ]
-    return sum(scored) / len(scored) if scored else 0.0
+def _geometry_bbox(item: AnnotationIn) -> Sequence[object] | None:
+    if isinstance(bbox := (item.geometry or {}).get("bbox"), list):
+        return bbox
+    return item.bbox or None
 
 
 class KeypointsType(ImageGeometryType):
     key = "keypoints"
+    exporters: Mapping[str, TaskExporter] = exporters_of("keypoints")
     label = "Keypoints"
     icon = "fa-solid fa-person"
     kind = AnnotationKind.KEYPOINTS
-    geometry = KeypointsGeometry
+    geometry: type[BaseModel] = KeypointsGeometry
     media = frozenset({"image", "video"})
     shares = frozenset({"image", "video"})
     interpolates = True
-    agreement = Agreement("oks", oks)
+    agreement: Agreement | None = Agreement("oks", oks)
     importers = frozenset({"COCO", "YOLO", "CVAT_XML"})
-    preannotators = ("pose",)
-    exporters = {
-        "COCO": lazy_exporter("generate_coco_export"),
-        "YOLO": lazy_exporter("generate_yolo_export"),
-        "CSV": lazy_exporter("generate_csv_export"),
-        CVAT_XML: format_exporter(CVAT_XML),
-        "COCO_VIDEO": lazy_video_exporter("COCO_VIDEO", polygons=False),
-    }
+    preannotators: Sequence[str] = ("pose",)
 
     def from_payload(self, item: AnnotationIn, media: Media) -> Annotation:
         raw_points = _geometry_points(item)
@@ -165,7 +115,9 @@ class KeypointsType(ImageGeometryType):
             geometry = KeypointsGeometry.model_validate({"points": raw_points, "bbox": raw_bbox})
         except ValueError as exc:
             raise ValidationFailed("Keypoints need [x, y, v] points", errors=validation_detail(exc)) from None
-        box = BBox.from_sequence(geometry.bbox) if geometry.bbox is not None else _bbox_of(geometry.points)
+        box = (
+            BBox.from_sequence(geometry.bbox) if geometry.bbox is not None else box_of_joints(geometry.points)
+        )
         return Annotation(
             label=item.label,
             kind=self.kind,
@@ -186,7 +138,9 @@ class KeypointsType(ImageGeometryType):
         geometry = KeypointsGeometry.model_validate(
             {"points": points, "bbox": bbox if isinstance(bbox, list) and len(bbox) == 4 else None}
         )
-        box = BBox.from_sequence(geometry.bbox) if geometry.bbox is not None else _bbox_of(geometry.points)
+        box = (
+            BBox.from_sequence(geometry.bbox) if geometry.bbox is not None else box_of_joints(geometry.points)
+        )
         return Annotation(
             label=label,
             kind=self.kind,
@@ -260,7 +214,5 @@ __all__ = [
     "KeypointsGeometry",
     "KeypointsType",
     "mirror_points",
-    "oks",
-    "points_of",
     "validate_skeleton",
 ]

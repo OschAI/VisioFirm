@@ -1,4 +1,4 @@
-{# Both editors' Guide button and shortcuts card, and the actions they run: see actions.ts. #}
+{# Both editors' Guide button and shortcuts card, and the actions they run: see ui/keyboard/actions.ts. #}
 <script id="vf-shortcuts" type="application/json">{{ vf_shortcuts(user).model_dump()|tojson }}</script>
 <button type="button" class="vf-btn vf-btn--sm vf-btn--ghost vf-guide-btn" id="guide-btn" data-action="guide.open"
         aria-haspopup="dialog" data-tip="Labelling guide">

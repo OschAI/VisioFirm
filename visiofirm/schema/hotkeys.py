@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from visiofirm.annotypes import listed_task
+from visiofirm.core.keys import label
 from visiofirm.domain import Media
 from visiofirm.errors import ValidationFailed
-from visiofirm.keys import label
 from visiofirm.schema.document import ProjectSchemaDocument, TaskDoc
 from visiofirm.shortcuts import taken_by
 

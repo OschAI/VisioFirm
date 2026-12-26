@@ -1,0 +1,120 @@
+<div class="modal pa-modal" id="ai-preannotator-modal" role="dialog" aria-modal="true" aria-labelledby="pa-title">
+    <div class="modal-content pa-card">
+        <header class="pa-head">
+            <span class="pa-head-icon"><i class="fas fa-magic"></i></span>
+            <div>
+                <h2 id="pa-title">AI pre-annotation</h2>
+                <p>Suggests annotations for every image that has none yet. They stay dashed until you accept them.</p>
+            </div>
+            <button type="button" class="close-btn pa-close" aria-label="Close">×</button>
+        </header>
+        <form id="ai-preannotator-form">
+            <input type="hidden" id="mode" name="mode" value="{% if item_tasks and not object_tasks %}clip{% else %}zero-shot{% endif %}">
+            {% if 'text_region' in task_types %}
+            <section class="pa-section" data-scope="ocr" id="pa-ocr-section" hidden>
+                <h3>Text recognition (OCR)</h3>
+                <div class="pa-ocr-grid">
+                    <label class="vf-field" for="ocr-engine">Engine
+                        <select id="ocr-engine" class="vf-select" aria-label="OCR engine">
+                            <option value="auto">Auto (RapidOCR when installed)</option>
+                        </select>
+                    </label>
+                    <label class="vf-field" for="ocr-granularity">Granularity
+                        <select id="ocr-granularity" class="vf-select" aria-label="Granularity">
+                            <option value="line">Line</option>
+                            <option value="word">Word</option>
+                            <option value="block">Block</option>
+                        </select>
+                    </label>
+                    <label class="vf-field" for="ocr-languages">Languages
+                        <input type="text" id="ocr-languages" class="pa-input" placeholder="en, fr-FR" autocomplete="off">
+                    </label>
+                </div>
+                <p class="pa-hint">Reads text with a local engine; models download on first use. Nothing leaves this machine.</p>
+            </section>
+            {% endif %}
+            {# The sections of the active task's scope show: an image's class, or objects on it. #}
+            {% if item_tasks %}
+            <section class="pa-section" data-scope="item"{% if object_tasks %} hidden{% endif %}>
+                <h3>Model</h3>
+                <div class="pa-sources pa-sources-one">
+                    <button type="button" class="pa-source active" data-source="clip" data-mode="clip">
+                        <i class="fas fa-tags"></i>
+                        <strong>CLIP zero-shot</strong>
+                        <span>Scores each image against your class names and keeps the best one.</span>
+                    </button>
+                </div>
+            </section>
+            {% endif %}
+            {% if object_tasks %}
+            <section class="pa-section" data-scope="object">
+                <h3>Where suggestions come from</h3>
+                <div class="pa-sources" role="radiogroup">
+                    <button type="button" class="pa-source active" role="radio" aria-checked="true" data-source="open" data-mode="zero-shot">
+                        <i class="fas fa-comment-dots"></i>
+                        <strong>Open vocabulary</strong>
+                        <span>Looks for your class names as written, including things it never saw in training.</span>
+                        <em id="pa-open-families"></em>
+                    </button>
+                    <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="pretrained" data-mode="custom-model">
+                        <i class="fas fa-layer-group"></i>
+                        <strong id="pa-pretrained-title">Pretrained</strong>
+                        <span>{% if 'mask' in task_types %}Models that give every pixel one of a fixed set of classes. Only classes named like yours are kept.{% else %}Fast fixed-class detectors. Only detections whose name matches one of your classes are kept.{% endif %}</span>
+                        <em id="pa-pretrained-families"></em>
+                    </button>
+                    <button type="button" class="pa-source" role="radio" aria-checked="false" data-source="custom" data-mode="custom-model">
+                        <i class="fas fa-file-import"></i>
+                        <strong>Custom model</strong>
+                        <span>An Ultralytics <code>.pt</code> you trained, on this machine.</span>
+                        <em>Any YOLO task head</em>
+                    </button>
+                </div>
+            </section>
+            <section class="pa-section" data-pane="open">
+                <h3>Model</h3>
+                <select id="dino-model" class="vf-select" aria-label="Open-vocabulary model"><option value="">Loading models…</option></select>
+                <p class="pa-hint" id="pa-open-hint"></p>
+            </section>
+            <section class="pa-section" data-pane="pretrained" hidden>
+                <h3>Model</h3>
+                <select id="custom-model-select" class="vf-select" aria-label="Pretrained model"><option value="">Loading models…</option></select>
+                <p class="pa-hint" id="pa-pretrained-hint"></p>
+            </section>
+            <section class="pa-section" data-pane="custom" hidden>
+                <h3>Weights file</h3>
+                <input type="text" id="model-path-input" class="pa-input" name="model_path"
+                       placeholder="/home/you/runs/train/weights/best.pt" autocomplete="off" spellcheck="false">
+                <p class="pa-hint">The absolute path of the file on the machine running VisioFirm. Its class names are matched to yours by name.</p>
+            </section>
+            {% endif %}
+            <section class="pa-section">
+                <h3>Your classes</h3>
+                <div class="pa-classes" id="pa-classes"></div>
+            </section>
+            <section class="pa-section pa-settings" id="pa-settings">
+                <div>
+                    <h3>Run on</h3>
+                    <div class="pa-segmented" id="pa-device">
+                        <button type="button" id="pa-gpu" data-device="cuda">GPU</button>
+                        <button type="button" data-device="cpu">CPU</button>
+                    </div>
+                    <input type="hidden" id="processing-unit" value="cpu">
+                    <p class="pa-hint pa-warn" id="cpu-warning" role="status" hidden></p>
+                </div>
+                <div>
+                    <h3><label for="box-threshold">Minimum confidence</label></h3>
+                    <span class="vf-slider-field">
+                        <input type="range" class="vf-slider pa-range" id="box-threshold" name="box_threshold" min="0.05" max="0.95" step="0.01" value="{{ preannotation.box_threshold }}">
+                        <output class="vf-slider-value" id="pa-threshold-value" for="box-threshold"></output>
+                    </span>
+                    <p class="pa-hint">Lower finds more, with more mistakes to reject.</p>
+                </div>
+            </section>
+            <footer class="pa-foot">
+                <span class="pa-run-reason" id="pa-run-reason" aria-live="polite"></span>
+                <button type="button" class="pa-btn pa-btn-ghost" data-close>Cancel</button>
+                <button type="submit" class="pa-btn pa-btn-primary"><i class="fas fa-play"></i> <span>Run pre-annotation</span></button>
+            </footer>
+        </form>
+    </div>
+</div>

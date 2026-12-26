@@ -1,0 +1,173 @@
+/* The editor around its canvas: the annotators' tabs, comparing them, the side panel and its panes. */
+
+
+.annotation-container { background: var(--vf-canvas); }
+
+/* ----------------------------------------------------------- image list */
+/* As narrow as a thumbnail is still told by: the width is the picture's. */
+.images-list { width: 132px !important; background: var(--vf-surface) !important; }
+.images-header { flex-wrap: wrap; gap: 6px !important; padding: 8px !important; }
+.images-header .vf-btn { flex: 1; justify-content: center; }
+.images-header .vb-position { flex: 1 0 100%; text-align: center; }
+
+/* ---------------------------------------------------------- the canvas */
+.image-container { background: var(--vf-canvas) !important; }
+#labeling-canvas { background: var(--vf-canvas); }
+
+/* The image name and the AI summary used to be two unstyled bars pinned to
+   the top of the canvas. One strip, one weight, out of the way. */
+.image-info {
+    display: flex !important;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px !important;
+    background: var(--vf-surface) !important;
+    border-bottom: 1px solid var(--vf-line);
+}
+.image-info-text {
+    font-size: 13px !important;
+    font-weight: 500;
+    color: var(--vf-ink-2) !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The editor's tabs, where several people annotate each image: Final, your
+   own pass, everyone else's. Underlined like the mockup's, in the info strip. */
+.ma-tabs {
+    display: flex; flex: 0 1 auto; align-self: stretch; min-width: 0; margin: -8px 0;
+    overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 32px;
+}
+/* What scrolls fades where it has more (ui/overflow.ts). */
+.is-more-left { mask-image: linear-gradient(to right, transparent, #000 var(--vf-fade, 32px)); }
+.is-more-right { mask-image: linear-gradient(to left, transparent, #000 var(--vf-fade, 32px)); }
+.is-more-left.is-more-right { mask-image: linear-gradient(to right, transparent, #000 var(--vf-fade, 32px) calc(100% - var(--vf-fade, 32px)), transparent); }
+.is-more-down { mask-image: linear-gradient(to top, transparent, #000 var(--vf-fade, 32px)); }
+.is-more-up { mask-image: linear-gradient(to bottom, transparent, #000 var(--vf-fade, 32px)); }
+.is-more-up.is-more-down { mask-image: linear-gradient(to bottom, transparent, #000 var(--vf-fade, 32px) calc(100% - var(--vf-fade, 32px)), transparent); }
+/* Beside the tabs the file name gives way first. */
+.image-info:has(.ma-tabs) .image-info-text { flex: 0 3 auto; min-width: 48px; }
+.image-info:has(.ma-tabs) > :not(.ma-tabs, .image-info-text) { flex-shrink: 0; }
+.ma-tab {
+    display: flex; flex: none; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: none;
+    border-bottom: 2px solid transparent; font: 500 13px var(--vf-font); color: var(--vf-ink-2);
+    white-space: nowrap; cursor: pointer;
+}
+.ma-tab:hover:not(:disabled) { color: var(--vf-ink); }
+.ma-tab.is-active { border-bottom-color: var(--vf-accent); color: var(--vf-ink); background: var(--vf-accent-soft); }
+.ma-tab:disabled { color: var(--vf-ink-4); cursor: not-allowed; }
+.ma-tab__state { padding: 0 6px; border-radius: var(--vf-r-pill); font-size: 10px; font-weight: 600; }
+.ma-tab__state--submitted { background: var(--vf-success-soft); color: var(--vf-success-ink); }
+.ma-tab__state--draft { background: var(--vf-surface-3); color: var(--vf-ink-3); }
+/* Compare: the passes side by side, one row per object. */
+.ma-compare {
+    display: flex; flex-direction: column; max-height: 34vh; border-top: 1px solid var(--vf-line);
+    background: var(--vf-surface); font-size: 12.5px;
+}
+.ma-compare[hidden] { display: none; }
+.ma-compare__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px 0; white-space: nowrap; }
+.ma-compare__note { margin: 4px 14px 6px; }
+.ma-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.ma-compare__scroll { overflow: auto; padding: 0 14px 10px; }
+.ma-compare__table { width: 100%; border-collapse: collapse; }
+.ma-compare__table th {
+    position: sticky; top: 0; padding: 6px 8px; background: var(--vf-surface-2); text-align: left;
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--vf-ink-3);
+}
+.ma-compare__table td { padding: 5px 8px; border-top: 1px solid var(--vf-line); }
+.ma-compare__table tr:hover td { background: var(--vf-accent-soft); }
+.ma-compare__table td.is-different { color: var(--vf-danger); font-weight: 600; }
+.ma-missing { color: var(--vf-ink-2); font-style: italic; }
+.ma-muted { color: var(--vf-ink-3); }
+.ma-spacer { flex: 1; }
+.ma-legend { display: inline-flex; align-items: center; gap: 5px; color: var(--vf-ink-2); }
+.ma-legend i { width: 12px; height: 12px; border: 2px solid; border-radius: 3px; }
+.ma-dot { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; }
+.ma-state { padding: 1px 7px; border-radius: var(--vf-r-pill); font-size: 11px; font-weight: 600; }
+.ma-state--agreed { background: var(--vf-success-soft); color: var(--vf-success-ink); }
+.ma-state--conflict { background: var(--vf-danger-soft); color: var(--vf-danger-ink); }
+.ma-state--missing { background: var(--vf-warning-soft); color: var(--vf-warning-ink); }
+
+/* The editor's right panel: a rail of buttons, and the pane they open. Folded, only the rail stays. */
+.ma-panel {
+    display: flex; flex-shrink: 0; width: 340px; border-left: 1px solid var(--vf-line); background: var(--vf-surface);
+}
+.ma-panel.is-folded { width: 44px; }
+.ma-panel.is-folded .ma-panel__body { display: none; }
+.ma-panel.is-folded #side-panel-fold i { transform: rotate(180deg); }
+.ma-panel__rail {
+    display: flex; flex-direction: column; align-items: center; gap: 4px; width: 44px; padding: 8px 0;
+    border-right: 1px solid var(--vf-line);
+}
+.ma-rail-btn {
+    position: relative; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--vf-r-sm);
+    background: none; color: var(--vf-ink-3); cursor: pointer;
+}
+.ma-rail-btn:hover, .ma-rail-btn.is-active { background: var(--vf-accent-soft); color: var(--vf-accent); }
+.ma-badge {
+    position: absolute; top: -2px; right: -3px; min-width: 16px; padding: 0 4px; border-radius: var(--vf-r-pill);
+    background: var(--vf-danger); color: #fff; font-size: 10px; line-height: 16px;
+}
+.ma-badge[hidden] { display: none; }
+.ma-panel__body { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.ma-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 12px 14px; overflow-y: auto; font-size: 13px; }
+.ma-pane[hidden] { display: none; }
+.ma-info { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 0; }
+.ma-info dt { color: var(--vf-ink-3); }
+.ma-info dd { margin: 0; overflow-wrap: anywhere; }
+.ma-comments { flex: 1; overflow-y: auto; }
+.ma-thread { padding: 10px 0; border-bottom: 1px solid var(--vf-line); }
+.ma-comment header { display: flex; align-items: center; gap: 8px; }
+.ma-comment p { margin: 4px 0 2px 32px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ma-comment footer { display: flex; gap: 12px; margin-left: 32px; }
+.ma-comment--reply { margin: 8px 0 0 24px; }
+.ma-avatar {
+    display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--vf-accent-soft); color: var(--vf-accent); font-size: 10px; font-weight: 700;
+}
+.ma-mention { color: var(--vf-accent); font-weight: 600; }
+.ma-link { padding: 0; border: 0; background: none; color: var(--vf-accent); font: inherit; font-size: 12px; cursor: pointer; }
+.ma-resolved summary { padding: 10px 0; color: var(--vf-ink-3); cursor: pointer; }
+.wf-reason { margin-bottom: 10px; padding: 10px 12px 0; border: 1px solid var(--vf-warning); border-radius: var(--vf-r); background: var(--vf-warning-soft); }
+.wf-reason .ma-thread { border-bottom: 0; }
+.ma-comment-form { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; }
+.ma-comment-form button { align-self: flex-end; }
+
+/* In a small window the canvas keeps the most of it. */
+@media (max-width: 1100px) {
+    .ma-panel:not(.is-folded) { width: 290px; }
+}
+/* On a phone they stand one under the other. */
+@media (max-width: 800px) {
+    .annotation-container { flex-direction: column; }
+    /* The images one row: the arrows of the tools go from one to the next. */
+    .annotation-container .images-list { flex-direction: row; align-items: center; width: auto !important; border-right: 0; border-bottom: 1px solid var(--vf-line); }
+    .images-list .vb-strip { display: none; }
+    .images-list .vb-jump { flex: 1; padding: 0 8px 0 0; }
+    .images-header { flex-wrap: nowrap; border: 0; }
+    .images-header .vb-position { flex: none; }
+    .labeling-area { min-height: 0; }
+    /* The classes in one row that scrolls, and what is done with the image in another. */
+    .control-panel { padding: 8px !important; }
+    .annotation-container .control-panel .label-search { flex: 0 0 90px; }
+    .annotation-container .control-panel .class-selector { flex: 1 1 160px; }
+    .annotation-container #class-tags-container { flex-wrap: nowrap; overflow-x: auto; }
+    .control-panel .class-tag { flex: none; }
+    .control-panel .wf-order .vf-sel { width: 100px; min-width: 0; }
+    /* The panel under the picture, its rail along the top. */
+    .ma-panel, .ma-panel:not(.is-folded), .ma-panel.is-folded { flex-direction: column; width: auto; border-left: 0; border-top: 1px solid var(--vf-line); }
+    .ma-panel:not(.is-folded) { flex: 0 0 34%; }
+    .ma-panel__rail { flex-direction: row; width: auto; padding: 4px 8px; border-right: 0; border-bottom: 1px solid var(--vf-line); }
+    .ma-panel__body { min-height: 0; }
+    #side-panel-fold i { transform: rotate(90deg); }
+    .ma-panel.is-folded #side-panel-fold i { transform: rotate(-90deg); }
+}
+
+/* Someone else's pass, or an account that may only look: the tools that edit step aside. */
+.is-readonly :is(#undo-btn, #redo-btn, #delete-btn, #duplicate-btn, #save-btn, #select-mode,
+    #rect-mode, #polygon-mode, #magic-mode, #keypoints-mode, #polyline-mode, #point-mode, #order-mode,
+    #brush-mode, #eraser-mode, #fill-mode, #box3d-mode, #approve-btn, #save-chip-host,
+    #accept-btn, #vf-tracker-btn, #delete-in-range,
+    #box3d-fit, #box3d-delete) { display: none; }
+:is(.control-panel .class-selector, .vv-shell .classes-bottom)[inert] { opacity: .6; }

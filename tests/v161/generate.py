@@ -302,10 +302,10 @@ def folder_id(folder: str) -> int:
     return repository(folder).project_id
 
 
-def archive(cache: Path, expected: bytes) -> None:
+def archive(cache: Path, expected: bytes, name: str = "install.zip") -> None:
     """The database as SQL, every project's files and the answers."""
     settings = get_settings()
-    with zipfile.ZipFile(HERE / "install.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+    with zipfile.ZipFile(HERE / name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
 
         def add(name: str, data: bytes) -> None:
             # A fixed date, so the same data gives the same archive.

@@ -1,0 +1,39 @@
+Cats & 'dogs', é_CSV-YOLO.zip
+==== box/train/images/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== box/train/labels/=1+1..é🚗.txt (text without a line end)
+1 0.20833333333333334 0.71875 0.3333333333333333 0.1875
+==== box/val/images/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== box/val/labels/a & b, 'c'.txt (text without a line end)
+0 0.265625 0.3593106995416666 0.328125 0.2916666666666667
+2 0.640625 0.5 0.28125 0.8333333333333334
+==== box/hold/images/plain.png (copy of plain.png)
+==== box/hold/labels/plain.txt (text without a line end)
+0 0.533203125 0.3541666666666667 0.62890625 0.4583333333333333
+==== box/data.yaml (text)
+VisioFirm:
+  Software: VisioFirm
+  contributor: ''
+  date_created: '<today>'
+  project_description: "=About <them>\n\U0001F408"
+  project_name: "Cats & 'dogs', \xE9"
+  year: <this year>
+names:
+- R&D <x>, "1"
+- =2+3
+- "two\nlines \U0001F697"
+- unused
+nc: 4
+test: test/images
+train: train/images
+val: val/images
+==== weather/annotation/train.csv (text without a line end)
+image_id,image_name,class_name,difficult,colour,tags,score,note
+==== weather/annotation/val.csv (text without a line end)
+image_id,image_name,class_name,difficult,colour,tags,score,note
+<image 1>,"a & b, 'c'.png","R&D <x>, ""1""",true,"a, ""b""","x|y|z, w",2.5,"=1+1, ""q"" & <z>; é
+next 🚗"
+==== weather/val/images/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== weather/annotation/test.csv (text without a line end)
+image_id,image_name,class_name,difficult,colour,tags,score,note
+==== weather/annotation/hold.csv (text without a line end)
+image_id,image_name,class_name,difficult,colour,tags,score,note

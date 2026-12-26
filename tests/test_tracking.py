@@ -7,7 +7,6 @@ still, and every frame's box is computed, not guessed.  The OpenCV and SAM tests
 
 from __future__ import annotations
 
-import importlib.util
 import math
 import uuid
 from collections.abc import Callable, Sequence
@@ -15,13 +14,20 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cached_models import SAM2, needs_model
 from conftest import ensure_organisation
 
+from visiofirm.db.annotation_scope import AnnotationScope
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, BBox, SetupType, VideoRecord
 from visiofirm.errors import ValidationFailed
+from visiofirm.inference.tracking.interpolation import interpolate, lerp
+from visiofirm.inference.tracking.methods import TrackSettings
+from visiofirm.inference.tracking.opencv import OPENCV_TRACKERS
+from visiofirm.inference.tracking.pairing import match
+from visiofirm.services.annotating import many
 from visiofirm.services.jobs import Job, JobCancelled, JobHandle
-from visiofirm.tracker import OPENCV_TRACKERS, TrackSettings, interpolate, lerp, match, run_tracking
+from visiofirm.services.tracking.running import run_tracking
 
 cv2 = pytest.importorskip("cv2")
 
@@ -64,15 +70,15 @@ def clip(cache_dir: Path) -> tuple[ProjectRepository, VideoRecord]:
         setup_type=SetupType.VIDEO_DETECTION,
         org_id=ensure_organisation(),
     )
-    repo.add_classes(["square"])
+    repo.classes.add(["square"])
     repo.videos_dir.mkdir(parents=True, exist_ok=True)
     path = repo.videos_dir / "square.mp4"
     write_clip(path)
-    video_id = repo.add_video(
+    video_id = repo.videos.add(
         VideoRecord(0, str(path.resolve()), "square.mp4", FRAMES / 25, 25.0, FRAMES, WIDTH, HEIGHT)
     )
-    repo.register_frames(video_id, target_fps=25.0)
-    return repo, repo.require_video(video_id)
+    repo.videos.register_frames(video_id, target_fps=25.0)
+    return repo, repo.videos.get(video_id)
 
 
 def square(n: int, label: str = "square") -> Annotation:
@@ -86,7 +92,7 @@ def block() -> Annotation:
 def predictions(repo: ProjectRepository, video_id: int) -> dict[int, list[Annotation]]:
     return {
         n: [a for a in group if a.is_prediction]
-        for n, group in repo.video_annotations(video_id).items()
+        for n, group in repo.videos.annotations(video_id).items()
         if any(a.is_prediction for a in group)
     }
 
@@ -141,7 +147,7 @@ def test_same_label_objects_pair_by_nearest_centre() -> None:
 def test_interpolation_run_stores_predictions_between_saved_keyframes(clip) -> None:
     repo, video = clip
     for n in (4, 20):
-        repo.replace_annotations(repo.frame_image_id(video.video_id, n), [square(n)], user_id=1)
+        repo.annotations.replace(repo.videos.frame_image_id(video.video_id, n), [square(n)], user_id=1)
     handle = JobHandle(Job("j", "track", "k"))
     outcome = run_tracking(
         repo, video, {4: [square(4)], 20: [square(20)]}, 30, TrackSettings("interpolate"), handle
@@ -150,8 +156,8 @@ def test_interpolation_run_stores_predictions_between_saved_keyframes(clip) -> N
     assert outcome.frames == 15 and outcome.stored == 15
     assert sorted(stored) == list(range(5, 20)), "keyframes keep their human boxes"
     assert {a.origin for group in stored.values() for a in group} == {"tracker:interpolate"}
-    assert repo.video_annotations(video.video_id)[4][0].confidence is None
-    repo.delete_annotations(video_id=video.video_id)
+    assert repo.videos.annotations(video.video_id)[4][0].confidence is None
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
 
 
 def test_interpolation_needs_two_keyframes(clip) -> None:
@@ -169,7 +175,7 @@ def test_a_rerun_replaces_the_previous_tracks(clip) -> None:
     assert sorted(tracks) == [1, 2, 3, 4, 5, 7, 8, 9]
     assert all(len(group) == 1 for group in tracks.values()), "no duplicates where the runs overlap"
     assert tracks[3][0].box.xywh == pytest.approx(lerp(truth(0), truth(6), 0.5).xywh)
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
 
 
 def test_a_rerun_leaves_other_labels_proposals_alone(clip) -> None:
@@ -180,7 +186,7 @@ def test_a_rerun_leaves_other_labels_proposals_alone(clip) -> None:
         repo, video, {0: [square(0, "other")], 10: [square(10, "other")]}, 30, TrackSettings("interpolate")
     )
     tracks = predictions(repo, video.video_id)
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
     assert all(sorted(a.label for a in tracks[n]) == ["other", "square"] for n in range(1, 10))
 
 
@@ -209,7 +215,7 @@ def test_progress_is_reported_per_frame(clip) -> None:
     handle = JobHandle(job, sync=lambda j: seen.append(j.progress))
     run_tracking(repo, video, {0: [square(0)]}, 10, TrackSettings("cv2", tracker_type="kcf"), handle)
     assert seen[0] == 0 and seen[-1] == 100 and seen == sorted(seen)
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
 
 
 def test_tracking_starts_at_the_keyframe_not_the_range_start(clip) -> None:
@@ -219,7 +225,7 @@ def test_tracking_starts_at_the_keyframe_not_the_range_start(clip) -> None:
     tracks = predictions(repo, video.video_id)
     assert min(tracks) == 13
     assert mean_iou(tracks, range(13, 25)) > 0.7
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
 
 
 @pytest.mark.parametrize("tracker_type", sorted(OPENCV_TRACKERS))
@@ -230,7 +236,7 @@ def test_a_box_too_small_to_follow_is_skipped_not_fatal(clip, tracker_type: str)
     outcome = run_tracking(repo, video, {0: [speck, square(0)]}, 5, TrackSettings("cv2", tracker_type))
     assert outcome.frames == 5
     assert all(len(group) == 1 for group in predictions(repo, video.video_id).values())
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
 
 
 def test_keyframes_pull_the_track_onto_each_one(clip) -> None:
@@ -245,7 +251,7 @@ def test_keyframes_pull_the_track_onto_each_one(clip) -> None:
     # Close to the moved keyframe at the end, close to the truth at the start.
     assert tracks[19][0].box.x == pytest.approx(truth(19).x + 9.5, abs=3)
     assert tracks[1][0].box.x == pytest.approx(truth(1).x, abs=3)
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
 
 
 @pytest.mark.slow
@@ -254,7 +260,7 @@ def test_every_opencv_tracker_follows_the_square(clip, tracker_type: str) -> Non
     repo, video = clip
     run_tracking(repo, video, {0: [square(0)]}, FRAMES - 1, TrackSettings("cv2", tracker_type=tracker_type))
     score = mean_iou(predictions(repo, video.video_id), range(1, FRAMES))
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
     print(f"{tracker_type}: mean IoU {score:.3f}")
     assert score > 0.5, f"{tracker_type} mean IoU {score:.3f}"
 
@@ -262,21 +268,13 @@ def test_every_opencv_tracker_follows_the_square(clip, tracker_type: str) -> Non
 # ------------------------------------------------------------------ SAM 2.1
 
 
-def _sam_cached() -> bool:
-    if importlib.util.find_spec("transformers") is None:
-        return False
-    from huggingface_hub import try_to_load_from_cache
-
-    return isinstance(try_to_load_from_cache("facebook/sam2.1-hiera-tiny", "config.json"), str)
-
-
 @pytest.mark.slow
-@pytest.mark.skipif(not _sam_cached(), reason="SAM 2.1 tiny is not in the Hugging Face cache")
+@needs_model(SAM2)
 def test_sam2_follows_the_square(clip) -> None:
     repo, video = clip
     run_tracking(repo, video, {0: [square(0)]}, FRAMES - 1, TrackSettings("sam2", device="cpu"))
     score = mean_iou(predictions(repo, video.video_id), range(1, FRAMES))
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
     print(f"sam2.1-tiny: mean IoU {score:.3f}")
     assert score > 0.8, f"SAM 2.1 mean IoU {score:.3f}"
 
@@ -290,7 +288,7 @@ def label_iou(
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _sam_cached(), reason="SAM 2.1 tiny is not in the Hugging Face cache")
+@needs_model(SAM2)
 def test_sam2_follows_two_objects_prompted_on_one_frame(clip) -> None:
     """Each box went to SAM in its own call, and SAM kept only the last one's prompt.
 
@@ -300,13 +298,13 @@ def test_sam2_follows_two_objects_prompted_on_one_frame(clip) -> None:
     repo, video = clip
     run_tracking(repo, video, {5: [square(5), block()]}, 20, TrackSettings("sam2", device="cpu"))
     tracks = predictions(repo, video.video_id)
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
     assert label_iou(tracks, range(6, 21), "square", truth) > 0.8
     assert label_iou(tracks, range(6, 21), "block", lambda _: BLOCK) > 0.8
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _sam_cached(), reason="SAM 2.1 tiny is not in the Hugging Face cache")
+@needs_model(SAM2)
 def test_sam2_retracks_with_later_and_earlier_keyframes(clip) -> None:
     """The run the report describes: track, add a box later, track again, then start earlier.
 
@@ -326,7 +324,7 @@ def test_sam2_retracks_with_later_and_earlier_keyframes(clip) -> None:
     # Started on an earlier frame: the square's keyframes still prompt it.
     run_tracking(repo, video, {2: [block()], 5: [square(5)], 15: [square(15), block()]}, 25, sam)
     tracks = predictions(repo, video.video_id)
-    repo.delete_annotations(video_id=video.video_id)
+    many.clear(repo, AnnotationScope(video_id=video.video_id))
     assert label_iou(tracks, [*range(6, 15), *range(16, 26)], "square", truth) > 0.8
     assert label_iou(tracks, [*range(3, 5), *range(6, 15), *range(16, 26)], "block", lambda _: BLOCK) > 0.8
     assert all(sorted(a.label for a in tracks[n]) == ["block", "square"] for n in range(16, 26))

@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% block title %}{{ project_title }} runs &amp; evaluation{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/settings.css">
+{{ style('settings') }}
 <div class="vf-settings runs-page" id="runs-page" data-project="{{ project_name }}" data-writable="{{ 'true' if can_write else 'false' }}">
-    <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ project_name }}">{{ project_title }}</a> / Runs &amp; evaluation</p>
+    <p class="vf-crumbs"><a href="/dashboard/">Projects</a> / <a href="/annotation/{{ project_name|segment }}">{{ project_title }}</a> / Runs &amp; evaluation</p>
     <div class="vf-settings-head">
         <div>
-            <h1>Prediction runs &amp; evaluation</h1>
+            <h1>Model runs &amp; evaluation</h1>
             <p class="vf-muted">Every pre-annotation, detection, tracker, agent and import write is a run.
                 Evaluate a run against the Final (human) annotations, per task, or compare two runs side by side.</p>
         </div>
         <div class="vf-settings-head__side">
-            <a class="vf-btn vf-btn--sm" href="/projects/{{ project_name }}/settings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Project settings</a>
+            <a class="vf-btn vf-btn--sm" href="/projects/{{ project_name|segment }}/settings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Project settings</a>
         </div>
     </div>
 
@@ -21,8 +21,8 @@
 
     <section class="vf-card" id="evaluate-card" aria-labelledby="evaluate-title">
         <h2 id="evaluate-title"><i class="fa-solid fa-flask" aria-hidden="true"></i> Evaluate a run</h2>
-        <p class="vf-muted">Measures the run's predictions against the Final set for each task: per-class precision, recall,
-            F1, AP, mAP@&nbsp;0.5 and mAP@&nbsp;0.5:0.95, a confusion matrix and per-image FP/FN counts. OCR adds detection F1,
+        <p class="vf-muted">Measures the run's suggestions against the Final set for each task: per-class precision, recall,
+            F1, AP, mAP@&nbsp;0.5 and mAP@&nbsp;0.5:0.95, a confusion matrix and per-image FP/FN counts. AP takes the surest suggestion first, as COCO does. OCR adds detection F1,
             CER, WER and per-language accuracy; keypoints use OKS and video events/segments temporal matching.</p>
         <form id="evaluate-form" class="runs-toolbar">
             <label class="runs-field">Run
@@ -45,18 +45,18 @@
     </section>
 
     <section class="vf-card" id="runs-card" aria-labelledby="runs-title">
-        <h2 id="runs-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Prediction runs</h2>
+        <h2 id="runs-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Model runs</h2>
         <div class="vf-table-wrap">
             <table class="vf-table runs-runs-table">
                 <thead><tr>
                     <th scope="col">Run</th><th scope="col">Kind</th><th scope="col">Model</th>
                     <th scope="col">Task</th><th scope="col">Created</th><th scope="col">By</th>
-                    <th scope="col">Images</th><th scope="col">Predictions</th>
+                    <th scope="col">Images</th><th scope="col">Suggestions</th>
                 </tr></thead>
                 <tbody id="runs-table-body"></tbody>
             </table>
         </div>
-        <p id="runs-empty" class="vf-muted" hidden>No prediction runs yet: run pre-annotation, detect on an image or write predictions to create one.</p>
+        <div id="runs-state"></div>
     </section>
 
     <section class="vf-card" id="results-card" aria-labelledby="results-title" hidden>
@@ -79,8 +79,8 @@
                 <tbody id="evaluations-table-body"></tbody>
             </table>
         </div>
-        <p id="evaluations-empty" class="vf-muted" hidden>No evaluation saved yet.</p>
+        <div id="evaluations-state"></div>
     </section>
 </div>
-<script type="module" src="/static/js/runsView.js"></script>
+{{ script('projectRuns') }}
 {% endblock %}

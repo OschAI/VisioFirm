@@ -1,0 +1,90 @@
+Cats & 'dogs', é_PAGE_XML.zip
+==== train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== train/=1+1..é🚗.xml (text without a line end)
+<?xml version='1.0' encoding='utf-8'?>
+<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15 pagecontent.xsd">
+  <Metadata>
+    <Creator>VisioFirm</Creator>
+  </Metadata>
+  <Page imageFilename="=1+1..é🚗.png" imageWidth="24" imageHeight="32">
+    <ReadingOrder>
+      <OrderedGroup id="ro1">
+        <RegionRefIndexed index="0" regionRef="r<object 4>" />
+      </OrderedGroup>
+    </ReadingOrder>
+    <TextRegion id="r<object 4>" custom="readingOrder {index:0;} language en; script printed; legibility illegible; granularity line; label =2+3;">
+      <Coords points="1.00,20.00 9.00,20.00 9.00,26.00 1.00,26.00" />
+      <TextLine id="r<object 4>_l1">
+        <Coords points="1.00,20.00 9.00,20.00 9.00,26.00 1.00,26.00" />
+        <TextEquiv>
+          <Unicode>###</Unicode>
+        </TextEquiv>
+      </TextLine>
+    </TextRegion>
+  </Page>
+</PcGts>
+==== val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== val/a & b, 'c'.xml (text without a line end)
+<?xml version='1.0' encoding='utf-8'?>
+<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15 pagecontent.xsd">
+  <Metadata>
+    <Creator>VisioFirm</Creator>
+  </Metadata>
+  <Page imageFilename="a &amp; b, 'c'.png" imageWidth="32" imageHeight="24">
+    <ReadingOrder>
+      <OrderedGroup id="ro1">
+        <RegionRefIndexed index="0" regionRef="r<object 2>" />
+        <RegionRefIndexed index="1" regionRef="r<object 1>" />
+      </OrderedGroup>
+    </ReadingOrder>
+    <TextRegion id="r<object 2>" custom="readingOrder {index:0;} language en; script handwritten; legibility legible; granularity line; label =2+3;">
+      <Coords points="16.44,3.90 28.56,10.90 25.56,16.10 13.44,9.10" />
+      <TextLine id="r<object 2>_l1">
+        <Coords points="16.44,3.90 28.56,10.90 25.56,16.10 13.44,9.10" />
+        <TextEquiv>
+          <Unicode>=a<U+0009>b, c</Unicode>
+        </TextEquiv>
+      </TextLine>
+    </TextRegion>
+    <TextRegion id="r<object 1>" custom="readingOrder {index:1;} language de-CH; script printed; legibility legible; granularity block; label R&amp;D &lt;x&gt;, &quot;1&quot;;">
+      <Coords points="3.25,5.13 13.75,5.13 13.75,12.13 3.25,12.13" />
+      <TextEquiv>
+        <Unicode>=1+1, "q" &amp; &lt;z&gt;; é
+next 🚗</Unicode>
+      </TextEquiv>
+    </TextRegion>
+    <TextRegion id="r<object 3>" custom="readingOrder {index:2;} language en; script printed; legibility legible; granularity word; label two&#10;lines 🚗;">
+      <Coords points="16.00,2.00 30.00,6.00 20.00,22.00" />
+      <TextLine id="r<object 3>_l1">
+        <Coords points="16.00,2.00 30.00,6.00 20.00,22.00" />
+        <TextEquiv>
+          <Unicode>no order</Unicode>
+        </TextEquiv>
+      </TextLine>
+    </TextRegion>
+  </Page>
+</PcGts>
+==== hold/plain.png (copy of plain.png)
+==== hold/plain.xml (text without a line end)
+<?xml version='1.0' encoding='utf-8'?>
+<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15 pagecontent.xsd">
+  <Metadata>
+    <Creator>VisioFirm</Creator>
+  </Metadata>
+  <Page imageFilename="plain.png" imageWidth="32" imageHeight="24">
+    <ReadingOrder>
+      <OrderedGroup id="ro1">
+        <RegionRefIndexed index="0" regionRef="r<object 5>" />
+      </OrderedGroup>
+    </ReadingOrder>
+    <TextRegion id="r<object 5>" custom="readingOrder {index:0;} language en; script printed; legibility partly; granularity line; label R&amp;D &lt;x&gt;, &quot;1&quot;;">
+      <Coords points="7.00,3.00 27.00,3.00 27.00,14.00 7.00,14.00" />
+      <TextLine id="r<object 5>_l1">
+        <Coords points="7.00,3.00 27.00,3.00 27.00,14.00 7.00,14.00" />
+        <TextEquiv>
+          <Unicode />
+        </TextEquiv>
+      </TextLine>
+    </TextRegion>
+  </Page>
+</PcGts>

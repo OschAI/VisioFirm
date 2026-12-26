@@ -3,125 +3,94 @@
 Two families, both answering with a class map the size of the image:
 
 * Hugging Face's semantic-segmentation models through ``transformers``
-  (UperNet with a ConvNeXt backbone, SegFormer), trained on ADE20K's 150
-  scene classes. They give a probability per pixel, so a class's confidence
-  is the mean probability of the pixels it won.
+  (EoMT, UperNet with a ConvNeXt backbone, SegFormer), trained on COCO's or
+  ADE20K's scene classes. They give a probability per pixel, so a class's
+  confidence is the mean probability of the pixels it won.
 * Ultralytics' YOLO26 ``-sem`` weights, with the ultralytics extra. They give
   only the class map; their classes carry a confidence of 1.
 
-Imports torch: loaded only when a semantic model is asked for.
+No torch before a model is loaded.
 """
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from functools import lru_cache
+from pathlib import Path
+from typing import Protocol
 
 import numpy as np
-import torch
 from PIL import Image
 
-from visiofirm.errors import InferenceFailed
-from visiofirm.inference.device import DevicePolicy
-from visiofirm.inference.hub import pretrained
-from visiofirm.inference.registry import SEMANTIC_MODELS, ULTRALYTICS_HINT, ultralytics_installed
-
-if TYPE_CHECKING:  # the ultralytics extra
-    from ultralytics import YOLO
-
-logger = logging.getLogger(__name__)
-
-# Logits are upsampled to at most this side before the arg-max, then the class
-# map is resized to the image: 150 classes at full size would be gigabytes.
-MAX_SIDE = 1024
+from visiofirm.core.arrays import Integers
+from visiofirm.inference.failures import loading
+from visiofirm.inference.registry import SEMANTIC_MODELS
+from visiofirm.inference.weights import get_or_download_model, require_ultralytics
 
 
 @dataclass(frozen=True, slots=True)
 class ClassMap:
     """A model's answer: class ids per pixel, their names, and how sure it was of each."""
 
-    classes: np.ndarray  # (H, W) integer class ids
-    names: dict[int, str]
-    scores: dict[int, float]
+    classes: Integers  # (H, W)
+    names: Mapping[int, str]
+    scores: Mapping[int, float]
 
 
 class SemanticModel(Protocol):
-    policy: DevicePolicy
-
-    def predict(self, image: Image.Image) -> ClassMap: ...
-
-
-class TransformersSemantic:
-    """A ``transformers`` semantic-segmentation model from the Hub."""
-
-    def __init__(self, model_id: str, *, device: str = "auto") -> None:
-        from transformers import AutoImageProcessor, AutoModelForSemanticSegmentation
-
-        self.policy = DevicePolicy.resolve(device)
-        try:
-            self._processor = pretrained(AutoImageProcessor, model_id)
-            self._model = (
-                pretrained(AutoModelForSemanticSegmentation, model_id).to(self.policy.torch_device).eval()
-            )
-        except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
-            raise InferenceFailed(
-                "Could not load the semantic model", model=model_id, cause=str(exc)
-            ) from exc
-        self._names = {int(k): str(v) for k, v in self._model.config.id2label.items()}
-        logger.info("Semantic model %s ready on %s", model_id, self.policy.describe())
-
     def predict(self, image: Image.Image) -> ClassMap:
-        width, height = image.size
-        scale = min(1.0, MAX_SIDE / max(width, height))
-        size = (max(1, round(height * scale)), max(1, round(width * scale)))
-        inputs = self._processor(images=image.convert("RGB"), return_tensors="pt").to(
-            self.policy.torch_device
-        )
-        with self.policy.inference():
-            logits = self._model(**inputs).logits
-        probabilities = torch.nn.functional.interpolate(
-            logits.float(), size=size, mode="bilinear", align_corners=False
-        )[0].softmax(dim=0)
-        best, classes = probabilities.max(dim=0)
-        ids = classes.cpu().numpy().astype(np.int32)
-        sure = best.cpu().numpy()
-        counts = np.bincount(ids.ravel())
-        sums = np.bincount(ids.ravel(), weights=sure.ravel())
-        scores = {int(c): float(sums[c] / counts[c]) for c in np.flatnonzero(counts)}
-        full = np.asarray(Image.fromarray(ids).resize((width, height), Image.NEAREST))
-        return ClassMap(full, self._names, scores)
+        """The class of each pixel of an RGB picture."""
+
+    def close(self) -> None: ...
 
 
-class UltralyticsSemantic:
+class YoloSemantic:
     """A YOLO26 ``-sem`` weight, or any Ultralytics semantic-segmentation model."""
 
-    def __init__(self, model: YOLO, *, device: str = "auto") -> None:
-        self.policy = DevicePolicy.resolve(device)
-        self._model = model
+    def __init__(self, weights: str, *, device: str = "auto") -> None:
+        from visiofirm.inference.yolo import Yolo
+
+        self._yolo = Yolo(weights, device=device)
+        self._yolo.require({"semantic"}, "it gives no class to each pixel")
 
     def predict(self, image: Image.Image) -> ClassMap:
-        result = self._model.predict(image.convert("RGB"), device=self.policy.device, verbose=False)[0]
-        classes = result.semantic_mask.data.cpu().numpy().astype(np.int32)
-        names = {int(k): str(v) for k, v in result.names.items()}
-        return ClassMap(classes, names, {int(c): 1.0 for c in np.unique(classes)})
+        classes = self._yolo.dense(image).astype(np.int32)
+        return ClassMap(classes, self._yolo.names, {int(c): 1.0 for c in np.unique(classes)})
+
+    def close(self) -> None:
+        self._yolo.close()
 
 
-def load(model: str, *, device: str = "auto") -> SemanticModel | None:
-    """The semantic model ``model`` names, or None when it names another kind.
-
-    A Hub model by its short name (see ``SEMANTIC_MODELS``), or an Ultralytics
-    weight -- published or a local ``.pt`` -- whose task is semantic.
-    """
-    if model in SEMANTIC_MODELS:
-        return TransformersSemantic(SEMANTIC_MODELS[model], device=device)
+def is_semantic(model: str) -> bool:
+    """Whether ``model`` is one of these: a Hub model's short name, or a YOLO weight made for the task."""
     if not model.endswith(".pt"):
-        return None
-    if not ultralytics_installed():
-        raise InferenceFailed("YOLO models need the Ultralytics extra", model=model, hint=ULTRALYTICS_HINT)
-    from ultralytics import YOLO
+        return model in SEMANTIC_MODELS
+    require_ultralytics()
+    path = get_or_download_model(model)
+    now = Path(path).stat()
+    return _task_of(path, now.st_mtime_ns, now.st_size) == "semantic"
 
-    from visiofirm.utils.downloader import get_or_download_model
 
-    weights = YOLO(get_or_download_model(model))
-    return UltralyticsSemantic(weights, device=device) if weights.task == "semantic" else None
+@lru_cache(maxsize=32)
+def _task_of(path: str, _changed: int, _size: int) -> str:
+    """The weight has to be loaded to know: once, until its file is another."""
+    with loading(Path(path).name):
+        from visiofirm.inference.yolo import Yolo
+
+        yolo = Yolo(path, device="cpu")
+        yolo.close()
+        return yolo.task
+
+
+def load_semantic(model: str, *, device: str = "auto") -> SemanticModel:
+    with loading(Path(model).name):
+        if model.startswith("eomt-") and model in SEMANTIC_MODELS:
+            from visiofirm.inference.eomt import EomtScene
+
+            return EomtScene(SEMANTIC_MODELS[model], device=device)
+        if model in SEMANTIC_MODELS:
+            from visiofirm.inference.scene_models import SceneModel
+
+            return SceneModel(SEMANTIC_MODELS[model], device=device)
+        return YoloSemantic(model, device=device)

@@ -1,27 +1,27 @@
 # AI pre-annotation
 
 Pre-annotation runs a model over every image a project has not touched yet and
-stores what it finds as **predictions**. You then review them in the editor:
+stores what it finds as **suggestions**. You then review them in the editor:
 correcting and approving is several times faster than drawing from scratch,
 and it is the same work either way, so nothing is lost if the model is wrong.
 
-<video src="../videos/assist.webm" poster="../videos/assist.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/assist.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [Let a model go first](https://oshai.dev/docs/getting-started/video-tutorials/#let-a-model-go-first).
 
 It needs the model stack: `pip install "visiofirm[inference]"`. A platform-only
 install can still list what backends exist (`GET /api/v1/models`) but cannot
-run one. Which model does what, their licences, where their weights are kept
+run one, unless a [worker](../deployment/scaling.md) with the stack runs its jobs:
+the dialog then offers the worker's models. Which model does what, their licences, where their weights are kept
 and how to run offline are in [Models](models.md).
 
 ## The dialog
 
 *Pre-annotate* in the image browser's toolbar opens it.
 
-1. **Where proposals come from.** Three cards:
+1. **Where suggestions come from.** Three cards:
    *Open vocabulary* (your class names as a text prompt),
-   *Pretrained (COCO)* (a fixed-class detector; only detections whose name
-   matches one of your classes are kept) and
+   *Pretrained* (a fixed-class detector, trained on COCO, Objects365 or Open
+   Images V7 as its menu says; only detections whose name matches one of your
+   classes are kept) and
    *Custom model* (an Ultralytics `.pt` you trained, given as an absolute
    path on the machine running VisioFirm). In an Oriented Bounding Box
    project the second card reads *Pretrained (DOTA)*. A Classification
@@ -30,9 +30,9 @@ and how to run offline are in [Models](models.md).
    that model does differently: whether it returns its own masks, what it
    was trained on.
 3. **Your classes**, as every source matches against them.
-4. **Run on**: *GPU* or *CPU*. GPU is chosen when the server has a CUDA
-   device and disabled when it has none, with a note that the run will be
-   slower.
+4. **Run on**: *GPU* or *CPU*. GPU is chosen when the server has one,
+   NVIDIA's or Apple's, and disabled when it has none, with a note that the
+   run will be slower.
 5. **Minimum confidence**, from 0.05 to 0.95. It starts at the project's
    default (0.20 unless changed in
    [project settings](settings.md#project-settings)).
@@ -41,8 +41,8 @@ and how to run offline are in [Models](models.md).
    the progress, the images done (`84 / 200 images`) and the time left;
    *Hide* folds it away and *Cancel* stops the run. A run still going when
    you reload the page, or open the editor in another tab, gets its card
-   back. When it finishes, the card gives the number of proposals and
-   images, the browser's statuses update, and *Review predictions* shows the
+   back. When it finishes, the card gives the number of suggestions and
+   images, the browser's statuses update, and *Review suggestions* shows the
    images that need review.
 
    If the run fails, the card stays until you dismiss it. It says at which
@@ -50,39 +50,39 @@ and how to run offline are in [Models](models.md).
    incident id your administrator finds under *Incidents*. When the GPU runs
    out of memory the run stops at once rather than skip every image after,
    and *Resume on CPU* starts it again on the CPU: the images already done
-   keep their proposals, so only the rest are processed.
+   keep their suggestions, so only the rest are processed.
 
 The same run starts with `POST /api/v1/projects/{name}/predictions`, which
 returns a job id at once and reports progress at `GET /api/v1/jobs/{id}`.
 
-Every run is recorded as a **prediction run** with its model, parameters, who
-started it and the counts it produced; each proposal carries the run's id.
-List runs at `GET /api/v1/projects/{name}/runs`, filter predictions by run in
-the editor, and evaluate a run against the Final set — see [Prediction runs
+Every run is recorded as a **model run** with its model, parameters, who
+started it and the counts it produced; each suggestion carries the run's id.
+List runs at `GET /api/v1/projects/{name}/runs`, filter suggestions by run in
+the editor, and evaluate a run against the Final set — see [Model runs
 and evaluation](evaluation.md).
 
-## Reveal predictions on demand
+## Reveal suggestions on demand
 
-In **Project settings → Pre-annotation**, set *Reveal predictions* to *On
+In **Project settings → Pre-annotation**, set *Reveal suggestions* to *On
 first draw or request* (`preannotation.reveal: "on_demand"`) to start each
-image with its predictions hidden. Drawing a first region, picking an image
-class or pressing **Reveal predictions** shows them for that image. The
+image with its suggestions hidden. Drawing a first region, picking an image
+class or pressing **Reveal suggestions** shows them for that image. The
 project settings page also shows the project's reveal choice to everyone;
-per-person prediction opacity and outline style remain in [display
+per-person suggestion opacity and outline style remain in [display
 settings](settings.md).
 
 ## What gets processed
 
-By default, only images with **neither annotations nor predictions**. A run
+By default, only images with **neither annotations nor suggestions**. A run
 you start twice does not redo the first run's work, and it never overwrites a
-human annotation. To redo a project, discard the predictions first
+human annotation. To redo a project, reject the suggestions first
 (`DELETE /api/v1/projects/{name}/predictions`).
 
 Over the API three fields narrow or widen that:
 
 | Field | Effect |
 |---|---|
-| `images` | Only these files, annotated or not (at most 10,000). Their earlier predictions are replaced; their annotations are kept. |
+| `images` | Only these files, annotated or not (at most 10,000). Their earlier suggestions are replaced; their annotations are kept. Replacing another model's on more than one image needs the review permission. |
 | `classes` | Look for only these project classes. |
 | `prompt_map` | A better detector phrase per class, e.g. `{"worker": "person wearing a hard hat"}`; detections are still stored under the class name. |
 
@@ -109,7 +109,7 @@ The pretrained list follows the project: segmentation projects get `-seg`
 models, oriented-box projects the DOTA-trained `-obb` models (and is titled
 *Pretrained (DOTA)*), and keypoints tasks get YOLO-pose `-pose.pt` weights
 (*Pretrained (COCO pose)*, through the `ultralytics` extra) whose detections
-become skeleton proposals.
+become skeleton suggestions.
 
 Over the API, `mode` is one of four values:
 
@@ -184,7 +184,7 @@ Box project stores each box with its rotation; in a plain Bounding Box
 project it stores the axis-aligned box that encloses the oriented one.
 
 **Detections are filtered by class name.** A YOLO model predicts its own fixed
-label set; only predictions whose name matches one of your project's classes
+label set; only suggestions whose name matches one of your project's classes
 (case-insensitively) are kept. A COCO-trained model on a project whose classes
 are `anode`, `cathode` will therefore store nothing at all. That is the
 trade-off against `zero-shot`: a fixed-vocabulary model is faster and usually
@@ -234,7 +234,7 @@ segmenter given its box) is lifted into a box fitted to the depth inside it,
 as the [one-click tool](annotating.md#one-click-annotation) does. The image's
 depth map is estimated on the way, once, and cached for the 3D view.
 
-What comes back is a prediction like any other, shown dashed until accepted.
+What comes back is a suggestion like any other, shown dashed until accepted.
 Solid objects -- people, cars, crates -- fit well. Thin or open ones -- a
 bicycle, a fence -- take in the ground seen through them, which sits at
 nearly the same depth, and come out too long; shorten them in the panel.
@@ -253,15 +253,15 @@ A detection with no usable depth under its mask is dropped.
 | `clip` | unused |
 
 Below it, a detection is never stored. Set it low (0.1–0.2) and use the
-editor's predictions filter to sort the result out: a prediction that was never
+editor's suggestions filter to sort the result out: a suggestion that was never
 produced cannot be recovered without a second run, while a weak one you
 do not want costs one drag of a slider. Set it high only when the run itself is
 expensive.
 
-## Predictions versus annotations
+## Suggestions versus annotations
 
 In the database they are rows in the same table, distinguished by one column:
-**a prediction has a confidence, an annotation does not**. That is why accepting
+**a suggestion has a confidence, an annotation does not**. That is why accepting
 one is an `UPDATE` — the confidence is cleared and the accepting account's id
 is recorded — rather than a copy between tables.
 
@@ -269,26 +269,26 @@ In the editor they differ in three ways:
 
 - they are drawn with a dashed outline (or dotted, or solid: the
   `prediction_outline` [display preference](settings.md#display-preferences))
-  and a lighter fill (the project's prediction fill opacity, 0.08 by default);
-- the predictions filter can hide them, and a hidden prediction cannot be
+  and a lighter fill (the project's suggestion fill opacity, 0.08 by default);
+- the suggestions filter can hide them, and a hidden suggestion cannot be
   selected or dragged;
 - the header above the canvas counts them: `5 of 12 predictions`.
 
-### The predictions filter
+### The suggestions filter
 
 That count is a button. It opens a panel with:
 
 | Control | Effect |
 |---|---|
-| **Show predictions** | Hides or shows all of them at once. |
-| **Minimum confidence** | A slider from 0 to 1; predictions below it are hidden. It starts at the project's review threshold (0.40 unless changed in [project settings](settings.md#project-settings)). |
-| **Source** | *Model* (a pre-annotation run) and *Assistant* (written by an [agent](assistant.md)), each with its count on this image, told apart by the prediction's `origin`. Shown when the image has both. |
+| **Show suggestions** | Hides or shows all of them at once. |
+| **Minimum confidence** | A slider from 0 to 1; suggestions below it are hidden. It starts at the project's review threshold (0.40 unless changed in [project settings](settings.md#project-settings)). |
+| **Source** | *Model* (a pre-annotation run) and *Assistant* (written by an [agent](assistant.md)), each with its count on this image, told apart by the suggestion's `origin`. Shown when the image has both. |
 | **Classes** | One entry per predicted class on this image, with its count. |
 
 The filter decides what *Approve* keeps (see below), so it is more than a
 display setting.
 
-An image that has predictions but has not been approved shows as *To review*
+An image that has suggestions but has not been approved shows as *With suggestions*
 in the [image browser](image-browser.md), not *Annotated*.
 
 Over the API they are returned in separate lists by
@@ -299,13 +299,13 @@ Over the API they are returned in separate lists by
 
 Two ways, with different consequences.
 
-**Per image, in the editor.** *Approve* keeps the predictions the filter
+**Per image, in the editor.** *Approve* keeps the suggestions the filter
 shows, drops the rest, and marks the image reviewed. See
-[Saving](annotating.md#saving-and-the-reviewed-state).
+[Saving](annotating.md#saving-and-approving).
 
-**Whole project, *Accept predictions*.** The button in the image browser's
+**Whole project, *Accept suggestions*.** The button in the image browser's
 toolbar (called *Blind Trust* in earlier versions) asks for a minimum
-confidence (default 0.5) and turns every prediction at or above it, on every
+confidence (default 0.5) and turns every suggestion at or above it, on every
 image, into an annotation:
 
 ```
@@ -313,34 +313,38 @@ POST /api/v1/projects/{name}/predictions/accept
 {"min_confidence": 0.5}
 ```
 
-It returns `{"accepted": n}`. Over the API it can be narrowed further:
+It returns `{"accepted": n}`. Without `min_confidence` it is 0.5 too, here, in the bulk action
+`accept_predictions` and for the assistant; `0` takes them all. Over the API it can be narrowed further:
 
 | Field | Limits it to |
 |---|---|
-| `images` | predictions on these files |
-| `classes` | predictions of these classes |
-| `annotation_ids` | these predictions |
-| `origin` | one source, e.g. `model:rtdetr`, or `agent:*` for everything agents wrote |
+| `images` | suggestions on these files |
+| `classes` | suggestions of these classes |
+| `annotation_ids` | these suggestions, however unsure when `min_confidence` is left out |
+| `origin` | one source, in full, e.g. `model:rtdetr-v2-r18` or `model:yolo26n.pt`, or `agent:*` for everything agents wrote. `model:yolo*` also takes what any YOLO weight suggested before 2.0, stored as `model:yolo`, and `model:rtdetr*` the same for RT-DETR |
 | `video_id` | one video's frames |
 | `dry_run: true` | nothing: the reply says how many would be accepted (`would_accept`) |
 
-*Accept predictions* does **not** mark anything reviewed; it only turns
-predictions into annotations. Those below the threshold are left in place,
+*Accept suggestions* does **not** mark anything reviewed; it only turns
+suggestions into annotations. Those below the threshold are left in place,
 so you can accept the confident half and review the rest by hand.
 
-To throw predictions away instead, `DELETE .../predictions` discards whatever
+To throw suggestions away instead, `DELETE .../predictions` discards whatever
 is still pending; `image`, `class`, `annotation_id`, `origin` and
 `max_confidence` query parameters narrow it, and `dry_run=true` only counts.
+Where suggestions on more than one image would go, this needs the review
+permission, and so does every other call that would take them along. The
+frames of one video count as one image.
 
 The video editor's save button does the same accept with `min_confidence: 0`
 for the current video, after saving the frames you edited. That is deliberate:
-tracked shapes are stored as predictions with confidence 1.0, and committing
+tracked shapes are stored as suggestions with confidence 1.0, and committing
 the video is the point at which they become the annotation set.
 
 ## Where it runs
 
 **Device.** `device` is `auto`, `cpu`, `cuda` or `mps`; the dialog offers
-GPU and CPU, and disables GPU when the server reports no CUDA. `auto` picks
+GPU and CPU, and disables GPU when the server has none. `auto` picks
 CUDA, then MPS, then CPU, and a request for a device that is not there falls
 back rather than failing. See [Models](models.md#gpu-or-cpu).
 
@@ -393,7 +397,10 @@ curl -s "$VF/jobs/$JOB" -H "Authorization: Bearer $KEY"
 # Or wait for it: ?wait= holds the request until the job ends (up to 120 s)
 curl -s "$VF/jobs/$JOB?wait=120" -H "Authorization: Bearer $KEY"
 # When it reports "completed", result holds the counters:
-# {"processed": 200, "skipped": 0, "predictions": 713, "by_class": {"forklift": 713}}
+# {"processed": 200, "skipped": 0, "skipped_images": [], "skipped_reasons": {}, "predictions": 713, "left_out": 0, "by_class": {"forklift": 713}}
+# skipped: images left out; skipped_reasons counts them by reason, and "detail" says so too.
+# A run that had to leave out every image is "failed", with "error_code":"all_left_out"
+# left_out: objects whose score was no number from 0 to 1, which are not stored
 
 # Accept everything at 0.5 or better; review the remainder by hand
 curl -s -X POST "$VF/projects/Forklifts/predictions/accept" \

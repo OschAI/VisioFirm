@@ -1,8 +1,8 @@
 # Glossary
 
-**Accept predictions.** Turn predictions into annotations: the confidence is
+**Accept suggestions.** Turn suggestions into annotations: the confidence is
 cleared and the person who accepted them is recorded. In the editor, saving an
-image accepts the predictions the filter shows; in bulk, *Accept predictions*
+image accepts the suggestions the filter shows; in bulk, *Accept suggestions*
 in the image browser's toolbar, `POST .../predictions/accept`, or
 `accept_predictions()` in the SDK, above a minimum confidence. See [Annotating](guides/annotating.md).
 
@@ -11,7 +11,7 @@ built-in [assistant](guides/assistant.md), or an outside one such as Claude
 Code or Codex connected over [MCP](guides/mcp.md). What an agent writes is
 recorded with its own origin and can be undone per session.
 
-**Annotation.** A shape (box, rotated box, polygon, 3D box) or an image label,
+**Annotation.** A shape (box, rotated box, polygon, 3D box) or an image's class,
 with a class, drawn or accepted by a person. It is what an export contains.
 
 **Annotation layout.** A project's drawing style: per class, a colour, line
@@ -24,15 +24,15 @@ no expiry, kept for older scripts. Shown once; issuing a new one invalidates
 the old. Prefer a token. See
 [Account security](guides/account-security.md#the-api-key).
 
-**Approval.** The assistant's request to run a destructive tool (delete,
-transfer, archive and the like). The chat panel asks you, and the tool runs
+**Approval.** The assistant's request to run a tool that deletes, replaces
+or changes the settings, classes or fields of a project. The chat panel asks you, and the tool runs
 only if you approve.
 
 **Archive.** Make a project read-only for everyone. Reads and exports still
 work; every write is refused with `409 archived`. An archived project moves to
 the dashboard's **Archived** tab. Reversible with *Unarchive*.
 
-**Class.** One of a project's labels, such as `car`. The list is ordered; the
+**Class.** What an object is: one name of the project's list, such as `car`. The list is ordered; the
 order numbers classes in a YOLO export and the <kbd>1</kbd>–<kbd>9</kbd>
 shortcuts.
 
@@ -44,7 +44,7 @@ monocular depth model. The basis of 3D boxes. See
 [3D bounding boxes](guides/three-d.md).
 
 **Display preferences.** Your personal drawing settings: opacity, line
-thickness, labels, handles, zoom, autosave. They scale the project's
+thickness, class names, handles, zoom, autosave. They scale the project's
 annotation layout for you only, and follow you to every browser. See
 [Settings](guides/settings.md#display-preferences).
 
@@ -64,13 +64,8 @@ they label.
 agent discovers and calls tools. `visiofirm-mcp` exposes VisioFirm's tools
 over it. See [MCP and your own agents](guides/mcp.md).
 
-**Organisation.** The owner of projects, with members who each have a role.
-Every account has a personal one; a team creates a shared one under
-**Settings > Organisations**. The command line calls it a *workspace*; the two
-words mean the same thing.
-
-**Origin.** Where an annotation or prediction came from: `human`, a model
-(`model:yolo`, `model:...`), or an agent session (`agent:...`). Kept on every
+**Origin.** Where an annotation or suggestion came from: `human`, a model
+(`model:yolo26n.pt`, `model:...`), or an agent session (`agent:...`). Kept on every
 row, so you can filter, count or undo by source. Also called provenance.
 
 **Passkey.** A credential stored on your device or in a password manager that
@@ -82,22 +77,22 @@ only on the site that created it, over HTTPS or at `localhost`. See
 camera, shown in the 3D view.
 
 **Pre-annotation.** Running a model over a project so that it proposes
-predictions for people to review. See
+suggestions for people to review. See
 [AI pre-annotation](guides/pre-annotation.md).
 
-**Prediction.** A proposed annotation from a model or an agent, with a
+**Suggestion.** A proposed annotation from a model or an agent, with a
 confidence. It is drawn dashed, can be filtered by confidence, and is not
 exported until it is accepted.
 
 **Project.** A set of images or videos, an ordered list of classes and a setup
 type (Bounding Box, Segmentation, 3D Bounding Box and so on) that fixes what
-can be drawn. It belongs to an organisation. See [Concepts](concepts.md#projects).
+can be drawn. It belongs to a workspace. See [Concepts](concepts.md#projects).
 
 **Recovery code.** One of ten single-use codes shown when two-step sign-in is
 turned on. Each replaces the authenticator code once, for when the phone is
 lost. Shown only once.
 
-**Role.** What a member may do in an organisation's projects. `viewer` reads
+**Role.** What a member may do in a workspace's projects. `viewer` reads
 and exports; `editor` also annotates, imports and changes classes; `owner`
 also changes visibility, transfers, archives, deletes and manages members.
 
@@ -116,12 +111,12 @@ annotate, everything), to all projects or some, and given an expiry. Shown
 once. See [Account security](guides/account-security.md#access-tokens).
 
 **Tool.** One action an agent can take, such as listing images, writing
-predictions or relabelling a class, with a name, a description and checked
+suggestions or renaming a class, with a name, a description and checked
 arguments. The same tools serve the assistant and MCP clients; `GET
 /api/v1/agent/tools` lists them.
 
-**Transfer.** Move a project to another organisation you own, or to another
-person's personal organisation. Its members change with it.
+**Transfer.** Move a project to another workspace you own, or to another
+person's personal workspace. Its members change with it.
 
 **Two-step sign-in.** A code from an authenticator app asked for after the
 password. Also called two-factor authentication or TOTP. See
@@ -134,12 +129,15 @@ annotations in a project. See [Importing data](guides/importing.md).
 **Version.** A project's annotations as they were at a commit, named by a tag,
 a branch or the commit's id. `main` is the live annotations.
 
-**Visibility.** Who in a project's organisation sees it: `organisation`, every
-member with their role, or `private`, only its creator and the organisation's
+**Visibility.** Who in a project's workspace sees it: `organisation`, every
+member with their role, or `private`, only its creator and the workspace's
 owners.
 
 **Worker.** A `visiofirm worker` process that runs jobs taken from a Redis
 queue, so models can run on other machines than the web server. See
 [Scaling](deployment/scaling.md).
 
-**Workspace.** See *Organisation*.
+**Workspace.** What projects belong to, with members who each have a role.
+Every account has a personal one; a team makes a shared one with **Share** on a
+project, or under **Settings > Workspaces**. The API and the SDK call it
+`organisation` or `org`.

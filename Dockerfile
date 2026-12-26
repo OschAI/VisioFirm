@@ -55,7 +55,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
 # Dependencies install from the metadata alone, against a stub package, so a
-# source edit does not re-resolve and re-download ~200 MB of wheels. The stub
+# source edit does not re-resolve and re-download every wheel. The stub
 # lives in its own directory: setuptools leaves a build/ cache behind, and
 # build_py skips any source file older than what is already there -- which
 # silently kept the stub's one-line __init__.py in the wheel.
@@ -65,8 +65,9 @@ RUN mkdir -p visiofirm && printf "__version__ = '0'\n" > visiofirm/__init__.py
 RUN --mount=type=cache,target=/root/.cache/pip pip install ".[queue,postgres]"
 
 WORKDIR /src
-COPY pyproject.toml setup.py README.md MANIFEST.in ./
-# static/js is committed, built from static/ts; the image needs no Node.
+# LICENSE goes into the installed package, as it does from PyPI.
+COPY pyproject.toml setup.py README.md MANIFEST.in LICENSE ./
+# static/dist is committed, built from static/ts; the image needs no Node.
 COPY visiofirm ./visiofirm
 # .git stays out of the build context, so setuptools_scm cannot read the tag:
 # the release workflow passes it in. A local build reports 0.0.0+unknown.
@@ -97,14 +98,13 @@ ENV PIP_CONSTRAINT=/etc/pip-torch-constraints.txt \
     PIP_EXTRA_INDEX_URL=${TORCH_INDEX_URL}
 
 # The default model stack is permissively licensed. Add the AGPL Ultralytics
-# models with --build-arg EXTRAS=inference,ultralytics,queue,postgres.
-ARG EXTRAS=inference,queue,postgres
-# ultralytics declares a hard `opencv-python` requirement, which unpacks into
-# the same cv2/ directory as the contrib build and removes the trackers -- and
-# links against a GUI stack this image deliberately omits. Install order is
-# load-bearing: remove opencv-python first, then reinstall the contrib build,
-# since uninstalling opencv-python afterwards deletes the shared cv2 files.
-# Without the extra there is no opencv-python and the uninstall is a no-op.
+# models with --build-arg EXTRAS=doctr,ultralytics,queue,postgres.
+ARG EXTRAS=doctr,queue,postgres
+# docTR and ultralytics declare a hard `opencv-python` requirement, which
+# unpacks into the same cv2/ directory as the contrib build and removes the
+# trackers -- and links against a GUI stack this image deliberately omits.
+# Install order is load-bearing: remove opencv-python first, then reinstall the
+# contrib build, since uninstalling it afterwards deletes the shared cv2 files.
 # tests/test_opencv_build.py asserts the result.
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-cache-dir ".[${EXTRAS}]" \
@@ -112,12 +112,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=5.1" \
     && pip uninstall -y pip setuptools wheel
 
-# ------------------------------------------------------- platform runtime
-FROM base AS platform
-COPY --from=strip-platform /opt/venv /opt/venv
-USER visiofirm
-
 # ------------------------------------------------------ inference runtime
 FROM base AS inference
 COPY --from=build-inference /opt/venv /opt/venv
+USER visiofirm
+
+# ------------------------------------------------------- platform runtime
+# Last: it is what `docker build .` gives, without a target.
+FROM base AS platform
+COPY --from=strip-platform /opt/venv /opt/venv
 USER visiofirm

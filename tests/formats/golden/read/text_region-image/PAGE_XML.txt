@@ -1,0 +1,23 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "=2+3", "kind": "rect",
+  "box": [1.0, 2.0, 10.0, 7.0],
+  "text": " one \ntwo three", "granularity": "line", "language": "de", "legibility": "legible",
+  "script": "handwritten", "reading order": 2
+}
+{
+  "class": "unused", "kind": "polygon",
+  "polygon": [1.0, 2.0, 11.0, 4.0, 9.0, 9.0],
+  "text": "=block", "granularity": "block", "language": "en", "legibility": "partly",
+  "script": "printed", "reading order": 1
+}
+==== refused
+bad.xml: not a PAGE-XML file: no element found: line 1, column 3
+other.xml: not a PAGE-XML file: root element is <a>
+plain.xml: 1 text without a class of the project was given its first, 'unused'
+==== log
+bad.xml: ignored (not a PAGE-XML file: no element found: line 1, column 3)
+other.xml: ignored (not a PAGE-XML file: root element is <a>)
+plain.xml: 1 text without a class of the project was given its first, 'unused'
+plain.xml: skipped 2 of 4 annotations (bad geometry: 2)

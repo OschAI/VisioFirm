@@ -10,8 +10,7 @@ from pydantic import JsonValue
 
 from visiofirm.errors import VisioFirmError
 from visiofirm.schemas import JobStatus
-from visiofirm.sdk import AsyncClient, Client, Job
-from visiofirm.sdk.aio import AsyncJob
+from visiofirm.sdk import AsyncClient, AsyncJob, Client, Job
 from visiofirm.services.jobs import Job as JobRecord
 from visiofirm.services.jobs import JobState
 

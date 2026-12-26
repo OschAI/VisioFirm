@@ -13,14 +13,14 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from visiofirm.annotypes.base import Agreement, NoOptions
+from visiofirm.annotypes.base import Agreement, NoOptions, Scope, TaskExporter
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Media
 from visiofirm.errors import ValidationFailed
 
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from visiofirm.schemas import AnnotationIn
+if TYPE_CHECKING:
+    from visiofirm.schemas.annotations import AnnotationIn
 
 _VIDEO: frozenset[Media] = frozenset({"video"})
 
@@ -44,12 +44,20 @@ class SegmentGeometry(BaseModel):
         return self
 
 
-def _geometry_json(annotation: Annotation) -> Mapping[str, object]:
+def _geometry_json(annotation: Annotation) -> Mapping[str, JsonValue]:
     try:
         raw = json.loads(annotation.geometry or "{}")
     except json.JSONDecodeError:
         return {}
     return raw if isinstance(raw, dict) else {}
+
+
+def _span(annotation: Annotation) -> tuple[float, float] | None:
+    found = _geometry_json(annotation)
+    start, end = found.get("frame"), found.get("end_frame")
+    if isinstance(start, int | float) and isinstance(end, int | float):
+        return start, end
+    return None
 
 
 def _event_agreement(a: Annotation, b: Annotation) -> float:
@@ -59,12 +67,10 @@ def _event_agreement(a: Annotation, b: Annotation) -> float:
 
 
 def _segment_iou(a: Annotation, b: Annotation) -> float:
-    ga, gb = _geometry_json(a), _geometry_json(b)
-    try:
-        a0, a1 = float(ga["frame"]), float(ga["end_frame"])
-        b0, b1 = float(gb["frame"]), float(gb["end_frame"])
-    except (KeyError, TypeError, ValueError):
+    ours, theirs = _span(a), _span(b)
+    if ours is None or theirs is None:
         return 0.0
+    (a0, a1), (b0, b1) = ours, theirs
     overlap = max(0.0, min(a1, b1) - max(a0, b0))
     union = max(a1, b1) - min(a0, b0)
     score = overlap / union if union > 0 else 0.0
@@ -72,13 +78,17 @@ def _segment_iou(a: Annotation, b: Annotation) -> float:
 
 
 class _TimelineType:
+    key: str
+    label: str
+    geometry: type[BaseModel]
+    agreement: Agreement | None
     version = 1
     media: frozenset[Media] = _VIDEO
     shares: frozenset[Media] = _VIDEO
-    scope = "timeline"
+    scope: Scope = "timeline"
     kind = AnnotationKind.GEOMETRY
     config: type[BaseModel] = NoOptions
-    exporters: Mapping[str, object] = {}
+    exporters: Mapping[str, TaskExporter] = {}
     importers: frozenset[str] = frozenset()
     preannotators: Sequence[str] = ()
     interpolates = False

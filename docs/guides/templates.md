@@ -61,7 +61,7 @@ The same data is in the unified export (`VISIOFIRM_JSONL` or
 
 Saved templates are stored in the `template` table; built-ins ship with
 VisioFirm and cannot be deleted. A saved template is visible to its creator
-and people in the same organisations; only its creator can delete it. Saving a
+and people in the same workspaces; only its creator can delete it. Saving a
 template from an existing project requires write access to that project.
 
 ## In the new-project page

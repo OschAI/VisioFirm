@@ -2,74 +2,21 @@
 
 Deliberately free of torch.  The platform process must be able to answer "what
 models could run here?" -- and serve the whole annotation UI -- without
-importing a 718 MB ML stack it will never call.  Backends are therefore
-declared by import path and only resolved when one is actually loaded, so
-``describe()`` costs nothing and ``load()`` is where torch appears.
+importing an ML stack of a gigabyte that it will never call: torch comes with the loaders
+in :mod:`visiofirm.inference.detection`, :mod:`~visiofirm.inference.segmentation`
+and their like.
 
-That split is what lets ``pip install visiofirm`` stay a ~120 MB platform and
+That split is what lets ``pip install visiofirm`` stay a ~300 MB platform (~500 MB on Linux) and
 ``pip install visiofirm[inference]`` add the models.
 """
 
 from __future__ import annotations
 
-import importlib
 import importlib.util
 import shutil
-from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import ClassVar
 
-import numpy as np
-from PIL import Image
-
-from visiofirm.domain import BBox
-from visiofirm.errors import InferenceFailed
-
-
-class Segmenter(ABC):
-    """Turns box prompts into binary instance masks."""
-
-    name: ClassVar[str] = "segmenter"
-
-    @abstractmethod
-    def segment(self, image: Image.Image, boxes: Sequence[BBox]) -> np.ndarray:
-        """Return an ``(N, H, W)`` float32 array holding one mask per box."""
-
-    def encode(self, image: Image.Image) -> object:
-        """Prepare an image for :meth:`prompt`. What it returns is the backend's
-        own business; a backend that can caches its image encoding in it."""
-        raise InferenceFailed(f"Backend {self.name!r} does not answer clicks")
-
-    def prompt(
-        self,
-        encoded: object,
-        points: Sequence[tuple[float, float]] = (),
-        labels: Sequence[int] = (),
-        box: tuple[float, float, float, float] | None = None,
-        *,
-        multimask: bool = True,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """``(masks, scores)`` for clicks and/or a box on what :meth:`encode` returned."""
-        raise InferenceFailed(f"Backend {self.name!r} does not answer clicks")
-
-    @staticmethod
-    def _empty(image: Image.Image) -> np.ndarray:
-        width, height = image.size
-        return np.zeros((0, height, width), dtype=np.float32)
-
-    def close(self) -> None:
-        """Release model memory. Idempotent.
-
-        Not abstract: most backends hold nothing that needs releasing, and
-        making every one of them write an empty override would be noise.
-        """
-
-    def __enter__(self) -> Segmenter:
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.close()
+from visiofirm.errors import ValidationFailed
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +24,6 @@ class BackendSpec:
     """A model backend, described without importing it."""
 
     name: str
-    target: str
     requires: tuple[str, ...]
     description: str
 
@@ -89,33 +35,15 @@ class BackendSpec:
     def is_available(self) -> bool:
         return not self.missing
 
-    def load(self, *, device: str, weights: str | None) -> Segmenter:
-        if not self.is_available:
-            raise InferenceFailed(
-                f"Backend {self.name!r} is unavailable; install its dependencies",
-                missing=self.missing,
-                hint="pip install 'visiofirm[inference]'" if "torch" in self.missing else None,
-            )
-        module_path, _, attribute = self.target.partition(":")
-        try:
-            factory: Callable[..., Segmenter] = getattr(importlib.import_module(module_path), attribute)
-            return factory(device=device) if weights is None else factory(device=device, weights=weights)
-        except InferenceFailed:
-            raise
-        except Exception as exc:  # noqa: BLE001 - surfaced as a typed error
-            raise InferenceFailed(f"Could not initialise backend {self.name!r}", cause=str(exc)) from exc
-
 
 SEGMENTERS: tuple[BackendSpec, ...] = (
     BackendSpec(
         name="sam2",
-        target="visiofirm.inference.segmentation:Sam2Segmenter",
         requires=("torch", "transformers"),
         description="SAM 2.1 tiny (default)",
     ),
     BackendSpec(
         name="efficientsam3",
-        target="visiofirm.inference.efficientsam3:EfficientSAM3Segmenter",
         requires=("torch", "sam3", "einops"),
         description="EfficientSAM3 distilled SAM3 (install from git)",
     ),
@@ -139,15 +67,19 @@ DETECTORS = {
 }
 
 # Semantic segmentation through ``transformers``, by the name the API takes.
-# Both learned ADE20K's 150 indoor and outdoor scene classes. UperNet is MIT;
-# SegFormer is far smaller and faster, under NVIDIA's non-commercial licence.
+# EoMT small learned COCO's things and scenes; the others ADE20K's 150 indoor and
+# outdoor scene classes. EoMT and UperNet are MIT, SegFormer is under NVIDIA's
+# non-commercial licence. On 300 COCO photographs the mIoU was 64 for EoMT small,
+# 58 for EoMT large and 42 for UperNet.
 SEMANTIC_MODELS = {
+    "eomt-small-coco": "tue-mps/coco_panoptic_eomt_small_640_2x",
+    "eomt-large-ade": "tue-mps/ade20k_semantic_eomt_large_512",
     "upernet-convnext-tiny": "openmmlab/upernet-convnext-tiny",
     "segformer-b0-ade": "nvidia/segformer-b0-finetuned-ade-512-512",
 }
 
+INFERENCE_HINT = "pip install 'visiofirm[inference]'"
 ULTRALYTICS_HINT = "pip install 'visiofirm[ultralytics]'"
-OCR_HINT = "pip install 'visiofirm[ocr]'"
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +94,7 @@ class OcrSpec:
     requires: tuple[str, ...] = ()
     binary: str | None = None
     default: bool = False
+    extra: str | None = None  # the one that installs it
 
     @property
     def missing(self) -> list[str]:
@@ -177,7 +110,7 @@ class OcrSpec:
     def hint(self) -> str | None:
         if self.binary in self.missing:
             return f"install {self.binary} (e.g. apt install tesseract-ocr)"
-        return OCR_HINT if any(m in self.requires for m in self.missing) else None
+        return f"pip install 'visiofirm[{self.extra}]'" if self.missing else None
 
 
 # Local, permissively licensed engines only. RapidOCR (PP-OCRv5 ONNX, Apache-2.0
@@ -193,14 +126,16 @@ OCR_ENGINES: tuple[OcrSpec, ...] = (
         description="PP-OCRv5 detection, direction and recognition. Fast on CPU; models download on first use.",
         requires=("rapidocr", "onnxruntime"),
         default=True,
+        extra="ocr",
     ),
     OcrSpec(
         name="doctr",
         label="docTR",
         licence="Apache-2.0 (code)",
         runtime="PyTorch",
-        description="DBNet and a recognition head; strong on documents. Installed with [inference].",
+        description="DBNet and a recognition head; strong on documents. Installed with [doctr].",
         requires=("doctr", "torch"),
+        extra="doctr",
     ),
     OcrSpec(
         name="tesseract",
@@ -216,15 +151,11 @@ OCR_PREFERENCE = ("rapidocr", "doctr", "tesseract")
 _OCR_BY_NAME = {spec.name: spec for spec in OCR_ENGINES}
 
 
-def ocr_engines() -> tuple[OcrSpec, ...]:
-    return OCR_ENGINES
-
-
 def resolve_ocr(name: str = "auto") -> str:
     """The OCR engine ``name`` stands for: ``auto`` is the first available in preference order."""
     if name != "auto":
         if name not in _OCR_BY_NAME:
-            raise InferenceFailed(f"Unknown OCR engine {name!r}", known=sorted(_OCR_BY_NAME))
+            raise ValidationFailed(f"Unknown OCR engine {name!r}", known=sorted(_OCR_BY_NAME))
         return name
     for candidate in OCR_PREFERENCE:
         if _OCR_BY_NAME[candidate].is_available:
@@ -237,16 +168,6 @@ def ultralytics_installed() -> bool:
     return importlib.util.find_spec("ultralytics") is not None
 
 
-def describe() -> list[BackendSpec]:
-    """Every known backend, available or not."""
-    return list(SEGMENTERS)
-
-
-def available() -> list[str]:
-    """Names of backends whose dependencies are installed."""
-    return sorted(spec.name for spec in SEGMENTERS if spec.is_available)
-
-
 def resolve(name: str = "auto") -> str:
     """The backend ``name`` stands for: ``auto`` is the best one installed."""
     if name != "auto":
@@ -255,12 +176,3 @@ def resolve(name: str = "auto") -> str:
         if _BY_NAME[candidate].is_available:
             return candidate
     return PREFERENCE[-1]
-
-
-def load(name: str = "auto", *, device: str = "auto", weights: str | None = None) -> Segmenter:
-    """Instantiate a backend by name, or the best installed one for ``auto``."""
-    name = resolve(name)
-    spec = _BY_NAME.get(name)
-    if spec is None:
-        raise InferenceFailed(f"Unknown segmentation backend {name!r}", known=sorted(_BY_NAME))
-    return spec.load(device=device, weights=weights)

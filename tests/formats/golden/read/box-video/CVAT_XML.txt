@@ -1,0 +1,24 @@
+2 pictures or frames
+==== a & b, 'c'.mp4, frame 2
+{
+  "class": "R&D <x>, \"1\"", "kind": "rect",
+  "box": [1.0, 2.0, 10.0, 20.0],
+  "attributes": {"difficult": true, "score": 3, "tags": ["x|y", "=1"]},
+  "track": {"class": "R&D <x>, \"1\"", "attributes": {"colour": "a, \"b\""}}
+}
+==== a & b, 'c'.mp4, frame 7
+{
+  "class": "R&D <x>, \"1\"", "kind": "rect",
+  "box": [4.0, 5.0, 10.0, 20.0],
+  "attributes": {"difficult": true, "score": 4.5, "tags": ["x|y", "=1"]},
+  "track": {"class": "R&D <x>, \"1\"", "attributes": {"colour": "a, \"b\""}}
+}
+==== refused
+annotations.xml: classes that the project does not have, left out with their annotations: zebra (1)
+annotations.xml: imported without what cannot be stored: attribute 'unknown' that the class does not have: 1, past the end of the video: 1
+unknown.xml: no matching video in the project
+==== log
+annotations.xml: classes that the project does not have, left out with their annotations: zebra (1)
+annotations.xml: imported without what cannot be stored: attribute 'unknown' that the class does not have: 1, past the end of the video: 1
+annotations.xml: skipped 3 of 4 tracks (no matching class: 1, no geometry: 2)
+unknown.xml: ignored (no matching video in the project)

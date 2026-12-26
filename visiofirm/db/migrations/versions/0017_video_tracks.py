@@ -5,8 +5,8 @@ Revises: 0016_ocr
 
 ``video_track`` holds a video's tracks (label, per-track attribute values) and
 ``annotation.track_id`` links each frame's object to one. Existing video
-annotations are backfilled by chaining ``tracker.match`` across their frames,
-the same pairing the tracker uses: same label, nearest centre, one-to-one.
+annotations are backfilled by chaining ``match`` across their frames,
+the pairing the tracker used then: same label, nearest centre, one-to-one.
 """
 
 from __future__ import annotations
@@ -19,6 +19,8 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.engine import Connection, RowMapping
+
+from visiofirm.db.migrations.frozen.tracker import BBox, match
 
 revision = "0017_video_tracks"
 down_revision = "0016_ocr"
@@ -93,13 +95,10 @@ def upgrade() -> None:
     _backfill(op.get_bind())
 
 
-_Seed = namedtuple("_Seed", ("label", "box"))  # only what tracker.match reads
+_Seed = namedtuple("_Seed", ("label", "box"))  # only what match reads
 
 
 def _box_of(row: RowMapping) -> Any:
-    from visiofirm.domain import BBox
-    from visiofirm.errors import ValidationFailed
-
     try:
         if row["width"] is not None and row["height"] is not None:
             return BBox(float(row["x"] or 0), float(row["y"] or 0), float(row["width"]), float(row["height"]))
@@ -124,7 +123,7 @@ def _box_of(row: RowMapping) -> Any:
         if len(flat) >= 4:
             xs, ys = flat[0::2], flat[1::2]
             return BBox(min(xs), min(ys), max(1.0, max(xs) - min(xs)), max(1.0, max(ys) - min(ys)))
-    except (TypeError, ValueError, KeyError, json.JSONDecodeError, ValidationFailed):
+    except (TypeError, ValueError, KeyError, json.JSONDecodeError):
         pass
     return None
 
@@ -146,14 +145,12 @@ def _backfill(conn: Connection) -> None:
     """Give every existing video annotation a track id, chaining match() across keyframes.
 
     Human keyframes are paired from one keyframe frame to the next with the
-    tracker's own ``match`` (same label, nearest centre); each chain becomes a
+    frozen ``match`` (same label, nearest centre); each chain becomes a
     track. Predictions are then given the track of the nearest annotated frame
     with the same pairing, and any prediction chain no keyframe owns becomes a
     track of its own. A track with no human annotation keeps the user id of
     its first row.
     """
-    from visiofirm.tracker import match
-
     rows = conn.execute(
         sa.text(
             "SELECT f.video_id, f.frame_number, a.id, a.label, a.x, a.y, a.width, a.height, "

@@ -51,7 +51,7 @@ reads the floor again, or flips it, at any time: nothing but the view moves.
 ## Working in a scene
 
 The editor is the one every project has: the class list, the tool rail on
-the right, the shortcuts, undo, predictions and **Approve**, the assistant.
+the right, the shortcuts, undo, suggestions and **Approve**, the assistant.
 The canvas is the 3D view of [3D Bounding Box](three-d.md) projects, without
 the photograph and depth views, since a scene has neither.
 
@@ -97,11 +97,17 @@ file's coordinates.
 **Fit to points** shrinks or grows the selected box to the points inside it
 (and a little beyond), leaving out the floor it stands on, without turning it.
 
+Drag the panel by its head, or focus the head and use the arrow keys, to move it
+off what you look at; the arrow in its corner folds it. It stays where you put
+it, in this browser. In a small window it begins folded, so as not to stand over the
+middle of the scene. The numbers show while a box is selected.
+
 The panel also sets the point size and the colouring: as scanned, by height,
 or by intensity when the file has it.
 
 Boxes are saved as drafts when you finish with them -- select another, delete
-one, or move to another scene -- exactly as in a 3D Bounding Box project.
+one, or move to another scene, but not on an approved one -- exactly as in a
+3D Bounding Box project.
 **Pre-annotate** is not offered: its models look at photographs, and a scene
 has none.
 
@@ -153,7 +159,7 @@ file's own frame, and are read with `get_annotations`, written with
 | Tool | What it does |
 |---|---|
 | `view_scene` | the scene from above, levelled and coloured by height, with its boxes numbered, and how the picture's pixels map to metres |
-| `scene_box` | one click: at `[x, y, z]` in the file's frame, or at `[x, z]` read off `view_scene`'s picture; the box round the object there, saved as a prediction with `save_as_prediction` |
+| `scene_box` | one click: at `[x, y, z]` in the file's frame, or at `[x, z]` read off `view_scene`'s picture; the box round the object there, saved as a suggestion with `save_as_prediction` |
 | `fit_scene_box` | a box shrunk or grown to the points inside it |
 
 ```json
@@ -166,4 +172,4 @@ file's own frame, and are read with `get_annotations`, written with
 
 A typical agent loop looks at `view_scene`, calls `scene_box` on each object
 it can see, checks the result in a second `view_scene`, and leaves the boxes
-as predictions for a person to accept.
+as suggestions for a person to accept.

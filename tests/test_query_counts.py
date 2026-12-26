@@ -20,12 +20,14 @@ from PIL import Image
 from sqlalchemy import event, insert
 
 from visiofirm.config import get_settings
+from visiofirm.db.annotation_scope import AnnotationScope
 from visiofirm.db.engine import among, connection, get_engine, transaction
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.db.tables import annotation, image, video_track
 from visiofirm.domain import VideoRecord
-from visiofirm.services import annotating, columns
-from visiofirm.services.responses import apply_upload_metadata
+from visiofirm.services import columns
+from visiofirm.services.annotating import many
+from visiofirm.services.responses.metadata import apply_upload_metadata
 
 SMALL, LARGE = 6, 60
 
@@ -59,7 +61,7 @@ class Size:
 @pytest.fixture(scope="module")
 def client() -> Iterator[TestClient]:
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     name = f"count{uuid.uuid4().hex[:6]}"
@@ -83,10 +85,10 @@ def _build(client: TestClient, count: int) -> Size:
     paths = [folder / f"i{index:03d}.png" for index in range(count)]
     for path in paths:
         Image.new("RGB", (16, 16)).save(path)
-    images.add_images([(str(path), 16, 16) for path in paths])
-    ids = images.image_ids_named([path.name for path in paths]).values()
+    images.images.add([(str(path), 16, 16) for path in paths])
+    ids = images.images.ids_named([path.name for path in paths]).values()
     for image_id in ids:
-        images.set_reviewed(image_id, 1, True)
+        images.images.set_reviewed([image_id], 1)
 
     clip = _project(client, "Video Detection")
     path = (clip.root / "videos" / "clip.mp4").resolve()
@@ -94,17 +96,17 @@ def _build(client: TestClient, count: int) -> Size:
         video_id=0, path=str(path), name=path.name, duration=count / 10, fps=10.0, frame_count=count,
         width=16, height=16,
     )  # fmt: skip
-    video_id = clip.add_video(record)
-    clip.register_frames(video_id)
-    frames = [clip.frame_image_id(video_id, number) for number in range(count)]
+    video_id = clip.videos.add(record)
+    clip.videos.register_frames(video_id)
+    frames = [clip.videos.frame_image_id(video_id, number) for number in range(count)]
     with transaction() as conn:
         tracks = [
             conn.execute(insert(video_track).values(video_id=video_id, label=label)).inserted_primary_key[0]
             for label in ("car", "bus")
         ]
-        rows = [_box(i, images.tasks()[0].task_id, "car", None) for i in ids]
-        rows += [_box(i, images.tasks()[0].task_id, "bus", 0.5) for i in ids]
-        task = clip.tasks()[0].task_id
+        rows = [_box(i, images.tasks.all()[0].task_id, "car", None) for i in ids]
+        rows += [_box(i, images.tasks.all()[0].task_id, "bus", 0.5) for i in ids]
+        task = clip.tasks.all()[0].task_id
         rows += [
             {**_box(i, task, label, None), "track_id": track}
             for i in frames
@@ -218,6 +220,30 @@ def test_saving_one_frame(client: TestClient, sizes: tuple[Size, Size]) -> None:
     _same(sizes, work, at_most=60)
 
 
+def test_saving_many_images(client: TestClient, sizes: tuple[Size, Size]) -> None:
+    """All of them together; only the webhooks are asked for one event after the other."""
+    ran = []
+    for size in sizes:
+        names = [f"i{index:03d}.png" for index in range(size.count)]
+        at = f"/projects/{size.images.folder}/annotations/batch"
+        tags = {
+            name: client.get(f"/projects/{size.images.folder}/images/{name}/annotations").headers["etag"]
+            for name in names
+        }
+        boxes: list[dict[str, object]] = [{"label": "car", "bbox": [2, 2, 5, 5]}]
+        body = {
+            "annotations": dict.fromkeys(names, boxes),
+            "predictions": dict.fromkeys(names, boxes),
+            "if_match": tags,
+        }
+        with counted() as statements:
+            answer = client.post(at, json=body)
+        assert answer.status_code == 200, answer.text
+        ran.append([statement for statement in statements if "FROM webhook" not in statement])
+    small, large = ran
+    assert len(small) == len(large) <= 90, "\n".join(large[:90])
+
+
 def test_recomputing_columns(sizes: tuple[Size, Size]) -> None:
     def work(size: Size) -> None:
         assert columns.recompute_all(size.images) == {"items": size.count, "columns": 1}
@@ -227,7 +253,7 @@ def test_recomputing_columns(sizes: tuple[Size, Size]) -> None:
 
 def test_previewing_a_bulk_delete(sizes: tuple[Size, Size]) -> None:
     def work(size: Size) -> None:
-        preview = annotating.delete_many(size.images, dry_run=True, labels=["car"])
+        preview = many.delete_many(size.images, AnnotationScope(labels=["car"]), dry_run=True)
         assert len(preview["images"]) == size.count
 
     _same(sizes, work, at_most=5)
@@ -236,7 +262,7 @@ def test_previewing_a_bulk_delete(sizes: tuple[Size, Size]) -> None:
 def test_a_list_longer_than_a_driver_takes_parameters(client: TestClient, sizes: tuple[Size, Size]) -> None:
     """Both SQLite and PostgreSQL stop at some tens of thousands of parameters a statement."""
     small, _ = sizes
-    owned = small.images.image_ids_named([f"i{index:03d}.png" for index in range(SMALL)])
+    owned = small.images.images.ids_named([f"i{index:03d}.png" for index in range(SMALL)])
     wanted = [*owned.values(), *range(10**8, 10**8 + 70_000)]
     with connection() as conn:
         found = conn.execute(image.select().where(among(image.c.id, wanted))).all()
@@ -246,7 +272,7 @@ def test_a_list_longer_than_a_driver_takes_parameters(client: TestClient, sizes:
 
 
 def test_metadata_for_many_items(sizes: tuple[Size, Size]) -> None:
-    """Two writes an image, and one recompute for them all."""
+    """One write an image, and one recompute for them all."""
     ran = []
     for size in sizes:
         names = [f"i{index:03d}" for index in range(size.count)]  # by stem, as a sidecar may name them
@@ -254,5 +280,5 @@ def test_metadata_for_many_items(sizes: tuple[Size, Size]) -> None:
             assert (
                 apply_upload_metadata(size.images, {name: {"site": "north"} for name in names}) == size.count
             )
-        ran.append(len(statements) - 2 * size.count)
+        ran.append(len(statements) - size.count)
     assert ran[0] == ran[1] <= 20

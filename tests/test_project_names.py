@@ -30,7 +30,7 @@ def _png(seed: int) -> bytes:
 @pytest.fixture(scope="module")
 def project(cache_dir):
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Space", "Name", "spacey", "spacey@test.local", "pw", "acme")
@@ -91,3 +91,18 @@ def test_the_dashboard_card_thumbnails_resolve(project) -> None:
     assert urls, "the card shows no thumbnails"
     for url in urls:
         assert client.get(url).status_code == 200, url
+
+
+@pytest.mark.parametrize("setup_type", ["Bounding Box", "Video Detection"])
+def test_the_pages_say_the_name_and_address_the_folder(project, setup_type: str) -> None:
+    client, headers, api = project
+    name = f"Street Scenes {setup_type}"
+    asked = {"name": name, "setup_type": setup_type, "classes": ["car"]}
+    assert client.post(api.join("projects"), json=asked, headers=headers).status_code == 201
+    folder = name.replace(" ", "_")
+    editor = client.get(f"/annotation/{folder}").text
+    assert f"<title>{name}" in editor
+    assert f'<h1 class="vf-sr-only">{name}' in editor
+    for page in (editor, *(client.get(f"/projects/{folder}/{at}").text for at in ("settings", "analytics"))):
+        assert f'data-project="{folder}" data-title="{name}"' in page
+    assert f'data-project="{folder}" data-title="{name}"' in client.get("/dashboard/").text

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture(scope="module")
 def anonymous(cache_dir):
     import visiofirm
-    from visiofirm.models.user import create_user, init_db
+    from visiofirm.accounts.user import create_user, init_db
 
     init_db()
     create_user("Signed", "Out", "signedout", "signedout@test.local", "pw", "acme")
@@ -72,13 +72,13 @@ def test_signing_in_reaches_the_dashboard(anonymous) -> None:
 
 
 def test_the_new_project_page_greys_out_scenes_without_their_extra(anonymous, monkeypatch) -> None:
-    from visiofirm.services import scenes
+    from visiofirm.services.scenes import support
 
     token = anonymous.post("/auth/login", data={"identifier": "signedout", "password": "pw"})
     anonymous.cookies.set("access_token", token.cookies.get("access_token"))
     try:
         assert 'href="/projects/new"' in anonymous.get("/dashboard/").text
-        monkeypatch.setattr(scenes, "REQUIRED_MODULES", ("visiofirm_no_such_module",))
+        monkeypatch.setattr(support, "REQUIRED_MODULES", ("visiofirm_no_such_module",))
         page = anonymous.get("/projects/new")
         assert page.status_code == 200
         assert "data-scenes-missing=" in page.text and "visiofirm[scenes]" in page.text

@@ -13,8 +13,8 @@ import { createHmac } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS ?? join(tmpdir(), 'visiofirm-shots', 'webhooks');
@@ -34,7 +34,7 @@ function step(name, ok, detail = '') {
     console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(64)} ${detail}`);
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 const page = await context.newPage();
@@ -68,7 +68,7 @@ const sink = (action, status, reset = false) => fetch(
 ).then((res) => res.json());
 
 async function snap(name, selector) {
-    await page.waitForTimeout(250);
+    await settled(page);
     if (selector) await page.locator(selector).screenshot({ path: `${SHOTS}/${name}.png` });
     else await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
@@ -96,7 +96,7 @@ try {
     await sink('config', 200, true);
 
     // ------------------------------------------------------- project settings
-    await page.goto(`${BASE}/projects/${PROJECT}/settings#webhooks`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/projects/${PROJECT}/settings#webhooks`);
     await page.locator('#webhooks-panel .vh-head').waitFor();
     step('project settings has a Webhooks panel', await page.locator('#webhooks-title').isVisible());
     step('the nav links to it', await page.locator('.vf-settings-nav a[href="#webhooks"]').count() === 1);
@@ -136,13 +136,13 @@ try {
     // Copy the secret from the callout with the keyboard.
     await page.locator('#webhooks-panel [data-action="copy-secret"]').focus();
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(150);
+    await settled(page);
     step('the copy button copies the secret', (await page.evaluate(() => navigator.clipboard.readText())) === secretText);
 
     // Send test: signed delivery logged and received.
     await page.locator(`#webhooks-panel tr[data-id="${hookId}"] [data-action="test-webhook"]`).click();
     const logRow = page.locator('#webhooks-panel .vh-deliveries tbody tr[data-event="webhook.test"]').first();
-    await logRow.locator('.vh-status--success').waitFor({ timeout: 10000 });
+    await logRow.locator('.vh-status--success').waitFor();
     const logText = await logRow.innerText();
     step('Send test succeeds and appears in the delivery log', logText.includes('success') && /200/.test(logText) && /\d+ ms/.test(logText), logText.replace(/\s+/g, ' '));
     const requests = (await sink('requests')).requests;
@@ -158,7 +158,7 @@ try {
     // Redeliver: same payload, new delivery row.
     await logRow.locator('[data-action="redeliver"]').click();
     await page.waitForFunction(() => document.querySelectorAll('#webhooks-panel .vh-deliveries tbody tr').length >= 2
-        && [...document.querySelectorAll('#webhooks-panel .vh-deliveries tbody tr .vh-status')].every((el) => el.textContent !== 'pending'), null, { timeout: 10000 });
+        && [...document.querySelectorAll('#webhooks-panel .vh-deliveries tbody tr .vh-status')].every((el) => el.textContent !== 'pending'));
     const afterRedeliver = (await sink('requests')).requests;
     step('Redeliver posts again and adds a delivery row', afterRedeliver.length >= 2 && afterRedeliver.at(-1).body === first.body
         && await page.locator('#webhooks-panel .vh-deliveries tbody tr').count() >= 2);
@@ -167,7 +167,7 @@ try {
     await sink('config', 500, false);
     await page.locator(`#webhooks-panel tr[data-id="${hookId}"] [data-action="test-webhook"]`).click();
     const failedRow = page.locator('#webhooks-panel .vh-deliveries tbody tr', { has: page.locator('.vh-status--failed') }).first();
-    await failedRow.waitFor({ timeout: 10000 });
+    await failedRow.waitFor();
     const failedText = await failedRow.innerText();
     step('a 500 response is logged as a failed delivery with its status', failedText.includes('failed') && failedText.includes('500'));
     await snap('05-webhook-failed-test', '#webhooks');
@@ -201,7 +201,7 @@ try {
     await page.locator('dialog.vf-dialog[open]').waitFor();
     step('delete asks with the W4 confirm dialog', (await page.locator('dialog.vf-dialog[open]').innerText()).includes('Review hook renamed'));
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(150);
+    await settled(page);
     step('Escape keeps the subscription', (await api('GET', '/webhooks', undefined)).body.some((h) => h.id === hookId));
     await del.click();
     await page.locator('dialog.vf-dialog[open] button[type="submit"]').click();
@@ -214,25 +214,35 @@ try {
     const orgSlug = adminOrgs[0].slug;
     const adminHook = await api('POST', '/webhooks', { url: SINK, events: ['image.assigned'], name: 'Org hook', org: orgSlug });
     step('an organisation-scoped subscription can be created', adminHook.status === 201 && adminHook.body.scope === 'org');
-    await page.goto(`${BASE}/admin/webhooks`, { waitUntil: 'networkidle' });
+    const ofProject = (await api('GET', `/projects/${PROJECT}/settings`)).body.org;
+    const heard = await api('POST', '/webhooks', { url: SINK, events: ['image.assigned'], name: 'Hears all', org: ofProject });
+    await visit(page, `${BASE}/projects/${PROJECT}/settings`);
+    const theirs = page.locator('#webhooks-panel tr', { hasText: 'Hears all' });
+    await theirs.waitFor();
+    step('a project names the subscriptions of its organisation, to look at', await theirs.locator('button').count() === 0
+        && await theirs.locator('input').isDisabled() && /whole workspace/.test(await theirs.innerText()), await theirs.innerText());
+    await axe('project webhooks', '#webhooks-panel');
+    await api('DELETE', `/webhooks/${heard.body.id}`);
+    await visit(page, `${BASE}/admin/webhooks`);
     await page.locator('#admin-main .vh-head').waitFor();
+    await settled(page);
     const orgSelect = page.locator('#admin-main select.vf-select');
     if ((await orgSelect.inputValue()) !== orgSlug) {
         await orgSelect.selectOption(orgSlug);
-        await page.waitForFunction(() => !document.querySelector('#admin-main [aria-busy="true"]'));
+        await settled(page);
     }
     await page.locator('#admin-main .vh-table tbody tr', { hasText: SINK }).first().waitFor();
     step('the admin console lists org-wide subscriptions', (await page.locator('#admin-main .vh-table tbody tr').count()) >= 1);
     await axe('admin webhooks', '#admin-main');
     await page.locator('#admin-main .vh-table tbody tr', { hasText: SINK }).first().locator('[data-action="test-webhook"]').click();
-    await page.locator('#admin-main .vh-deliveries tbody tr .vh-status--success').first().waitFor({ timeout: 10000 });
+    await page.locator('#admin-main .vh-deliveries tbody tr .vh-status--success').first().waitFor();
     step('the admin panel sends a test and shows the delivery log', await page.locator('#admin-main .vh-deliveries tbody tr').count() >= 1);
     await snap('07-admin-webhooks');
     await api('DELETE', `/webhooks/${adminHook.body.id}`);
 
     // Narrow window keeps the panel usable.
     await page.setViewportSize({ width: 900, height: 1000 });
-    await page.goto(`${BASE}/projects/${PROJECT}/settings#webhooks`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/projects/${PROJECT}/settings#webhooks`);
     await page.locator('#webhooks-panel .vh-head').waitFor();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     step('a 900px window has no horizontal scroll', overflow <= 1, `overflow ${overflow}px`);

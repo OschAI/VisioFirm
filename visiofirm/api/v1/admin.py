@@ -13,13 +13,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, status
 
-from visiofirm import admin, events, settings_store
-from visiofirm.admin import admins, require_admin, set_admins
+from visiofirm import events
+from visiofirm.accounts import administrators
+from visiofirm.accounts.administrators import admins, require_admin, set_admins
 from visiofirm.agent.switch import KEY, install_enabled
 from visiofirm.api.deps import BrowserSession, CurrentUser, Jobs
-from visiofirm.days import TZ_HELP
+from visiofirm.core.days import TZ_HELP
+from visiofirm.db import settings as settings_store
 from visiofirm.errors import ValidationFailed
-from visiofirm.schemas import (
+from visiofirm.schemas.administration import (
     AdminOrg,
     AdminProject,
     AdminSettings,
@@ -29,14 +31,14 @@ from visiofirm.schemas import (
     AuditOut,
     Live,
     Overview,
-    Schema,
     SignupIn,
     SignupSettings,
     Storage,
-    TokenCreated,
     Usage,
     UserAction,
 )
+from visiofirm.schemas.base import Schema
+from visiofirm.schemas.security import TokenCreated
 from visiofirm.services import administration
 
 
@@ -68,10 +70,10 @@ class AdminList(Schema):
 
 
 def _settings() -> AdminSettings:
-    policy = admin.signup_policy()
+    policy = administrators.signup_policy()
     return AdminSettings(
         agents_enabled=install_enabled(),
-        agents_may_administer=admin.agents_may_administer(),
+        agents_may_administer=administrators.agents_may_administer(),
         install_admins=admins(),
         signup=SignupSettings(mode=policy.mode, require_two_factor=policy.require_two_factor),
     )
@@ -99,7 +101,7 @@ def put_agents(body: AgentsSwitch) -> AgentsState:
     summary="Let agents use administrator tools (off by default)",
 )
 def put_agents_administer(body: AgentsSwitch) -> AdminSettings:
-    admin.set_agents_may_administer(body.enabled)
+    administrators.set_agents_may_administer(body.enabled)
     return _settings()
 
 
@@ -117,7 +119,7 @@ def put_admins(body: Admins) -> AdminList:
     summary="Who may sign up, and whether two-step sign-in is required",
 )
 def put_signup(body: SignupIn) -> AdminSettings:
-    admin.set_signup_policy(body.mode, body.require_two_factor)
+    administrators.set_signup_policy(body.mode, body.require_two_factor)
     return _settings()
 
 
@@ -130,13 +132,13 @@ def overview(jobs: Jobs, days: int = Days, tz: str | None = TimeZone) -> Overvie
 @router.get("/usage", response_model=Usage, summary="Work per day: by people and by accepted predictions")
 def usage(
     days: int = Days,
-    org: str | None = Query(default=None, description="Only this organisation's projects (its slug)."),
+    org: str | None = Query(default=None, description="Only this workspace's projects (its slug)."),
     tz: str | None = TimeZone,
 ) -> Usage:
     return administration.usage(days, org, tz)
 
 
-@router.get("/storage", response_model=Storage, summary="Disk use per organisation and project")
+@router.get("/storage", response_model=Storage, summary="Disk use per workspace and project")
 def storage() -> Storage:
     return administration.storage()
 
@@ -153,10 +155,10 @@ def users(
     return administration.list_users(q)
 
 
-@router.get("/orgs", response_model=list[AdminOrg], summary="Every organisation, with members and size")
+@router.get("/orgs", response_model=list[AdminOrg], summary="Every workspace, with members and size")
 def orgs(
     include_bytes: bool = Query(
-        default=True, description="Walk each organisation's project folders for its size."
+        default=True, description="Walk each workspace's project folders for its size."
     ),
 ) -> list[AdminOrg]:
     return administration.list_orgs(include_bytes=include_bytes)
@@ -165,7 +167,7 @@ def orgs(
 @router.get(
     "/projects",
     response_model=list[AdminProject],
-    summary="Every project's name, organisation and size (not its data)",
+    summary="Every project's name, workspace and size (not its data)",
 )
 def projects() -> list[AdminProject]:
     return administration.list_projects()

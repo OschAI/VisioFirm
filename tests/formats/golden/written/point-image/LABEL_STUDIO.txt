@@ -1,0 +1,111 @@
+Cats & 'dogs', é_LABEL_STUDIO.zip
+==== images/train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== annotations/labelstudio_train.json (JSON, indent 2, UTF-8)
+[
+  {
+    "id": <image 2>,
+    "data": {
+      "image": "/data/local-files/?d=images/train/%3D1%2B1..%C3%A9%F0%9F%9A%97.png",
+      "filename": "=1+1..é🚗.png"
+    },
+    "annotations": [
+      {
+        "id": 1,
+        "result": [
+          {
+            "id": "r<object 3>", "from_name": "label", "to_name": "image", "original_width": 24,
+            "original_height": 32, "type": "keypointlabels",
+            "value": {"x": 83.33333333333334, "y": 93.75, "keypointlabels": ["=2+3"], "width": 1.0},
+            "meta": {"attributes": {"difficult": false}}
+          }
+        ],
+        "was_cancelled": false
+      }
+    ],
+    "predictions": [
+      {
+        "id": 1, "model_version": "visiofirm",
+        "result": [
+          {
+            "id": "r<object 5>", "from_name": "label", "to_name": "image", "original_width": 24,
+            "original_height": 32, "type": "keypointlabels",
+            "value": {"x": 66.66666666666666, "y": 62.5, "keypointlabels": ["two\nlines 🚗"], "width": 1.0},
+            "score": 0.625
+          },
+          {
+            "id": "r<object 6>", "from_name": "label", "to_name": "image", "original_width": 24,
+            "original_height": 32, "type": "keypointlabels",
+            "value": {
+              "x": 10.416666666666668, "y": 9.760802465625,
+              "keypointlabels": ["R&D <x>, \"1\""],
+              "width": 1.0
+            },
+            "score": 0.25
+          }
+        ],
+        "score": 0.625
+      }
+    ]
+  }
+]
+==== images/val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== annotations/labelstudio_val.json (JSON, indent 2, UTF-8)
+[
+  {
+    "id": <image 1>,
+    "data": {
+      "image": "/data/local-files/?d=images/val/a%20%26%20b%2C%20%27c%27.png",
+      "filename": "a & b, 'c'.png"
+    },
+    "annotations": [
+      {
+        "id": 1,
+        "result": [
+          {
+            "id": "r<object 1>", "from_name": "label", "to_name": "image", "original_width": 32,
+            "original_height": 24, "type": "keypointlabels",
+            "value": {"x": 7.8125, "y": 13.0144032875, "keypointlabels": ["R&D <x>, \"1\""], "width": 1.0},
+            "meta": {
+              "attributes": {
+                "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+                "score": 2.5,
+                "tags": ["x|y", "z, w"]
+              }
+            }
+          },
+          {
+            "id": "r<object 2>", "from_name": "label", "to_name": "image", "original_width": 32,
+            "original_height": 24, "type": "keypointlabels",
+            "value": {"x": 50.0, "y": 83.33333333333334, "keypointlabels": ["two\nlines 🚗"], "width": 1.0}
+          }
+        ],
+        "was_cancelled": false
+      }
+    ],
+    "predictions": []
+  }
+]
+==== annotations/labelstudio_test.json (JSON, indent 2, ASCII)
+[]
+==== images/hold/plain.png (copy of plain.png)
+==== annotations/labelstudio_hold.json (JSON, indent 2, ASCII)
+[
+  {
+    "id": <image 3>,
+    "data": {"image": "/data/local-files/?d=images/hold/plain.png", "filename": "plain.png"},
+    "annotations": [
+      {
+        "id": 1,
+        "result": [
+          {
+            "id": "r<object 4>", "from_name": "label", "to_name": "image", "original_width": 32,
+            "original_height": 24, "type": "keypointlabels",
+            "value": {"x": 25.0, "y": 79.16666666666666, "keypointlabels": ["R&D <x>, \"1\""], "width": 1.0}
+          }
+        ],
+        "was_cancelled": false
+      }
+    ],
+    "predictions": []
+  }
+]

@@ -1,0 +1,29 @@
+{# The label map's settings, a row between the image and the classes: it covers neither. #}
+<div id="mask-bar" class="box3d-rotate-bar mask-bar" role="toolbar" aria-label="Label map settings">
+    <div class="box3d-rotate-group" data-tip="Brush size, relative to the image ([ and ], or Ctrl+scroll)">
+        <label class="box3d-rotate-name" for="mask-size">Size</label>
+        <span class="vf-slider-field">
+            <input type="range" class="vf-slider" id="mask-size" min="0" max="1" step="0.01" value="0.55">
+            <output class="vf-slider-value" id="mask-size-value" for="mask-size"></output>
+        </span>
+    </div>
+    <label class="box3d-rotate-group" data-tip="Paint, fill and one-click fill only where nothing is painted yet">
+        <span class="vf-switch vf-switch--sm"><input type="checkbox" id="mask-only-unlabelled"><span></span></span>
+        <span class="box3d-rotate-name">Unpainted only</span>
+    </label>
+    <div class="box3d-rotate-group" data-tip="How strongly the label map covers the image">
+        <label class="box3d-rotate-name" for="mask-opacity">Opacity</label>
+        <span class="vf-slider-field">
+            <input type="range" class="vf-slider" id="mask-opacity" min="0" max="1" step="0.05" value="0.35">
+            <output class="vf-slider-value" id="mask-opacity-value" for="mask-opacity"></output>
+        </span>
+    </div>
+    <div class="box3d-rotate-group">
+        <label class="box3d-rotate-name" for="mask-render">Show</label>
+        <select id="mask-render" class="vf-select" data-size="sm">
+            <option value="outline_fill">Fill and outline</option>
+            <option value="fill">Fill</option>
+            <option value="outline">Outline</option>
+        </select>
+    </div>
+</div>

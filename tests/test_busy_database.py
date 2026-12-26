@@ -29,7 +29,7 @@ def _another_writer() -> Iterator[None]:
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     import visiofirm
-    from visiofirm.models.user import init_db
+    from visiofirm.accounts.user import init_db
 
     init_db()
     if db.get_engine().dialect.name != "sqlite":
@@ -42,7 +42,7 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
 
 
 def test_a_locked_database_still_answers_reads_and_asks_writes_to_wait(app: TestClient) -> None:
-    from visiofirm.models.user import create_user, get_user_by_username
+    from visiofirm.accounts.user import create_user, get_user_by_username
 
     if get_user_by_username("locked") is None:
         create_user("Lo", "Cked", "locked", "locked@test.local", "correct horse battery", "acme")

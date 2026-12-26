@@ -1,0 +1,25 @@
+3 pictures or frames
+=1+1..é🚗.png, object 1, text: "cannot be read"
+  -> "###"
+=1+1..é🚗.png, proposed, object 1, proposals: is gone
+=1+1..é🚗.png, proposed, object 2, proposals: is gone
+a & b, 'c'.png, object 1, box: [14.0, 7.0, 14.0, 6.0]
+  -> null
+a & b, 'c'.png, object 1, confidence: 0.5
+  -> null
+a & b, 'c'.png, object 1, kind: "obbox"
+  -> "polygon"
+a & b, 'c'.png, object 1, polygon: null
+  -> [16.44, 3.9, 28.56, 10.9, 25.56, 16.1, 13.44, 9.1]
+a & b, 'c'.png, object 1, rotation: 30.0
+  -> null
+a & b, 'c'.png, object 2, box: [3.25, 5.126, 10.5, 7.0]
+  -> [3.25, 5.13, 10.5, 7.0]
+a & b, 'c'.png, object 3, reading order: null
+  -> 3
+plain.png, object 1, box: null
+  -> [7.0, 3.0, 20.0, 11.0]
+plain.png, object 1, kind: "polygon"
+  -> "rect"
+plain.png, object 1, polygon: [7.0, 3.0, 27.0, 3.0, 27.0, 14.0, 7.0, 14.0]
+  -> null

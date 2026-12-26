@@ -9,8 +9,8 @@
  * run. VF_SHOTS names a folder for screenshots.
  */
 import { mkdirSync } from 'node:fs';
-import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { eventually, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
@@ -28,7 +28,7 @@ function step(name, ok, detail = '') {
     ok ? passed++ : failed++;
 }
 
-const browser = await chromium.launch();
+const browser = await launch();
 
 async function login(username) {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })).newPage();
@@ -63,7 +63,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 async function snap(name, target) {
     if (!SHOTS) return;
-    await page.waitForTimeout(350);
+    await settled(page);
     if (target) await target.screenshot({ path: `${SHOTS}/${name}.png` });
     else await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
@@ -80,20 +80,7 @@ async function axe(name, include) {
         bad.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`).join('; ').slice(0, 500));
 }
 
-async function eventually(read, accept, tries = 120, wait = 250) {
-    let value = await read();
-    for (let i = 0; i < tries && !accept(value); i++) {
-        await page.waitForTimeout(wait);
-        value = await read();
-    }
-    return value;
-}
-
-const readText = async (selector) => {
-    const locator = page.locator(selector).first();
-    if (!(await locator.count())) return '';
-    return (await locator.textContent({ timeout: 2000 }).catch(() => '')) ?? '';
-};
+const readText = async (selector) => (await page.locator(selector).allTextContents())[0] ?? '';
 
 /** Pick an option in an enhanced select inside `scope` (0-based nth). */
 async function pickSelect(scope, index, text) {
@@ -103,7 +90,7 @@ async function pickSelect(scope, index, text) {
 
 async function applyFilter() {
     await page.locator('#filter-panel .vb-fb__actions button', { hasText: 'Apply filters' }).click();
-    await page.waitForTimeout(200);
+    await settled(page);
 }
 
 async function addRule(fieldLabel) {
@@ -144,12 +131,15 @@ try {
         { key: 'tags', type: 'multi', options: ['day', 'night'], group: 'Tags' },
         { key: 'flags', type: 'multi', options: ['x', 'y'], group: 'Tags' },
         { key: 'rating', type: 'rating', min: 1, max: 5 },
-        { key: 'mood', type: 'choice', options: ['good', 'bad'] },
+        { key: 'mood', type: 'choice', options: ['good', 'bad', 'good, very'] },
         { key: 'capture_date', type: 'date' },
+        { key: 'checked', type: 'bool' },
     ];
     schema.columns = [
         { key: 'rating', name: 'Rating', source: { type: 'field', field: 'rating' }, format: 'number',
           sortable: true, filterable: true, show_in_grid: true },
+        { key: 'checked', name: 'Checked', source: { type: 'field', field: 'checked' }, sortable: true, filterable: true, show_in_grid: true },
+        { key: 'mood', name: 'Mood', source: { type: 'field', field: 'mood' }, sortable: true, filterable: true, show_in_grid: true },
     ];
     const schemaSaved = await call(page, 'PUT', `/projects/${PROJECT}/schema`, { document: schema, confirm: true });
     step('item fields, tags and a custom column are added', schemaSaved.status === 200, String(schemaSaved.status));
@@ -167,23 +157,23 @@ try {
         annotations: [{ label: 'dog', bbox: [20, 20, 60, 60] }],
     });
     await call(page, 'PUT', `/projects/${PROJECT}/items/${byName['a.png'].id}/response?set=0`, {
-        values: { tags: ['day'], rating: 4, mood: 'good', capture_date: '2026-12-10' },
+        values: { tags: ['day'], rating: 4, mood: 'good', capture_date: '2026-12-10', checked: true },
     });
     await call(page, 'PUT', `/projects/${PROJECT}/items/${byName['b.png'].id}/response?set=0`, {
-        values: { tags: ['night'], rating: 1, mood: 'bad', capture_date: '2020-01-01' },
+        values: { tags: ['night'], rating: 1, mood: 'bad', capture_date: '2020-01-01', checked: false },
     });
     await call(page, 'PUT', `/projects/${PROJECT}/items/${byName['c.png'].id}/response?set=0`, {
-        values: { tags: ['day'], rating: 5, mood: 'good', capture_date: '2026-12-12' },
+        values: { tags: ['day'], rating: 5, mood: 'good', capture_date: '2026-12-12', checked: false },
     });
     await call(page, 'PUT', `/projects/${PROJECT}/items/${byName['d.png'].id}/response?set=0`, {
-        values: { tags: ['day'], rating: 2, mood: 'bad', capture_date: '2026-12-11' },
+        values: { tags: ['day'], rating: 2, mood: 'good, very', capture_date: '2026-12-11' },
     });
     await call(page, 'PATCH', `/projects/${PROJECT}/items/${byName['b.png'].id}/meta`, {
         meta: { site: 'north' },
     });
 
     // ------------------------------------------------------- filter builder
-    await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
     await page.click('#list-toggle-btn');
     await eventually(() => page.locator('#image-grid .vb-cell').count(), (n) => n === 4);
     await page.click('#filter-btn');
@@ -211,7 +201,8 @@ try {
     step('filter chips describe the applied rules', chips.includes('Class') && chips.includes('Tag'), chips);
     step('the rules are written to the URL', page.url().includes('filter=') && page.url().includes('night'), page.url().slice(-80));
     // Reload from the URL restores the rules and the result.
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
+    await settled(page);
     await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '1');
     step('reloading the URL keeps the filtered result',
         (await readText('#rule-chips')).includes('Tag') && (await readText('[data-count="matching"]')).trim() === '1');
@@ -233,15 +224,89 @@ try {
     await applyFilter();
     await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '2');
     step('a class rule matches the human and predicted dog', (await readText('[data-count="matching"]')).trim() === '2');
-    await page.waitForTimeout(700); // the view saves after a short pause
+    await settled(page); // the view saves after a short pause
     const savedView = (await call(page, 'GET', `/projects/${PROJECT}/grid-view`)).body;
     step('the filter tree is saved in the person\'s grid view',
         savedView.filter && JSON.stringify(savedView.filter).includes('dog'), JSON.stringify(savedView.filter).slice(0, 100));
-    await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
     await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '2');
     step('reopening the project without a URL filter restores the saved view',
         (await readText('#rule-chips')).includes('Class'), await readText('#rule-chips'));
     await page.locator('#rule-chips .vb-rule-chip button').first().click();
+    await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '4');
+
+    // ------------------------------------- a saved view with a refused filter
+    // An earlier version took "status greater than". The page opens, says why there are no images, and goes on.
+    await settled(page); // the cleared filter settles
+    page.on('request', (r) => { if (/images\/(counts|page)\?.*filter=.*%22gt%22/.test(r.url())) expected.add(r.url()); });
+    await call(page, 'PUT', `/projects/${PROJECT}/grid-view`, {
+        filter: { op: 'and', rules: [{ key: 'status', op: 'gt', value: 'done' }] },
+    });
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
+    const refusal = page.getByText('status does not filter with gt. It takes eq, ne').first();
+    step('a saved view with a refused filter says which operators there are',
+        await refusal.waitFor({ state: 'visible' }).then(() => true, () => false));
+    await snap('refused-view');
+    step('and shows its rule', (await readText('#rule-chips')).includes('Status'), await readText('#rule-chips'));
+    await page.locator('#rule-chips .vb-rule-chip button').first().click();
+    step('removing the rule brings the images back',
+        await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '4') === '4');
+    await settled(page);
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
+    step('and the view stays without it',
+        await eventually(() => page.locator('#image-grid .vb-cell:not([hidden])').count(), (n) => n === 4) === 4);
+
+    // ------------------------------------- the operators of a field's type
+    await page.click('#filter-btn');
+    rule = await addRule('Item field');
+    const offered = async (name) => {
+        await pickSelect(rule, 2, name);
+        rule = page.locator('#filter-panel .vb-fb__rule').last();
+        await rule.locator('.vf-sel__btn').nth(1).click();
+        const names = await page.locator('.vf-sel__pop:popover-open [role="option"]').allInnerTexts();
+        await page.keyboard.press('Escape');
+        return names.map((text) => text.trim()).join(', ');
+    };
+    const forDate = await offered('capture_date');
+    const forRating = await offered('rating');
+    const forTags = await offered('tags');
+    step('a multi field offers no comparison', forTags === 'equals, is not, has value, contains, exists', forTags);
+    step('a number offers no contains', forRating === 'equals, is not, has value, ≥, ≤, exists', forRating);
+    step('a date offers both', forDate === 'equals, is not, has value, contains, ≥, ≤, exists', forDate);
+    if (!(await page.locator('#filter-panel').isVisible())) await page.click('#filter-btn');
+    await page.locator('#filter-panel .vb-fb__actions button', { hasText: 'Cancel' }).click();
+
+    // -------------------- a column's filter: the page and a bulk action agree
+    await page.click('#list-toggle-btn');
+    await page.locator('#image-grid-head [data-col="mood"] .vb-head__filter').click();
+    await page.locator('.vb-filter-pop .vb-filter__chip[data-value="good, very"]').click();
+    await page.locator('.vb-filter-pop button', { hasText: 'Apply' }).click();
+    const ofMood = await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '1');
+    step('a choice with a comma in it filters its column', ofMood.trim() === '1', ofMood);
+    await page.click('#bulk-btn');
+    await page.locator('#bulk-panel').waitFor({ state: 'visible' });
+    await pickSelect(page.locator('#bulk-panel'), 0, 'Set split');
+    await page.locator('#bulk-panel input[aria-label="Split name"]').fill('comma');
+    await page.locator('#bulk-panel button', { hasText: 'Run' }).click();
+    await page.locator('.vf-note__title', { hasText: 'set to comma' }).waitFor();
+    const inComma = (await call(page, 'GET', `/projects/${PROJECT}/images/page?limit=20&split=comma`)).body.items;
+    step('and a bulk action on it takes the same image', inComma.map((item) => item.filename).join() === 'd.png',
+        inComma.map((item) => item.filename).join());
+    await page.locator('#column-filters .vb-filter-chip button').first().click();
+    await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '4');
+
+    // --------------------- a yes/no column's filter, opened again and applied
+    const checkedFilter = async (pick) => {
+        await page.locator('#image-grid-head [data-col="checked"] .vb-head__filter').click();
+        if (pick) await page.locator('.vb-filter-pop .vb-filter__chip[data-value="true"]').click();
+        const answer = page.waitForResponse((r) => r.url().includes('/images/counts'));
+        await page.locator('.vb-filter-pop button', { hasText: 'Apply' }).click();
+        return (await (await answer).json()).matching;
+    };
+    const picked = await checkedFilter(true);
+    const reapplied = await checkedFilter(false);
+    step('a yes/no filter opened again and applied keeps its images', picked === 1 && reapplied === 1, `${picked}, then ${reapplied}`);
+    await page.locator('#column-filters .vb-filter-chip button').first().click();
     await eventually(() => readText('[data-count="matching"]'), (text) => text.trim() === '4');
 
     // ------------------------------------------------------------ sort menu
@@ -257,10 +322,10 @@ try {
     await page.locator('.vf-sel__pop:popover-open [role="option"]').filter({ hasText: 'Name Z' }).click();
     await eventually(() => page.locator('#image-grid .vb-cell').first().getAttribute('data-tip'), (name) => name === 'd.png');
     step('a base sort order is written to the URL', page.url().includes('sort=-name'), page.url().slice(-50));
-    await page.waitForTimeout(700); // the cleared filter and saved sort settle
+    await settled(page); // the cleared filter and saved sort settle
 
     // ------------------------------------------------------- bulk actions
-    await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
     await eventually(() => page.locator('#image-grid .vb-cell:not([hidden])').count(), (n) => n === 4);
     const restoredSort = await eventually(
         () => page.locator('#image-grid .vb-cell').first().getAttribute('data-tip'),
@@ -275,7 +340,7 @@ try {
     await snap('bulk-actions', page.locator('#bulk-panel'));
     await axe('the bulk actions panel', '#bulk-panel');
     await page.locator('#bulk-panel button', { hasText: 'Run' }).click();
-    await page.locator('.vf-note__title', { hasText: 'set to val' }).waitFor({ timeout: 15000 });
+    await page.locator('.vf-note__title', { hasText: 'set to val' }).waitFor();
     const splitItems = (await call(page, 'GET', `/projects/${PROJECT}/images/page?limit=20`)).body.items;
     step('a bulk split on all matching images sets every image',
         splitItems.length === 4 && splitItems.every((item) => item.split === 'val'), splitItems.map((i) => i.split).join(','));
@@ -284,31 +349,31 @@ try {
     await page.click('#bulk-btn');
     await page.locator('#bulk-panel').waitFor({ state: 'visible' });
     await pickSelect(page.locator('#bulk-panel'), 0, 'Tag');
-    await page.waitForTimeout(300);
+    await settled(page);
     const tagPanel = page.locator('#bulk-panel');
     // Field, tag value, change selects: choose flags for the field.
     await pickSelect(tagPanel, 1, 'flags');
     await tagPanel.locator('input[aria-label="Tag value"]').fill('x');
     await tagPanel.locator('button', { hasText: 'Run' }).click();
-    await page.locator('.vf-note__title', { hasText: 'images tagged' }).waitFor({ timeout: 15000 });
+    await page.locator('.vf-note__title', { hasText: 'images tagged' }).waitFor();
     const responses = [];
     for (const item of splitItems) {
         responses.push((await call(page, 'GET', `/projects/${PROJECT}/items/${item.id}/response?set=0`)).body);
     }
     step('a bulk tag on all matching images sets the item field',
         responses.every((r) => (r.values?.flags ?? []).includes('x')), JSON.stringify(responses.map((r) => r.values?.flags)));
-    await page.locator('.vf-note__x').first().click().catch(() => {});
+    await page.locator('.vf-note__x').evaluateAll(([first]) => first?.click()); // it may be gone by itself
 
     // --------------------------------------------------------- time tracking
-    await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
-    await eventually(() => page.locator('#image-grid .vb-cell').count(), (n) => n === 4);
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
+    await eventually(() => page.locator('#image-grid .vb-cell:not([hidden])').count(), (n) => n === 4);
     await page.locator('#image-grid .vb-cell', { hasText: 'a.png' }).click();
     await page.waitForSelector('#annotation-view:not(.hide)');
     const canvas = await page.locator('#labeling-canvas').boundingBox();
     const started = Date.now();
     while (Date.now() - started < 2400) {
         await page.mouse.move(canvas.x + 40 + (Date.now() % 80), canvas.y + 60, { steps: 2 });
-        await page.waitForTimeout(200);
+        await settled(page);
     }
     await page.click('#viewport-btn-annotation');
     // The browser's own day and zone, as the page sends them.
@@ -327,8 +392,9 @@ try {
         String(analyticsTime?.totals?.time_seconds));
 
     // ------------------------------------------------------- analytics page
-    await page.goto(`${BASE}/projects/${PROJECT}/analytics`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/projects/${PROJECT}/analytics`);
     await page.locator('#an-people-body tr').first().waitFor();
+    await settled(page);
     const peopleText = await page.locator('#an-people-table').innerText();
     step('the Analytics page shows per-person rows and summary tiles',
         peopleText.includes('pwuser') && (await page.locator('.an-kpi').count()) >= 6, peopleText.split('\n').slice(0, 3).join(' '));
@@ -358,7 +424,7 @@ try {
     step('Export CSV downloads the analytics file', download.suggestedFilename().endsWith('_analytics.csv'), download.suggestedFilename());
 
     // --------------------------------------------------------- admin usage
-    await page.goto(`${BASE}/admin/usage`, { waitUntil: 'networkidle' });
+    await visit(page, `${BASE}/admin/usage`);
     const usageText = await eventually(() => page.locator('.adm-panel').allInnerTexts(), (texts) => texts.join(' ').includes('Active time'));
     const joinedUsage = usageText.join(' ').toLowerCase();
     step('the admin Usage page adds active time and accuracy',
@@ -368,8 +434,8 @@ try {
     await axe('the admin Usage page', '.adm-main');
 
     // ------------------------------------------------------- bulk delete
-    await page.goto(`${BASE}/annotation/${PROJECT}`, { waitUntil: 'networkidle' });
-    await eventually(() => page.locator('#image-grid .vb-cell').count(), (n) => n === 4);
+    await visit(page, `${BASE}/annotation/${PROJECT}`);
+    await eventually(() => page.locator('#image-grid .vb-cell:not([hidden])').count(), (n) => n === 4);
     await page.locator('#image-grid .vb-cell', { hasText: 'd.png' }).locator('.vb-check').check();
     await page.click('#bulk-btn');
     await page.locator('#bulk-panel').waitFor({ state: 'visible' });
@@ -379,7 +445,7 @@ try {
     await dialog.waitFor();
     step('bulk delete asks with the VisioFirm dialog', (await dialog.innerText()).includes('Delete 1 image'));
     await dialog.locator('button[type="submit"]').click();
-    await page.locator('.vf-note__title', { hasText: 'Deleted 1 image' }).waitFor({ timeout: 15000 });
+    await page.locator('.vf-note__title', { hasText: 'Deleted 1 image' }).waitFor();
     await eventually(() => page.locator('#image-grid .vb-cell:not([hidden])').count(), (n) => n === 3);
     step('bulk delete removes the selected image as a job', (await page.locator('#image-grid .vb-cell:not([hidden])').count()) === 3);
 

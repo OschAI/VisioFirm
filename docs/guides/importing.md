@@ -6,9 +6,7 @@ exists. Both use the same drop zone and the same upload, and both can carry
 annotation files made elsewhere, so a dataset labelled in another tool
 arrives with its labels.
 
-<video src="../videos/create.webm" poster="../videos/create.jpg" controls
-       width="100%" playsinline preload="none"><track kind="captions"
-       src="../videos/create.vtt" srclang="en" label="English" default></video>
+Watch it in a short film: [Create a project](https://oshai.dev/docs/getting-started/video-tutorials/#create-a-project).
 
 ## What is accepted
 
@@ -24,7 +22,8 @@ arrives with its labels.
 COCO keypoints, polylines and points and COCO `attributes` are read into the
 matching task ([keypoints](keypoints.md), [attributes](attributes.md)); YOLO pose
 label files (`class cx cy w h x y v …`, `kpt_shape` in `data.yaml`) import into a
-keypoints task. Attributes whose key the class does not define are ignored.
+keypoints task. Values of attributes that the class does not have, or does not take, are
+left out, and the import says which.
 CVAT XML images carry boxes, polygons, polylines, points, skeletons and
 attributes; CVAT XML video files carry tracks with per-track and per-frame
 attributes and skeleton tracks. Label Studio JSON, LabelMe JSON and DOTA are
@@ -108,9 +107,12 @@ Before the project is created, the Review step asks the server what the
 upload's annotation files contain and shows it:
 
 ```
-1 annotated image(s) found in coco.json.
+1 annotated image found in coco.json.
   car → car
-  lorry: no matching class, skipped
+  lorry: no matching class, left out
+The files list 2 classes: car, lorry.
+  car: color (red, blue)
+  [Use these classes and attributes]
 Skipped annotations
   captions.json: 25,014 caption entries skipped, no categories
 ```
@@ -121,9 +123,26 @@ then the other name COCO or Pascal VOC gives the class (`motorbike` and
 `motorcycle`, `aeroplane` and `airplane`, `sofa` and `couch`, `tvmonitor` and
 `tv`), then small spelling differences (a similarity of 85% or more). Two
 classes of a file never become one: with `couch` in both, a `sofa` in the same
-file is skipped. A name that matches nothing is listed as skipped, and its
-annotations are not imported. Go back to the Details step to add or rename a class, and
-the summary is worked out again.
+file is skipped. A name that matches nothing is listed as left out, and its
+annotations are not imported. Add or rename a class, and the summary is worked out again.
+
+*Use these classes and attributes* takes over what the files list, so that nothing has
+to be typed. The classes come in the order of the files, also those that nothing
+has, so a YOLO export of the new project numbers them as before. A COCO file has no
+definitions of attributes: each is made from the values that its class has there. `true`
+and `false` give a yes/no attribute, numbers a number, lists a choice of several, and at
+most 20 different short texts a select with these options, more or longer ones a text.
+An option that no object had is not in the file, and neither is a default or whether
+the attribute is required: add those in the class settings. YOLO has no attributes. A
+class name with a comma, a semicolon or a dot is written in `"quotes"` in the field.
+
+### A project's own export
+
+The ZIP of a COCO or YOLO export makes the same project again: images,
+objects, classes with their numbers, and in COCO the attributes. Images that were
+approved as empty come back as done with nothing on them. An empty label file says that
+in any YOLO dataset; of COCO files, only VisioFirm's own do, as other programs also
+list images that nobody looked at. An image that has annotations in the project keeps them.
 
 Under *Skipped annotations*, the preview lists annotation files it could not
 use, wholly or in part: COCO caption files, annotations without a class or
@@ -133,9 +152,10 @@ documents at all (malformed JSON, a JSON list, an object with none of `images`,
 `names`). Each file is reported once with its reason and how many entries were
 skipped; a bad file does not stop the others from importing.
 
-The summary reads the files at the top level of the upload. Annotation files
-inside an archive, and YOLO `.txt` files without a `data.yaml`, are imported
-all the same, but they do not appear in it.
+The summary looks into `.zip` and `.tar` archives as well; `cars.zip/data.yaml` is
+the `data.yaml` in `cars.zip`. Images with a YOLO label file are counted when there
+is a `data.yaml` or another list of names. YOLO `.txt` files without one are
+imported all the same, but they do not appear in it.
 
 ### Skipped files
 
@@ -150,11 +170,13 @@ in a message before the dashboard reloads.
 | another file in this import has the same name | Two files dropped in the same import share a name; the first is kept |
 | larger than the upload limit | A file sent whole was over `VISIOFIRM_MAX_UPLOAD_BYTES` (see [Limits](#limits)) |
 | malformed filename / filename is too long | The name is empty once made safe, or longer than 255 bytes |
-| not a readable archive | A `.zip` or `.tar` that could not be opened |
+| not a readable archive | A `.zip` or `.tar` that could not be opened, is broken or needs a password |
+| not a path inside the archive | A member of an archive whose path leads out of it or has a drive (`C:/x`) |
 | not enough disk space to extract the archive | The archive's contents would not fit on the server's disk |
 | not a supported image format / not a supported video format | A file inside an archive, or of the other media kind |
-| the project already has a file with this name | An image or video of that name is already in the project (also two archive members with the same name in different folders) |
+| the project already has a file with this name | An image or video of that name is already in the project (also two archive members with the same name in different folders). If that file was lost, an administrator can put it back into the storage; deleting the image frees the name, but deletes its labels too |
 | not a readable image | The file has an image extension but does not decode |
+| too large: an image can have 178,956,970 pixels at most | See [Limits](#limits) |
 | not a readable video | OpenCV could not read the video's frame count, rate or size |
 
 Annotation files that cannot be used are skipped the same way. The preview
@@ -163,30 +185,55 @@ the skipped list, for example `captions.json: 25,014 caption entries skipped,
 no categories`, `labels.json: malformed JSON: …`, or `data.yaml: the YOLO
 config has no class names (names)`. A file whose entries are all skipped is
 listed; when only some entries were skipped, the server logs one summary
-warning per file with the counts by reason.
+warning per file with the counts by reason. Two things are always listed: classes that the
+project does not have, with how many annotations were left out for each, and values
+that could not be stored, such as those of an attribute that the class does not have.
+
+### An import that is cut off
+
+When the media storage or the disk fails during an import, the answer is an error
+(503 or 507) that names what did not get in: `added`, `not_added` (the first 100)
+and `not_in_storage` in its `context`. What got in stays. The rest is still in the
+upload: press **Import** again, or send the same `upload_id`, within an hour. A
+project that could not be created is gone, and its upload is whole again. Images
+sent directly to `POST /projects/{name}/images` have to be sent again.
+
+Annotations are stored some images at a time, so that others can save meanwhile.
+When the server stops in between, each image has either all of its new annotations
+or all of its old ones: import the same files again to have the rest. A track of an
+earlier import that loses its last object to a new one is removed; one that a
+person made, or whose objects a person saved, stays.
+
+What a colleague changes meanwhile holds: objects of a class that was renamed get
+its new name. A picture or a frame with a new object of a class that was deleted
+or merged into another keeps the annotations it has, and the import names it.
+
+An image that somebody annotated while its file was on its way to the storage is
+kept with its annotations. Its file is then only on the server that received it
+(`not_in_storage`), and an administrator has to upload it to the storage.
 
 ## Annotation files
 
 Annotations travel in the same upload as the images, loose or inside the
-archive. They are matched to images by filename, and they are imported as
+archive. They are matched to images [by filename](#filenames), and they are imported as
 **annotations**, not predictions: they count as done in the
 [image browser](image-browser.md) but are not marked reviewed. The one
-exception is Label Studio `predictions`, which stay predictions for review.
+exception is Label Studio `predictions`, which stay suggestions for review.
 
 ### COCO
 
 A `.json` file is read as COCO unless its content identifies it as Label
 Studio (a task list with `data` and `annotations`/`predictions`) or LabelMe
 (`shapes` with `imagePath`). Each entry of `images` is matched to an
-image in the project by its `file_name`, which must equal the image's
-filename exactly: a `file_name` that includes a folder (`train/a.jpg`)
-matches nothing. Each annotation's `category_id` is mapped through
+image in the project by its `file_name`. A folder in it (`train/a.jpg`) is
+passed over, unless the upload has a picture of the same name in another folder.
+Each annotation's `category_id` is mapped through
 `categories` to a name, and the name to one of your classes.
 
 | Project type | What is taken from each annotation |
 |---|---|
 | Bounding Box, Oriented Bounding Box | `bbox` (`[x, y, width, height]` in pixels) |
-| Segmentation | the first polygon of `segmentation` |
+| Segmentation | the largest polygon of `segmentation`; the import says how many other parts were left out |
 
 Run-length-encoded masks (`"segmentation": {"counts": ..., "size": ...}`,
 usually the `iscrowd: 1` entries) are not converted to polygons. In a box
@@ -216,12 +263,18 @@ YOLO labels are a `.txt` per image, named after it (`IMG_001.jpg` and
 When the upload has a `data.yaml` with `names` (a list, or the
 `{0: name, ...}` form Ultralytics writes), the class number is an index into
 those names, and each name is matched to your classes as above, so the
-project's class order does not matter. Without a `data.yaml`, the class
-number is an index into **the project's class list, in its order**. A
-`data.yaml` that is malformed, is not a mapping or lists no `names` is
-ignored with its reason and counts as no `data.yaml`. Bad label rows (wrong
-number of values, non-numeric coordinates, a zero-size box) are skipped too;
-the server logs one summary warning per label file.
+project's class order does not matter. The lists that other programs send, with
+a name in each line, serve the same way: Label Studio's `classes.txt` and CVAT's
+`obj.names`. When such files differ from each other or from the `data.yaml`, no
+YOLO label is imported, and the import names both files. Without any of them,
+the class number is an index into **the project's class list, in its order**. A
+`data.yaml` without a `names` counts as none. One that cannot be read (malformed,
+not a mapping, `names` with no names in it, or with aliases (`*name`) that stand
+for more than a million characters) leaves the order unknown: unless another of
+these files gives it, no YOLO label is imported, and the import says why. Bad label
+rows (wrong number of values, non-numeric coordinates, a zero-size box) are
+skipped; the import says how many, in one line for all label files of which
+nothing could be used, and the server logs the others.
 
 ### CVAT XML 1.1
 
@@ -235,6 +288,11 @@ track: track-scoped attributes go to the track, frame-scoped ones to each
 frame's annotation, and `<skeleton>` shapes import as keypoint tracks. The
 video is matched by the task's `<name>` or the XML file's stem.
 
+A `<box>` goes into a task of polygons too, as a box. One with a `rotation` is
+there the polygon of its four corners, and a rotated box in an Oriented Bounding
+Box project; a Bounding Box project gets the upright box around it, and the
+import says how many there were.
+
 ### Label Studio JSON
 
 A JSON list of tasks (or one task) with `data` and `annotations` /
@@ -242,15 +300,18 @@ A JSON list of tasks (or one task) with `data` and `annotations` /
 pixels — `rectanglelabels` (with rotation), `polygonlabels`, `polyline`,
 `keypointlabels` and `choices` — and its `meta.attributes` are attached as
 object attributes. `annotations` import as annotations; `predictions` import
-as predictions with their `score` as confidence. The image is matched by the
+as suggestions with their `score` as confidence. The image is matched by the
 basename of `data.image` (local-files URLs, paths and plain filenames alike).
+A rectangle goes into a task of polygons too: as a box, or, when it is rotated,
+as the polygon of its corners.
 
 ### LabelMe JSON
 
 A JSON object with `shapes` and `imagePath`: `rectangle` becomes a box,
 `polygon` a polygon, `linestrip` a polyline, `point` a point; `attributes`
-(or `flags`) carry the object's attributes. Images match by `imagePath`
-basename.
+(or `flags`) carry the object's attributes. A `rectangle` goes into a task of
+polygons too, as a box. Images match by the basename of `imagePath`, else by the
+name of the JSON file.
 
 ### DOTA
 
@@ -260,8 +321,6 @@ read as DOTA: the four corners become the box's centre form and rotation. The
 `difficult` mark is kept when the class has a true/false attribute named
 `difficult`; add it before importing, as a mark with nowhere to go is dropped,
 and the import's result says how many were.
-
-### Not read
 
 ### OCR label files
 
@@ -285,6 +344,26 @@ their labels can also be set in the editor or by
 [pre-annotation](pre-annotation.md).
 
 ## Filenames
+
+Labels find their picture in this order:
+
+1. by its exact name, in any folder;
+2. by the `picture_names.txt` of a VisioFirm export, which
+   [gives pictures that differ only in their suffix names of their own](exporting.md#pictures-that-differ-only-in-their-suffix);
+3. for a file that is named after its picture, as in YOLO, DOTA, ICDAR or a folder
+   of masks, by the name without its suffix, if only one picture has it, in the
+   project and in the upload.
+
+A name in another case is found too, as `IMG_1.txt` for `img_1.jpg`, where only one
+picture fits it and none has it exactly.
+
+Where two could be meant, such as `train/a.jpg` and `val/a.jpg` or `a.png` and
+`a.jpg`, neither gets the labels, and the import names the file.
+
+A file that cannot be read never stops an import: it is named with the reason, and
+the rest is imported. Members of an archive with a path that leads out of it or has
+a drive (`C:/x`) are not unpacked, and named too. A backslash in their names is
+read as a folder, as old Windows programs write it.
 
 Images and videos are stored flat in the project, under their own name:
 folders inside an archive or a dropped folder are not kept, and two files
@@ -330,6 +409,8 @@ curl -s -X POST $VF/uploads/$UP/files -H "Authorization: Bearer $KEY" \
 # 3. What arrived, and what the annotation files hold
 curl -s $VF/uploads/$UP -H "Authorization: Bearer $KEY"
 curl -s "$VF/uploads/$UP/annotations?classes=car,person" -H "Authorization: Bearer $KEY"
+# {..., "classes":[{"name":"car","attributes":[{"key":"color","type":"select","options":["red","blue"],...}]}, ...]}
+# POST /projects takes the names as "classes", and {"car": [...]} as "attributes"
 
 # 4a. A new project from the upload
 curl -s -X POST $VF/projects -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
@@ -349,9 +430,9 @@ curl -s -X POST $VF/projects/Harbour/imports -H "Authorization: Bearer $KEY" \
 | `PUT /uploads/{id}/chunks` | One chunk: `file_id` (your id for the file, letters, digits, `-` and `_`), `chunk_index` from 0, `chunk`, optional `filename`, for the list of unfinished files |
 | `POST /uploads/{id}/files` | Join a file's chunks: `file_id`, `filename`, `total_chunks`, optional `checksum` (MD5 of the whole file) |
 | `GET /uploads/{id}` | Files stored, and the chunks received (`pending_chunks`) and names (`pending_names`) of files not yet assembled |
-| `GET /uploads/{id}/annotations?classes=` | The review-step summary |
+| `GET /uploads/{id}/annotations?classes=` | The summary above, and in `classes` those of the files with their attributes |
 | `DELETE /uploads/{id}` | Discard an upload |
-| `POST /projects` | Create a project; `upload_id` imports it, `target_fps` for video |
+| `POST /projects` | Create a project; `upload_id` imports it, `attributes` gives the classes theirs before that, `target_fps` for video |
 | `POST /projects/{name}/imports` | Import an upload into a project: `upload_id`, `target_fps` |
 | `POST /projects/{name}/images` | Images sent directly, multipart, no upload id (see below) |
 
@@ -368,8 +449,9 @@ transit* when the checksum does not match.
 
 `POST /projects/{name}/images` is the short path: multipart `files`, images
 only, no archives and no annotation files, each image under the upload limit.
-It answers `{"added": n, "received": n, "rejected": [filenames]}`; a name
-already in the project is rejected rather than written over.
+It answers `{"added": n, "received": n, "rejected": [filenames], "reasons":
+[{"filename", "reason"}], "advice": null}`; a name already in the project is rejected rather than
+written over.
 
 ### Python SDK
 
@@ -414,6 +496,10 @@ chunks, so the limit only matters to scripts that send large files whole, or
 if it is set below 8 MB. A reverse proxy in front of VisioFirm needs a body
 limit above the largest request, 8 MB from the browser; see
 [nginx](../deployment/nginx.md).
+
+An image can have 178,956,970 pixels at most, about 13,377 by 13,377, however
+it comes in: a file of a few bytes can claim more than the memory holds. Cut a
+larger one, such as a satellite image, into tiles first.
 
 ## Related
 

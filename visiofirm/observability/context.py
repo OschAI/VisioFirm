@@ -21,8 +21,12 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from visiofirm.version import __version__
+
 HEADER = "X-Request-ID"
 _HEADER_BYTES = HEADER.lower().encode()
+# On every answer, so that a page opened before an upgrade can tell: static/ts/core/version.ts.
+_VERSION = (b"x-visiofirm-version", __version__.encode())
 # What we accept from a client or a proxy: anything else is replaced, so a
 # header cannot smuggle text into the logs.
 _VALID = re.compile(r"[A-Za-z0-9._-]{8,64}")
@@ -108,6 +112,7 @@ class RequestIdMiddleware:
                 message["headers"] = [
                     *(h for h in message["headers"] if h[0].lower() != _HEADER_BYTES),
                     (_HEADER_BYTES, request_id.encode()),
+                    _VERSION,
                 ]
                 REQUESTS.add(message["status"])
             await send(message)

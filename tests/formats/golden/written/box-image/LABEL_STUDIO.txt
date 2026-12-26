@@ -1,0 +1,130 @@
+Cats & 'dogs', é_LABEL_STUDIO.zip
+==== images/train/=1+1..é🚗.png (copy of =1+1..é🚗.png)
+==== annotations/labelstudio_train.json (JSON, indent 2, UTF-8)
+[
+  {
+    "id": <image 2>,
+    "data": {
+      "image": "/data/local-files/?d=images/train/%3D1%2B1..%C3%A9%F0%9F%9A%97.png",
+      "filename": "=1+1..é🚗.png"
+    },
+    "annotations": [
+      {
+        "id": 1,
+        "result": [
+          {
+            "id": "r<object 3>", "from_name": "label", "to_name": "image", "original_width": 24,
+            "original_height": 32, "type": "rectanglelabels",
+            "value": {
+              "x": 4.166666666666666, "y": 62.5, "width": 33.33333333333333, "height": 18.75,
+              "rotation": 0.0,
+              "rectanglelabels": ["=2+3"]
+            },
+            "meta": {"attributes": {"difficult": false}}
+          }
+        ],
+        "was_cancelled": false
+      }
+    ],
+    "predictions": [
+      {
+        "id": 1, "model_version": "visiofirm",
+        "result": [
+          {
+            "id": "r<object 5>", "from_name": "label", "to_name": "image", "original_width": 24,
+            "original_height": 32, "type": "rectanglelabels",
+            "value": {
+              "x": 66.66666666666666, "y": 6.25, "width": 37.5, "height": 62.5, "rotation": 0.0,
+              "rectanglelabels": ["two\nlines 🚗"]
+            },
+            "score": 0.625
+          },
+          {
+            "id": "r<object 6>", "from_name": "label", "to_name": "image", "original_width": 24,
+            "original_height": 32, "type": "rectanglelabels",
+            "value": {
+              "x": 13.541666666666666, "y": 16.010802465624998, "width": 43.75, "height": 21.875,
+              "rotation": 0.0,
+              "rectanglelabels": ["R&D <x>, \"1\""]
+            },
+            "score": 0.25
+          }
+        ],
+        "score": 0.625
+      }
+    ]
+  }
+]
+==== images/val/a & b, 'c'.png (copy of a & b, 'c'.png)
+==== annotations/labelstudio_val.json (JSON, indent 2, UTF-8)
+[
+  {
+    "id": <image 1>,
+    "data": {
+      "image": "/data/local-files/?d=images/val/a%20%26%20b%2C%20%27c%27.png",
+      "filename": "a & b, 'c'.png"
+    },
+    "annotations": [
+      {
+        "id": 1,
+        "result": [
+          {
+            "id": "r<object 1>", "from_name": "label", "to_name": "image", "original_width": 32,
+            "original_height": 24, "type": "rectanglelabels",
+            "value": {
+              "x": 10.15625, "y": 21.34773662083333, "width": 32.8125, "height": 29.166666666666668,
+              "rotation": 0.0,
+              "rectanglelabels": ["R&D <x>, \"1\""]
+            },
+            "meta": {
+              "attributes": {
+                "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+                "score": 2.5,
+                "tags": ["x|y", "z, w"]
+              }
+            }
+          },
+          {
+            "id": "r<object 2>", "from_name": "label", "to_name": "image", "original_width": 32,
+            "original_height": 24, "type": "rectanglelabels",
+            "value": {
+              "x": 50.0, "y": 8.333333333333332, "width": 28.125, "height": 83.33333333333334,
+              "rotation": 0.0,
+              "rectanglelabels": ["two\nlines 🚗"]
+            }
+          }
+        ],
+        "was_cancelled": false
+      }
+    ],
+    "predictions": []
+  }
+]
+==== annotations/labelstudio_test.json (JSON, indent 2, ASCII)
+[]
+==== images/hold/plain.png (copy of plain.png)
+==== annotations/labelstudio_hold.json (JSON, indent 2, ASCII)
+[
+  {
+    "id": <image 3>,
+    "data": {"image": "/data/local-files/?d=images/hold/plain.png", "filename": "plain.png"},
+    "annotations": [
+      {
+        "id": 1,
+        "result": [
+          {
+            "id": "r<object 4>", "from_name": "label", "to_name": "image", "original_width": 32,
+            "original_height": 24, "type": "rectanglelabels",
+            "value": {
+              "x": 21.875, "y": 12.5, "width": 62.890625, "height": 45.83333333333333,
+              "rotation": 0.0,
+              "rectanglelabels": ["R&D <x>, \"1\""]
+            }
+          }
+        ],
+        "was_cancelled": false
+      }
+    ],
+    "predictions": []
+  }
+]

@@ -1,0 +1,57 @@
+Cats & 'dogs', é_KITTI_3D.zip
+==== train/label_2/=1+1..é🚗.txt (text)
+=2+3 0.0 0 -10.0 1.0 20.0 9.0 26.0 1.25 1.0 2.0 -0.5 -5.375 1.0 -1.5708
+==== val/label_2/a & b, 'c'.txt (text)
+R&D_<x>,_"1" 0.0 0 -10.0 3.25 5.0 13.75 12.0 1.5 1.8 4.2 0.512 -0.45 -8.0 2.8416
+two_lines_🚗 0.0 0 -10.0 0.0 0.0 0.0 0.0 3.2 2.5 11.0 -2.0 0.6 -14.0 -2.0416
+==== README.txt (text)
+KITTI 3D object labels exported from VisioFirm.
+
+One file per image under <split>/label_2/, named after the image.
+Fields: type truncated occluded alpha bbox(4) dimensions(h w l) location(x y z) rotation_y
+
+Coordinates are the camera frame: +x right, +y down, +z forward, in metres.
+`location` is the centre of the BOTTOM face, which is KITTI's convention.
+`alpha` is -10 (unset): VisioFirm does not compute the observation angle.
+The 2D bbox is the footprint drawn on the image, or zeros when none was.
+`rotation_y` is the yaw. KITTI has no field for pitch or roll, so a box
+tilted in VisioFirm is written level here; export nuScenes to keep the tilt.
+
+These boxes were drawn in 3D scenes, and VisioFirm keeps them in each scene
+file's own frame. Here they are in the scene's levelled frame, its up axis
+being -y as in a camera frame; scenes.json gives, per file, the `origin` and
+3x3 `rotation` of that frame: levelled = rotation @ (file - origin), so
+file = origin + rotation^T @ levelled. That is KITTI's velodyne-to-camera
+transform. Each scene's `boxes` in scenes.json are VisioFirm's own, in the
+file's frame exactly as they were drawn: cx, cy, cz, length (box z), width
+(box x), height (box y), and yaw, pitch, roll in radians, the box turned by
+Ry(yaw) Rx(pitch) Rz(roll).
+==== scenes.json (JSON, indent 2, ASCII)
+{
+  "=1+1..é🚗.ply": {
+    "up_axis": "+z",
+    "origin": [0.0, 0.0, 0.0],
+    "rotation": [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]],
+    "boxes": [
+      {
+        "label": "=2+3", "cx": 1.0, "cy": 0.5, "cz": 6.0, "length": 2.0, "width": 1.0,
+        "height": 1.25, "yaw": 0.0, "pitch": 0.0, "roll": 0.0
+      }
+    ]
+  },
+  "a & b, 'c'.ply": {
+    "up_axis": "+y",
+    "origin": [0.0, 0.0, 0.0],
+    "rotation": [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
+    "boxes": [
+      {
+        "label": "R&D <x>, \"1\"", "cx": 0.51239, "cy": 1.2, "cz": 8.0, "length": 4.2, "width": 1.8,
+        "height": 1.5, "yaw": 0.3, "pitch": 0.05, "roll": -0.02
+      },
+      {
+        "label": "two\nlines 🚗", "cx": -2.0, "cy": 1.0, "cz": 14.0, "length": 11.0, "width": 2.5,
+        "height": 3.2, "yaw": -1.1, "pitch": 0.0, "roll": 0.0
+      }
+    ]
+  }
+}

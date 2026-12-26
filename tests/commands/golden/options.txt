@@ -1,0 +1,935 @@
+==== visiofirm
+help: None
+description: Fast, mostly-automated annotation for computer vision datasets.
+epilog: Run `visiofirm setup` the first time, then `visiofirm` to start.
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  -V --version  takes='_StoreTrueAction' dest='version' nargs=0 default=False const=True help='Print the version and exit.'
+  --host  takes='_StoreAction' dest='host' help='Bind address (default: from settings, 127.0.0.1).'
+  --port  takes='_StoreAction' dest='port' type='int' help='Port (default: from settings, else the first free from 8000).'
+  --no-browser  takes='_StoreTrueAction' dest='no_browser' nargs=0 default=False const=True help='Do not open a browser window.'
+  --log-level  takes='_StoreAction' dest='log_level' choices=['critical', 'error', 'warning', 'info', 'debug'] help='uvicorn log level (default: info).'
+  -i --interactive  takes='_StoreTrueAction' dest='interactive' nargs=0 default=False const=True help='Ask for the address, port and browser behaviour before starting.'
+  commands: dest=command metavar=<command> required=False
+
+==== visiofirm accept
+help: Turn suggestions into annotations.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --min-confidence  takes='_StoreAction' dest='min_confidence' type='float' default=0.5 help='Only at or above this (default 0.5).'
+  --video  takes='_StoreAction' dest='video' type='int' metavar='ID' help='Only on this video.'
+  --images  takes='_StoreAction' dest='images' nargs='+' metavar='FILE' help='Only on these images.'
+  --classes  takes='_StoreAction' dest='classes' help='Only these classes, comma-separated.'
+  --origin  takes='_StoreAction' dest='origin' help='Only from here, e.g. grounding-dino.'
+  --run-id  takes='_StoreAction' dest='run_id' help='Only from this model run.'
+  --task  takes='_StoreAction' dest='task' help="Only this task's."
+  --dry-run  takes='_StoreTrueAction' dest='dry_run' nargs=0 default=False const=True help='Only say how many.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm admin
+help: The admin console (install administrators): overview, users, audit...
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  (argument)  takes='_StoreAction' dest='what' choices=['overview', 'users', 'orgs', 'projects', 'storage', 'audit', 'signup'] required=True
+  (argument)  takes='_StoreAction' dest='mode' nargs='?' choices=['open', 'invite', 'closed'] help='signup: the new policy.'
+  --require-two-factor --no-require-two-factor  takes='BooleanOptionalAction' dest='require_two_factor' nargs=0 help='signup: require two-step sign-in, or stop; left out, that stays as it is.'
+  --days  takes='_StoreAction' dest='days' type='int' default=30 help='overview, audit: how many days back.'
+  --tz  takes='_StoreAction' dest='tz' help='overview: IANA time zone the days are in, such as Europe/Paris; UTC when omitted.'
+  --channel  takes='_StoreAction' dest='channel' choices=['web', 'api', 'mcp', 'cli', 'system', 'agent'] help='audit only.'
+  --search  takes='_StoreAction' dest='search' metavar='TEXT' help='users, audit: only what matches.'
+  --limit  takes='_StoreAction' dest='limit' type='int' default=50 help='audit: at most this many entries.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True help='Print the JSON the API returned.'
+
+==== visiofirm analytics
+help: Per-person and per-day project analytics (or --csv).
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --from  takes='_StoreAction' dest='from_date' help='First day, YYYY-MM-DD.'
+  --to  takes='_StoreAction' dest='to_date' help='Last day, YYYY-MM-DD, inclusive.'
+  --days  takes='_StoreAction' dest='days' type='int' default=30 help='Period ending today, when --from/--to are omitted.'
+  --tz  takes='_StoreAction' dest='tz' help='IANA time zone the days are in, such as Europe/Paris; UTC when omitted.'
+  --csv  takes='_StoreTrueAction' dest='csv' nargs=0 default=False const=True help='Print the CSV tables instead of the summary.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm assign
+help: Give images to people to annotate or review; no --to: back to the pool.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='images' nargs='+' required=True help='Filenames.'
+  --to  takes='_AppendAction' dest='to' default=[] metavar='USERNAME' help='Repeat for several people.'
+  --split  takes='_StoreTrueAction' dest='split' nargs=0 default=False const=True help='Share the images out instead of giving each all.'
+  --review  takes='_StoreTrueAction' dest='review' nargs=0 default=False const=True help='To review rather than to annotate.'
+
+==== visiofirm balance
+help: Class balance: per-class counts, sizes, imbalance, suggestions.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --task  takes='_StoreAction' dest='task' help="This task's classes (default: the first task's)."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm bulk
+help: One action on many images: assign, status, split, tag, flag...
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='action' choices=['assign', 'status', 'accept_predictions', 'discard_predictions', 'split', 'tag', 'flag', 'export', 'delete'] required=True
+  --images  takes='_StoreAction' dest='images' nargs='+' metavar='FILE' help='These images.'
+  --filter  takes='_StoreAction' dest='filter_file' metavar='FILE' help='Images matching a JSON filter.'
+  --all  takes='_StoreTrueAction' dest='all' nargs=0 default=False const=True help='Every image of the project.'
+  --set  takes='_AppendAction' dest='params' default=[] metavar='KEY=value' help='The action\'s options, e.g. stage=done, split=val or to=["ada"]; repeatable.'
+  --yes  takes='_StoreTrueAction' dest='yes' nargs=0 default=False const=True help='delete, and discard_predictions with --all: go ahead.'
+  --no-wait  takes='_StoreTrueAction' dest='no_wait' nargs=0 default=False const=True help="Print the job's id and return at once."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True help='Print the job as the API returns it.'
+
+==== visiofirm clone
+help: Download a project's dataset at a version.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  (argument)  takes='_StoreAction' dest='project' required=True
+  (argument)  takes='_StoreAction' dest='directory' nargs='?'
+  --ref  takes='_StoreAction' dest='ref' help='Tag, branch or commit (default: the live annotations).'
+  --format  takes='_StoreAction' dest='format' default='YOLO' help='Export format (YOLO, COCO, PASCAL_VOC, CSV, MASK...).'
+  --unannotated  takes='_StoreTrueAction' dest='unannotated' nargs=0 default=False const=True help='Also the images that nobody annotated.'
+
+==== visiofirm columns
+help: A project's custom grid columns: list, add, or remove.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --add  takes='_StoreAction' dest='add_file' metavar='FILE' help='Add a custom column from JSON.'
+  --remove  takes='_StoreAction' dest='remove' metavar='KEY' help='Remove a custom column.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm comments
+help: Comments and issues: list, add, resolve, reopen.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='action' nargs='?' default='list' choices=['list', 'add', 'resolve', 'reopen']
+  (argument)  takes='_StoreAction' dest='target' nargs='?' help="list, add: an image; resolve, reopen: the comment's id."
+  (argument)  takes='_StoreAction' dest='text' nargs='?' help='add: what to say; @username asks a member.'
+  --reply-to  takes='_StoreAction' dest='reply_to' type='int' metavar='ID' help='add: answer this comment.'
+  --issue  takes='_StoreAction' dest='issue' choices=['wrong_class', 'missing_object', 'extra_object', 'inaccurate_shape', 'other'] help='add: file it as an issue.'
+  --unresolved  takes='_StoreTrueAction' dest='unresolved' nargs=0 default=False const=True help='list: the open ones.'
+  --mentions-me  takes='_StoreTrueAction' dest='mentions_me' nargs=0 default=False const=True help='list: those that name you.'
+  --issues  takes='_StoreTrueAction' dest='issues' nargs=0 default=False const=True help='list: only issues.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm commit
+help: Record the annotations as a version.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  -m --message  takes='_StoreAction' dest='message' required=True
+  --branch  takes='_StoreAction' dest='branch' default='main' help='The branch to commit (default: main).'
+  --allow-empty  takes='_StoreTrueAction' dest='allow_empty' nargs=0 default=False const=True
+
+==== visiofirm compare
+help: Where an image's annotators agree.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='image' required=True
+  --ai  takes='_StoreTrueAction' dest='ai' nargs=0 default=False const=True help='Compare the suggestions too.'
+  --run-id  takes='_StoreAction' dest='run_id' help="Compare this run's suggestions."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm config
+help: Read and write stored settings.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  commands: dest=action metavar=<action> required=True
+
+==== visiofirm config path
+help: Print the configuration file path.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm config set
+help: Store settings, e.g. `config set port=9000`.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='assignments' nargs='+' metavar='KEY=value' required=True
+
+==== visiofirm config show
+help: Every setting, its value and where it came from.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm create
+help: Create a project, importing files when given.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  (argument)  takes='_StoreAction' dest='name' required=True
+  (argument)  takes='_StoreAction' dest='files' nargs='*' help='Images, videos, zips, folders, COCO or YOLO files.'
+  --type  takes='_StoreAction' dest='type' help='What it annotates: "Bounding Box", "Segmentation", "OCR"...'
+  --template  takes='_StoreAction' dest='template' metavar='KEY' help='Create it from a template (`visiofirm templates`).'
+  --classes  takes='_StoreAction' dest='classes' help='Comma-separated classes.'
+  --description  takes='_StoreAction' dest='description' default=''
+  --org  takes='_StoreAction' dest='org' help='The workspace it belongs to.'
+  --ocr-language  takes='_StoreAction' dest='ocr_language' metavar='CODE' help='OCR projects: the default language, e.g. fr.'
+  --fps  takes='_StoreAction' dest='fps' type='float' default=5.0 help='Videos: frames taken per second (default 5).'
+  --up-axis  takes='_StoreAction' dest='up_axis' default='auto' choices=['auto', '+z', '+y', '-y'] help='3D scenes: the up axis.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm db
+help: Storage: schema state and upgrades.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  commands: dest=action metavar=<action> required=True
+
+==== visiofirm db import
+help: Import a pre-1.4 install into this one.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm db status
+help: Backend, schema revision and paths.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm db upgrade
+help: Apply any pending migrations.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm depth
+help: 3D projects: an image's depth map, or every image's.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='image' nargs='?'
+  --all  takes='_StoreTrueAction' dest='all' nargs=0 default=False const=True help='Estimate every image, in the background.'
+  --models  takes='_StoreTrueAction' dest='models' nargs=0 default=False const=True help='List the depth models.'
+  --model  takes='_StoreAction' dest='model' help="Which of --models (default: the project's)."
+  --refresh  takes='_StoreTrueAction' dest='refresh' nargs=0 default=False const=True help='Estimate again what is already known.'
+  --device  takes='_StoreAction' dest='device' default='auto' choices=['auto', 'cuda', 'mps', 'cpu']
+  --no-wait  takes='_StoreTrueAction' dest='no_wait' nargs=0 default=False const=True help="Print the job's id and return at once."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True help='Print the job as the API returns it.'
+
+==== visiofirm diff
+help: What changed between two versions.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='base' required=True help='From: tag, branch, commit or @empty.'
+  (argument)  takes='_StoreAction' dest='target' nargs='?' help='To (default: main, the live annotations).'
+  -n --limit  takes='_StoreAction' dest='limit' type='int' default=50
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm discard
+help: Delete suggestions.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --max-confidence  takes='_StoreAction' dest='max_confidence' type='float' help='Only below this (default: all).'
+  --images  takes='_StoreAction' dest='images' nargs='+' metavar='FILE' help='Only on these images.'
+  --classes  takes='_StoreAction' dest='classes' help='Only these classes, comma-separated.'
+  --origin  takes='_StoreAction' dest='origin' help='Only from here, e.g. grounding-dino.'
+  --run-id  takes='_StoreAction' dest='run_id' help='Only from this model run.'
+  --task  takes='_StoreAction' dest='task' help="Only this task's."
+  --dry-run  takes='_StoreTrueAction' dest='dry_run' nargs=0 default=False const=True help='Only say how many.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+  --yes  takes='_StoreTrueAction' dest='yes' nargs=0 default=False const=True help='Go ahead without any of the filters.'
+
+==== visiofirm doctor
+help: Report what is installed and reachable.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm document
+help: project.json: print it, list its versions, or apply a file.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --version  takes='_StoreAction' dest='at_version' type='int' help='Print this version.'
+  --versions  takes='_StoreTrueAction' dest='versions' nargs=0 default=False const=True help='List the versions.'
+  --apply  takes='_StoreAction' dest='apply' metavar='FILE' help='Replace it with this file.'
+  --dry-run  takes='_StoreTrueAction' dest='dry_run' nargs=0 default=False const=True help='--apply: only say what would change.'
+  --confirm  takes='_StoreTrueAction' dest='confirm' nargs=0 default=False const=True help='--apply: go ahead when answers would be lost.'
+  --strategy  takes='_StoreAction' dest='strategy' default='archive' choices=['archive', 'map']
+  --note  takes='_StoreAction' dest='note' help='--apply: what this version is for.'
+  --if-match  takes='_StoreAction' dest='if_match' metavar='VERSION' help='--apply: only if this is its version still.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm evaluate
+help: Evaluate a model run against the Final set.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='run_id' nargs='?' help='Model run id, as `visiofirm runs` lists it.'
+  --baseline  takes='_StoreAction' dest='baseline' help='A second run to evaluate side by side.'
+  --task  takes='_StoreAction' dest='task' help='Evaluate only this task.'
+  --iou  takes='_StoreAction' dest='iou' type='float' default=0.5 help='IoU threshold (default 0.5).'
+  --confidence  takes='_StoreAction' dest='confidence' type='float' default=0.0 help='Confidence floor (default 0).'
+  --evaluation  takes='_StoreAction' dest='evaluation' type='int' help='Show a stored evaluation by id instead.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm evaluations
+help: The stored evaluations, newest first.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --run-id  takes='_StoreAction' dest='run_id' help="Only this run's."
+  --limit  takes='_StoreAction' dest='limit' type='int' default=50
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm fields
+help: A project's item fields: list, add or replace, remove.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --add  takes='_StoreAction' dest='add_file' metavar='FILE' help='Add or replace one field from JSON.'
+  --remove  takes='_StoreAction' dest='remove' metavar='KEY' help='Remove an item field.'
+  --position  takes='_StoreAction' dest='position' type='int' help='--add: its place, from 0 (default: last).'
+  --confirm  takes='_StoreTrueAction' dest='confirm' nargs=0 default=False const=True help='Replace or remove a field that has data.'
+  --strategy  takes='_StoreAction' dest='strategy' default='archive' choices=['archive', 'map']
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm flags
+help: Review flags: list, add, resolve.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='action' nargs='?' default='list' choices=['list', 'add', 'resolve']
+  (argument)  takes='_StoreAction' dest='target' nargs='?' help="list, add: an image; resolve: the flag's id."
+  (argument)  takes='_StoreAction' dest='text' nargs='?' help='add: the reason; resolve: the answer.'
+  --annotation  takes='_StoreAction' dest='annotation' type='int' metavar='ID' help='add: flag this annotation.'
+  --all  takes='_StoreTrueAction' dest='all' nargs=0 default=False const=True help='list: the resolved ones too.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm incidents
+help: Unexpected errors, grouped (install administrators): list, show, resolve...
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  (argument)  takes='_StoreAction' dest='action' choices=['list', 'show', 'resolve', 'ignore', 'reopen'] required=True
+  (argument)  takes='_StoreAction' dest='incident' nargs='?' help="The incident's id, for show, resolve, ignore and reopen."
+  --status  takes='_StoreAction' dest='status' choices=['open', 'resolved', 'ignored'] help='list: only these.'
+  --source  takes='_StoreAction' dest='source' choices=['server', 'browser', 'job', 'agent'] help='list: only from here.'
+  --search  takes='_StoreAction' dest='search' help='list: match the type, message, place or a request id.'
+  --limit  takes='_StoreAction' dest='limit' type='int' default=50 help='list: at most this many.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True help='Print the JSON the API returned.'
+
+==== visiofirm log
+help: Commit history.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --ref  takes='_StoreAction' dest='ref'
+  -n --limit  takes='_StoreAction' dest='limit' type='int' default=20
+
+==== visiofirm log-time
+help: Record active time spent on an image elsewhere.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='image' required=True
+  (argument)  takes='_StoreAction' dest='seconds' type='float' required=True
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm login
+help: Sign in to a VisioFirm server.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='server' required=True help='e.g. http://localhost:8000'
+  --token  takes='_StoreAction' dest='token' help='An access token instead of a password.'
+  --username  takes='_StoreAction' dest='username'
+  --password-stdin  takes='_StoreTrueAction' dest='password_stdin' nargs=0 default=False const=True help='Read the password from stdin.'
+
+==== visiofirm logout
+help: Forget (and revoke) the stored token.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='server' nargs='?'
+
+==== visiofirm ocr
+help: Read text on an image, search transcriptions, or OCR pending images.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='image' nargs='?' help='Image filename to read; omit with --search or --preannotate.'
+  --search  takes='_StoreAction' dest='search' metavar='TEXT' help="Search the project's transcriptions."
+  --preannotate  takes='_StoreTrueAction' dest='preannotate' nargs=0 default=False const=True help='Read every pending image, as suggestions.'
+  --engine  takes='_StoreAction' dest='engine' default='auto' choices=['auto', 'rapidocr', 'doctr', 'tesseract']
+  --language  takes='_AppendAction' dest='language' metavar='CODE' help='BCP-47 code, e.g. en; repeatable.'
+  --granularity  takes='_StoreAction' dest='granularity' default='line' choices=['word', 'line', 'block']
+  --region  takes='_StoreAction' dest='region' metavar='x,y,w,h' help='Read only this box, in pixels.'
+  --task  takes='_StoreAction' dest='task' help='Only this OCR task.'
+  --limit  takes='_StoreAction' dest='limit' type='int' default=200 help='--search: at most this many matches.'
+  --no-wait  takes='_StoreTrueAction' dest='no_wait' nargs=0 default=False const=True help='--preannotate: return at once.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm preannotate
+help: Predict on the images still to annotate, for review.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --mode  takes='_StoreAction' dest='mode' default='zero-shot' choices=['zero-shot', 'custom-model', 'clip']
+  --model  takes='_StoreAction' dest='model' default='tiny' help="tiny, base, or your own model's file."
+  --threshold  takes='_StoreAction' dest='threshold' type='float' default=0.2 help='Confidence floor (default 0.2).'
+  --segmenter  takes='_StoreAction' dest='segmenter' default='auto' help='What turns boxes into masks.'
+  --device  takes='_StoreAction' dest='device' default='auto' choices=['auto', 'cuda', 'mps', 'cpu']
+  --images  takes='_StoreAction' dest='images' nargs='+' metavar='FILE' help='These images instead.'
+  --classes  takes='_StoreAction' dest='classes' help='Only these classes, comma-separated.'
+  --prompt  takes='_AppendAction' dest='prompt' default=[] metavar='CLASS=PHRASE' help='What to look for as that class.'
+  --task  takes='_StoreAction' dest='task' help='Predict for this task.'
+  --no-wait  takes='_StoreTrueAction' dest='no_wait' nargs=0 default=False const=True help="Print the job's id and return at once."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True help='Print the job as the API returns it.'
+
+==== visiofirm prefs
+help: Your preferences: show, set KEY=value..., reset, or shortcuts.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  (argument)  takes='_StoreAction' dest='action' nargs='?' default='show' choices=['show', 'set', 'reset', 'shortcuts']
+  (argument)  takes='_StoreAction' dest='assignments' nargs='*' metavar='KEY=value' help='e.g. prediction_opacity=0.5; with shortcuts, ACTION=keys: tool.rect=x,shift+x (empty: default)'
+
+==== visiofirm projects
+help: Inspect and remove projects.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  commands: dest=action metavar=<action> required=True
+
+==== visiofirm projects archive
+help: Make a project read-only and hide it from the dashboard.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='project' required=True
+
+==== visiofirm projects delete
+help: Delete a project and its media.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='project' required=True
+  -y --yes  takes='_StoreTrueAction' dest='yes' nargs=0 default=False const=True help='Do not ask for confirmation.'
+
+==== visiofirm projects list
+help: Every project, with its progress.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm projects show
+help: One project in detail.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='project' required=True
+
+==== visiofirm projects unarchive
+help: Make an archived project writable again.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='project' required=True
+
+==== visiofirm pull
+help: Refresh a clone, or move it to another version with --ref.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --ref  takes='_StoreAction' dest='ref'
+  --format  takes='_StoreAction' dest='format'
+  --force  takes='_StoreTrueAction' dest='force' nargs=0 default=False const=True help='Keep files of yours that are in the way aside.'
+
+==== visiofirm push
+help: Upload images to the project.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='paths' nargs='+' required=True
+
+==== visiofirm queue
+help: Your queue in the project; --next claims the image to open next.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --review  takes='_StoreTrueAction' dest='review' nargs=0 default=False const=True help='The review queue.'
+  --next  takes='_StoreTrueAction' dest='next' nargs=0 default=False const=True help='Claim and print your next image.'
+  --order  takes='_StoreAction' dest='order' default='default' choices=['default', 'least_confident', 'margin', 'no_predictions_above'] help='--next: pick the next image by uncertainty.'
+  --threshold  takes='_StoreAction' dest='threshold' type='float' default=0.5 help='no_predictions_above: confidence floor.'
+  --task  takes='_StoreAction' dest='task' help="--next: rank only this task's suggestions."
+  --run-id  takes='_StoreAction' dest='run_id' help="--next: rank only this model run's suggestions."
+
+==== visiofirm response
+help: An item's fields and timeline answers: read, validate or write.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='item_id' type='int' required=True help='Item id: image id, or video id on a video project.'
+  --set  takes='_StoreAction' dest='set' type='int' default=0 help='0 for the final answer; an annotation set id.'
+  --write  takes='_StoreAction' dest='write_file' metavar='FILE' help='Write values/events/segments from JSON.'
+  --validate-only  takes='_StoreTrueAction' dest='validate_only' nargs=0 default=False const=True help='With --write: validate without saving.'
+  --draft  takes='_StoreTrueAction' dest='draft' nargs=0 default=False const=True help='With --write: allow missing required fields.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm runs
+help: A project's model runs, newest first.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --task  takes='_StoreAction' dest='task' help="Only this task's runs."
+  --kind  takes='_StoreAction' dest='kind' help='Only this kind of run.'
+  --limit  takes='_StoreAction' dest='limit' type='int' default=100
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm sample
+help: Get a small sample project to practise on.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --org  takes='_StoreAction' dest='org' help='The workspace it goes to.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm schema
+help: A class's attributes and keypoint skeleton.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='class_name' required=True help='The class.'
+  --task  takes='_StoreAction' dest='task' help='Task key holding the class (default: the first task).'
+  --set  takes='_StoreAction' dest='set_file' metavar='FILE' help='Replace them: {attributes, skeleton}.'
+  --if-match  takes='_StoreAction' dest='if_match' metavar='VERSION' help='--set: only if project.json is still at it.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm serve
+help: Start the web application.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --host  takes='_StoreAction' dest='host' help='Bind address (default: from settings, 127.0.0.1).'
+  --port  takes='_StoreAction' dest='port' type='int' help='Port (default: from settings, else the first free from 8000).'
+  --no-browser  takes='_StoreTrueAction' dest='no_browser' nargs=0 default=False const=True help='Do not open a browser window.'
+  --log-level  takes='_StoreAction' dest='log_level' choices=['critical', 'error', 'warning', 'info', 'debug'] help='uvicorn log level (default: info).'
+  -i --interactive  takes='_StoreTrueAction' dest='interactive' nargs=0 default=False const=True help='Ask for the address, port and browser behaviour before starting.'
+
+==== visiofirm sets
+help: Who annotated an image on their own.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='image' required=True
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm setup
+help: Interactive first-run configuration.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm similar
+help: Images like one, or like a description.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='image' nargs='?'
+  --text  takes='_StoreAction' dest='text' help='Describe what to look for.'
+  --build  takes='_StoreTrueAction' dest='build' nargs=0 default=False const=True help="Index the project's images first."
+  --limit  takes='_StoreAction' dest='limit' type='int' default=10
+  --no-wait  takes='_StoreTrueAction' dest='no_wait' nargs=0 default=False const=True help="Print the job's id and return at once."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True help='Print the job as the API returns it.'
+
+==== visiofirm status
+help: Commits and uncommitted changes, or the state of this install.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+
+==== visiofirm support-bundle
+help: Write a redacted zip of versions, settings, incidents and logs for a bug report.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  -o --output  takes='_StoreAction' dest='output' help='The zip to write (default: visiofirm-support-<time>.zip here).'
+  --server  takes='_StoreAction' dest='server' help="Fetch it from this server (an administrator's sign-in) instead of this install."
+  --force  takes='_StoreTrueAction' dest='force' nargs=0 default=False const=True help='Replace the zip if it exists.'
+
+==== visiofirm tag
+help: List tags, or tag a version.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='name' nargs='?'
+  (argument)  takes='_StoreAction' dest='ref' nargs='?' help='What to tag (default: main).'
+  --protected  takes='_StoreTrueAction' dest='protected' nargs=0 default=False const=True help='The tag cannot be moved or deleted.'
+  -d --delete  takes='_StoreTrueAction' dest='delete' nargs=0 default=False const=True
+
+==== visiofirm tasks
+help: The project's tasks: list, add, update, remove.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --add  takes='_StoreAction' dest='add' metavar='KEY' help='Add a task with this key, of a --type.'
+  --update  takes='_StoreAction' dest='update' metavar='KEY' help='Change a task.'
+  --remove  takes='_StoreAction' dest='remove' metavar='KEY' help='Delete an empty task, or with --archive put it away.'
+  --type  takes='_StoreAction' dest='type' help='--add: its annotation type: box, polygon, choice...'
+  --name  takes='_StoreAction' dest='name' help='--add, --update: the name people see.'
+  --classes  takes='_StoreAction' dest='classes' help='--add: comma-separated classes.'
+  --config  takes='_AppendAction' dest='config' default=[] metavar='KEY=value' help="Its type's options; repeatable."
+  --position  takes='_StoreAction' dest='position' type='int' help='--update: its place among the tasks, from 0.'
+  --archive  takes='_StoreTrueAction' dest='archive' nargs=0 const=True help='--update, --remove: hide it and its work.'
+  --restore  takes='_StoreFalseAction' dest='archive' nargs=0 const=False help='--update: bring it back.'
+  --archived  takes='_StoreTrueAction' dest='archived' nargs=0 default=False const=True help='Include archived tasks.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+  one of: archive, archive
+
+==== visiofirm templates
+help: project.json templates: list, show, save, delete.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --show  takes='_StoreAction' dest='show' metavar='KEY' help="Show one template's full project.json."
+  --save  takes='_StoreAction' dest='save' metavar='NAME' help="Save the project's schema as a template."
+  --from-file  takes='_StoreAction' dest='from_file' metavar='FILE' help='--save: take it from this project.json instead.'
+  --description  takes='_StoreAction' dest='description' default='' help='--save: what it is for.'
+  --delete  takes='_StoreAction' dest='delete' metavar='KEY' help='Delete a template you saved.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm track
+help: Track objects or keypoints through a video from its saved keyframes.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='video' type='int' required=True help='Video id, as `visiofirm videos` lists it.'
+  --from  takes='_StoreAction' dest='start' type='int' default=0 help='First frame (default 0).'
+  --to  takes='_StoreAction' dest='end' type='int' help="Last frame (default: the video's last)."
+  --kind  takes='_StoreAction' dest='kind' default='shape' choices=['shape', 'keypoints']
+  --method  takes='_StoreAction' dest='method' choices=['cv2', 'interpolate', 'sam2', 'flow', 'pose']
+  --tracker  takes='_StoreAction' dest='tracker' help='cv2: csrt, kcf, mil... (default: the best the server has).'
+  --keyframes  takes='_StoreTrueAction' dest='keyframes' nargs=0 default=False const=True help='cv2: restart on every keyframe in the range.'
+  --sam-model  takes='_StoreAction' dest='sam_model' default='facebook/sam2.1-hiera-tiny'
+  --pose-model  takes='_StoreAction' dest='pose_model' default='yolo26n-pose.pt'
+  --output  takes='_StoreAction' dest='output' default='bbox' choices=['bbox', 'mask'] help='mask: outlines, with sam2.'
+  --padding  takes='_StoreAction' dest='padding' type='int' default=0 metavar='PX' help="Grow each keyframe's box by this."
+  --device  takes='_StoreAction' dest='device' default='auto' choices=['auto', 'cuda', 'mps', 'cpu']
+  --no-wait  takes='_StoreTrueAction' dest='no_wait' nargs=0 default=False const=True help="Print the job's id and return at once."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True help='Print the job as the API returns it.'
+
+==== visiofirm track-attr
+help: Set an attribute on a persistent video track.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='track' type='int' required=True help='Track id, as `visiofirm tracks` lists it.'
+  (argument)  takes='_StoreAction' dest='key' required=True help='Attribute key.'
+  (argument)  takes='_StoreAction' dest='value' required=True help='Value as JSON, or a string.'
+  --from  takes='_StoreAction' dest='from_frame' type='int' help='First frame of a per-frame change.'
+  --until  takes='_StoreAction' dest='until' default='next' choices=['next', 'end', 'frame']
+  --task  takes='_StoreAction' dest='task' help="The task holding the track's class (default: the first)."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm track-class
+help: Give a track, on every frame, another class.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='track' type='int' required=True help='Track id, as `visiofirm tracks` lists it.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+  (argument)  takes='_StoreAction' dest='label' metavar='CLASS' required=True help='A class of the project.'
+  --task  takes='_StoreAction' dest='task' help='The task holding the class (default: the first).'
+
+==== visiofirm track-delete
+help: Delete a track with its objects on every frame.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='track' type='int' required=True help='Track id, as `visiofirm tracks` lists it.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+  --yes  takes='_StoreTrueAction' dest='yes' nargs=0 default=False const=True help='Go ahead.'
+
+==== visiofirm track-merge
+help: Merge a track into another one of its class.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='track' type='int' required=True help='Track id, as `visiofirm tracks` lists it.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+  (argument)  takes='_StoreAction' dest='into' type='int' required=True help='Id of the track that stays.'
+
+==== visiofirm track-split
+help: Split a track at a frame: the rest becomes a new track.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='track' type='int' required=True help='Track id, as `visiofirm tracks` lists it.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+  (argument)  takes='_StoreAction' dest='at' type='int' metavar='FRAME' required=True help='First frame of the new track.'
+
+==== visiofirm tracks
+help: A video's persistent tracks and their per-track attributes.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='video' type='int' required=True help='Video id, as `visiofirm videos` lists it.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm uncertainty
+help: The images to label next, least certain first.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --order  takes='_StoreAction' dest='order' default='least_confident' choices=['least_confident', 'margin', 'no_predictions_above']
+  --threshold  takes='_StoreAction' dest='threshold' type='float' default=0.5 help='no_predictions_above: the confidence.'
+  --run-id  takes='_StoreAction' dest='run_id' help="Rank by this run's suggestions."
+  --task  takes='_StoreAction' dest='task' help="Rank by this task's suggestions."
+  --limit  takes='_StoreAction' dest='limit' type='int' default=50
+  --offset  takes='_StoreAction' dest='offset' type='int' default=0
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm uploads
+help: Stage files to import: send, status, import, discard.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  (argument)  takes='_StoreAction' dest='action' choices=['send', 'status', 'import', 'discard'] required=True
+  (argument)  takes='_StoreAction' dest='what' nargs='+' required=True help="send: files, folders or zips; otherwise the upload's id."
+  --resume  takes='_StoreAction' dest='resume' metavar='ID' help='send: carry on an interrupted upload.'
+  --fps  takes='_StoreAction' dest='fps' type='float' default=5.0 help='import: frames taken per second of video.'
+  --up-axis  takes='_StoreAction' dest='up_axis' default='auto' choices=['auto', '+z', '+y', '-y'] help="import: a 3D scene's up axis."
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+
+==== visiofirm users
+help: Manage accounts.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  commands: dest=action metavar=<action> required=True
+
+==== visiofirm users add
+help: Create an account and its personal workspace.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --username  takes='_StoreAction' dest='username'
+  --email  takes='_StoreAction' dest='email'
+  --password  takes='_StoreAction' dest='password' help='Omit to be prompted without echo.'
+  --first-name  takes='_StoreAction' dest='first_name'
+  --last-name  takes='_StoreAction' dest='last_name'
+  --company  takes='_StoreAction' dest='company' default=''
+  --api-key  takes='_StoreTrueAction' dest='api_key' nargs=0 default=False const=True help='Also issue an API key.'
+
+==== visiofirm users api-key
+help: Issue a new API key, invalidating the old one.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='user' required=True help='Username or email.'
+
+==== visiofirm users enable
+help: Let an account sign in again that was disabled.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='user' required=True help='Username or email.'
+
+==== visiofirm users list
+help: Every account on this install.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm users passwd
+help: Set an account's password and sign it out everywhere.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='user' required=True help='Username or email.'
+  --password  takes='_StoreAction' dest='password' help='Omit to be prompted without echo.'
+
+==== visiofirm users reset-2fa
+help: Turn two-step sign-in off for someone who lost their authenticator.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='user' required=True help='Username or email.'
+
+==== visiofirm users sign-out
+help: End every browser session of an account.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='user' required=True help='Username or email.'
+
+==== visiofirm videos
+help: A video project's videos, with keyframe and tracked frame counts.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+
+==== visiofirm webhooks
+help: A project's or workspace's webhook subscriptions: list, create, update, test...
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+  --project  takes='_StoreAction' dest='project' help='Project (default: the clone you are in).'
+  --org  takes='_StoreAction' dest='org' help="The workspace whose own subscriptions these are, instead of a project's."
+  (argument)  takes='_StoreAction' dest='action' nargs='?' default='list' choices=['list', 'create', 'update', 'secret', 'delete', 'test', 'redeliver', 'deliveries']
+  (argument)  takes='_StoreAction' dest='webhook_id' nargs='?' type='int' help="The subscription's id."
+  --url  takes='_StoreAction' dest='url' help='create, update: the http(s) URL events are POSTed to.'
+  --events  takes='_StoreAction' dest='events' help='create, update: comma-separated event names or globs.'
+  --name  takes='_StoreAction' dest='name' help='create, update: a label for the subscription.'
+  --enable  takes='_StoreTrueAction' dest='enabled' nargs=0 const=True help='update: turn it on.'
+  --disable  takes='_StoreFalseAction' dest='enabled' nargs=0 const=False help='create, update: turn it off.'
+  --status  takes='_StoreAction' dest='status' choices=['pending', 'success', 'failed'] help='deliveries: filter by status.'
+  --delivery-id  takes='_StoreAction' dest='delivery_id' type='int' help='redeliver: the delivery to resend.'
+  --limit  takes='_StoreAction' dest='limit' type='int' default=50 help='deliveries: at most this many.'
+  --json  takes='_StoreTrueAction' dest='json' nargs=0 default=False const=True
+  one of: enabled, enabled
+
+==== visiofirm whoami
+help: Who you are signed in as.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --server  takes='_StoreAction' dest='server' help='Server URL (default: the one you last signed in to).'
+
+==== visiofirm worker
+help: Claim and execute queued jobs.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  --redis-url  takes='_StoreAction' dest='redis_url' help='Queue URL (default: from settings).'
+  --pool  takes='_StoreAction' dest='pool' default='default' help='Queue to take jobs from, e.g. gpu.'
+
+==== visiofirm workspaces
+help: Manage workspaces and who belongs to them.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  commands: dest=action metavar=<action> required=True
+
+==== visiofirm workspaces invite
+help: Add an account to a workspace.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='workspace' required=True help='Workspace slug, from `workspaces list`.'
+  (argument)  takes='_StoreAction' dest='user' required=True help='Username or email.'
+  --role  takes='_StoreAction' dest='role' default='editor' choices=['owner', 'editor', 'viewer']
+
+==== visiofirm workspaces list
+help: Every workspace and its members.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+
+==== visiofirm workspaces remove
+help: Take an account out of a workspace. The projects stay.
+description: None
+epilog: None
+  -h --help  takes='_HelpAction' dest='help' nargs=0 default='==SUPPRESS==' help='show this help message and exit'
+  (argument)  takes='_StoreAction' dest='workspace' required=True help='Workspace slug, from `workspaces list`.'
+  (argument)  takes='_StoreAction' dest='user' required=True help='Username or email.'

@@ -14,9 +14,9 @@ from PIL import Image
 
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import SetupType
-from visiofirm.services.importing import import_annotations
-from visiofirm.utils.class_names import model_classes
-from visiofirm.utils.file_utils import NameMatcher
+from visiofirm.inference.class_names import model_classes
+from visiofirm.services.imports.names import NameMatcher
+from visiofirm.services.imports.project import import_annotations
 
 # What RT-DETR's weights call some of COCO's classes.
 RTDETR = ["person", "car", "motorbike", "aeroplane", "truck", "dog", "hot dog", "sofa", "pottedplant"]
@@ -70,8 +70,8 @@ def test_a_models_class_is_found_by_part_of_its_name() -> None:
 
 def test_rtdetr_detects_under_the_projects_names() -> None:
     torch = pytest.importorskip("torch")
-    from visiofirm.inference.detection import RTDetrDetector
     from visiofirm.inference.device import DevicePolicy
+    from visiofirm.inference.rtdetr import RTDetr
 
     class Processor:
         def __call__(self, **_: object) -> SimpleNamespace:
@@ -83,13 +83,13 @@ def test_rtdetr_detects_under_the_projects_names() -> None:
                 {"boxes": boxes, "scores": torch.tensor([0.9, 0.8, 0.7]), "labels": torch.tensor([2, 7, 5])}
             ]
 
-    detector = RTDetrDetector.__new__(RTDetrDetector)
+    detector = RTDetr.__new__(RTDetr)
     detector.policy = DevicePolicy.resolve("cpu")
     detector.model_id = "fake"
     detector._processor = Processor()
     detector._model = lambda **_: None
     detector._names = dict(enumerate(RTDETR))
-    found = detector.detect(Image.new("RGB", (100, 50)), ["motorcycle", "couch", "car"])
+    found = detector.detect(Image.new("RGB", (100, 50)), ["motorcycle", "couch", "car"], 0.5)
     assert [d.label for d in found] == ["motorcycle", "couch"], "the dog is nobody's"
 
 
@@ -134,18 +134,18 @@ def test_an_import_takes_a_synonym_unless_the_class_is_there_too(
         repo = ProjectRepository.create(
             tmp_path / folder, name=folder, setup_type=SetupType.BOUNDING_BOX, org_id=ensure_organisation()
         )
-        repo.add_classes(["couch", "motorcycle"])
+        repo.classes.add(["couch", "motorcycle"])
         repo.images_dir.mkdir(parents=True, exist_ok=True)
         path = repo.images_dir / "a.png"
         Image.fromarray(np.zeros((80, 100, 3), dtype=np.uint8)).save(path)
-        repo.add_images([(str(path.resolve()), 100, 80)])
+        repo.images.add([(str(path.resolve()), 100, 80)])
         source = tmp_path / f"{folder}-files"
         source.mkdir()
         for filename, text in files.items():
             (source / filename).write_text(text)
         import_annotations(repo, source)
-        [image] = repo.images()
-        return sorted(a.label for a in repo.annotations(image.image_id))
+        [image] = repo.images.all()
+        return sorted(a.label for a in repo.annotations.of_image(image.image_id))
 
     assert imported(alone) == ["couch", "motorcycle"]
     assert imported(both) == ["couch"]

@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 
+from visiofirm.core.clouds import CLOUD_HEADER, CLOUD_MAGIC, CLOUD_VERSION, SCENE_HEADER, SceneLayout
 from visiofirm.errors import ValidationFailed
 
 
@@ -14,28 +16,26 @@ class PointCloud:
     """``cloud.points`` is ``(N, 3)`` in metres: in the camera's frame for an image (+x right,
     +y down, +z forward), in the file's own frame for a 3D scene, where its boxes are too."""
 
-    points: np.ndarray
+    points: NDArray[np.float32] | NDArray[np.float64]
     # (N, 3) uint8 RGB, or None when the scene has no colour.
-    colours: np.ndarray | None
+    colours: NDArray[np.uint8] | None
     # (N,) uint8, or None when the scene has none.
-    intensity: np.ndarray | None
+    intensity: NDArray[np.uint8] | None
     # (M, 3) indices into ``points``: a mesh's triangles.
-    faces: np.ndarray | None
+    faces: NDArray[np.uint32] | None
     # (3, 3): turns the points so that -y is up.
-    rotation: np.ndarray
+    rotation: NDArray[np.float64]
 
     def __len__(self) -> int:
         return int(self.points.shape[0])
 
-    def levelled(self) -> np.ndarray:
+    def levelled(self) -> NDArray[np.float64]:
         """The points standing on their floor, -y up: how the viewer shows them."""
         return self.points @ self.rotation.T
 
 
 def image_cloud(data: bytes) -> PointCloud:
     """Read ``GET /images/{filename}/pointcloud``."""
-    from visiofirm.services.depth import CLOUD_HEADER, CLOUD_MAGIC, CLOUD_VERSION
-
     magic, version, count, _fx, _fy, _cx, _cy, *rotation = CLOUD_HEADER.unpack_from(data)
     if magic != CLOUD_MAGIC or version != CLOUD_VERSION:
         raise ValidationFailed("Not a point cloud this version of VisioFirm can read")
@@ -51,11 +51,9 @@ def image_cloud(data: bytes) -> PointCloud:
 
 def scene_cloud(data: bytes, filename: str) -> PointCloud:
     """Read ``GET /scenes/{filename}/data``: the preview level and the rest, joined."""
-    from visiofirm.services.scenes import HEADER, parse_header
-
-    header = parse_header(data, filename)
+    header = SceneLayout.unpack(data, filename)
     points, colours, intensity = [], [], []
-    start = HEADER.size
+    start = SCENE_HEADER.size
     for count in (header.preview_points, header.points - header.preview_points):
         at = start
         points.append(np.frombuffer(data, "<f4", count * 3, at).reshape(-1, 3))

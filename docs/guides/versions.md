@@ -11,14 +11,15 @@ the web interface reads and edits the live annotations only.
 
 ## What a version holds
 
-Only annotations are versioned. Images do not change once uploaded, so a
-commit records, for every image, its annotations at that moment.
+Annotations are versioned, with the tasks and classes they were made in. Images
+do not change once uploaded, so a commit records, for every image, its
+annotations at that moment.
 
 - Each image's annotations are stored once, by the hash of their content, so
   an image that did not change costs nothing in a new commit, and a project
   of thousands of images commits in moments.
-- Predictions are not part of a commit. Only annotations are (including
-  predictions a person has accepted), because a version is meant to be
+- Suggestions are not part of a commit. Only annotations are (including
+  suggestions a person has accepted), because a version is meant to be
   something you would train on.
 - `main` is the live annotations, the ones the editor changes. A commit
   snapshots `main` and moves it forward.

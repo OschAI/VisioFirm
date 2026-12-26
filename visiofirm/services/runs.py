@@ -1,131 +1,37 @@
-"""Prediction runs: one row per write of model, agent or import predictions.
+"""Prediction runs as the services record them: one per write of model, agent or import predictions.
 
-A run records the model and its version, the parameters, who ran it and when,
-and the counts it produced. Every prediction carries ``annotation.run_id`` so
-the editor's prediction filter, custom columns, Compare and evaluation can
-pick one run apart from another.
+A run says the model and its version, the parameters, who ran it and when, and the
+counts it produced. Every prediction carries ``annotation.run_id`` so the editor's
+prediction filter, custom columns, Compare and evaluation can pick one run apart
+from another. The rows themselves are :mod:`visiofirm.db.runs`'s.
 """
 
 from __future__ import annotations
 
-import json
-import uuid
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from importlib import metadata
-from typing import Any
+from typing import get_args
 
 from pydantic import JsonValue
-from sqlalchemy import Connection, select, update
 
-from visiofirm.actor import Actor
-from visiofirm.actor import current as current_actor
-from visiofirm.db.engine import connection, transaction
+from visiofirm.core.actor import Actor
+from visiofirm.core.actor import current as current_actor
+from visiofirm.db import runs as stored_runs
+from visiofirm.db.engine import transaction
 from visiofirm.db.repository import ProjectRepository
-from visiofirm.db.tables import _now, prediction_run, project_task, users
+from visiofirm.db.runs import NewRun
+from visiofirm.domain import Annotation
 from visiofirm.errors import NotFound, ValidationFailed
-from visiofirm.schemas import PredictionRunOut, RunKind
+from visiofirm.schemas.runs import PredictionRunOut, RunKind
 
-# How each origin is labelled when the caller did not say what kind of run it was.
-_ORIGIN_KIND: dict[str, RunKind] = {
-    "human": "manual",
-    "import": "import",
-}
+_KINDS: dict[str, RunKind] = {kind: kind for kind in get_args(RunKind)}
 
 
-def new_run_id() -> str:
-    return uuid.uuid4().hex
-
-
-def _load_map(raw: str | None) -> dict[str, JsonValue]:
-    if not raw:
-        return {}
-    try:
-        found = json.loads(raw)
-    except (TypeError, json.JSONDecodeError):
-        return {}
-    return found if isinstance(found, dict) else {}
-
-
-def _model_out(row: Mapping[str, Any]) -> PredictionRunOut:
-    from visiofirm.db.tables import as_utc
-
-    by_class_raw = _load_map(row["by_class"])
-    by_class = {str(k): int(v) for k, v in by_class_raw.items() if isinstance(v, (int, float))}
-    first, last = row.get("first_name"), row.get("last_name")
-    creator = f"{first} {last}".strip() if first or last else None
-    return PredictionRunOut(
-        id=row["id"],
-        task=row.get("task_key"),
-        kind=row["kind"],
-        model=row["model"] or "",
-        version=row["version"],
-        parameters=_load_map(row["parameters"]),
-        origin=row["origin"],
-        created_by=row["created_by"],
-        created_by_name=creator,
-        created_at=as_utc(row["created_at"]),
-        image_count=int(row["image_count"] or 0),
-        prediction_count=int(row["prediction_count"] or 0),
-        by_class=by_class,
-    )
-
-
-_SELECT = (
-    select(
-        prediction_run,
-        project_task.c.key.label("task_key"),
-        users.c.first_name,
-        users.c.last_name,
-    )
-    .outerjoin(project_task, project_task.c.id == prediction_run.c.task_id)
-    .outerjoin(users, users.c.id == prediction_run.c.created_by)
-)
-
-
-def create_run_conn(
-    conn: Connection,
-    repo: ProjectRepository,
-    *,
-    kind: RunKind,
-    model: str = "",
-    version: str | None = None,
-    parameters: Mapping[str, JsonValue] | None = None,
-    origin: str | None = None,
-    task_id: int | None = None,
-    user_id: int | None = None,
-    image_count: int = 0,
-    prediction_count: int = 0,
-    by_class: Mapping[str, int] | None = None,
-    run_id: str | None = None,
-) -> str:
-    """Insert a run row on an open connection; returns its id."""
-    if kind not in ("preannotate", "detect", "track", "agent", "import", "manual"):
+def _known_kind(kind: str) -> RunKind:
+    if kind not in _KINDS:
         raise ValidationFailed("Unknown run kind", kind=kind)
-    chosen = run_id or new_run_id()
-    who = current_actor()
-    creator = user_id if user_id is not None else who.user_id
-    params = dict(parameters or {})
-    classes = dict(by_class or {})
-    if version is None:
-        version = library_version(model)
-    conn.execute(
-        prediction_run.insert().values(
-            id=chosen,
-            project_id=repo.project_id,
-            task_id=task_id,
-            kind=kind,
-            model=model or "",
-            version=version,
-            parameters=json.dumps(params, sort_keys=True, separators=(",", ":")),
-            origin=origin,
-            created_by=creator,
-            created_at=_now(),
-            image_count=image_count,
-            prediction_count=prediction_count,
-            by_class=json.dumps(dict(sorted(classes.items())), sort_keys=True) if classes else None,
-        )
-    )
-    return chosen
+    return _KINDS[kind]
 
 
 def create_run(
@@ -141,128 +47,52 @@ def create_run(
     image_count: int = 0,
     prediction_count: int = 0,
     by_class: Mapping[str, int] | None = None,
-    run_id: str | None = None,
 ) -> PredictionRunOut:
     """Record a prediction run; its id is attached to the predictions it writes."""
-    if task_id is None:
-        try:
-            task_id = repo.task.task_id
-        except ValidationFailed:
-            task_id = None
+    run = NewRun(
+        kind=_known_kind(kind),
+        model=model,
+        version=version if version is not None else library_version(model),
+        parameters=parameters or {},
+        origin=origin,
+        task_id=task_id if task_id is not None else first_task_id(repo),
+        user_id=user_id if user_id is not None else current_actor().user_id,
+        image_count=image_count,
+        prediction_count=prediction_count,
+        by_class=by_class or {},
+    )
     with transaction() as conn:
-        chosen = create_run_conn(
-            conn,
-            repo,
-            kind=kind,
-            model=model,
-            version=version,
-            parameters=parameters,
-            origin=origin,
-            task_id=task_id,
-            user_id=user_id,
-            image_count=image_count,
-            prediction_count=prediction_count,
-            by_class=by_class,
-            run_id=run_id,
-        )
-        row = conn.execute(_SELECT.where(prediction_run.c.id == chosen)).mappings().one()
-    return _model_out(row)
+        run_id = stored_runs.add_run(conn, repo.project_scope, run)
+        return stored_runs.read_run(conn, repo.project_scope, run_id)
 
 
-def adjust_run_counts_conn(
-    conn: Connection,
-    project_id: int,
-    run_id: str,
-    *,
-    labels: Mapping[str, int],
-    image_delta: int = 0,
-) -> None:
-    """Add (or subtract) one write's labels and images from a run's stored counts."""
-    if not run_id or (not labels and not image_delta):
-        return
-    row = (
-        conn.execute(
-            select(prediction_run).where(
-                prediction_run.c.id == run_id, prediction_run.c.project_id == project_id
-            )
-        )
-        .mappings()
-        .first()
-    )
-    if row is None:
-        return
-    by_class = _load_map(row["by_class"])
-    for label, change in labels.items():
-        count = int(by_class.get(label, 0)) + int(change)
-        if count > 0:
-            by_class[label] = count
-        else:
-            by_class.pop(label, None)
-    count_delta = sum(int(change) for change in labels.values())
-    conn.execute(
-        update(prediction_run)
-        .where(prediction_run.c.id == run_id)
-        .values(
-            image_count=max(0, int(row["image_count"]) + image_delta),
-            prediction_count=max(0, int(row["prediction_count"]) + count_delta),
-            by_class=json.dumps(dict(sorted(by_class.items())), sort_keys=True) if by_class else None,
-        )
-    )
-
-
-def get_run(repo: ProjectRepository, run_id: str) -> PredictionRunOut:
-    with connection() as conn:
-        row = (
-            conn.execute(
-                _SELECT.where(prediction_run.c.id == run_id, prediction_run.c.project_id == repo.project_id)
-            )
-            .mappings()
-            .first()
-        )
-    if row is None:
-        raise NotFound("Prediction run not found", run_id=run_id)
-    return _model_out(row)
-
-
-def require_run(repo: ProjectRepository, run_id: str) -> str:
-    """The run's id, if it belongs to this project; NotFound otherwise."""
-    get_run(repo, run_id)
-    return run_id
+def first_task_id(repo: ProjectRepository) -> int | None:
+    """The task a run fills when nothing names one; none in a project without tasks."""
+    try:
+        return repo.tasks.current().task_id
+    except ValidationFailed:
+        return None
 
 
 def list_runs(
-    repo: ProjectRepository,
-    *,
-    task: str | None = None,
-    kind: str | None = None,
-    limit: int = 100,
+    repo: ProjectRepository, *, task: str | None = None, kind: str | None = None, limit: int = 100
 ) -> list[PredictionRunOut]:
-    statement = _SELECT.where(prediction_run.c.project_id == repo.project_id)
+    task_id = None
     if task is not None:
-        keys = {t.key for t in repo.tasks()}
-        if task not in keys:
-            raise ValidationFailed("Not a task of this project", task=task, tasks=sorted(keys))
-        task_id = next(t.task_id for t in repo.tasks() if t.key == task)
-        statement = statement.where(prediction_run.c.task_id == task_id)
-    if kind is not None:
-        if kind not in ("preannotate", "detect", "track", "agent", "import", "manual"):
-            raise ValidationFailed("Unknown run kind", kind=kind)
-        statement = statement.where(prediction_run.c.kind == kind)
-    statement = statement.order_by(prediction_run.c.created_at.desc(), prediction_run.c.id.desc()).limit(
-        max(1, min(int(limit), 500))
+        by_key = {t.key: t.task_id for t in repo.tasks.all()}
+        if task not in by_key:
+            raise ValidationFailed("Not a task of this project", task=task, tasks=sorted(by_key))
+        task_id = by_key[task]
+    return stored_runs.list_runs(
+        repo.project_scope,
+        task_id=task_id,
+        kind=None if kind is None else _known_kind(kind),
+        limit=max(1, min(int(limit), 500)),
     )
-    with connection() as conn:
-        rows = conn.execute(statement).mappings().all()
-    return [_model_out(row) for row in rows]
 
 
-def known_run_ids(repo: ProjectRepository) -> set[str]:
-    with connection() as conn:
-        return set(
-            conn.execute(
-                select(prediction_run.c.id).where(prediction_run.c.project_id == repo.project_id)
-            ).scalars()
-        )
+# Parts of the names of the models that run on transformers.
+_TRANSFORMERS = ("sam", "clip", "grounding-dino", "rtdetr", "eomt", "upernet", "segformer")
 
 
 def library_version(model: str) -> str | None:
@@ -275,7 +105,7 @@ def library_version(model: str) -> str | None:
         package = "rapidocr"
     elif "doctr" in name:
         package = "python-doctr"
-    elif any(part in name for part in ("sam", "clip", "grounding-dino", "rtdetr", "upernet", "segformer")):
+    elif any(part in name for part in _TRANSFORMERS):
         package = "transformers"
     if package is None:
         return None
@@ -285,47 +115,34 @@ def library_version(model: str) -> str | None:
         return None
 
 
-def _model_from_origin(origin: str) -> str:
-    if origin.startswith("model:"):
-        return origin.split(":", 1)[1] or "model"
-    if origin.startswith("agent:"):
+def infer_model(origin: str, actor: Actor | None = None) -> str:
+    """The model's name for a prediction write that only named its origin."""
+    source, colon, name = origin.partition(":")
+    if origin.startswith("agent:") or (actor or current_actor()).is_agent:
         return "agent"
-    if origin.startswith("tracker:"):
-        return origin.split(":", 1)[1] or "tracker"
-    if origin in ("import", "human", ""):
-        return "manual" if origin == "human" else origin or "manual"
-    return origin
+    if colon and source in ("model", "tracker"):
+        return name or source
+    return "manual" if origin == "human" else origin or "manual"
 
 
 def infer_kind(origin: str, actor: Actor | None = None) -> RunKind:
     """The run kind for a prediction write that only named its origin."""
-    who = actor or current_actor()
-    if who.is_agent or who.kind == "agent" or origin.startswith("agent:"):
+    if origin.startswith("agent:") or (actor or current_actor()).is_agent:
         return "agent"
     if origin.startswith("tracker:"):
         return "track"
-    if origin in _ORIGIN_KIND:
-        return _ORIGIN_KIND[origin]
-    if origin.startswith("model:"):
-        return "manual"
-    return "manual"
+    return "import" if origin == "import" else "manual"
 
 
 def create_import_run(
     repo: ProjectRepository,
-    pending: Mapping[int, Sequence[Any]],
+    pending: Mapping[int, Sequence[Annotation]],
     *,
     model: str,
     source: str = "",
 ) -> PredictionRunOut:
     """Record a dataset import with the exact item and annotation counts it brought in."""
-    by_class: dict[str, int] = {}
-    total = 0
-    for items in pending.values():
-        for item in items:
-            total += 1
-            label = str(getattr(item, "label", ""))
-            by_class[label] = by_class.get(label, 0) + 1
+    labels = Counter(item.label for items in pending.values() for item in items)
     try:
         version = metadata.version("visiofirm")
     except metadata.PackageNotFoundError:
@@ -337,34 +154,33 @@ def create_import_run(
         version=version,
         parameters={"source": source} if source else {},
         origin="import",
-        task_id=repo.task.task_id,
+        task_id=repo.tasks.current().task_id,
         image_count=len(pending),
-        prediction_count=total,
-        by_class=by_class,
+        prediction_count=labels.total(),
+        by_class=labels,
     )
 
 
-def infer_model(origin: str, actor: Actor | None = None) -> str:
-    if origin.startswith("agent:") or (actor or current_actor()).is_agent:
-        return "agent"
-    return _model_from_origin(origin)
-
-
-def task_id_of(annotations: Sequence[Any], repo: ProjectRepository) -> int | None:
-    """The task a write filled: the proposals' task, else the project's first task."""
-    for annotation in annotations:
-        tid = getattr(annotation, "task_id", None)
-        if tid is not None:
-            return int(tid)
+def is_there(repo: ProjectRepository, run_id: str) -> bool:
     try:
-        return repo.task.task_id
-    except ValidationFailed:
-        return None
+        stored_runs.get_run(repo.project_scope, run_id)
+    except NotFound:
+        return False
+    return True
+
+
+def add_to_import_run(
+    repo: ProjectRepository, run_id: str, pending: Mapping[int, Sequence[Annotation]]
+) -> None:
+    """Count more items and annotations of the same import."""
+    labels = Counter(item.label for items in pending.values() for item in items)
+    with transaction() as conn:
+        stored_runs.add_to_counts(conn, repo.project_scope, run_id, labels=labels, images=len(pending))
 
 
 def record_write(
     repo: ProjectRepository,
-    annotations: Sequence[Any],
+    annotations: Sequence[Annotation],
     *,
     origin: str | None = None,
     kind: RunKind | None = None,
@@ -377,14 +193,14 @@ def record_write(
     chosen_origin = origin or who.origin
     if chosen_origin == "human":
         chosen_origin = "model:manual"
-    run_kind: RunKind = kind or infer_kind(chosen_origin, who)
     return create_run(
         repo,
-        kind=run_kind,
+        kind=kind or infer_kind(chosen_origin, who),
         model=model if model is not None else infer_model(chosen_origin, who),
         version=version,
         parameters=parameters or {},
         origin=chosen_origin,
-        task_id=task_id_of(annotations, repo),
+        # The proposals' task, else the project's first.
+        task_id=next((a.task_id for a in annotations if a.task_id is not None), None),
         user_id=who.user_id,
     )

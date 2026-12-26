@@ -2,16 +2,18 @@
 
 SQLite in a file; PostgreSQL in a throwaway database beside the suite's when
 ``VISIOFIRM_DATABASE_URL`` points there. Existing video annotations are given
-track ids by chaining ``tracker.match`` across their keyframes; a prediction
+track ids by chaining ``match`` across their keyframes; a prediction
 inherits the track of the keyframe it sits between; going down keeps every
 annotation row and drops the track table and column.
 """
 
 from __future__ import annotations
 
+import ast
+import json
 import os
+import random
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -20,12 +22,18 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 
+import visiofirm.db.migrations
 from visiofirm.db.engine import create, get_engine
+from visiofirm.db.migrations.frozen import tracker as frozen
 from visiofirm.db.schema import _config
 from visiofirm.db.tables import metadata
+from visiofirm.domain import BBox
+from visiofirm.errors import ValidationFailed
+from visiofirm.inference.tracking.pairing import match
 
 BEFORE = "0015_annotation_attributes"
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
+# As text: a statement of raw SQL has no column type to turn a datetime into what SQLite keeps.
+NOW = "2026-01-01 00:00:00+00:00"
 
 
 @pytest.fixture
@@ -202,3 +210,87 @@ def test_backfill_prediction_skips_frames_of_other_classes(engine: sa.Engine) ->
         assert len(_rows(conn, "SELECT id FROM video_track")) == 5
         links = dict(_rows(conn, "SELECT id, track_id FROM annotation ORDER BY id"))
         assert links[5] == links[1], "the frame 2 car prediction joins frame 0's left car"
+
+
+def test_migrations_import_only_frozen_code() -> None:
+    folder = Path(visiofirm.db.migrations.__file__).parent
+    imported = {
+        (path.name, name)
+        for path in [*folder.glob("versions/*.py"), *folder.glob("frozen/*.py")]
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        for name in _imports(node)
+        if name.split(".")[0] == "visiofirm"
+    }
+    assert imported == {("0017_video_tracks.py", "visiofirm.db.migrations.frozen.tracker")}
+
+
+def _imports(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    return [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+
+
+def _crowd(conn: sa.Connection) -> None:
+    """Shapes of every stored kind on the five frames: close together, tied, of two labels, some unusable."""
+    draw = random.Random(17)
+    rows = []
+    for number in range(120):
+        x, y = draw.choice([0, 0.1, 12.5, 40 / 3]), draw.choice([0, 1e-9, 7.3])
+        box: dict[str, float | None] = {"x": x, "y": y, "w": draw.choice([10, 0, 3.7]), "h": 5.5}
+        segmentation = geometry = None
+        if number % 4 == 1:
+            box = dict.fromkeys(box)
+            segmentation = json.dumps([x, y, x + 9, y, x, y + draw.random()])
+        elif number % 4 == 2:
+            box = dict.fromkeys(box)
+            shapes = ({"bbox": [x, y, 0, 4]}, {"points": [[x, y], [x + 3, y + 1]]}, {"x": x, "y": y}, {})
+            geometry = json.dumps(draw.choice(shapes))
+        rows.append(
+            {**box, "img": draw.randint(1, 5), "label": draw.choice(["car", "bus"]), "seg": segmentation,
+             "geo": geometry, "c": draw.choice([None, None, 0.5]), "now": NOW}
+        )  # fmt: skip
+    conn.execute(
+        sa.text(
+            "INSERT INTO annotation (image_id, kind, label, x, y, width, height, rotation, segmentation, "
+            "geometry, confidence, task_id, user_id, created_at) "
+            "VALUES (:img, 'rect', :label, :x, :y, :w, :h, 0, :seg, :geo, :c, 1, 1, :now)"
+        ),
+        rows,
+    )
+
+
+def _live_box(*values: float) -> BBox:
+    try:
+        return BBox(*values)
+    except ValidationFailed as exc:
+        raise ValueError from exc
+
+
+def test_the_frozen_pairing_gives_what_the_tracker_gives(
+    engine: sa.Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The copy was taken from today's tracker. When that one learns to pair better, this test goes."""
+    _migrate(engine, BEFORE)
+    with engine.begin() as conn:
+        _seed(conn)
+        _crowd(conn)
+
+    def linked() -> list[tuple]:
+        with engine.connect() as conn:
+            return _rows(
+                conn,
+                "SELECT a.id, a.track_id - (SELECT min(id) FROM video_track), t.label, t.created_by "
+                "FROM annotation a LEFT JOIN video_track t ON t.id = a.track_id ORDER BY a.id",
+            )
+
+    _migrate(engine, "0017_video_tracks")
+    with_frozen = linked()
+    assert len({row[1] for row in with_frozen}) > 10
+
+    _migrate(engine, BEFORE, down=True)
+    calls = []
+    monkeypatch.setattr(frozen, "BBox", _live_box)
+    monkeypatch.setattr(frozen, "match", lambda *a: calls.append(a) or match(*a))
+    _migrate(engine, "0017_video_tracks")
+    assert calls, "the migration did not use the live tracker"
+    assert linked() == with_frozen

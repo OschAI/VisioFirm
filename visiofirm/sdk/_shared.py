@@ -4,19 +4,30 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, Literal, TypedDict, TypeVar
+from typing import IO, Literal, TypeVar
 
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 from pydantic_core import to_jsonable_python
+from typing_extensions import TypedDict
 
-from visiofirm.errors import ValidationFailed
-from visiofirm.schemas import JobStatus, TaskCreate, UploadStatus
+from visiofirm.core.fields import AttributeDef
+from visiofirm.core.portions import chunked
+from visiofirm.errors import ValidationFailed, VisioFirmError
+from visiofirm.schemas.base import JobStatus
+from visiofirm.schemas.classes import TaskCreate
+from visiofirm.schemas.uploads import UploadStatus
+from visiofirm.sdk._http import Json
 
 T = TypeVar("T")
+
+
+# A part of a multipart body: its field, and the name and content of its file.
+OpenFile = tuple[str, tuple[str, IO[bytes]]]
 
 
 class Unset:
@@ -68,20 +79,36 @@ class Where(TypedDict, total=False):
     filter: Mapping[str, JsonValue]
 
 
-def where_of(where: Where | None, annotated: bool | None) -> dict[str, str | int | float | bool]:
+# ``Where`` completes the filters that have a name; ``col.<key>`` and ``attr.<key>`` are the project's own.
+Filters = Where | Mapping[str, Json]
+
+
+def where_of(
+    where: Filters | None, annotated: bool | None
+) -> dict[str, str | int | float | bool | list[str]]:
     """The filters as query parameters; ``annotated`` is the 1.6 keyword.
 
-    Custom column filters use ``col.<key>__gte=2`` keys (or ``col.<key>=value``);
-    the structured ``filter`` tree travels as one JSON query parameter.
+    Custom column filters use ``col.<key>__gte=2`` keys (or ``col.<key>=value``).
+    The structured ``filter`` tree travels as JSON, and so does a column with a
+    list, whose values may have commas in them.
     """
-    found: dict[str, str | int | float | bool] = {}
+    found: dict[str, str | int | float | bool | list[str]] = {}
+    trees: list[JsonValue] = []
     for key, value in (where or {}).items():
         if value is None:
             continue
-        if isinstance(value, (dict, list)):
+        if key.startswith("col.") and isinstance(value, (list, tuple)):
+            trees.append({"key": key, "value": list(value)})
+        elif isinstance(value, (dict, list)):
             found[key] = json.dumps(value, separators=(",", ":"))
+        elif isinstance(value, (str, int, float)):
+            found[key] = value
         else:
-            found[key] = value  # type: ignore[assignment]
+            found[key] = [str(item) for item in value] if isinstance(value, Iterable) else str(value)
+    if trees:
+        given = found.get("filter")
+        sent = [str(given)] if given is not None else []
+        found["filter"] = sent + [json.dumps(tree, separators=(",", ":")) for tree in trees]
     if annotated is not None:
         found["annotated"] = annotated
     return found
@@ -143,6 +170,7 @@ def export_body(
     splits: Mapping[str, float] | None,
     extract_frames: bool,
     semantic: bool,
+    unannotated: bool = False,
 ) -> dict[str, JsonValue]:
     split = dict(splits or {"train": 100.0})
     return {
@@ -156,12 +184,27 @@ def export_body(
         "split_ratios": dict(split),
         "extract_frames": extract_frames,
         "semantic": semantic,
+        "unannotated": unannotated,
     }
 
 
-def task_bodies(tasks: Iterable[TaskCreate] | None) -> list[JsonValue] | None:
-    """A Multi-task project's tasks as JSON; a preset has none."""
-    return None if tasks is None else [task.model_dump(mode="json") for task in tasks]
+def task_bodies(tasks: Iterable[TaskCreate | Mapping[str, object]] | None) -> list[JsonValue] | None:
+    """A Multi-task project's tasks as JSON, each also as a dict; a preset has none."""
+    if tasks is None:
+        return None
+    return [TaskCreate.model_validate(task).model_dump(mode="json") for task in tasks]
+
+
+def attribute_bodies(
+    attributes: Mapping[str, Iterable[AttributeDef | Mapping[str, object]]],
+) -> dict[str, JsonValue]:
+    """The attributes of each class as JSON, each also given as a dict."""
+    return {
+        name: [
+            AttributeDef.model_validate(defn).model_dump(mode="json", exclude_defaults=True) for defn in defs
+        ]
+        for name, defs in attributes.items()
+    }
 
 
 def preannotate_body(
@@ -222,6 +265,11 @@ def ocr_body(
     }
 
 
+def until(deadline: float, poll: float) -> float:
+    """Seconds before asking again: ``poll``, but not past the ``deadline`` on the monotonic clock."""
+    return max(0.0, min(poll, deadline - time.monotonic()))
+
+
 def failure(job: JobStatus) -> dict[str, str]:
     """What a failed job's error carries: its id, and the incident and request to quote."""
     found = {"job_id": job.id}
@@ -235,22 +283,30 @@ def failure(job: JobStatus) -> dict[str, str]:
     return found
 
 
-def schema_document_json(document: object) -> JsonValue:
+def _plain(value: object) -> JsonValue:
+    found: JsonValue = to_jsonable_python(value)
+    return found
+
+
+def _dumped(value: object) -> JsonValue:
+    return _plain(value.model_dump(mode="json") if isinstance(value, BaseModel) else value)
+
+
+def schema_document_json(document: BaseModel | Mapping[str, JsonValue]) -> JsonValue:
     """A schema document (pydantic model or dict) as JSON for a request body."""
-    if hasattr(document, "model_dump"):
-        return document.model_dump(mode="json", exclude_none=True)  # type: ignore[union-attr]
-    return to_jsonable_python(document)  # type: ignore[arg-type]
+    if isinstance(document, BaseModel):
+        return _plain(document.model_dump(mode="json", exclude_none=True))
+    return _plain(document)
 
 
 def timeline_json(items: Iterable[object] | None) -> list[JsonValue]:
     """Events/segments as the API reads them: ``Event``/``Segment`` builders or plain dicts."""
-    out: list[JsonValue] = []
-    for item in items or ():
-        if hasattr(item, "model_dump"):
-            out.append(item.model_dump(mode="json", by_alias=True, exclude_none=True))  # type: ignore[union-attr]
-        else:
-            out.append(to_jsonable_python(item))  # type: ignore[arg-type]
-    return out
+    return [
+        _plain(item.model_dump(mode="json", by_alias=True, exclude_none=True))
+        if isinstance(item, BaseModel)
+        else _plain(item)
+        for item in items or ()
+    ]
 
 
 def response_body(
@@ -268,15 +324,13 @@ def response_body(
         "events": timeline_json(events),
         "segments": timeline_json(segments),
     }
-    for key, value in (
-        ("schema_version", schema_version),
-        ("origin", origin),
-        ("confidence", confidence),
-        ("run_id", run_id),
-    ):
-        if value is not None:
-            body[key] = value  # type: ignore[assignment]
-    return body
+    given: dict[str, JsonValue] = {
+        "schema_version": schema_version,
+        "origin": origin,
+        "confidence": confidence,
+        "run_id": run_id,
+    }
+    return body | {key: value for key, value in given.items() if value is not None}
 
 
 # -------------------------------------------------------------------- uploads
@@ -300,11 +354,6 @@ def images_under(path: Path) -> list[Path]:
     if not files:
         raise ValidationFailed("No images found", path=str(path))
     return files
-
-
-def chunked(items: Sequence[T], size: int) -> Iterator[Sequence[T]]:
-    for start in range(0, len(items), size):
-        yield items[start : start + size]
 
 
 def file_id(path: Path) -> str:
@@ -351,9 +400,9 @@ def size_of(paths: Iterable[Path]) -> int:
     return sum(path.stat().st_size for path in paths)
 
 
-def opened(field: str, paths: Iterable[Path]) -> list[tuple[str, tuple[str, IO[bytes]]]]:
+def opened(field: str, paths: Iterable[Path]) -> list[OpenFile]:
     """The multipart parts that send ``paths`` from disk; hand them to :func:`close_all` after."""
-    parts: list[tuple[str, tuple[str, IO[bytes]]]] = []
+    parts: list[OpenFile] = []
     try:
         for path in paths:
             parts.append((field, (path.name, path.open("rb"))))
@@ -363,7 +412,27 @@ def opened(field: str, paths: Iterable[Path]) -> list[tuple[str, tuple[str, IO[b
     return parts
 
 
-def close_all(parts: Iterable[tuple[str, tuple[str, IO[bytes]]]]) -> None:
+def name_upload(stopped: BaseException, upload_id: str) -> None:
+    """Say in what stopped an upload which one it was, for whoever goes on with it or removes it."""
+    stopped.add_note(
+        f"Upload {upload_id} may still be on the server: go on with it by upload_id={upload_id!r}, "
+        f"or remove it with discard_upload({upload_id!r})."
+    )
+
+
+@contextmanager
+def naming_upload(upload_id: str) -> Iterator[None]:
+    """While the server imports an upload: stopped now, it may be in use, so it is named and left."""
+    try:
+        yield
+    except VisioFirmError:
+        raise
+    except BaseException as stopped:
+        name_upload(stopped, upload_id)
+        raise
+
+
+def close_all(parts: Iterable[OpenFile]) -> None:
     for _, (_, handle) in parts:
         handle.close()
 
@@ -377,7 +446,11 @@ def progress_of(
         from tqdm import tqdm
 
         with tqdm(total=total, unit=unit, unit_scale=unit == "B", desc=label) as bar:
-            yield bar.update
+
+            def drawn(step: int) -> None:
+                bar.update(step)
+
+            yield drawn
         return
     done = 0
 
@@ -391,21 +464,12 @@ def progress_of(
 
 
 def class_schema_body(
-    attributes: Iterable[object] | None, skeleton: object, unset: object
+    attributes: Iterable[object] | None, skeleton: BaseModel | JsonValue | Unset
 ) -> dict[str, JsonValue]:
     """The PUT body for a class schema; omitted fields stay out so the server keeps them."""
     body: dict[str, JsonValue] = {}
     if attributes is not None:
-        body["attributes"] = [
-            item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)  # type: ignore[union-attr]
-            for item in attributes
-        ]
-    if skeleton is not unset:
-        if hasattr(skeleton, "model_dump"):
-            value = skeleton.model_dump(mode="json")  # type: ignore[union-attr]
-        elif isinstance(skeleton, Mapping):
-            value = dict(skeleton)
-        else:
-            value = skeleton
-        body["skeleton"] = value  # type: ignore[assignment]
+        body["attributes"] = [_dumped(item) for item in attributes]
+    if not isinstance(skeleton, Unset):
+        body["skeleton"] = _dumped(skeleton)
     return body

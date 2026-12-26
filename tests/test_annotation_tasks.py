@@ -1,7 +1,7 @@
 """Tasks: a project of several annotation types, through the API, the SDK's routes and the exports.
 
-A preset is a project of one task, and tests/test_export_golden.py holds it to
-its 1.6 exports. Here the project mixes tasks: each keeps its own classes and
+A preset is a project of one task, and tests/test_upgrade_from_1_6_1.py holds it
+to its 1.6 exports. Here the project mixes tasks: each keeps its own classes and
 annotations, the editor's save carries every task at once, and a type from a
 plugin stores its geometry without a migration.
 """
@@ -34,7 +34,7 @@ def client():
     from fastapi.testclient import TestClient
 
     import visiofirm
-    from visiofirm.models.user import create_user, generate_api_key, get_user_by_username, init_db
+    from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
 
     init_db()
     create_user("Task", "User", "taskuser", "tasks@test.local", "pw", "acme")
@@ -221,8 +221,11 @@ def test_parquet_needs_its_extra_or_writes_one_row_per_item(client, project):
         return
     with zipfile.ZipFile(io.BytesIO(answer.content)) as archive:
         table = pq.read_table(io.BytesIO(archive.read("visiofirm.parquet")))
-    assert table.num_rows == 1
-    assert {o["task"] for o in table.column("objects").to_pylist()[0]} == {"objects", "signs", "weather"}
+    rows = {row["item"]: {found["task"] for found in row["objects"]} for row in table.to_pylist()}
+    assert len(rows) == table.num_rows and rows.pop("s0.png") == {"objects", "signs", "weather"}
+    assert all(
+        name == "s1.png" and not tasks for name, tasks in rows.items()
+    )  # saved with nothing by a test above
 
 
 # ------------------------------------------------------------------ a plugin's type

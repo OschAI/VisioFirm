@@ -16,9 +16,9 @@
  * Code that sets `select.value` calls `refreshSelect(select)` afterwards; a
  * change to the options themselves is noticed on its own.
  */
-import { h } from '../dom.js';
-import { placeNear, uid } from './place.js';
-import { keyCaps } from './keyCaps.js';
+import { h, targetOf } from '../core/dom.js';
+import { placeNear, uid } from '../core/place.js';
+import { keyCaps } from './keyboard/keyCaps.js';
 
 const SEARCH_ABOVE = 8;
 const TYPEAHEAD_MS = 600;
@@ -68,10 +68,9 @@ export function enhanceSelect(select: HTMLSelectElement): void {
         type: 'text', autocomplete: 'off', placeholder: select.dataset.placeholder ?? 'Filter…',
         'aria-autocomplete': 'list',
     });
-    const trigger: HTMLElement = multiple
-        ? field
-        : h('button', { type: 'button', class: 'vf-sel__btn' }, value, note,
-            h('i', { class: 'fas fa-chevron-down vf-sel__chev', 'aria-hidden': 'true' }));
+    const button = h('button', { type: 'button', class: 'vf-sel__btn' }, value, note,
+        h('i', { class: 'fas fa-chevron-down vf-sel__chev', 'aria-hidden': 'true' }));
+    const trigger: HTMLElement = multiple ? field : button;
     trigger.id = uid('vf-sel');
     trigger.setAttribute('role', 'combobox');
     trigger.setAttribute('aria-haspopup', 'listbox');
@@ -99,7 +98,8 @@ export function enhanceSelect(select: HTMLSelectElement): void {
         keyCaps('esc', { hidden: true }));
     const empty = h('div', { class: 'vf-sel__empty', role: 'status' });
     const pop = h('div', { class: 'vf-float vf-sel__pop' }, search, list, empty,
-        h('div', { class: 'vf-sel__foot', 'aria-hidden': 'true' }, '↑ ↓ move', '↵ choose', 'type to filter'));
+        h('div', { class: 'vf-sel__foot', 'aria-hidden': 'true' },
+            ...['↑ ↓ move', '↵ choose', 'type to filter'].map((hint) => h('span', {}, hint))));
     pop.popover = 'manual';
     wrap.append(pop);
 
@@ -153,7 +153,7 @@ export function enhanceSelect(select: HTMLSelectElement): void {
             const option = chosen[0];
             value.textContent = option ? label(option) : '';
             note.textContent = option?.dataset.desc ? `· ${option.dataset.desc}` : '';
-            (trigger as HTMLButtonElement).disabled = select.disabled;
+            button.disabled = select.disabled;
         }
         for (const { option, row } of rows) row.setAttribute('aria-selected', String(option.selected));
     }
@@ -195,7 +195,7 @@ export function enhanceSelect(select: HTMLSelectElement): void {
 
     // Listening only while open: tables re-render their selects, and a listener would keep each alive.
     function outside(event: PointerEvent): void {
-        if (!wrap.contains(event.target as Node)) close(false);
+        if (!wrap.contains(targetOf(event))) close(false);
     }
 
     function open(): void {

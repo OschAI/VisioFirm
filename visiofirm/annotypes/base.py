@@ -22,17 +22,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from io import BytesIO
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import IO, TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from visiofirm.annotypes.export_source import ExportSource
 from visiofirm.domain import Annotation, AnnotationKind, BBox, Media
 
-if TYPE_CHECKING:  # pragma: no cover
-    from visiofirm.db.repository import ProjectRepository
-    from visiofirm.schemas import AnnotationIn
-    from visiofirm.utils.video_export_utils import VideoExport
+if TYPE_CHECKING:
+    from visiofirm.schemas.annotations import AnnotationIn
+    from visiofirm.services.exports.video_frames import VideoExport
 
 # Where a type's answers live: an object on the canvas, one value per item,
 # or a span of time on a video's timeline.
@@ -49,16 +48,18 @@ class NoOptions(BaseModel):
 class ExportJob:
     """One task's share of an export: its repository and what to write.
 
-    ``repo`` is scoped to the task, so its classes and annotations are that
-    task's alone. An image export has ``splits`` (split name to image paths);
-    a video export has ``videos``.
+    ``repo`` is the project, or a version of it. It is scoped to the task, so its
+    classes and annotations are that task's alone. An image export has ``splits`` (split name to image paths);
+    a video export has ``videos``. ``unannotated`` are the paths among ``splits`` of images that nobody annotated
+    for this task, nor found empty: a format that can say so does, as they are no true negatives.
     """
 
-    repo: ProjectRepository
+    repo: ExportSource
     splits: Mapping[str, list[str]] | None = None
     videos: Sequence[VideoExport] | None = None
     extract_frames: bool = False
     semantic: bool = False
+    unannotated: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +67,7 @@ class TaskExporter:
     """One export format of a type, for the media it can describe."""
 
     media: frozenset[Media]
-    write: Callable[[ExportJob], BytesIO]
+    write: Callable[[ExportJob], IO[bytes]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +99,7 @@ class AnnotationType(Protocol):
     agreement: Agreement | None
     """How independent passes are compared; ``None`` keeps one annotation per item."""
     exporters: Mapping[str, TaskExporter]
+    """What it exports to, by the format's name; VisioFirm's own are listed in ``annotypes.formats``."""
     importers: frozenset[str]
     """Dataset formats whose files can be read into a task of this type."""
     preannotators: Sequence[str]

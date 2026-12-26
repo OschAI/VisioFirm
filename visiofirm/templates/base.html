@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-version="{{ vf_version }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,12 +7,23 @@
     <link rel="icon" href="/static/img/brand/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/static/img/brand/favicon.ico" sizes="32x32">
     <link rel="apple-touch-icon" href="/static/img/brand/vf-180.png">
-    <!-- Tokens first: styles.css and setup.css read them. -->
-    <link rel="stylesheet" href="/static/css/theme.css">
-    <link rel="stylesheet" href="/static/css/styles.css">
-    <link rel="stylesheet" href="/static/css/schema.css">
-    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="/static/vendor/inter/inter.css">
+    <script>
+        // A script or a style of this page that did not arrive, as when the server is upgraded just now:
+        // the page would look ready and answer nothing. Said here, as nothing else may have loaded.
+        window.addEventListener('error', (event) => {
+            const part = event.target;
+            if (!(part instanceof HTMLScriptElement) && !(part instanceof HTMLLinkElement && part.rel === 'stylesheet')) return;
+            if (document.getElementById('page-incomplete') || !(part.src || part.href).includes('/static/dist/')) return;
+            const note = document.createElement('div');
+            note.id = 'page-incomplete';
+            note.setAttribute('role', 'alert');
+            note.style.cssText = 'position:fixed;inset:auto 0 0;z-index:9999;padding:16px;background:#1e293b;color:#fff;text-align:center;font:16px sans-serif';
+            note.innerHTML = 'This page did not load completely. <button type="button" style="margin-left:12px;padding:6px 14px;font:inherit">Reload</button>';
+            note.lastChild.onclick = () => location.reload();
+            document.documentElement.append(note);
+        }, true);
+    </script>
+    {{ style('base') }}
     <style>
         :root {
             --primary-color: #3498db;
@@ -31,7 +42,7 @@
             display: flex;
             flex-direction: column;
         }
-        header {
+        body > header {
             position: sticky;
             top: 0;
             z-index: 1000;
@@ -124,15 +135,16 @@
     </style>
 </head>
 <body>
+    {% block skip %}<a class="vf-skip" href="#content">Skip to the content</a>{% endblock %}
     <header>
         {% set account = user or current_user %}
         <nav class="top-bar" aria-label="Main">
-            <button type="button" class="menu-icon" aria-label="Menu" aria-expanded="false" aria-controls="account-menu">
+            <button type="button" class="menu-icon" data-tour="menu" aria-label="Menu" aria-expanded="false" aria-controls="account-menu">
                 <i class="fa-solid fa-bars" aria-hidden="true"></i>
             </button>
             <a class="top-bar__brand" href="/"><img src="/static/img/brand/lexend-word.svg" alt="VisioFirm"></a>
             {% if account %}
-            <div id="vf-workspace" class="vf-popover ws-switch" data-username="{{ account.username }}" hidden></div>
+            <div id="vf-workspace" class="vf-popover ws-switch" data-tour="workspace" data-username="{{ account.username }}" data-user-id="{{ account.id }}" hidden></div>
             {% endif %}
             <div class="repo-link-center">
                 <a href="https://github.com/OschAI/VisioFirm" target="_blank" rel="noreferrer">
@@ -140,6 +152,14 @@
                     OschAI/VisioFirm
                 </a>
             </div>
+            {% if account and tours %}
+            <div class="vf-popover vf-tutorial" id="vf-tutorial" data-tours="{{ tours|join(' ') }}"
+                 {%- if sample_project is defined and not sample_project %} data-own{% endif %}
+                 {%- if can_write is defined and not can_write %} data-look-only{% endif %}>
+                <button type="button" class="vf-btn vf-btn--sm" data-tour="tutorial">
+                    <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> <span>Tutorial</span></button>
+            </div>
+            {% endif %}
             <div class="nav-links">
                 <a href="/">Dashboard</a>
             </div>
@@ -158,18 +178,18 @@
 
                 <p class="sidebar-heading">Your projects</p>
                 {% for recent in vf_recent_projects(account) %}
-                <a href="/annotation/{{ recent.folder }}" class="sidebar-project" data-tip="{{ recent.title }}" data-tip-side="right"><i class="fa-regular fa-folder"></i> <span>{{ recent.title }}</span></a>
+                <a href="/annotation/{{ recent.folder|segment }}" class="sidebar-project" data-tip="{{ recent.title }}" data-tip-side="right"><i class="fa-regular fa-folder"></i> <span>{{ recent.title }}</span></a>
                 {% else %}
                 <span class="sidebar-empty">No project yet</span>
                 {% endfor %}
                 <a href="/dashboard/" class="sidebar-more">All projects</a>
 
                 {% set orgs = vf_shared_organisations(account) %}
-                <p class="sidebar-heading">Organisations</p>
+                <p class="sidebar-heading">Workspaces</p>
                 {% for org in orgs %}
                 <a href="/settings/organisations#{{ org.slug }}"><i class="fa-solid fa-people-group"></i> <span>{{ org.name }}</span></a>
                 {% endfor %}
-                <a href="/settings/organisations" class="sidebar-more">{{ 'Manage organisations' if orgs else 'Create an organisation' }}</a>
+                <a href="/settings/organisations" class="sidebar-more">{{ 'Manage workspaces' if orgs else 'Create a workspace' }}</a>
 
                 <hr>
                 <a href="/settings/preferences" class="settings"><i class="fa-solid fa-gear"></i> Settings</a>
@@ -202,23 +222,20 @@
             {% endif %}
         </nav>
     </header>
-    <main>
+    <main id="content" tabindex="-1">
         {% block content %}{% endblock %}
     </main>
-    <script type="module" src="/static/js/noBrowserZoom.js"></script>
-    <script type="module" src="/static/js/ui/tooltip.js"></script>
-    {% if request.query_params.get('flash') %}
-    <script type="module" src="/static/js/flashNote.js"></script>
-    {% endif %}
+    {{ script('everyPage') }}
     {% if account %}
     <script id="vf-preferences" type="application/json">{{ vf_preferences(account).model_dump()|tojson }}</script>
-    <script type="module" src="/static/js/workspaceSwitcher.js"></script>
+    {% if tours %}
+    {{ style('tour') }}
     {% endif %}
+    {{ style('assistant') }}
     {% if user %}
-    <script type="module" src="/static/js/errorReporter.js"></script>
-    <link rel="stylesheet" href="/static/css/assistant.css">
-    <div id="vf-assistant" data-project="{{ project_name|default('', true) }}" hidden></div>
-    <script type="module" src="/static/js/assistantPanel.js"></script>
+    <div id="vf-assistant" data-project="{{ project_name|default('', true) }}" data-title="{{ project_title|default('', true) }}" hidden></div>
+    {% endif %}
+    {{ script('signedIn') }}
     {% endif %}
     <script>
         document.addEventListener('DOMContentLoaded', () => {

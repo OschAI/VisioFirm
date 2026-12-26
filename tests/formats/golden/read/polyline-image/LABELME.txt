@@ -1,0 +1,22 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "R&D <x>, \"1\"", "kind": "polyline",
+  "box": [2.0, 3.0, 10.0, 10.0],
+  "geometry": {"points": [[2.0, 3.0], [12.0, 3.0], [7.0, 13.0]]},
+  "attributes": {
+    "colour": "a, \"b\"", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗",
+    "tags": ["x|y", "z, w"]
+  }
+}
+==== refused
+elsewhere.json: 1 entry skipped (image not in the project: 1)
+nothing drawn.json: 1 entry skipped (no geometry: 1)
+plain.json: classes that the project does not have, left out with their annotations: zebra (1)
+plain.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+==== log
+elsewhere.json: skipped 1 of 1 annotations (image not in the project: 1)
+nothing drawn.json: skipped 1 of 1 annotations (no geometry: 1)
+plain.json: classes that the project does not have, left out with their annotations: zebra (1)
+plain.json: imported without what cannot be stored: attribute 'score' with a value that it does not take: 1, attribute 'unknown' that the class does not have: 1
+plain.json: skipped 8 of 9 annotations (no geometry: 5, bad geometry: 1, no matching class: 1, malformed annotation: 1)

@@ -1,51 +1,30 @@
-# visiofirm/projects.py
-"""
-VisioFirm Projects API Module
+"""Projects for scripts: list them, make one from local files, count what is in it, delete it.
 
-This module provides a Pythonic interface for managing projects, mirroring the web interface functionality.
-It allows listing existing projects and creating new ones with optional data import from local paths (files, folders, archives).
-
-Dependencies: Assumes the same environment as the Flask app, with access to config, models, utils, etc.
-Supports setup types: 'Bounding Box', 'Oriented Bounding Box', 'Segmentation' (existing).
-Future: 'Classification' can be added by extending Project model (e.g., annotations without geometry).
-
-Usage:
     from visiofirm.projects import VFProjects
-    from visiofirm.config import PROJECTS_FOLDER  # Optional, for custom folder
 
-    # List projects
-    projects = VFProjects.list(projects_folder=PROJECTS_FOLDER)
-
-    # Create new project
-    new_project = VFProjects.new_project(
-        classes=['car', 'truck'],  # Required: non-empty list of class names
-        data='/path/to/zip/or/folder/or/rar/or...',  # Required: path to data
-        setup_type='Bounding Box',  # Required
-        name='MyProject',  # Optional: auto-generates 'Project', 'Project_1', etc.
-        description='A test project',  # Optional
-        projects_folder=PROJECTS_FOLDER  # Optional: custom projects root
+    project = VFProjects.new_project(
+        classes=["car", "truck"], data="/path/to/images.zip", setup_type="Bounding Box", name="Cars"
     )
-    # Returns the Project instance
+    VFProjects.list()
+    VFProjects.get_project_overview("Cars")
+    VFProjects.plot_project_overview("Cars", output_dir="/path/to/plots")
 
-    # Get overview
-    overview = VFProjects.get_project_overview('MyProject')
-
-    # Plot overview
-    VFProjects.plot_project_overview('MyProject', output_dir='/path/to/plots')
+``data`` is an image, a folder or an archive (zip, tar or rar), and may hold
+annotations beside the images. The project belongs to the first account of the
+install.
 """
 
-import gc
+from __future__ import annotations
+
 import logging
 import os
-import shutil
-import stat
-import tarfile
-import tempfile
-import time
-import zipfile
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import ExitStack
 from pathlib import Path
+from typing import TYPE_CHECKING, Literal, overload
 
 import rarfile
+from typing_extensions import TypedDict
 from werkzeug.utils import secure_filename
 
 from visiofirm.config import (
@@ -53,12 +32,19 @@ from visiofirm.config import (
     VALID_IMAGE_EXTENSIONS,
     VALID_SETUP_TYPES,
     VALID_VIDEO_EXTENSIONS,
-    get_cache_folder,
 )
+from visiofirm.core.scratch import WorkingFolder
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import AnnotationKind, SetupType
-from visiofirm.errors import ValidationFailed
-from visiofirm.utils.file_utils import is_valid_image
+from visiofirm.errors import NotFound, ValidationFailed
+from visiofirm.services.imports.pictures import measure
+from visiofirm.services.media.placing import Placed, add_images, add_video, placing, recorded
+from visiofirm.services.media.probing import damage_in, read_video
+from visiofirm.services.media.video_file import first_whole
+from visiofirm.services.project_overview import ProjectOverview, drawn, overview_of
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
 
 logger = logging.getLogger(__name__)
 
@@ -71,168 +57,166 @@ def _scripting_organisation() -> int:
     laptop. With no account at all there is nobody who could open the result,
     which is worth saying plainly rather than creating an orphan.
     """
-    from visiofirm.db.accounts import get_account_store
+    from visiofirm.db.organisations import get_organisation_store
     from visiofirm.db.schema import migrate
+    from visiofirm.db.users import get_account_store
 
     migrate()
-    store = get_account_store()
-    accounts = store.users()
+    accounts = get_account_store().users()
     if not accounts:
         raise ValidationFailed(
             "Create an account before creating projects: start VisioFirm and register at /auth/register"
         )
     owner = accounts[0]
-    return store.personal_organisation(owner.id, owner.username).org_id
+    return get_organisation_store().personal_organisation(owner.id, owner.username).org_id
 
 
-def generate_unique_project_name(projects_folder=PROJECTS_FOLDER):
+def generate_unique_project_name(projects_folder: str | Path = PROJECTS_FOLDER) -> str:
     """Generate a unique project name starting from 'Project'."""
-    base_name = "Project"
-    name = base_name
-    counter = 1
-    while os.path.exists(os.path.join(projects_folder, name)):
-        name = f"{base_name}_{counter}"
+    return ensure_unique_project_name("Project", projects_folder)
+
+
+def ensure_unique_project_name(proposed_name: str, projects_folder: str | Path = PROJECTS_FOLDER) -> str:
+    """The name as its folder's, with a counter when it is taken; "Project" when nothing of it can be kept."""
+    from visiofirm.db.schema import migrate
+    from visiofirm.services.project_names import is_taken
+
+    migrate()
+    taken = is_taken(projects_folder)
+    safe_name = secure_filename(proposed_name) or "Project"
+    base, ext = os.path.splitext(safe_name)
+    name, counter = safe_name, 1
+    while taken(name):
+        name = f"{base}_{counter}{ext}"
         counter += 1
     return name
 
 
-def ensure_unique_project_name(proposed_name, projects_folder=PROJECTS_FOLDER):
-    """Ensure the project name is unique by appending a counter if needed."""
-    safe_name = secure_filename(proposed_name)
-    full_path = os.path.join(projects_folder, safe_name)
-    if not os.path.exists(full_path):
-        return safe_name
-    base, ext = os.path.splitext(safe_name)
-    counter = 1
-    while True:
-        new_name = f"{base}_{counter}{ext if ext else ''}"
-        full_path = os.path.join(projects_folder, new_name)
-        if not os.path.exists(full_path):
-            return new_name
-        counter += 1
+def extract_archive(file_path: str | Path, extract_path: str | Path) -> None:
+    """Extract an archive (zip, tar, rar) to a folder, and remove the images in it that cannot be read.
 
-
-def extract_archive(file_path, extract_path):
-    """Extract archive files (zip, tar, rar) to the specified path and validate images.
-    Adapted from dashboard.py.
+    What would land outside the folder is left out and named in the log.
     """
-    ext = os.path.splitext(file_path)[1].lower()
+    from visiofirm.services.imports.archive import UNPACKED, unpack_into
+
+    archive, target = Path(file_path), Path(extract_path)
     try:
-        if ext == ".zip":
-            with zipfile.ZipFile(file_path, "r") as zip_ref:
-                zip_ref.extractall(extract_path)
-        elif ext in {".tar", ".tar.gz", ".tgz"}:
-            with tarfile.open(file_path, "r:*") as tar_ref:
-                tar_ref.extractall(extract_path)
-        elif ext == ".rar":
-            with rarfile.RarFile(file_path) as rar_ref:
-                rar_ref.extractall(extract_path)
-        # Validate and remove corrupted images
-        for root, _, filenames in os.walk(extract_path):
-            for fname in filenames:
-                if os.path.splitext(fname)[1].lower() in VALID_IMAGE_EXTENSIONS:
-                    full_path = os.path.join(root, fname)
-                    if not is_valid_image(full_path):
-                        os.remove(full_path)
-                        logger.warning(f"Removed corrupted extracted image: {full_path}")
+        if archive.suffix.lower() == ".rar":
+            with rarfile.RarFile(archive) as rar_ref:
+                rar_ref.extractall(target)
+        elif archive.name.lower().endswith(UNPACKED):
+            refused = unpack_into(archive, target, from_root=True)
+            for name in refused:
+                logger.warning("Not extracted, for it leads outside the folder or to no file: %s", name)
+            if refused and not any(target.iterdir()):
+                raise ValidationFailed(
+                    "Nothing in the archive can be extracted: every entry leads outside the folder or to no file",
+                    archive=archive.name,
+                )
+        else:
+            raise ValidationFailed(
+                "This kind of archive cannot be read: use zip, tar (also as gz, bz2 or xz) or rar",
+                archive=archive.name,
+            )
+        found = (path for path in target.rglob("*") if path.is_file())
+        images = [path for path in found if path.suffix.lower() in VALID_IMAGE_EXTENSIONS]
+        for path, reason in measure(images).refused.items():
+            path.unlink()
+            logger.warning("Removed an extracted image: %s: %s", path, reason)
     except Exception as e:
         logger.error(f"Error extracting archive {file_path}: {e}")
         raise
 
 
-def process_local_data_path(project, source_path, class_list=None):
+def _copied(placed: Placed, files: Iterable[Path], folder: Path) -> Iterator[Path]:
+    """Copies of these files in the project's folder, without those whose name one of its files has."""
+    places = {folder / secure_filename(file.name): file for file in files}
+    for place in places.keys() - recorded(placed.repo, places):
+        placed.copy(places[place], place)
+        yield place
+
+
+def process_local_data_path(
+    project: ProjectRepository, source_path: str | Path, class_list: Sequence[str] | None = None
+) -> None:
     """Import a local file, archive or directory into a project.
 
     Images are copied into the project's ``images/`` folder, videos into
     ``videos/``, and any COCO/YOLO/TXT annotation files alongside them are
     parsed and attached.
     """
-    from visiofirm.services.importing import import_annotations, is_label_png, measure
+    from visiofirm.services.imports.archive import UNPACKED
+    from visiofirm.services.imports.files import is_label_png
+    from visiofirm.services.imports.project import import_annotations
 
-    repo = project if hasattr(project, "add_images") and hasattr(project, "images_dir") else None
-    if repo is None:
+    if not isinstance(project, ProjectRepository):
         raise ValidationFailed("process_local_data_path expects a ProjectRepository")
 
     source = Path(source_path)
     if not source.exists():
         raise ValidationFailed("Data path does not exist", path=str(source))
 
-    created_temp: Path | None = None
-    try:
-        if source.is_file():
-            if source.suffix.lower() in {".zip", ".tar", ".tgz", ".rar"} or source.name.endswith(".tar.gz"):
-                created_temp = Path(tempfile.mkdtemp(dir=get_cache_folder()))
-                extract_archive(str(source), str(created_temp))
-                source = created_temp
-            elif source.suffix.lower() in VALID_IMAGE_EXTENSIONS:
-                repo.images_dir.mkdir(parents=True, exist_ok=True)
-                target = repo.images_dir / secure_filename(source.name)
-                if not target.exists():
-                    shutil.copy2(source, target)
-                repo.add_images(measure([target]))
-                return
-            else:
-                raise ValidationFailed("Unsupported file type", path=str(source))
+    with ExitStack() as unpacked:
+        single = source.is_file()
+        if single and source.name.lower().endswith((*UNPACKED, ".rar")):
+            archive, source, single = source, unpacked.enter_context(WorkingFolder()).path / "data", False
+            source.mkdir()
+            extract_archive(str(archive), str(source))
+        elif single and source.suffix.lower() not in VALID_IMAGE_EXTENSIONS:
+            raise ValidationFailed("Unsupported file type", path=str(source))
 
-        files = [f for f in source.rglob("*") if f.is_file()]
-
-        repo.images_dir.mkdir(parents=True, exist_ok=True)
-        copied = []
+        files = [source] if single else [f for f in source.rglob("*") if f.is_file()]
+        project.images_dir.mkdir(parents=True, exist_ok=True)
         # Label PNGs are a semantic task's annotations, not images.
-        semantic = any(task.type.kind is AnnotationKind.MASK for task in repo.tasks())
+        semantic = not single and any(task.type.kind is AnnotationKind.MASK for task in project.tasks.all())
         images = (
             f
             for f in files
             if f.suffix.lower() in VALID_IMAGE_EXTENSIONS
             and not (semantic and is_label_png(f.relative_to(source)))
         )
-        for image in images:
-            target = repo.images_dir / secure_filename(image.name)
-            if not target.exists():
-                shutil.copy2(image, target)
-            copied.append(target)
-        added = repo.add_images(measure(copied))
-        logger.info("Added %d images from %s", added, source_path)
+        with placing(project) as placed:
+            add_images(project, placed, measure(_copied(placed, images, project.images_dir)).images)
+            logger.info("Added %d images from %s", len(placed.paths), source_path)
+            if project.setup_type.is_video and not single:
+                _add_videos(project, placed, files)
+        if not single:
+            import_annotations(project, source)
 
-        if repo.setup_type.is_video:
-            from visiofirm.domain import VideoRecord
-            from visiofirm.utils.videoutils import get_video_metadata
 
-            repo.videos_dir.mkdir(parents=True, exist_ok=True)
-            for video in (f for f in files if f.suffix.lower() in VALID_VIDEO_EXTENSIONS):
-                target = repo.videos_dir / secure_filename(video.name)
-                if not target.exists():
-                    shutil.copy2(video, target)
-                meta = get_video_metadata(str(target))
-                if not meta:
-                    logger.warning("Could not read video metadata for %s", target.name)
-                    continue
-                video_id = repo.add_video(
-                    VideoRecord(
-                        video_id=0,
-                        path=str(target.resolve()),
-                        name=target.name,
-                        duration=float(meta["duration"]),
-                        fps=float(meta["fps"]),
-                        frame_count=int(meta["frame_count"]),
-                        width=int(meta["width"]),
-                        height=int(meta["height"]),
-                    )
-                )
-                repo.register_frames(video_id)
+def _add_videos(project: ProjectRepository, placed: Placed, files: Iterable[Path]) -> None:
+    project.videos_dir.mkdir(parents=True, exist_ok=True)
+    videos = (f for f in files if f.suffix.lower() in VALID_VIDEO_EXTENSIONS)
+    for target in _copied(placed, videos, project.videos_dir):
+        if (read := read_video(target)) is None:
+            logger.warning("Could not read video metadata for %s", target.name)
+            continue
+        begins_at = first_whole(str(target))
+        if damage := damage_in(target, *read, begins_at):
+            logger.warning("%s: %s", target.name, damage)
+        video_id = add_video(project, placed, *read, begins_at)
+        if video_id is not None:
+            project.videos.register_frames(video_id)
 
-        import_annotations(repo, source)
-    finally:
-        if created_temp and created_temp.exists():
-            shutil.rmtree(created_temp, ignore_errors=True)
-            logger.info("Cleaned temp dir: %s", created_temp)
+
+class ProjectEntry(TypedDict):
+    """A project in the list."""
+
+    name: str
+    title: str
+    path: str
+    creation_date: str
+    setup_type: str
+
+
+Projects = list[ProjectEntry]
 
 
 class VFProjects:
     """Main API class for managing VisioFirm projects."""
 
     @classmethod
-    def _missing_project_error(cls, name, projects_folder=PROJECTS_FOLDER) -> ValueError:
+    def _missing_project_error(cls, name: str, projects_folder: str | Path = PROJECTS_FOLDER) -> ValueError:
         available = [p["name"] for p in cls.list(projects_folder=projects_folder)]
         if available:
             available_msg = ", ".join(available)
@@ -245,16 +229,10 @@ class VFProjects:
         )
 
     @classmethod
-    def list(cls, projects_folder=PROJECTS_FOLDER):
-        """List every project under ``projects_folder``.
-
-        Returns:
-            list: dicts with name, path, creation_date and setup_type.
-        """
-        from visiofirm.db.repository import ProjectRepository
-
+    def list(cls, projects_folder: str | Path = PROJECTS_FOLDER) -> Projects:
+        """Every project, newest first, as if its folder were in ``projects_folder``."""
         root = Path(projects_folder)
-        projects = []
+        projects: Projects = []
         for folder, info in ProjectRepository.catalogue():
             entry = root / folder
             projects.append(
@@ -272,24 +250,19 @@ class VFProjects:
 
     @classmethod
     def new_project(
-        cls, classes, data, setup_type, name=None, description="", projects_folder=PROJECTS_FOLDER
-    ):
-        """
-        Create a new project, importing data from a local path.
+        cls,
+        classes: Sequence[str],
+        data: str | Path,
+        setup_type: str,
+        name: str | None = None,
+        description: str = "",
+        projects_folder: str | Path = PROJECTS_FOLDER,
+    ) -> ProjectRepository:
+        """Create a project and import what is at a local path.
 
-        Args:
-            classes (list): Non-empty list of class names.
-            data (str): Path to local data (file/archive or directory with images/annotations).
-            setup_type (str): 'Bounding Box', 'Oriented Bounding Box', or 'Segmentation'.
-            name (str, optional): Project name. If None, generates unique 'Project', 'Project_1', etc.
-            description (str, optional): Project description.
-            projects_folder (str, optional): Custom projects root folder.
-
-        Returns:
-            Project: The created Project instance.
-
-        Raises:
-            ValueError: If classes is empty, data/setup_type not provided, or data path issues.
+        ``data`` is an image, a folder or an archive, with annotations beside the images if there are some.
+        Without a ``name`` it is called "Project", "Project_1" and so on. Raises ``ValueError`` for what
+        cannot be made: no classes, an unknown ``setup_type``, a path with nothing there.
         """
         if classes is None or len(classes) == 0:
             raise ValueError("classes must be a non-empty list")
@@ -324,7 +297,7 @@ class VFProjects:
             description=description,
             org_id=_scripting_organisation(),
         )
-        project.add_classes(classes)
+        project.classes.add(classes)
         logger.info(f"Added {len(classes)} classes to project {name}")
 
         # Import data
@@ -334,123 +307,75 @@ class VFProjects:
         logger.info(f"Created project: {name} at {project_path}")
         return project
 
+    @overload
     @classmethod
-    def get_project(cls, name, projects_folder=PROJECTS_FOLDER, strict=False):
-        """Retrieve an existing Project by name.
-
-        Returns:
-            Project or None: If project exists.
-        """
-        from visiofirm.errors import NotFound
-
-        project_path = Path(projects_folder) / secure_filename(name)
-        try:
-            return ProjectRepository.open(project_path)
-        except NotFound:
-            if strict:
-                raise cls._missing_project_error(name, projects_folder=projects_folder) from None
-            return None
+    def get_project(
+        cls, name: str, projects_folder: str | Path = PROJECTS_FOLDER, *, strict: Literal[True]
+    ) -> ProjectRepository: ...
+    @overload
+    @classmethod
+    def get_project(
+        cls, name: str, projects_folder: str | Path = PROJECTS_FOLDER, strict: bool = False
+    ) -> ProjectRepository | None: ...
+    @classmethod
+    def get_project(
+        cls, name: str, projects_folder: str | Path = PROJECTS_FOLDER, strict: bool = False
+    ) -> ProjectRepository | None:
+        """The project of this name; without one ``None``, or with ``strict`` a ``ValueError`` that names the others."""
+        folder = secure_filename(name)
+        if folder:  # else the path would be that of the folder of all projects
+            try:
+                return ProjectRepository.open(Path(projects_folder) / folder)
+            except NotFound:
+                pass
+        if strict:
+            raise cls._missing_project_error(name, projects_folder=projects_folder)
+        return None
 
     @classmethod
-    def require_project(cls, name, projects_folder=PROJECTS_FOLDER):
+    def require_project(cls, name: str, projects_folder: str | Path = PROJECTS_FOLDER) -> ProjectRepository:
         """Retrieve an existing Project by name or raise a helpful error."""
-        return cls.get_project(name, projects_folder=projects_folder, strict=True)
+        return cls.get_project(name, projects_folder, strict=True)
 
     @classmethod
-    def get_project_overview(cls, name, projects_folder=PROJECTS_FOLDER):
+    def get_project_overview(
+        cls, name: str, projects_folder: str | Path = PROJECTS_FOLDER
+    ) -> ProjectOverview:
         """Overview stats for a project, matching /dashboard/get_project_overview."""
-        from visiofirm.db.repository import ProjectRepository
-        from visiofirm.errors import NotFound
-
-        root = Path(projects_folder) / secure_filename(name)
-        try:
-            repo = ProjectRepository.open(root)
-        except NotFound:
-            return {"error": "Project not found"}
-
-        info = repo.info()
-        stats = repo.statistics()
-        return {
-            "name": name,
-            "description": info.description,
-            "setup_type": str(info.setup_type),
-            "classes": repo.classes(),
-            "total_images": stats.total_images,
-            "annotated_images": stats.annotated_images,
-            "non_annotated_images": stats.non_annotated_images,
-            "class_distribution": stats.class_distribution,
-            "annotations_per_image": stats.annotations_per_image,
-        }
+        repo = cls.get_project(name, projects_folder)
+        return {"error": "Project not found"} if repo is None else overview_of(repo, name)
 
     @classmethod
-    def add_classes_to_project(cls, name, classes, projects_folder=PROJECTS_FOLDER):
-        """Add classes to an existing project via the Python API.
-
-        Args:
-            name (str): Project name.
-            classes (list): List of class names to add.
-            projects_folder (str, optional): Custom projects root folder.
-
-        Returns:
-            bool: True if added successfully.
-
-        Raises:
-            ValueError: If project not found or classes invalid.
-        """
+    def add_classes_to_project(
+        cls, name: str, classes: Sequence[str], projects_folder: str | Path = PROJECTS_FOLDER
+    ) -> bool:
+        """Add classes to a project; ``ValueError`` without any, or without such a project."""
         if not isinstance(classes, list) or len(classes) == 0:
             raise ValueError("classes must be a non-empty list")
         project = cls.get_project(name, projects_folder)
         if not project:
             raise ValueError(f"Project '{name}' not found")
-        project.add_classes(classes)
+        project.classes.add(classes)
         logger.info(f"Added {len(classes)} classes to project '{name}': {classes}")
         return True
 
     @classmethod
-    def plot_project_overview(cls, name, projects_folder=PROJECTS_FOLDER, output_dir=None, show=True):
-        """Generate and display/save plots for project overview using matplotlib.
-
-        Args:
-            name: Project name.
-            output_dir: Optional dir to save PNG.
-            show: If True, plt.show() (blocks in scripts).
-
-        Returns:
-            matplotlib Figure.
-        """
-        data = cls.get_project_overview(name, projects_folder)
-        if "error" in data:
-            raise ValueError(data["error"])
+    def plot_project_overview(
+        cls,
+        name: str,
+        projects_folder: str | Path = PROJECTS_FOLDER,
+        output_dir: str | Path | None = None,
+        show: bool = True,
+    ) -> Figure:
+        """Plot the overview with matplotlib: shown, which blocks a script, and saved when ``output_dir`` is given."""
+        repo = cls.get_project(name, projects_folder)
+        if repo is None:
+            raise ValueError("Project not found")
+        data = overview_of(repo, name)
 
         import matplotlib.pyplot as plt
 
-        fig, axs = plt.subplots(1, 3, figsize=(15, 5))
-
-        # Pie: Annotation status
-        axs[0].pie(
-            [data["annotated_images"], data["non_annotated_images"]],
-            labels=["Annotated", "Non-annotated"],
-            autopct="%1.1f%%",
-        )
-        axs[0].set_title("Image Annotation Status")
-
-        # Bar: Class distribution
-        classes = list(data["class_distribution"].keys())
-        counts = list(data["class_distribution"].values())
-        axs[1].bar(classes, counts)
-        axs[1].set_title("Class Distribution")
-        axs[1].tick_params(axis="x", rotation=45)
-
-        # Hist: Annotations per image
-        unique_counts = len(set(data["annotations_per_image"]))
-        bins = min(10, unique_counts) if unique_counts > 0 else 1
-        axs[2].hist(data["annotations_per_image"], bins=bins)
-        axs[2].set_title("Annotations per Image")
-        axs[2].set_xlabel("Number of Annotations")
-        axs[2].set_ylabel("Number of Images")
-
-        plt.tight_layout()
-
+        fig = drawn(data)
         if output_dir:
             os.makedirs(output_dir, exist_ok=True)
             filepath = os.path.join(output_dir, f"{name}_overview.png")
@@ -463,39 +388,17 @@ class VFProjects:
         return fig
 
     @classmethod
-    def delete_project(cls, name, projects_folder=PROJECTS_FOLDER):
-        """Delete a project by name.
+    def delete_project(cls, name: str, projects_folder: str | Path = PROJECTS_FOLDER) -> bool:
+        """Delete the project of exactly this name; whether there was one.
 
-        Returns:
-            bool: True if deleted.
+        Raises for a folder that is no project's, or not this one's, and leaves it.
         """
-        project_path = os.path.join(projects_folder, secure_filename(name))
-        if os.path.exists(project_path):
+        from visiofirm.services.project_removal import remove_project
 
-            def _on_rm_error(func, path, exc_info):
-                # On Windows, read-only flags can block deletion.
-                try:
-                    os.chmod(path, stat.S_IWRITE)
-                    func(path)
-                except Exception:
-                    # Let outer retry logic handle lingering locks (e.g. sqlite handle still open).
-                    pass
-
-            last_err = None
-            for _ in range(20):
-                try:
-                    shutil.rmtree(project_path, onerror=_on_rm_error)
-                    if os.path.exists(project_path):
-                        raise PermissionError(
-                            f"Project folder still exists after deletion attempt: {project_path}"
-                        )
-                    logger.info(f"Deleted project {name}")
-                    return True
-                except PermissionError as e:
-                    last_err = e
-                    gc.collect()
-                    time.sleep(0.25)
-            if last_err:
-                raise last_err
-        logger.warning(f"Project {name} not found")
-        return False
+        try:
+            remove_project(name, projects_folder)
+        except NotFound:
+            logger.warning("Project %s not found", name)
+            return False
+        logger.info("Deleted project %s", name)
+        return True

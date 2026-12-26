@@ -1,11 +1,32 @@
-# `pre-commit install` once; these then run on every commit. CI runs the same ruff checks.
+# `pre-commit install` once; these then run on every commit. CI runs the same checks.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+
+  - repo: https://github.com/jendrikseipp/vulture
+    rev: v2.16
+    hooks:
+      - id: vulture
+
+  - repo: https://github.com/import-linter/import-linter
+    rev: v2.18
+    hooks:
+      - id: import-linter
+        language: python  # its own environment, so a commit works outside of yours
+
+  - repo: local
+    hooks:
+      - id: guards
+        name: no Any, dynamic attributes or inline exemptions, short files and functions
+        entry: python -m tools.guards
+        language: python
+        additional_dependencies: [ruff==0.17.8]
+        types: [python]
+        pass_filenames: false
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

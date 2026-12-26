@@ -1,0 +1,27 @@
+1 pictures or frames
+==== plain.png
+{
+  "class": "unused", "kind": "rect",
+  "box": [2.0, 3.0, 10.0, 10.0],
+  "text": "a, b", "granularity": "line", "language": "en", "legibility": "legible",
+  "script": "printed", "reading order": 1
+}
+{
+  "class": "unused", "kind": "polygon",
+  "polygon": [2.0, 3.0, 12.0, 5.0, 11.0, 13.0, 1.0, 11.0],
+  "text": "with spaces", "granularity": "line", "language": "en", "legibility": "legible",
+  "script": "printed", "reading order": 2
+}
+{
+  "class": "unused", "kind": "rect",
+  "box": [1.0, 2.0, 10.0, 7.0],
+  "text": "four numbers", "granularity": "line", "language": "en", "legibility": "legible",
+  "script": "printed", "reading order": 3
+}
+==== refused
+nothing drawn.txt: 1 entry skipped (malformed annotation: 1)
+plain.txt: 3 texts without a class of the project were given its first, 'unused'
+==== log
+nothing drawn.txt: skipped 1 of 1 annotations (malformed annotation: 1)
+plain.txt: 3 texts without a class of the project were given its first, 'unused'
+plain.txt: skipped 1 of 4 annotations (malformed annotation: 1)

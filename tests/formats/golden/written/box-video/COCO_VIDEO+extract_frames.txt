@@ -1,0 +1,66 @@
+Cats & 'dogs', é_COCO_VIDEO_video.zip
+==== frames/a & b, 'c'.mp4_000000.jpg (JPEG 192x64, picture 0 of the clip)
+==== frames/a & b, 'c'.mp4_000012.jpg (JPEG 192x64, picture 12 of the clip)
+==== frames/=1+1..é🚗.mp4_000025.jpg (JPEG 192x64, picture 25 of the clip)
+==== annotations/coco_video.json (JSON, indent 2, ASCII)
+{
+  "info": {
+    "year": <this year>, "Software": "VisioFirm", "contributor": "", "date_created": "<today>",
+    "project_name": "Cats & 'dogs', é", "project_description": "=About <them>\n🐈",
+    "description": "Video annotations in COCO format"
+  },
+  "licenses": [],
+  "images": [
+    {
+      "id": "a & b, 'c'.mp4_000000", "video_id": "a & b, 'c'.mp4", "frame_index": 0,
+      "file_name": "a & b, 'c'.mp4_000000.jpg", "width": 192, "height": 64
+    },
+    {
+      "id": "a & b, 'c'.mp4_000012", "video_id": "a & b, 'c'.mp4", "frame_index": 12,
+      "file_name": "a & b, 'c'.mp4_000012.jpg", "width": 192, "height": 64
+    },
+    {
+      "id": "=1+1..é🚗.mp4_000025", "video_id": "=1+1..é🚗.mp4", "frame_index": 25,
+      "file_name": "=1+1..é🚗.mp4_000025.jpg", "width": 192, "height": 64
+    }
+  ],
+  "annotations": [
+    {
+      "id": 1, "image_id": "a & b, 'c'.mp4_000000", "category_id": 1, "iscrowd": 0, "area": 2048.0,
+      "bbox": [16.25, 0.0, 64.0, 32.0],
+      "track_id": <track 1>,
+      "attributes": {
+        "colour": "red", "difficult": true, "note": "=1+1, \"q\" & <z>; é\nnext 🚗", "score": 2.5,
+        "tags": ["x|y", "z, w"]
+      }
+    },
+    {
+      "id": 2, "image_id": "a & b, 'c'.mp4_000000", "category_id": 2, "iscrowd": 0, "area": 1024.0,
+      "bbox": [128.0, 16.123456789, 32.0, 32.0]
+    },
+    {
+      "id": 3, "image_id": "a & b, 'c'.mp4_000012", "category_id": 3, "iscrowd": 0, "area": 4096.0,
+      "bbox": [96.0, 0.5, 64.0, 64.0],
+      "track_id": <track 2>
+    },
+    {
+      "id": 4, "image_id": "a & b, 'c'.mp4_000012", "category_id": 1, "iscrowd": 0, "area": 2048.0,
+      "bbox": [32.0, 16.0, 64.0, 32.0],
+      "track_id": <track 1>,
+      "attributes": {"colour": "red"}
+    },
+    {
+      "id": 5, "image_id": "=1+1..é🚗.mp4_000025", "category_id": 2, "iscrowd": 0, "area": 1024.0,
+      "bbox": [0.0, 32.0, 32.0, 32.0],
+      "track_id": <track 3>
+    }
+  ],
+  "categories": [
+    {"id": 1, "name": "R&D <x>, \"1\""},
+    {"id": 2, "name": "=2+3"},
+    {"id": 3, "name": "two\nlines 🚗"},
+    {"id": 4, "name": "unused"}
+  ]
+}
+==== videos/a & b, 'c'.mp4 (copy of a & b, 'c'.mp4)
+==== videos/=1+1..é🚗.mp4 (copy of =1+1..é🚗.mp4)

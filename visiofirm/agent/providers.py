@@ -1,67 +1,58 @@
 """LLM endpoints a user may chat through.
 
 Each user adds their own OpenAI-compatible endpoint, its key stored
-encrypted. A plugin may add organisation endpoints through
+encrypted. A plugin may add workspace endpoints through
 ``registry.provider_sources`` and restrict the list.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from sqlalchemy import ColumnElement, Row, delete, insert, select, update
-
-from visiofirm import netguard
+from visiofirm.accounts import administrators
 from visiofirm.agent.llm import Provider, may_be_local
-from visiofirm.db.engine import connection, transaction
-from visiofirm.db.tables import llm_provider
+from visiofirm.core import netguard
+from visiofirm.core.actor import current
+from visiofirm.core.addresses import fits_header, shown
+from visiofirm.core.secretbox import open_, seal
+from visiofirm.db import llm_endpoints
+from visiofirm.db.llm_endpoints import Endpoint
 from visiofirm.errors import AuthorizationFailed, NotFound, ValidationFailed
-from visiofirm.secretbox import open_, seal
+from visiofirm.plugins import registry
 
 if TYPE_CHECKING:
     from visiofirm.agent.tools import ToolContext
 
 
-def _provider(row: Row[Any], source: str) -> Provider:
+def _provider(kept: Endpoint, source: str) -> Provider:
     return Provider(
-        id=row.id,
-        name=row.name,
-        base_url=row.base_url,
-        model=row.model,
-        api_key=open_(row.api_key),
-        vision=bool(row.vision),
+        id=kept.id,
+        name=kept.name,
+        base_url=kept.base_url,
+        model=kept.model,
+        api_key=open_(kept.api_key),
+        vision=kept.vision,
         source=source,
-        user_id=row.user_id,
+        user_id=kept.user_id,
+        inside=kept.inside,
     )
 
 
 def user_providers(user_id: int) -> list[Provider]:
-    with connection() as conn:
-        rows = conn.execute(
-            select(llm_provider).where(llm_provider.c.user_id == user_id).order_by(llm_provider.c.id)
-        ).all()
-    return [_provider(r, "user") for r in rows]
+    return [_provider(kept, "user") for kept in llm_endpoints.of_user(user_id)]
 
 
 def org_providers(org_ids: list[int]) -> list[Provider]:
-    if not org_ids:
-        return []
-    with connection() as conn:
-        rows = conn.execute(
-            select(llm_provider).where(llm_provider.c.org_id.in_(org_ids)).order_by(llm_provider.c.id)
-        ).all()
-    return [_provider(r, "org") for r in rows]
+    return [_provider(kept, "org") for kept in llm_endpoints.of_organisations(org_ids)]
 
 
 def available(ctx: ToolContext) -> list[Provider]:
     """Every endpoint this user may use: their own plus what plugins offer.
 
     A plugin source returning ``{"replace": True, ...}`` entries means the
-    organisation manages the list and personal endpoints are hidden.
+    workspace manages the list and personal endpoints are hidden.
     """
-    from visiofirm.plugins import registry
-
     mine = user_providers(ctx.user.id)
     offered: list[Provider] = []
     managed = False
@@ -91,9 +82,9 @@ def check_url(base_url: str, user_id: int | None) -> None:
     """
     parts = urlsplit(base_url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValidationFailed("base_url must be an http:// or https:// address", base_url=base_url)
+        raise ValidationFailed("base_url must be an http:// or https:// address", base_url=shown(base_url))
     if netguard.refused(base_url):
-        raise ValidationFailed("That address cannot be used as an LLM endpoint", base_url=base_url)
+        raise ValidationFailed("That address cannot be used as an LLM endpoint", base_url=shown(base_url))
     # One that does not resolve is nothing to reach yet: the request will fail on its own.
     addresses = netguard.addresses_of(netguard.host_of(base_url))
     if any(map(netguard.is_local, addresses)) and not may_be_local(user_id):
@@ -101,6 +92,23 @@ def check_url(base_url: str, user_id: int | None) -> None:
             "Only an install administrator can add an endpoint on a local or private address",
             base_url=base_url,
         )
+
+
+def _sealed(api_key: str | None) -> str | None:
+    """The key as it is stored, without the line end that a copied one may bring; None for a blank one."""
+    key = (api_key or "").strip()
+    if not fits_header(key):
+        raise ValidationFailed("The API key has a character that no key has: copy it again", field="api_key")
+    return seal(key) if key else None
+
+
+def _inside(base_url: str, user_id: int | None) -> bool:
+    """Whether the endpoint may lead to the server's own network from now on.
+
+    A workspace's is judged by who saves it.
+    """
+    saver = user_id if user_id is not None else current().user_id
+    return administrators.may_lead_inside(base_url) and may_be_local(saver)
 
 
 def create(
@@ -114,40 +122,27 @@ def create(
     org_id: int | None = None,
 ) -> int:
     check_url(base_url, user_id)
-    with transaction() as conn:
-        return conn.execute(
-            insert(llm_provider).values(
-                user_id=user_id,
-                org_id=org_id,
-                name=name,
-                base_url=base_url.rstrip("/"),
-                model=model,
-                api_key=seal(api_key),
-                vision=vision,
-            )
-        ).inserted_primary_key[0]
-
-
-def _owned(provider_id: int, owner: dict[str, int]) -> list[ColumnElement[bool]]:
-    """The endpoint, if ``owner`` (``{"user_id": ...}`` or ``{"org_id": ...}``) holds it."""
-    return [llm_provider.c.id == provider_id, *(llm_provider.c[k] == v for k, v in owner.items())]
+    return llm_endpoints.add(
+        user_id=user_id,
+        org_id=org_id,
+        name=name,
+        base_url=base_url.rstrip("/"),
+        inside=_inside(base_url, user_id),
+        model=model,
+        api_key=_sealed(api_key),
+        vision=vision,
+    )
 
 
 def change(provider_id: int, owner: dict[str, int], **values: str | bool | None) -> None:
+    """Change an endpoint that ``owner`` (``{"user_id": ...}`` or ``{"org_id": ...}``) holds."""
     if "api_key" in values:
-        values["api_key"] = seal(values["api_key"]) if values["api_key"] else None
-    if isinstance(values.get("base_url"), str):
-        check_url(values["base_url"], owner.get("user_id"))
-        values["base_url"] = values["base_url"].rstrip("/")
-    with transaction() as conn:
-        if (
-            conn.execute(update(llm_provider).where(*_owned(provider_id, owner)).values(**values)).rowcount
-            == 0
-        ):
-            raise NotFound("No such LLM endpoint", provider_id=provider_id)
+        values["api_key"] = _sealed(str(values["api_key"] or ""))
+    if isinstance(base_url := values.get("base_url"), str):
+        check_url(base_url, owner.get("user_id"))
+        values |= {"base_url": base_url.rstrip("/"), "inside": _inside(base_url, owner.get("user_id"))}
+    llm_endpoints.change(provider_id, owner, values)
 
 
 def remove(provider_id: int, owner: dict[str, int]) -> None:
-    with transaction() as conn:
-        if conn.execute(delete(llm_provider).where(*_owned(provider_id, owner))).rowcount == 0:
-            raise NotFound("No such LLM endpoint", provider_id=provider_id)
+    llm_endpoints.remove(provider_id, owner)

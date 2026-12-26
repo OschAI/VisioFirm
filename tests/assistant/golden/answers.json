@@ -1,0 +1,5514 @@
+{
+ "(refused)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": "null"
+ },
+ "accept_predictions": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "accepted": "int"
+  }
+ },
+ "accept_predictions (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_accept": "int",
+   "by_class": {
+    "car": "int"
+   },
+   "images": [
+    "str"
+   ],
+   "min_confidence": "float"
+  }
+ },
+ "add_classes": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "added": "int",
+   "classes": [
+    "str"
+   ]
+  }
+ },
+ "add_column": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "column": {
+    "id": "int",
+    "key": "str",
+    "name": "str",
+    "source": {
+     "type": "str",
+     "field": "str"
+    },
+    "format": "str",
+    "position": "int",
+    "sortable": "bool",
+    "filterable": "bool",
+    "show_in_grid": "bool",
+    "show_in_editor": "bool"
+   },
+   "recompute_job_id": "str"
+  }
+ },
+ "add_comment": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "comment_id": "int",
+   "mentions": [
+    "str"
+   ]
+  }
+ },
+ "add_field": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "applied": "bool",
+   "dry_run": "bool",
+   "requires_confirmation": "bool",
+   "schema_version": "int",
+   "document": {
+    "version": "int",
+    "media": "str",
+    "setup_type": "str",
+    "tasks": [
+     {
+      "key": "str",
+      "name": "str",
+      "type": "str",
+      "config": {},
+      "classes": [
+       {
+        "name": "str",
+        "attributes": []
+       }
+      ],
+      "archived": "bool",
+      "position": "int",
+      "agreement_weight": "float"
+     }
+    ],
+    "fields": [
+     {
+      "key": "str",
+      "type": "str",
+      "options": [],
+      "required": "bool",
+      "scope": "str"
+     }
+    ],
+    "columns": [],
+    "field_weights": {}
+   },
+   "impact": []
+  }
+ },
+ "add_task": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "key": "str",
+   "name": "str",
+   "type": "str",
+   "type_version": "int",
+   "config": {},
+   "position": "int",
+   "archived": "bool",
+   "classes": [
+    "str"
+   ],
+   "class_schemas": {
+    "sun": {
+     "name": "str",
+     "attributes": [],
+     "skeleton": "null",
+     "hotkey": "null"
+    }
+   }
+  }
+ },
+ "admin_audit": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "entries": [
+    {
+     "id": "?",
+     "ts": "?",
+     "username": "?",
+     "actor": "?",
+     "channel": "?",
+     "action": "?",
+     "target": "?",
+     "details": {}
+    }
+   ]
+  }
+ },
+ "admin_orgs": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "organisations": [
+    {
+     "slug": "?",
+     "name": "?",
+     "personal": "?",
+     "owners": [
+      "?"
+     ],
+     "members": "?",
+     "projects": "?",
+     "bytes": "?",
+     "created_at": "?"
+    }
+   ]
+  }
+ },
+ "admin_overview": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "kpis": {
+    "users": "?",
+    "active_users": "?",
+    "disabled_users": "?",
+    "organisations": "?",
+    "projects": "?",
+    "archived_projects": "?",
+    "images": "?",
+    "annotations": "?",
+    "pending_predictions": "?",
+    "storage_bytes": "?",
+    "free_bytes": "?",
+    "open_incidents": "?"
+   },
+   "usage": {
+    "days": "?",
+    "tz": "?",
+    "series": "?",
+    "by_org": [
+     {
+      "org": "?",
+      "name": "?",
+      "people": "?",
+      "accepted": "?",
+      "rejected": "?",
+      "seconds": "?",
+      "accuracy": "?"
+     }
+    ],
+    "note": "?"
+   },
+   "storage_by_org": [
+    {
+     "name": "?",
+     "org": "?",
+     "bytes": "?"
+    }
+   ],
+   "projects_by_type": [
+    {
+     "key": "?",
+     "count": "?"
+    }
+   ],
+   "live": {
+    "jobs": "?",
+    "sessions": "?",
+    "segmenter_loaded": "?",
+    "weights": "?",
+    "agent_sessions": "?",
+    "agents": "?"
+   },
+   "attention": "?",
+   "recent": "?",
+   "org_usage": {
+    "days": "?",
+    "tz": "?",
+    "series": "?",
+    "by_org": [
+     {
+      "org": "?",
+      "name": "?",
+      "people": "?",
+      "accepted": "?",
+      "rejected": "?",
+      "seconds": "?",
+      "accuracy": "?"
+     }
+    ],
+    "note": "?"
+   }
+  }
+ },
+ "admin_projects": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "projects": [
+    {
+     "name": "?",
+     "title": "?",
+     "org": "?",
+     "setup_type": "?",
+     "images": "?",
+     "bytes": "?",
+     "created_by": "?",
+     "created_at": "?",
+     "archived": "?"
+    }
+   ]
+  }
+ },
+ "admin_set_signup": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "mode": "?",
+   "require_two_factor": "?"
+  }
+ },
+ "admin_storage": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "total_bytes": "?",
+   "free_bytes": "?",
+   "projects_bytes": "?",
+   "weights_bytes": "?",
+   "database_bytes": "?",
+   "by_org": [
+    {
+     "name": "?",
+     "org": "?",
+     "bytes": "?"
+    }
+   ],
+   "by_project": [
+    {
+     "name": "?",
+     "org": "?",
+     "bytes": "?"
+    }
+   ]
+  }
+ },
+ "admin_user_action": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "?",
+   "username": "?",
+   "email": "?",
+   "name": "?",
+   "created_at": "?",
+   "last_seen_at": "?",
+   "admin": "?",
+   "disabled": "?",
+   "two_factor": "?",
+   "organisations": "?",
+   "projects": "?"
+  }
+ },
+ "admin_user_action (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "?",
+   "would": "?",
+   "username": "?"
+  }
+ },
+ "admin_users": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "users": [
+    {
+     "id": "?",
+     "username": "?",
+     "email": "?",
+     "name": "?",
+     "created_at": "?",
+     "last_seen_at": "?",
+     "admin": "?",
+     "disabled": "?",
+     "two_factor": "?",
+     "organisations": "?",
+     "projects": "?"
+    }
+   ]
+  }
+ },
+ "archive_project": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "archived": "bool"
+  }
+ },
+ "archive_project (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "project": "str",
+   "org": "str",
+   "visibility": "str",
+   "archived": "bool",
+   "would_archive": "bool"
+  }
+ },
+ "assign_images": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "images": "int",
+   "tasks": "int"
+  }
+ },
+ "build_similarity_index": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "job_id": "str",
+   "hint": "str"
+  }
+ },
+ "bulk_images": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "str",
+   "kind": "str",
+   "target": "str",
+   "state": "str",
+   "progress": "?",
+   "detail": "?",
+   "result": "?",
+   "request_id": "str",
+   "started_at": "?",
+   "eta_s": "?",
+   "counts": "?",
+   "error_code": "null",
+   "incident": "null",
+   "job_id": "str",
+   "hint": "str"
+  }
+ },
+ "bulk_images (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "requires_confirmation": "bool",
+   "action": "str",
+   "would_affect": "int",
+   "message": "str"
+  }
+ },
+ "cancel_invitation": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "org": "str",
+   "cancelled": "int"
+  }
+ },
+ "cancel_invitation (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "org": "str",
+   "would_cancel": {
+    "id": "int",
+    "email": "str",
+    "role": "str"
+   }
+  }
+ },
+ "cancel_job": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "str",
+   "kind": "str",
+   "target": "str",
+   "state": "str",
+   "progress": "?",
+   "detail": "?",
+   "result": "?",
+   "request_id": "str",
+   "started_at": "?",
+   "eta_s": "?",
+   "counts": "?",
+   "error_code": "null",
+   "incident": "null"
+  }
+ },
+ "claim_image": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "stage": "str",
+   "submitted_by": "str",
+   "can_review": "bool",
+   "assignees": [
+    "str"
+   ],
+   "editing": [
+    "str"
+   ]
+  }
+ },
+ "claim_image: given back": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "released": "bool"
+  }
+ },
+ "class_balance": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "setup_type": "str",
+   "unit": "str",
+   "total_images": "int",
+   "labelled_images": "int",
+   "unlabelled_images": "int",
+   "instances": "int",
+   "predictions": "int",
+   "objects_per_image": "float",
+   "max_objects_per_image": "int",
+   "imbalance_ratio": "null",
+   "classes": [
+    {
+     "label": "str",
+     "instances": "int",
+     "images": "int",
+     "predictions": "int",
+     "share": "float",
+     "under_represented": "bool",
+     "sizes": {
+      "small": "int",
+      "medium": "int",
+      "large": "int"
+     },
+     "example_image": "str",
+     "frames": "null",
+     "tracks": "null"
+    },
+    {
+     "label": "str",
+     "instances": "int",
+     "images": "int",
+     "predictions": "int",
+     "share": "float",
+     "under_represented": "bool",
+     "sizes": "null",
+     "example_image": "null",
+     "frames": "null",
+     "tracks": "null"
+    }
+   ],
+   "suggestions": [
+    "str"
+   ]
+  }
+ },
+ "classify_images": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "proposed": "int",
+   "hint": "str"
+  }
+ },
+ "commit": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "sha": "str",
+   "parent": "null",
+   "merge_parent": "null",
+   "branch": "str",
+   "message": "str",
+   "author_id": "int",
+   "origin": "str",
+   "created_at": "str",
+   "stats": {
+    "images": "int",
+    "annotations": "int",
+    "classes": {
+     "car": "int"
+    }
+   }
+  }
+ },
+ "compare_annotations": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "agreement": "float",
+   "agreement_incl_ai": "null",
+   "participants": [
+    "str"
+   ],
+   "objects": [
+    {
+     "state": "str",
+     "label": "str",
+     "iou": "float",
+     "labels": {
+      "Walkeditor Walker": "str",
+      "Walkowner Walker": "str"
+     }
+    }
+   ]
+  }
+ },
+ "convert_scene": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "job_id": "str",
+   "state": "str",
+   "hint": "str"
+  }
+ },
+ "create_org": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "slug": "str",
+   "name": "str",
+   "personal": "bool",
+   "role": "str",
+   "members": "int",
+   "logo_url": "null"
+  }
+ },
+ "create_project": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "name": "str",
+   "setup_type": "str",
+   "created_at": "str",
+   "image_count": "int",
+   "annotated_count": "int",
+   "org": "str",
+   "role": "str",
+   "visibility": "str",
+   "archived": "bool",
+   "description": "str",
+   "classes": [
+    "str"
+   ],
+   "tasks": [
+    {
+     "id": "int",
+     "key": "str",
+     "name": "str",
+     "type": "str",
+     "type_version": "int",
+     "config": {},
+     "position": "int",
+     "archived": "bool",
+     "classes": [
+      "str"
+     ],
+     "class_schemas": {
+      "car": {
+       "name": "str",
+       "attributes": [],
+       "skeleton": "null",
+       "hotkey": "null"
+      }
+     }
+    }
+   ],
+   "annotation_style": "null",
+   "rejected": []
+  }
+ },
+ "create_project_from_template": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "name": "str",
+   "setup_type": "str",
+   "created_at": "str",
+   "image_count": "int",
+   "annotated_count": "int",
+   "org": "str",
+   "role": "str",
+   "visibility": "str",
+   "archived": "bool",
+   "description": "str",
+   "classes": [
+    "str"
+   ],
+   "tasks": [
+    {
+     "id": "int",
+     "key": "str",
+     "name": "str",
+     "type": "str",
+     "type_version": "int",
+     "config": {},
+     "position": "int",
+     "archived": "bool",
+     "classes": [
+      "str"
+     ],
+     "class_schemas": {
+      "car": {
+       "name": "str",
+       "attributes": [],
+       "skeleton": "null",
+       "hotkey": "null"
+      },
+      "bus": {
+       "name": "str",
+       "attributes": [],
+       "skeleton": "null",
+       "hotkey": "null"
+      }
+     }
+    }
+   ],
+   "annotation_style": "null",
+   "rejected": []
+  }
+ },
+ "create_sample_project": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "created": "bool"
+  }
+ },
+ "create_tag": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "name": "str",
+   "kind": "str",
+   "commit": "str",
+   "protected": "bool",
+   "created_by": "int",
+   "created_at": "str"
+  }
+ },
+ "create_track": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "video_id": "int",
+   "label": "str",
+   "attributes": {},
+   "created_by": "int",
+   "created_at": "str"
+  }
+ },
+ "create_webhook": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "name": "str",
+   "url": "str",
+   "events": [
+    "str"
+   ],
+   "enabled": "bool",
+   "scope": "str",
+   "project": "null",
+   "org": "str",
+   "created_at": "str",
+   "last_status": "null",
+   "last_delivery_at": "null",
+   "note": "str"
+  }
+ },
+ "create_webhook (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_create": {
+    "url": "str",
+    "events": [
+     "str"
+    ],
+    "name": "str",
+    "enabled": "bool",
+    "org": "str"
+   }
+  }
+ },
+ "delete_annotation": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted": {
+    "id": "int",
+    "label": "str",
+    "bbox": [
+     "float"
+    ],
+    "confidence": "float",
+    "origin": "str"
+   }
+  }
+ },
+ "delete_annotation (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": {
+    "id": "int",
+    "label": "str",
+    "bbox": [
+     "float"
+    ],
+    "confidence": "float",
+    "origin": "str"
+   }
+  }
+ },
+ "delete_annotation_set": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted_set": "int"
+  }
+ },
+ "delete_annotation_set (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": {
+    "set_id": "int",
+    "annotator": "str",
+    "status": "str",
+    "objects": "int"
+   }
+  }
+ },
+ "delete_annotations": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted": "int",
+   "by_class": {
+    "car": "int"
+   },
+   "images": [
+    "str"
+   ]
+  }
+ },
+ "delete_annotations (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": "int",
+   "by_class": {
+    "car": "int"
+   },
+   "images": [
+    "str"
+   ]
+  }
+ },
+ "delete_class": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted_annotations": "int",
+   "classes": [
+    "str"
+   ]
+  }
+ },
+ "delete_class (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "usage": {
+    "annotations": "int",
+    "predictions": "int"
+   },
+   "would_remove_class": "str",
+   "would_delete": "int",
+   "by_class": {
+    "train": "int"
+   }
+  }
+ },
+ "delete_column": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted_column": "str"
+  }
+ },
+ "delete_column (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": {
+    "id": "int",
+    "key": "str",
+    "name": "str",
+    "source": {
+     "type": "str",
+     "field": "str"
+    },
+    "format": "str",
+    "position": "int",
+    "sortable": "bool",
+    "filterable": "bool",
+    "show_in_grid": "bool",
+    "show_in_editor": "bool"
+   }
+  }
+ },
+ "delete_field": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "field": "str",
+   "impact": [
+    {
+     "kind": "str",
+     "name": "str",
+     "task": "null",
+     "field": "str",
+     "option": "null",
+     "affected": "int",
+     "message": "str"
+    }
+   ],
+   "schema_version": "int"
+  }
+ },
+ "delete_field (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "field": "str",
+   "impact": [
+    {
+     "kind": "str",
+     "name": "str",
+     "task": "null",
+     "field": "str",
+     "option": "null",
+     "affected": "int",
+     "message": "str"
+    }
+   ],
+   "schema_version": "int"
+  }
+ },
+ "delete_images": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted": "int"
+  }
+ },
+ "delete_images (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete_images": "int",
+   "images": [
+    "str"
+   ],
+   "by_class": {}
+  }
+ },
+ "delete_project": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "deleted": "bool"
+  }
+ },
+ "delete_project (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "project": "str",
+   "org": "str",
+   "visibility": "str",
+   "archived": "bool",
+   "would_delete_images": "int",
+   "annotated_images": "int",
+   "by_class": {}
+  }
+ },
+ "delete_tag": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted_tag": "str"
+  }
+ },
+ "delete_tag (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete_tag": {
+    "name": "str",
+    "kind": "str",
+    "commit": "str",
+    "protected": "bool",
+    "created_by": "int",
+    "created_at": "str"
+   }
+  }
+ },
+ "delete_task": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted_task": "str"
+  }
+ },
+ "delete_task (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "task": "str",
+   "would": "str",
+   "holds": {
+    "classes": "int",
+    "annotations": "int",
+    "predictions": "int",
+    "set_objects": "int",
+    "timeline_items": "int",
+    "tracks": "int"
+   }
+  }
+ },
+ "delete_template": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted_template": "str"
+  }
+ },
+ "delete_template (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": {
+    "key": "str",
+    "name": "str"
+   }
+  }
+ },
+ "delete_track": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "track": "null",
+   "changed_spans": [
+    [
+     "int"
+    ]
+   ]
+  }
+ },
+ "delete_track (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": "int",
+   "label": "str",
+   "spans": [
+    [
+     "int"
+    ]
+   ]
+  }
+ },
+ "delete_webhook": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted_webhook": "int"
+  }
+ },
+ "delete_webhook (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": {
+    "id": "int",
+    "name": "str",
+    "url": "str",
+    "events": [
+     "str"
+    ],
+    "enabled": "bool",
+    "scope": "str",
+    "project": "null",
+    "org": "str",
+    "created_at": "str",
+    "last_status": "str",
+    "last_delivery_at": "str"
+   }
+  }
+ },
+ "detect": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "model": "str",
+   "detections": [
+    {
+     "id": "null",
+     "label": "str",
+     "bbox": [
+      "int"
+     ],
+     "confidence": "float",
+     "origin": "str"
+    }
+   ],
+   "saved_as_predictions": "int"
+  }
+ },
+ "detect_frame": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "frame": "int",
+   "detections": [
+    {
+     "id": "null",
+     "label": "str",
+     "bbox": [
+      "int"
+     ],
+     "confidence": "float",
+     "origin": "str"
+    }
+   ],
+   "hint": "str"
+  }
+ },
+ "diff_versions": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "from": "str",
+   "to": "str",
+   "summary": {
+    "images_changed": "int",
+    "added": "int",
+    "removed": "int",
+    "relabeled": "int",
+    "moved": "int"
+   },
+   "relabels": {},
+   "images": [
+    {
+     "image": "str",
+     "added": [
+      {
+       "label": "str",
+       "kind": "str",
+       "task": "int",
+       "bbox": [
+        "float"
+       ]
+      }
+     ],
+     "removed": [],
+     "relabeled": [],
+     "moved": []
+    }
+   ]
+  }
+ },
+ "discard_predictions": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deleted": "int"
+  }
+ },
+ "discard_predictions (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_delete": "int",
+   "by_class": {
+    "car": "int"
+   },
+   "images": [
+    "str"
+   ]
+  }
+ },
+ "discard_upload": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "discarded_upload": "str"
+  }
+ },
+ "discard_upload (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_discard": {
+    "upload_id": "str",
+    "files": "int",
+    "images": "int",
+    "videos": "int",
+    "scenes": "int",
+    "archives": "int",
+    "annotation_files": "int",
+    "names": [
+     "str"
+    ]
+   }
+  }
+ },
+ "estimate_depth": {
+  "content": [
+   "text",
+   "image/png"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "model": "str",
+   "depth_range_m": [
+    "float"
+   ],
+   "camera": "null"
+  }
+ },
+ "estimate_depth: of all": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "job_id": "str",
+   "state": "str",
+   "hint": "str"
+  }
+ },
+ "evaluate_run": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "evaluation": {
+    "id": "int",
+    "project": "str",
+    "run_id": "str",
+    "baseline_run_id": "null",
+    "task": "null",
+    "parameters": {
+     "baseline_run_id": "null",
+     "confidence_threshold": "float",
+     "iou_threshold": "float",
+     "task": "null"
+    },
+    "created_by": "int",
+    "created_by_name": "str",
+    "created_at": "str",
+    "result": "?",
+    "baseline": "null",
+    "outdated": "bool",
+    "repeatable": "bool"
+   }
+  }
+ },
+ "export_dataset": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "format": "str",
+   "ref": "str",
+   "size_bytes": "int",
+   "contents": {
+    "images": "int",
+    "annotated": "int",
+    "empty": "int",
+    "unannotated": "int",
+    "left_out": "int"
+   },
+   "missing": {
+    "count": "int",
+    "names": []
+   },
+   "download_url": "str"
+  }
+ },
+ "find_similar": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "similar": [
+    {
+     "image": "str",
+     "score": "float"
+    }
+   ]
+  }
+ },
+ "fit_scene_box": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "box3d": {
+    "cx": "float",
+    "cy": "float",
+    "cz": "float",
+    "length": "float",
+    "width": "float",
+    "height": "float",
+    "yaw": "float",
+    "pitch": "float",
+    "roll": "float"
+   }
+  }
+ },
+ "flag_for_review": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "flag_id": "int",
+   "image": "str"
+  }
+ },
+ "get_annotations": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "total": {
+    "annotations": "int",
+    "predictions": "int"
+   },
+   "annotations": [],
+   "predictions": [
+    {
+     "id": "int",
+     "label": "str",
+     "bbox": [
+      "float"
+     ],
+     "confidence": "float",
+     "origin": "str"
+    }
+   ],
+   "reviewed": "bool",
+   "etag": "str"
+  }
+ },
+ "get_annotations: of a version": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "ref": "str",
+   "total": {
+    "annotations": "int"
+   },
+   "annotations": [
+    {
+     "id": "null",
+     "label": "str",
+     "bbox": [
+      "float"
+     ]
+    }
+   ]
+  }
+ },
+ "get_attributes": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "classes": [
+    {
+     "name": "str",
+     "attributes": [],
+     "skeleton": "null",
+     "hotkey": "null"
+    },
+    {
+     "name": "str",
+     "attributes": [
+      {
+       "key": "str",
+       "type": "str",
+       "options": [],
+       "default": "null",
+       "required": "bool",
+       "scope": "str",
+       "hotkey": "null",
+       "description": "null",
+       "min": "null",
+       "max": "null",
+       "pattern": "null",
+       "tolerance": "null",
+       "show_if": "null",
+       "group": "null",
+       "default_from": "null",
+       "derive": "null"
+      }
+     ],
+     "skeleton": "null",
+     "hotkey": "str"
+    }
+   ],
+   "version": "int"
+  }
+ },
+ "get_evaluation": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "evaluation": {
+    "id": "int",
+    "project": "str",
+    "run_id": "str",
+    "baseline_run_id": "null",
+    "task": "null",
+    "parameters": {
+     "baseline_run_id": "null",
+     "confidence_threshold": "float",
+     "iou_threshold": "float",
+     "task": "null"
+    },
+    "created_by": "int",
+    "created_by_name": "str",
+    "created_at": "str",
+    "result": "?",
+    "baseline": "null",
+    "outdated": "bool",
+    "repeatable": "bool"
+   }
+  }
+ },
+ "get_frame_annotations": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "frame": "int",
+   "etag": "str",
+   "annotations": [],
+   "predictions": [
+    {
+     "id": "int",
+     "label": "str",
+     "bbox": [
+      "float"
+     ],
+     "confidence": "float",
+     "origin": "str",
+     "track_id": "int"
+    }
+   ]
+  }
+ },
+ "get_frame_annotations: of a track": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "frame": "int",
+   "etag": "str",
+   "annotations": [
+    {
+     "id": "int",
+     "label": "str",
+     "bbox": [
+      "float"
+     ],
+     "track_id": "int"
+    }
+   ],
+   "predictions": []
+  }
+ },
+ "get_incident": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "str",
+   "source": "str",
+   "status": "str",
+   "title": "str",
+   "message": "str",
+   "culprit": "str",
+   "release": "str",
+   "first_seen": "str",
+   "last_seen": "str",
+   "count": "int",
+   "people": "int",
+   "daily": [
+    "int"
+   ],
+   "latest": {
+    "id": "int",
+    "ts": "str",
+    "request_id": "null",
+    "username": "null",
+    "project": "null",
+    "route": "null",
+    "method": "null",
+    "status": "null",
+    "duration_ms": "null",
+    "message": "str",
+    "traceback": "str",
+    "breadcrumbs": [],
+    "context": {
+     "server": "str"
+    },
+    "user_agent": "null",
+    "release": "str",
+    "trace_id": "null",
+    "trace_url": "null"
+   },
+   "events": [
+    {
+     "id": "int",
+     "ts": "str",
+     "request_id": "null",
+     "username": "null",
+     "project": "null",
+     "route": "null",
+     "method": "null",
+     "status": "null",
+     "duration_ms": "null",
+     "message": "str",
+     "traceback": "str",
+     "breadcrumbs": [],
+     "context": {
+      "server": "str"
+     },
+     "user_agent": "null",
+     "release": "str",
+     "trace_id": "null",
+     "trace_url": "null"
+    }
+   ]
+  }
+ },
+ "get_preferences": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "annotation_opacity": "float",
+   "annotation_thickness": "float",
+   "prediction_opacity": "float",
+   "prediction_thickness": "float",
+   "prediction_outline": "str",
+   "show_labels": "bool",
+   "show_confidence": "bool",
+   "label_font_size": "int",
+   "handle_size": "int",
+   "crosshair": "bool",
+   "dim_unselected": "bool",
+   "initial_zoom": "str",
+   "autosave": "bool",
+   "confirm_delete": "bool",
+   "browser_layout": "str",
+   "thumbnail_size": "str",
+   "workspace": "null",
+   "offer_tour": "bool",
+   "tours_seen": [],
+   "shortcuts": {}
+  }
+ },
+ "get_project": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "name": "str",
+   "type": "str",
+   "description": "str",
+   "classes": [
+    "str"
+   ],
+   "labeling_guide": "str",
+   "images": "int",
+   "annotated_images": "int",
+   "images_with_predictions": "int",
+   "reviewed_images": "int",
+   "class_distribution": {
+    "car": "int"
+   },
+   "versions": {
+    "head": "str",
+    "commits": "int",
+    "branches": "int",
+    "tags": "int"
+   }
+  }
+ },
+ "get_project_settings": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "name": "str",
+   "description": "str",
+   "labeling_guide": "str",
+   "setup_type": "str",
+   "media": "str",
+   "classes": [
+    "str"
+   ],
+   "class_lock": "null",
+   "class_add_lock": "null",
+   "annotation_style": "null",
+   "preannotation": {
+    "box_threshold": "float",
+    "review_threshold": "float",
+    "reveal": "str"
+   },
+   "annotators": {
+    "blind": "bool"
+   },
+   "workflow": {
+    "overlap": "int",
+    "review": "str",
+    "review_sample": "int",
+    "self_review": "bool",
+    "skip": "str",
+    "skip_comment": "bool",
+    "reject": "str",
+    "task_limit": "null"
+   },
+   "org": "str",
+   "org_name": "str",
+   "personal": "bool",
+   "role": "str",
+   "visibility": "str",
+   "archived": "bool"
+  }
+ },
+ "get_response": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "item_id": "int",
+   "kind": "str",
+   "set_id": "int",
+   "values": {
+    "speed": "int"
+   },
+   "fields": {
+    "speed": "int"
+   },
+   "events": [],
+   "segments": [],
+   "schema_version": "int",
+   "current_schema_version": "int",
+   "etag": "str",
+   "origin": "str",
+   "meta": {},
+   "validation": []
+  }
+ },
+ "get_run": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "run": {
+    "id": "str",
+    "task": "str",
+    "kind": "str",
+    "model": "str",
+    "version": "null",
+    "parameters": {
+     "replace": "bool",
+     "tool": "str"
+    },
+    "origin": "str",
+    "created_by": "int",
+    "created_by_name": "str",
+    "created_at": "str",
+    "image_count": "int",
+    "prediction_count": "int",
+    "by_class": {
+     "car": "int"
+    }
+   }
+  }
+ },
+ "get_schema": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "schema": {
+    "version": "int",
+    "media": "str",
+    "setup_type": "str",
+    "tasks": [
+     {
+      "key": "str",
+      "name": "str",
+      "type": "str",
+      "config": {},
+      "classes": [
+       {
+        "name": "str",
+        "attributes": []
+       }
+      ],
+      "archived": "bool",
+      "position": "int",
+      "agreement_weight": "float"
+     }
+    ],
+    "fields": [
+     {
+      "key": "str",
+      "type": "str",
+      "options": [],
+      "required": "bool",
+      "scope": "str"
+     }
+    ],
+    "columns": [
+     {
+      "key": "str",
+      "name": "str",
+      "source": {
+       "type": "str",
+       "field": "str"
+      },
+      "format": "str",
+      "position": "int",
+      "sortable": "bool",
+      "filterable": "bool",
+      "show_in_grid": "bool",
+      "show_in_editor": "bool"
+     }
+    ],
+    "field_weights": {}
+   }
+  }
+ },
+ "get_server_info": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "version": "str",
+   "account": {
+    "id": "int",
+    "username": "str",
+    "email": "str"
+   },
+   "device": "?",
+   "models": {
+    "segmenters": [
+     {
+      "name": "str",
+      "available": "bool",
+      "description": "str",
+      "missing": []
+     },
+     {
+      "name": "str",
+      "available": "bool",
+      "description": "str",
+      "missing": [
+       "str"
+      ]
+     }
+    ],
+    "detectors": {
+     "detect": [
+      "str"
+     ],
+     "segment": [
+      "str"
+     ],
+     "obb": [
+      "str"
+     ],
+     "classify": [
+      "str"
+     ],
+     "pose": [
+      "str"
+     ],
+     "semantic": [
+      "str"
+     ]
+    },
+    "open_vocabulary": [
+     "str"
+    ],
+    "ocr": [
+     {
+      "name": "str",
+      "label": "str",
+      "licence": "str",
+      "runtime": "str",
+      "description": "str",
+      "available": "bool",
+      "missing": [],
+      "default": "bool"
+     }
+    ],
+    "workers": "null"
+   },
+   "depth_models": [
+    {
+     "name": "str",
+     "label": "str",
+     "backend": "str",
+     "parameters_m": "float",
+     "predicts_intrinsics": "bool",
+     "note": "str",
+     "default": "bool"
+    }
+   ]
+  }
+ },
+ "get_video_tracks": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "video_id": "int",
+   "frame_count": "int",
+   "fps": "float",
+   "keyframes": {
+    "car": [
+     "int"
+    ]
+   },
+   "tracked": [
+    {
+     "label": "str",
+     "origin": "str",
+     "spans": [
+      [
+       "int"
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ "import_upload": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "new_images": "int",
+   "new_videos": "int",
+   "annotated_images": "int",
+   "converting_scenes": "int",
+   "rejected": [],
+   "advice": "null"
+  }
+ },
+ "inspect_upload": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "upload_id": "str",
+   "files": "int",
+   "images": "int",
+   "videos": "int",
+   "scenes": "int",
+   "archives": "int",
+   "annotation_files": "int",
+   "names": [
+    "str"
+   ],
+   "unfinished_files": "int",
+   "annotations": {
+    "coco_files": [],
+    "yolo_files": [],
+    "annotated_images": "int",
+    "class_mapping": {},
+    "classes": [],
+    "ignored_files": []
+   }
+  }
+ },
+ "invite_member": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "invitation": {
+    "id": "int",
+    "org": "str",
+    "email": "str",
+    "role": "str",
+    "created_at": "str",
+    "expires_at": "str"
+   },
+   "note": "str"
+  }
+ },
+ "invite_member (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "org": "str",
+   "email": "str",
+   "role": "str",
+   "would": "str"
+  }
+ },
+ "lift_box3d": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "bbox": [
+    "float"
+   ],
+   "box3d": {
+    "cx": "float",
+    "cy": "float",
+    "cz": "float",
+    "length": "float",
+    "width": "float",
+    "height": "float",
+    "yaw": "float",
+    "pitch": "float",
+    "roll": "float"
+   },
+   "saved_as_prediction": "int"
+  }
+ },
+ "list_annotation_sets": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "blind": "bool",
+   "sets": [
+    {
+     "id": "int",
+     "owner": "str",
+     "status": "str",
+     "objects": "int",
+     "hidden": "bool",
+     "annotations": [
+      {
+       "id": "int",
+       "label": "str",
+       "bbox": [
+        "float"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "list_annotation_types": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "annotation_types": [
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "properties": {
+       "bbox": {
+        "description": "str",
+        "maxItems": "int",
+        "minItems": "int",
+        "prefixItems": [
+         {
+          "type": "str"
+         }
+        ],
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "COCO": [
+       "str"
+      ],
+      "YOLO": [
+       "str"
+      ],
+      "PASCAL_VOC": [
+       "str"
+      ],
+      "CSV": [
+       "str"
+      ],
+      "MASK": [
+       "str"
+      ],
+      "CVAT_XML": [
+       "str"
+      ],
+      "LABEL_STUDIO": [
+       "str"
+      ],
+      "LABELME": [
+       "str"
+      ],
+      "COCO_VIDEO": [
+       "str"
+      ],
+      "COCO_SEG_VIDEO": [
+       "str"
+      ],
+      "MOT": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "properties": {
+       "bbox": {
+        "description": "str",
+        "maxItems": "int",
+        "minItems": "int",
+        "prefixItems": [
+         {
+          "type": "str"
+         }
+        ],
+        "title": "str",
+        "type": "str"
+       },
+       "rotation": {
+        "description": "str",
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "YOLO": [
+       "str"
+      ],
+      "CSV": [
+       "str"
+      ],
+      "DOTA": [
+       "str"
+      ],
+      "LABEL_STUDIO": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "properties": {
+       "points": {
+        "description": "str",
+        "items": {
+         "type": "str"
+        },
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "COCO": [
+       "str"
+      ],
+      "YOLO": [
+       "str"
+      ],
+      "MASK": [
+       "str"
+      ],
+      "CVAT_XML": [
+       "str"
+      ],
+      "LABEL_STUDIO": [
+       "str"
+      ],
+      "LABELME": [
+       "str"
+      ],
+      "COCO_VIDEO": [
+       "str"
+      ],
+      "COCO_SEG_VIDEO": [
+       "str"
+      ],
+      "MASK_SEQUENCE": [
+       "str"
+      ],
+      "MASK_VIDEO": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "CSV": [
+       "str"
+      ],
+      "LABEL_STUDIO": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "additionalProperties": "bool",
+      "properties": {
+       "size": {
+        "description": "str",
+        "maxItems": "int",
+        "minItems": "int",
+        "prefixItems": [
+         {
+          "type": "str"
+         }
+        ],
+        "title": "str",
+        "type": "str"
+       },
+       "counts": "?",
+       "bbox": {
+        "anyOf": [
+         {
+          "maxItems": "int",
+          "minItems": "int",
+          "prefixItems": [
+           {
+            "type": "str"
+           }
+          ],
+          "type": "str"
+         },
+         {
+          "type": "str"
+         }
+        ],
+        "default": "null",
+        "description": "str",
+        "title": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "null",
+     "export_formats": {
+      "COCO": [
+       "str"
+      ],
+      "MASK": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "$defs": {
+       "Box3DIn": {
+        "additionalProperties": "bool",
+        "description": "str",
+        "properties": {
+         "cx": {
+          "title": "str",
+          "type": "str"
+         },
+         "cy": {
+          "title": "str",
+          "type": "str"
+         },
+         "cz": {
+          "description": "str",
+          "title": "str",
+          "type": "str"
+         },
+         "length": {
+          "description": "str",
+          "exclusiveMinimum": "int",
+          "title": "str",
+          "type": "str"
+         },
+         "width": {
+          "exclusiveMinimum": "int",
+          "title": "str",
+          "type": "str"
+         },
+         "height": {
+          "exclusiveMinimum": "int",
+          "title": "str",
+          "type": "str"
+         },
+         "yaw": {
+          "default": "float",
+          "description": "str",
+          "title": "str",
+          "type": "str"
+         },
+         "pitch": {
+          "default": "float",
+          "description": "str",
+          "title": "str",
+          "type": "str"
+         },
+         "roll": {
+          "default": "float",
+          "description": "str",
+          "title": "str",
+          "type": "str"
+         }
+        },
+        "required": [
+         "str"
+        ],
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "properties": {
+       "box3d": {
+        "$ref": "str"
+       },
+       "bbox": {
+        "anyOf": [
+         {
+          "maxItems": "int",
+          "minItems": "int",
+          "prefixItems": [
+           {
+            "type": "str"
+           }
+          ],
+          "type": "str"
+         },
+         {
+          "type": "str"
+         }
+        ],
+        "default": "null",
+        "description": "str",
+        "title": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "null",
+     "export_formats": {
+      "CSV": [
+       "str"
+      ],
+      "KITTI_3D": [
+       "str"
+      ],
+      "NUSCENES": [
+       "str"
+      ]
+     },
+     "import_formats": [],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {
+       "points": {
+        "description": "str",
+        "items": {
+         "maxItems": "int",
+         "minItems": "int",
+         "prefixItems": [
+          {
+           "type": "str"
+          }
+         ],
+         "type": "str"
+        },
+        "minItems": "int",
+        "title": "str",
+        "type": "str"
+       },
+       "bbox": {
+        "anyOf": [
+         {
+          "maxItems": "int",
+          "minItems": "int",
+          "prefixItems": [
+           {
+            "type": "str"
+           }
+          ],
+          "type": "str"
+         },
+         {
+          "type": "str"
+         }
+        ],
+        "default": "null",
+        "description": "str",
+        "title": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "COCO": [
+       "str"
+      ],
+      "YOLO": [
+       "str"
+      ],
+      "CSV": [
+       "str"
+      ],
+      "CVAT_XML": [
+       "str"
+      ],
+      "COCO_VIDEO": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "additionalProperties": "bool",
+      "properties": {
+       "points": {
+        "description": "str",
+        "items": {
+         "maxItems": "int",
+         "minItems": "int",
+         "prefixItems": [
+          {
+           "type": "str"
+          }
+         ],
+         "type": "str"
+        },
+        "maxItems": "int",
+        "minItems": "int",
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "COCO": [
+       "str"
+      ],
+      "CSV": [
+       "str"
+      ],
+      "CVAT_XML": [
+       "str"
+      ],
+      "LABEL_STUDIO": [
+       "str"
+      ],
+      "LABELME": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "additionalProperties": "bool",
+      "properties": {
+       "x": {
+        "title": "str",
+        "type": "str"
+       },
+       "y": {
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "COCO": [
+       "str"
+      ],
+      "CSV": [
+       "str"
+      ],
+      "CVAT_XML": [
+       "str"
+      ],
+      "LABEL_STUDIO": [
+       "str"
+      ],
+      "LABELME": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "description": "str",
+      "properties": {
+       "bbox": {
+        "anyOf": [
+         {
+          "maxItems": "int",
+          "minItems": "int",
+          "prefixItems": [
+           {
+            "type": "str"
+           }
+          ],
+          "type": "str"
+         },
+         {
+          "type": "str"
+         }
+        ],
+        "default": "null",
+        "description": "str",
+        "title": "str"
+       },
+       "rotation": {
+        "default": "float",
+        "description": "str",
+        "title": "str",
+        "type": "str"
+       },
+       "points": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "str"
+          },
+          "type": "str"
+         },
+         {
+          "type": "str"
+         }
+        ],
+        "default": "null",
+        "description": "str",
+        "title": "str"
+       }
+      },
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {
+       "language": {
+        "default": "str",
+        "description": "str",
+        "pattern": "str",
+        "title": "str",
+        "type": "str"
+       },
+       "script": {
+        "default": "str",
+        "description": "str",
+        "enum": [
+         "str"
+        ],
+        "title": "str",
+        "type": "str"
+       },
+       "legibility": {
+        "default": "str",
+        "description": "str",
+        "enum": [
+         "str"
+        ],
+        "title": "str",
+        "type": "str"
+       },
+       "granularity": {
+        "default": "str",
+        "description": "str",
+        "enum": [
+         "str"
+        ],
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {
+      "CSV": [
+       "str"
+      ],
+      "COCO_TEXT": [
+       "str"
+      ],
+      "ICDAR_2013": [
+       "str"
+      ],
+      "ICDAR_2015": [
+       "str"
+      ],
+      "PAGE_XML": [
+       "str"
+      ],
+      "PADDLEOCR": [
+       "str"
+      ],
+      "TXT": [
+       "str"
+      ],
+      "JSONL": [
+       "str"
+      ]
+     },
+     "import_formats": [
+      "str"
+     ],
+     "preannotators": [
+      "str"
+     ],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "additionalProperties": "bool",
+      "properties": {
+       "frame": {
+        "description": "str",
+        "minimum": "int",
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {},
+     "import_formats": [],
+     "preannotators": [],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    },
+    {
+     "key": "str",
+     "version": "int",
+     "label": "str",
+     "icon": "str",
+     "media": [
+      "str"
+     ],
+     "scope": "str",
+     "geometry_schema": {
+      "additionalProperties": "bool",
+      "properties": {
+       "frame": {
+        "description": "str",
+        "minimum": "int",
+        "title": "str",
+        "type": "str"
+       },
+       "end_frame": {
+        "description": "str",
+        "exclusiveMinimum": "int",
+        "title": "str",
+        "type": "str"
+       }
+      },
+      "required": [
+       "str"
+      ],
+      "title": "str",
+      "type": "str"
+     },
+     "config_schema": {
+      "additionalProperties": "bool",
+      "description": "str",
+      "properties": {},
+      "title": "str",
+      "type": "str"
+     },
+     "agreement": "str",
+     "export_formats": {},
+     "import_formats": [],
+     "preannotators": [],
+     "interpolates": "bool",
+     "shares": [
+      "str"
+     ],
+     "builtin": "bool"
+    }
+   ]
+  }
+ },
+ "list_comments": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "comments": [
+    {
+     "id": "int",
+     "kind": "str",
+     "category": "str",
+     "image": "str",
+     "parent_id": "null",
+     "author": "str",
+     "body": "str",
+     "mentions": [
+      "str"
+     ],
+     "created_at": "str",
+     "resolved": "bool"
+    }
+   ]
+  }
+ },
+ "list_commits": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "commits": [
+    {
+     "sha": "str",
+     "parent": "null",
+     "merge_parent": "null",
+     "branch": "str",
+     "message": "str",
+     "author_id": "int",
+     "origin": "str",
+     "created_at": "str",
+     "stats": {
+      "images": "int",
+      "annotations": "int",
+      "classes": {
+       "car": "int"
+      }
+     }
+    }
+   ],
+   "refs": [
+    {
+     "name": "str",
+     "kind": "str",
+     "commit": "str",
+     "protected": "bool",
+     "created_by": "int",
+     "created_at": "str"
+    }
+   ],
+   "uncommitted_images": "int"
+  }
+ },
+ "list_evaluations": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "evaluations": [
+    {
+     "id": "int",
+     "project": "str",
+     "run_id": "str",
+     "baseline_run_id": "null",
+     "task": "null",
+     "parameters": {
+      "baseline_run_id": "null",
+      "confidence_threshold": "float",
+      "iou_threshold": "float",
+      "task": "null"
+     },
+     "created_by": "int",
+     "created_by_name": "str",
+     "created_at": "str",
+     "result": "?",
+     "baseline": "null",
+     "outdated": "bool",
+     "repeatable": "bool"
+    }
+   ]
+  }
+ },
+ "list_flags": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "flags": [
+    {
+     "id": "int",
+     "image": "str",
+     "reason": "str",
+     "annotation_id": "null",
+     "origin": "str",
+     "resolved": "bool"
+    }
+   ]
+  }
+ },
+ "list_images": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "total_matching": "int",
+   "images": [
+    {
+     "image": "str",
+     "annotated": "bool",
+     "predicted": "bool",
+     "reviewed": "bool"
+    }
+   ]
+  }
+ },
+ "list_incidents": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "incidents": [
+    {
+     "id": "?",
+     "source": "?",
+     "status": "?",
+     "title": "?",
+     "message": "?",
+     "culprit": "?",
+     "release": "?",
+     "first_seen": "?",
+     "last_seen": "?",
+     "count": "?",
+     "people": "?",
+     "daily": [
+      "?"
+     ]
+    }
+   ]
+  }
+ },
+ "list_jobs": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "jobs": "?"
+  }
+ },
+ "list_orgs": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "orgs": [
+    {
+     "slug": "str",
+     "name": "str",
+     "personal": "bool",
+     "role": "str",
+     "members": "int",
+     "logo_url": "null"
+    }
+   ]
+  }
+ },
+ "list_orgs: one": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "org": "str",
+   "name": "str",
+   "members": [
+    {
+     "username": "str",
+     "email": "str",
+     "role": "str"
+    }
+   ],
+   "invitations": [
+    {
+     "id": "int",
+     "org": "str",
+     "email": "str",
+     "role": "str",
+     "created_at": "str",
+     "expires_at": "str"
+    }
+   ]
+  }
+ },
+ "list_projects": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "projects": [
+    {
+     "project": "str",
+     "name": "str",
+     "type": "str",
+     "classes": [
+      "str"
+     ],
+     "images": "int",
+     "annotated": "int",
+     "reviewed": "int",
+     "archived": "bool"
+    }
+   ]
+  }
+ },
+ "list_runs": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "runs": [
+    {
+     "id": "str",
+     "task": "str",
+     "kind": "str",
+     "model": "str",
+     "version": "null",
+     "parameters": {
+      "replace": "bool",
+      "tool": "str"
+     },
+     "origin": "str",
+     "created_by": "int",
+     "created_by_name": "str",
+     "created_at": "str",
+     "image_count": "int",
+     "prediction_count": "int",
+     "by_class": {
+      "car": "int"
+     }
+    }
+   ]
+  }
+ },
+ "list_tasks": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "tasks": [
+    {
+     "id": "int",
+     "key": "str",
+     "name": "str",
+     "type": "str",
+     "type_version": "int",
+     "config": {},
+     "position": "int",
+     "archived": "bool",
+     "classes": [
+      "str"
+     ],
+     "class_schemas": {
+      "bus": {
+       "name": "str",
+       "attributes": [],
+       "skeleton": "null",
+       "hotkey": "null"
+      },
+      "car": {
+       "name": "str",
+       "attributes": [
+        {
+         "key": "str",
+         "type": "str",
+         "options": [],
+         "default": "null",
+         "required": "bool",
+         "scope": "str",
+         "hotkey": "null",
+         "description": "null",
+         "min": "null",
+         "max": "null",
+         "pattern": "null",
+         "tolerance": "null",
+         "show_if": "null",
+         "group": "null",
+         "default_from": "null",
+         "derive": "null"
+        }
+       ],
+       "skeleton": "null",
+       "hotkey": "str"
+      }
+     }
+    },
+    {
+     "id": "int",
+     "key": "str",
+     "name": "str",
+     "type": "str",
+     "type_version": "int",
+     "config": {},
+     "position": "int",
+     "archived": "bool",
+     "classes": [
+      "str"
+     ],
+     "class_schemas": {
+      "sun": {
+       "name": "str",
+       "attributes": [],
+       "skeleton": "null",
+       "hotkey": "null"
+      }
+     }
+    }
+   ]
+  }
+ },
+ "list_templates": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "templates": [
+    {
+     "key": "str",
+     "name": "str",
+     "description": "str",
+     "media": "str",
+     "builtin": "bool",
+     "document": {
+      "version": "int",
+      "media": "str",
+      "tasks": [
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": [
+           {
+            "key": "str",
+            "type": "str",
+            "options": [],
+            "required": "bool",
+            "scope": "str",
+            "hotkey": "str"
+           }
+          ]
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       }
+      ],
+      "fields": [
+       {
+        "key": "str",
+        "type": "str",
+        "options": [
+         "str"
+        ],
+        "required": "bool",
+        "scope": "str",
+        "group": "str"
+       }
+      ],
+      "columns": [
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str",
+         "cls": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "field": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       }
+      ],
+      "field_weights": {}
+     }
+    },
+    {
+     "key": "str",
+     "name": "str",
+     "description": "str",
+     "media": "str",
+     "builtin": "bool",
+     "document": {
+      "version": "int",
+      "media": "str",
+      "tasks": [
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": [
+           {
+            "key": "str",
+            "type": "str",
+            "options": [],
+            "required": "bool",
+            "scope": "str",
+            "hotkey": "str"
+           }
+          ]
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {
+         "language": "str",
+         "script": "str",
+         "legibility": "str",
+         "granularity": "str"
+        },
+        "classes": [
+         {
+          "name": "str",
+          "attributes": []
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       }
+      ],
+      "fields": [
+       {
+        "key": "str",
+        "type": "str",
+        "options": [],
+        "required": "bool",
+        "scope": "str",
+        "group": "str"
+       }
+      ],
+      "columns": [
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str",
+         "cls": "str",
+         "field": "str",
+         "op": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str",
+         "op": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "meta": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       }
+      ],
+      "field_weights": {}
+     }
+    },
+    {
+     "key": "str",
+     "name": "str",
+     "description": "str",
+     "media": "str",
+     "builtin": "bool",
+     "document": {
+      "version": "int",
+      "media": "str",
+      "tasks": [
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": [
+           {
+            "key": "str",
+            "type": "str",
+            "options": [
+             "str"
+            ],
+            "required": "bool",
+            "scope": "str",
+            "hotkey": "str"
+           }
+          ]
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       }
+      ],
+      "fields": [
+       {
+        "key": "str",
+        "type": "str",
+        "options": [
+         "str"
+        ],
+        "required": "bool",
+        "scope": "str",
+        "group": "str"
+       },
+       {
+        "key": "str",
+        "type": "str",
+        "options": [],
+        "required": "bool",
+        "scope": "str",
+        "group": "str"
+       },
+       {
+        "key": "str",
+        "type": "str",
+        "options": [],
+        "required": "bool",
+        "scope": "str",
+        "min": "float",
+        "max": "float",
+        "group": "str"
+       }
+      ],
+      "columns": [
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "field": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       }
+      ],
+      "field_weights": {}
+     }
+    },
+    {
+     "key": "str",
+     "name": "str",
+     "description": "str",
+     "media": "str",
+     "builtin": "bool",
+     "document": {
+      "version": "int",
+      "media": "str",
+      "tasks": [
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": []
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": [],
+          "skeleton": {
+           "name": "str",
+           "points": [
+            {
+             "name": "str"
+            }
+           ],
+           "edges": [
+            [
+             "int"
+            ]
+           ],
+           "colors": [],
+           "flip": [
+            [
+             "int"
+            ]
+           ]
+          }
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {
+         "language": "str",
+         "script": "str",
+         "legibility": "str",
+         "granularity": "str"
+        },
+        "classes": [
+         {
+          "name": "str",
+          "attributes": []
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       }
+      ],
+      "fields": [
+       {
+        "key": "str",
+        "type": "str",
+        "options": [
+         "str"
+        ],
+        "required": "bool",
+        "scope": "str",
+        "group": "str"
+       },
+       {
+        "key": "str",
+        "type": "str",
+        "options": [],
+        "required": "bool",
+        "scope": "str",
+        "min": "float",
+        "max": "float",
+        "group": "str"
+       }
+      ],
+      "columns": [
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str",
+         "cls": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "task": "str",
+         "op": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "field": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       }
+      ],
+      "field_weights": {}
+     }
+    },
+    {
+     "key": "str",
+     "name": "str",
+     "description": "str",
+     "media": "str",
+     "builtin": "bool",
+     "document": {
+      "version": "int",
+      "media": "str",
+      "tasks": [
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": [
+           {
+            "key": "str",
+            "type": "str",
+            "options": [
+             "str"
+            ],
+            "required": "bool",
+            "scope": "str",
+            "hotkey": "str"
+           }
+          ]
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       },
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": []
+         }
+        ],
+        "archived": "bool",
+        "agreement_weight": "float"
+       }
+      ],
+      "fields": [
+       {
+        "key": "str",
+        "type": "str",
+        "options": [
+         "str"
+        ],
+        "required": "bool",
+        "scope": "str",
+        "hotkey": "str",
+        "group": "str"
+       },
+       {
+        "key": "str",
+        "type": "str",
+        "options": [],
+        "required": "bool",
+        "scope": "str",
+        "min": "float",
+        "group": "str",
+        "derive": {
+         "task": "str",
+         "mode": "str"
+        }
+       },
+       {
+        "key": "str",
+        "type": "str",
+        "options": [],
+        "required": "bool",
+        "scope": "str",
+        "min": "float",
+        "max": "float",
+        "group": "str"
+       },
+       {
+        "key": "str",
+        "type": "str",
+        "options": [],
+        "required": "bool",
+        "scope": "str",
+        "group": "str",
+        "default_from": "str"
+       }
+      ],
+      "columns": [
+       {
+        "key": "str",
+        "name": "str",
+        "source": {
+         "type": "str",
+         "field": "str"
+        },
+        "format": "str",
+        "sortable": "bool",
+        "filterable": "bool",
+        "show_in_grid": "bool",
+        "show_in_editor": "bool"
+       }
+      ],
+      "field_weights": {
+       "pick_status": "float"
+      }
+     }
+    },
+    {
+     "key": "str",
+     "name": "str",
+     "description": "str",
+     "media": "str",
+     "builtin": "bool",
+     "document": {
+      "version": "int",
+      "media": "str",
+      "tasks": [
+       {
+        "key": "str",
+        "name": "str",
+        "type": "str",
+        "config": {},
+        "classes": [
+         {
+          "name": "str",
+          "attributes": []
+         }
+        ],
+        "archived": "bool",
+        "position": "int",
+        "agreement_weight": "float"
+       }
+      ],
+      "fields": [],
+      "columns": [],
+      "field_weights": {}
+     },
+     "created_at": "str"
+    }
+   ]
+  }
+ },
+ "list_templates: one": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "template": {
+    "key": "str",
+    "name": "str",
+    "description": "str",
+    "media": "str",
+    "builtin": "bool",
+    "document": {
+     "version": "int",
+     "media": "str",
+     "tasks": [
+      {
+       "key": "str",
+       "name": "str",
+       "type": "str",
+       "config": {},
+       "classes": [
+        {
+         "name": "str",
+         "attributes": []
+        }
+       ],
+       "archived": "bool",
+       "position": "int",
+       "agreement_weight": "float"
+      }
+     ],
+     "fields": [],
+     "columns": [],
+     "field_weights": {}
+    },
+    "created_at": "str"
+   }
+  }
+ },
+ "list_tracking_methods": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "methods": [
+    "str"
+   ],
+   "opencv_trackers": [
+    "str"
+   ],
+   "sam_models": [
+    "str"
+   ]
+  }
+ },
+ "list_tracks": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "video_id": "int",
+   "tracks": [
+    {
+     "id": "int",
+     "video_id": "int",
+     "label": "str",
+     "attributes": {},
+     "created_by": "int",
+     "created_at": "str",
+     "annotation_frames": "int",
+     "prediction_frames": "int",
+     "spans": [
+      [
+       "int"
+      ]
+     ]
+    },
+    {
+     "id": "int",
+     "video_id": "int",
+     "label": "str",
+     "attributes": {
+      "speed": "int"
+     },
+     "created_by": "int",
+     "created_at": "str",
+     "annotation_frames": "int",
+     "prediction_frames": "int",
+     "spans": []
+    }
+   ]
+  }
+ },
+ "list_videos": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "videos": [
+    {
+     "video_id": "int",
+     "name": "str",
+     "fps": "float",
+     "frame_count": "int",
+     "size": [
+      "int"
+     ],
+     "keyframes": "int",
+     "tracked_frames": "int"
+    }
+   ]
+  }
+ },
+ "list_webhook_deliveries": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "deliveries": [
+    {
+     "id": "int",
+     "webhook_id": "int",
+     "event": "str",
+     "event_id": "str",
+     "status": "str",
+     "attempts": "int",
+     "response_status": "int",
+     "response_excerpt": "str",
+     "error": "null",
+     "duration_ms": "int",
+     "created_at": "str",
+     "completed_at": "str",
+     "next_attempt_at": "null"
+    }
+   ]
+  }
+ },
+ "list_webhooks": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "webhooks": [
+    {
+     "id": "int",
+     "name": "str",
+     "url": "str",
+     "events": [
+      "str"
+     ],
+     "enabled": "bool",
+     "scope": "str",
+     "project": "null",
+     "org": "str",
+     "created_at": "str",
+     "last_status": "str",
+     "last_delivery_at": "str"
+    }
+   ],
+   "events": [
+    "str"
+   ]
+  }
+ },
+ "log_time": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "recorded": "float",
+   "total": "float"
+  }
+ },
+ "merge_classes": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "relabelled": "int",
+   "classes": [
+    "str"
+   ]
+  }
+ },
+ "merge_classes (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_relabel": "int"
+  }
+ },
+ "merge_tracks": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "track": {
+    "id": "int",
+    "video_id": "int",
+    "label": "str",
+    "attributes": {},
+    "created_by": "int",
+    "created_at": "str"
+   },
+   "changed_spans": [
+    [
+     "int"
+    ]
+   ]
+  }
+ },
+ "next_task": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": {
+    "image": "str",
+    "stage": "str",
+    "submitted_by": "null",
+    "can_review": "bool",
+    "assignees": [
+     "str"
+    ],
+    "editing": [
+     "str"
+    ]
+   },
+   "queue": {
+    "kind": "str",
+    "remaining": "int",
+    "assigned": "int",
+    "submitted": "int",
+    "task_limit": "null",
+    "limit_reached": "bool"
+   }
+  }
+ },
+ "next_task: counted only": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "null",
+   "queue": {
+    "kind": "str",
+    "remaining": "int",
+    "assigned": "int",
+    "submitted": "int",
+    "task_limit": "null",
+    "limit_reached": "bool"
+   }
+  }
+ },
+ "ocr_region": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "engine": "str",
+   "text": "str",
+   "regions": [
+    {
+     "bbox": [
+      "float"
+     ],
+     "polygon": [
+      "float"
+     ],
+     "rotation": "float",
+     "text": "str",
+     "confidence": "float",
+     "text_meta": {
+      "language": "str",
+      "script": "str",
+      "legibility": "str",
+      "granularity": "str",
+      "confidence": "float"
+     }
+    }
+   ]
+  }
+ },
+ "project_analytics": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "from_date": "str",
+   "to_date": "str",
+   "tz": "str",
+   "totals": {
+    "images": "int",
+    "annotated_images": "int",
+    "reviewed_images": "int",
+    "objects": "int",
+    "time_seconds": "float",
+    "time_per_image": "float",
+    "predictions_accepted": "int",
+    "predictions_rejected": "int",
+    "accept_rate": "null",
+    "agreement": "null"
+   },
+   "people": [
+    {
+     "user_id": "int",
+     "username": "str",
+     "name": "str",
+     "initials": "str",
+     "images": "int",
+     "objects": "int",
+     "time_seconds": "float",
+     "time_per_image": "float",
+     "reviews_accepted": "int",
+     "reviews_rejected": "int",
+     "review_accept_rate": "float",
+     "predictions_accepted": "int",
+     "predictions_rejected": "int",
+     "accept_rate": "null",
+     "agreement": "null",
+     "accuracy": "null"
+    }
+   ],
+   "by_day": [
+    {
+     "day": "str",
+     "images": "int",
+     "objects": "int",
+     "time_seconds": "float",
+     "reviewed": "int",
+     "predictions_accepted": "int",
+     "predictions_rejected": "int"
+    }
+   ]
+  }
+ },
+ "project_analytics: as a table": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "csv": "str"
+  }
+ },
+ "query_images": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "total": "int",
+   "items": [
+    {
+     "id": "int",
+     "image": "str",
+     "annotated": "bool",
+     "predicted": "bool",
+     "reviewed": "bool",
+     "stage": "str",
+     "split": "null",
+     "objects": "int",
+     "predictions": "int",
+     "max_confidence": "float",
+     "min_confidence": "float",
+     "uncertainty": "float",
+     "agreement": "null",
+     "updated_at": "str",
+     "columns": {}
+    }
+   ]
+  }
+ },
+ "query_items": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "total": "int",
+   "items": [
+    {
+     "id": "int",
+     "image": "str",
+     "annotated": "bool",
+     "predicted": "bool",
+     "reviewed": "bool",
+     "columns": {}
+    }
+   ]
+  }
+ },
+ "query_items: of videos": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "total": "int",
+   "items": [
+    {
+     "id": "int",
+     "video": "str",
+     "duration": "float",
+     "fps": "float",
+     "frame_count": "int",
+     "columns": {}
+    }
+   ]
+  }
+ },
+ "read_text": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "engine": "str",
+   "text": "str",
+   "regions": [
+    {
+     "bbox": [
+      "float"
+     ],
+     "polygon": [
+      "float"
+     ],
+     "rotation": "float",
+     "text": "str",
+     "confidence": "float",
+     "text_meta": {
+      "language": "str",
+      "script": "str",
+      "legibility": "str",
+      "granularity": "str",
+      "confidence": "float"
+     }
+    }
+   ]
+  }
+ },
+ "relabel_annotations": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "relabelled": "int",
+   "to": "str",
+   "by_class": {},
+   "images": []
+  }
+ },
+ "relabel_annotations (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_relabel": "int",
+   "to": "str",
+   "by_class": {},
+   "images": []
+  }
+ },
+ "remove_member": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "org": "str",
+   "removed": "str"
+  }
+ },
+ "remove_member (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "org": "str",
+   "would_remove": {
+    "member": "str",
+    "role": "str"
+   }
+  }
+ },
+ "rename_class": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "relabelled": "int",
+   "classes": [
+    "str"
+   ]
+  }
+ },
+ "rename_class (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_relabel": "int"
+  }
+ },
+ "reorder_classes": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "classes": [
+    "str"
+   ]
+  }
+ },
+ "request_class_change": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "action": "str",
+   "decided_by": "str",
+   "changed": "bool"
+  }
+ },
+ "resolve_flag": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "flag_id": "int",
+   "resolved": "bool"
+  }
+ },
+ "review_image": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "stage": "str",
+   "submitted_by": "str",
+   "can_review": "bool",
+   "assignees": [],
+   "editing": []
+  }
+ },
+ "run_preannotation": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "job_id": "str",
+   "state": "str",
+   "hint": "str"
+  }
+ },
+ "save_annotation_set": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "owner_id": "int",
+   "owner": "str",
+   "initials": "str",
+   "status": "str",
+   "objects": "int",
+   "updated_at": "str",
+   "submitted_at": "str",
+   "mine": "bool",
+   "hidden": "bool"
+  }
+ },
+ "save_annotation_set (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "image": "str",
+   "would_start": "bool",
+   "would_replace": "int",
+   "with": {
+    "car": "int"
+   },
+   "would_submit": "bool"
+  }
+ },
+ "save_annotations": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "images": "int",
+   "annotations": "int",
+   "predictions": "int"
+  }
+ },
+ "save_annotations (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "images": {
+    "i1.png": {
+     "annotations": {
+      "would_replace": {},
+      "would_drop_predictions": "int",
+      "with": {
+       "car": "int"
+      }
+     }
+    }
+   },
+   "would_mark_reviewed": "bool"
+  }
+ },
+ "save_template": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "key": "str",
+   "name": "str",
+   "description": "str",
+   "media": "str",
+   "builtin": "bool",
+   "document": {
+    "version": "int",
+    "media": "str",
+    "tasks": [
+     {
+      "key": "str",
+      "name": "str",
+      "type": "str",
+      "config": {},
+      "classes": [
+       {
+        "name": "str",
+        "attributes": []
+       }
+      ],
+      "archived": "bool",
+      "position": "int",
+      "agreement_weight": "float"
+     }
+    ],
+    "fields": [],
+    "columns": [],
+    "field_weights": {}
+   },
+   "created_at": "str"
+  }
+ },
+ "scene_box": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "box3d": {
+    "cx": "float",
+    "cy": "float",
+    "cz": "float",
+    "length": "float",
+    "width": "float",
+    "height": "float",
+    "yaw": "float",
+    "pitch": "float",
+    "roll": "float"
+   },
+   "saved_as_prediction": "int"
+  }
+ },
+ "search_text": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "q": "str",
+   "total": "int",
+   "matches": [
+    {
+     "image": "str",
+     "image_id": "int",
+     "annotation_id": "int",
+     "text": "str",
+     "label": "str",
+     "reading_order": "null",
+     "confidence": "null",
+     "origin": "str",
+     "task_id": "int",
+     "is_prediction": "bool"
+    }
+   ]
+  }
+ },
+ "segment": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "score": "float",
+   "mask": {
+    "size": [
+     "int"
+    ],
+    "counts": "?"
+   },
+   "box3d": {
+    "cx": "float",
+    "cy": "float",
+    "cz": "float",
+    "length": "float",
+    "width": "float",
+    "height": "float",
+    "yaw": "float",
+    "pitch": "float",
+    "roll": "float"
+   },
+   "bbox": [
+    "float"
+   ],
+   "saved_as_prediction": "int"
+  }
+ },
+ "segment_frame": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "bbox": [
+    "float"
+   ],
+   "segmentation": [
+    "float"
+   ],
+   "score": "float"
+  }
+ },
+ "send_webhook": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "webhook_id": "int",
+   "event": "str",
+   "event_id": "str",
+   "status": "str",
+   "attempts": "int",
+   "response_status": "int",
+   "response_excerpt": "str",
+   "error": "null",
+   "duration_ms": "int",
+   "created_at": "str",
+   "completed_at": "str",
+   "next_attempt_at": "null"
+  }
+ },
+ "send_webhook (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "would_send": "str",
+   "to": "str"
+  }
+ },
+ "set_attributes": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "name": "str",
+   "attributes": [
+    {
+     "key": "str",
+     "type": "str",
+     "options": [],
+     "default": "null",
+     "required": "bool",
+     "scope": "str",
+     "hotkey": "null",
+     "description": "null",
+     "min": "null",
+     "max": "null",
+     "pattern": "null",
+     "tolerance": "null",
+     "show_if": "null",
+     "group": "null",
+     "default_from": "null",
+     "derive": "null"
+    }
+   ],
+   "skeleton": "null",
+   "hotkey": "str",
+   "version": "int"
+  }
+ },
+ "set_class_style": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "class": "str",
+   "hotkey": "str",
+   "style": {
+    "stroke_color": "str"
+   }
+  }
+ },
+ "set_frame_annotations: frame 0": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "frame": "int",
+   "saved": "int",
+   "etag": "str"
+  }
+ },
+ "set_frame_annotations: frame 0 (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "frame": "int",
+   "would_replace": [],
+   "with": [
+    {
+     "id": "null",
+     "label": "str",
+     "bbox": [
+      "float"
+     ]
+    }
+   ]
+  }
+ },
+ "set_frame_annotations: frame 4": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "frame": "int",
+   "saved": "int",
+   "etag": "str"
+  }
+ },
+ "set_frame_annotations: frame 4 (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "frame": "int",
+   "would_replace": [],
+   "with": [
+    {
+     "id": "null",
+     "label": "str",
+     "bbox": [
+      "float"
+     ]
+    }
+   ]
+  }
+ },
+ "set_incident_status": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "str",
+   "source": "str",
+   "status": "str",
+   "title": "str",
+   "message": "str",
+   "culprit": "str",
+   "release": "str",
+   "first_seen": "str",
+   "last_seen": "str",
+   "count": "int",
+   "people": "int",
+   "daily": [
+    "int"
+   ],
+   "latest": {
+    "id": "int",
+    "ts": "str",
+    "request_id": "null",
+    "username": "null",
+    "project": "null",
+    "route": "null",
+    "method": "null",
+    "status": "null",
+    "duration_ms": "null",
+    "message": "str",
+    "traceback": "str",
+    "breadcrumbs": [],
+    "context": {
+     "server": "str"
+    },
+    "user_agent": "null",
+    "release": "str",
+    "trace_id": "null",
+    "trace_url": "null"
+   }
+  }
+ },
+ "set_labeling_guide": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "saved": "bool",
+   "length": "int",
+   "version": "int"
+  }
+ },
+ "set_member": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "org": "str",
+   "username": "str",
+   "email": "str",
+   "role": "str"
+  }
+ },
+ "set_member (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "org": "str",
+   "member": "str",
+   "role": "null",
+   "would_be": "str"
+  }
+ },
+ "set_meta": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "item_id": "int",
+   "kind": "str",
+   "filename": "str",
+   "meta": {
+    "site": "str"
+   }
+  }
+ },
+ "set_meta: of many": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "updated": "int",
+   "missing": []
+  }
+ },
+ "set_preferences": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "annotation_opacity": "float",
+   "annotation_thickness": "float",
+   "prediction_opacity": "float",
+   "prediction_thickness": "float",
+   "prediction_outline": "str",
+   "show_labels": "bool",
+   "show_confidence": "bool",
+   "label_font_size": "int",
+   "handle_size": "int",
+   "crosshair": "bool",
+   "dim_unselected": "bool",
+   "initial_zoom": "str",
+   "autosave": "bool",
+   "confirm_delete": "bool",
+   "browser_layout": "str",
+   "thumbnail_size": "str",
+   "workspace": "null",
+   "offer_tour": "bool",
+   "tours_seen": [],
+   "shortcuts": {}
+  }
+ },
+ "set_project_visibility": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "visibility": "str"
+  }
+ },
+ "set_project_visibility (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "project": "str",
+   "org": "str",
+   "visibility": "str",
+   "archived": "bool",
+   "would_be": "str"
+  }
+ },
+ "set_reading_order": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "order": [
+    "int"
+   ],
+   "updated": "int"
+  }
+ },
+ "set_scene_up": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "up_axis": "str"
+  }
+ },
+ "set_schema": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "applied": "bool",
+   "dry_run": "bool",
+   "requires_confirmation": "bool",
+   "schema_version": "int",
+   "document": {
+    "version": "int",
+    "media": "str",
+    "setup_type": "str",
+    "tasks": [
+     {
+      "key": "str",
+      "name": "str",
+      "type": "str",
+      "config": {},
+      "classes": [
+       {
+        "name": "str",
+        "attributes": []
+       }
+      ],
+      "archived": "bool",
+      "position": "int",
+      "agreement_weight": "float"
+     }
+    ],
+    "fields": [
+     {
+      "key": "str",
+      "type": "str",
+      "options": [],
+      "required": "bool",
+      "scope": "str"
+     }
+    ],
+    "columns": [
+     {
+      "key": "str",
+      "name": "str",
+      "source": {
+       "type": "str",
+       "field": "str"
+      },
+      "format": "str",
+      "position": "int",
+      "sortable": "bool",
+      "filterable": "bool",
+      "show_in_grid": "bool",
+      "show_in_editor": "bool"
+     }
+    ],
+    "field_weights": {}
+   },
+   "impact": []
+  }
+ },
+ "set_schema: to be confirmed": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "requires_confirmation": "bool",
+   "applied": "bool",
+   "impact": [
+    {
+     "kind": "str",
+     "name": "str",
+     "task": "null",
+     "field": "str",
+     "option": "null",
+     "affected": "int",
+     "message": "str"
+    }
+   ],
+   "current_version": "int",
+   "strategies": [
+    "str"
+   ],
+   "message": "str"
+  }
+ },
+ "set_track_attribute": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "track_id": "int",
+   "key": "str",
+   "value": "int",
+   "scope": "str",
+   "from_frame": "null",
+   "until": "null",
+   "frames": [],
+   "updated": "int"
+  }
+ },
+ "skip_image": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "stage": "str",
+   "submitted_by": "null",
+   "can_review": "bool",
+   "assignees": [],
+   "editing": []
+  }
+ },
+ "split_track": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "track": {
+    "id": "int",
+    "video_id": "int",
+    "label": "str",
+    "attributes": {},
+    "created_by": "int",
+    "created_at": "str"
+   },
+   "changed_spans": [
+    [
+     "int"
+    ]
+   ]
+  }
+ },
+ "track_video": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "job_id": "str",
+   "state": "str",
+   "keyframes": [
+    "int"
+   ],
+   "hint": "str"
+  }
+ },
+ "transfer_project": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "org": "str"
+  }
+ },
+ "transfer_project (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "project": "str",
+   "org": "str",
+   "visibility": "str",
+   "archived": "bool",
+   "would_go_to": {
+    "user": "str"
+   }
+  }
+ },
+ "uncertain_images": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "order": "str",
+   "threshold": "float",
+   "run_id": "null",
+   "items": [
+    {
+     "image_id": "int",
+     "filename": "str",
+     "predictions": "int",
+     "max_confidence": "float",
+     "margin": "float",
+     "above_threshold": "bool"
+    }
+   ]
+  }
+ },
+ "undo_my_session": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "restored": [
+    "int"
+   ],
+   "skipped_human_edited": [],
+   "objects_without_track": "int",
+   "tracks_without_values": []
+  }
+ },
+ "undo_my_session (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "restored": [
+    "int"
+   ],
+   "skipped_human_edited": [],
+   "objects_without_track": "int",
+   "tracks_without_values": []
+  }
+ },
+ "update_annotation": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "updated": {
+    "id": "int",
+    "label": "str",
+    "bbox": [
+     "float"
+    ],
+    "confidence": "float",
+    "origin": "str"
+   }
+  }
+ },
+ "update_column": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "column": {
+    "id": "int",
+    "key": "str",
+    "name": "str",
+    "source": {
+     "type": "str",
+     "field": "str"
+    },
+    "format": "str",
+    "position": "int",
+    "sortable": "bool",
+    "filterable": "bool",
+    "show_in_grid": "bool",
+    "show_in_editor": "bool"
+   },
+   "recompute_job_id": "null"
+  }
+ },
+ "update_project_settings": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "project": "str",
+   "name": "str",
+   "description": "str",
+   "labeling_guide": "str",
+   "setup_type": "str",
+   "media": "str",
+   "classes": [
+    "str"
+   ],
+   "class_lock": "null",
+   "class_add_lock": "null",
+   "annotation_style": "null",
+   "preannotation": {
+    "box_threshold": "float",
+    "review_threshold": "float",
+    "reveal": "str"
+   },
+   "annotators": {
+    "blind": "bool"
+   },
+   "workflow": {
+    "overlap": "int",
+    "review": "str",
+    "review_sample": "int",
+    "self_review": "bool",
+    "skip": "str",
+    "skip_comment": "bool",
+    "reject": "str",
+    "task_limit": "null"
+   },
+   "org": "str",
+   "org_name": "str",
+   "personal": "bool",
+   "role": "str",
+   "visibility": "str",
+   "archived": "bool"
+  }
+ },
+ "update_task": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "key": "str",
+   "name": "str",
+   "type": "str",
+   "type_version": "int",
+   "config": {},
+   "position": "int",
+   "archived": "bool",
+   "classes": [
+    "str"
+   ],
+   "class_schemas": {
+    "sun": {
+     "name": "str",
+     "attributes": [],
+     "skeleton": "null",
+     "hotkey": "null"
+    }
+   }
+  }
+ },
+ "update_track": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "video_id": "int",
+   "label": "str",
+   "attributes": {
+    "speed": "int"
+   },
+   "created_by": "int",
+   "created_at": "str"
+  }
+ },
+ "update_webhook": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "int",
+   "name": "str",
+   "url": "str",
+   "events": [
+    "str"
+   ],
+   "enabled": "bool",
+   "scope": "str",
+   "project": "null",
+   "org": "str",
+   "created_at": "str",
+   "last_status": "null",
+   "last_delivery_at": "null"
+  }
+ },
+ "update_webhook (dry run)": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "dry_run": "bool",
+   "webhook": {
+    "id": "int",
+    "name": "str",
+    "url": "str",
+    "events": [
+     "str"
+    ],
+    "enabled": "bool",
+    "scope": "str",
+    "project": "null",
+    "org": "str",
+    "created_at": "str",
+    "last_status": "null",
+    "last_delivery_at": "null"
+   },
+   "would_change": {
+    "name": "str"
+   }
+  }
+ },
+ "view_frame": {
+  "content": [
+   "text",
+   "image/jpeg"
+  ],
+  "structuredContent": {
+   "video_id": "int",
+   "frame": "int",
+   "annotations": [],
+   "transform": {
+    "scale": "float",
+    "offset_x": "float",
+    "offset_y": "float",
+    "width": "int",
+    "height": "int"
+   }
+  }
+ },
+ "view_image": {
+  "content": [
+   "text",
+   "image/jpeg"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "width": "int",
+   "height": "int",
+   "total": "int",
+   "annotations": [
+    {
+     "id": "int",
+     "label": "str",
+     "bbox": [
+      "float"
+     ],
+     "confidence": "float",
+     "origin": "str"
+    }
+   ],
+   "transform": {
+    "scale": "float",
+    "offset_x": "float",
+    "offset_y": "float",
+    "width": "int",
+    "height": "int"
+   }
+  }
+ },
+ "view_scene": {
+  "content": [
+   "text",
+   "image/jpeg"
+  ],
+  "structuredContent": {
+   "image": "str",
+   "points": "int",
+   "bounds_min": [
+    "float"
+   ],
+   "bounds_max": [
+    "float"
+   ],
+   "transform": {
+    "pixels_per_metre": "float",
+    "x_at_left": "float",
+    "z_at_top": "float"
+   },
+   "annotations": [
+    {
+     "id": "int",
+     "label": "str",
+     "box3d": {
+      "cx": "float",
+      "cy": "float",
+      "cz": "float",
+      "length": "float",
+      "width": "float",
+      "height": "float",
+      "yaw": "float",
+      "pitch": "float",
+      "roll": "float"
+     },
+     "confidence": "float",
+     "origin": "str"
+    }
+   ]
+  }
+ },
+ "wait_job": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "id": "str",
+   "kind": "str",
+   "target": "str",
+   "state": "str",
+   "progress": "?",
+   "detail": "?",
+   "result": "?",
+   "request_id": "str",
+   "started_at": "?",
+   "eta_s": "?",
+   "counts": "?",
+   "error_code": "null",
+   "incident": "null"
+  }
+ },
+ "write_predictions": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "saved": "int",
+   "etag": "str",
+   "image": "str"
+  }
+ },
+ "write_response": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "item_id": "int",
+   "kind": "str",
+   "set_id": "int",
+   "values": {
+    "speed": "int"
+   },
+   "fields": {
+    "speed": "int"
+   },
+   "events": [],
+   "segments": [],
+   "schema_version": "int",
+   "current_schema_version": "int",
+   "etag": "str",
+   "origin": "str",
+   "meta": {},
+   "validation": []
+  }
+ },
+ "write_response: checked only": {
+  "content": [
+   "text"
+  ],
+  "structuredContent": {
+   "valid": "bool",
+   "schema_version": "int",
+   "issues": []
+  }
+ }
+}
