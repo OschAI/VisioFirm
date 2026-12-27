@@ -164,7 +164,8 @@ window.addEventListener('error', (event) => {
         void brokenImage(event.target);
         return;
     }
-    if (!(event instanceof ErrorEvent)) return;
+    // Said when a size changed again while it was told of: the next refresh tells it, and nothing is lost.
+    if (!(event instanceof ErrorEvent) || event.message.startsWith('ResizeObserver loop')) return;
     const failure = event.error instanceof Error ? event.error : null;
     void send({
         kind: 'error', name: failure?.name ?? 'Error', message: failure?.message ?? event.message,

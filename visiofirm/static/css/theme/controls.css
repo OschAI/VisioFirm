@@ -95,8 +95,8 @@
     border-color: var(--vf-accent-hover);
 }
 
-.vf-btn--danger { color: #b91c1c; border-color: #fecaca; background: var(--vf-danger-soft); }
-.vf-btn--danger:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
+.vf-btn--danger { color: var(--vf-danger-ink); border-color: var(--vf-danger-line); background: var(--vf-danger-soft); }
+.vf-btn--danger:hover:not(:disabled) { background: var(--vf-danger-soft); border-color: var(--vf-danger-line); }
 
 .vf-btn--ghost { background: transparent; border-color: transparent; }
 .vf-btn--ghost:hover:not(:disabled) { background: var(--vf-surface-3); border-color: transparent; }
@@ -116,7 +116,7 @@
     cursor: pointer;
     transition: background var(--vf-fast), border-color var(--vf-fast), color var(--vf-fast);
 }
-.vf-chip:hover { background: var(--vf-accent-soft); border-color: var(--vf-accent-border); color: var(--vf-accent-hover); }
+.vf-chip:hover { background: var(--vf-accent-soft); border-color: var(--vf-accent-border); color: var(--vf-accent-ink-strong); }
 
 /* --------------------------------------------------------------- sliders */
 /* One slider everywhere: the native range input, so keyboard and forms work,

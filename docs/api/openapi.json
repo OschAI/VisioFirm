@@ -7937,6 +7937,14 @@
             "title": "Columns",
             "type": "object"
           },
+          "fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "The final answers to the project's item fields, such as its tags.",
+            "title": "Fields",
+            "type": "object"
+          },
           "filename": {
             "title": "Filename",
             "type": "string"
@@ -11919,6 +11927,17 @@
             "description": "Write the class beside every shape, not only on hover.",
             "title": "Show Labels",
             "type": "boolean"
+          },
+          "theme": {
+            "default": "light",
+            "description": "The look of every page; `system` follows the computer's own.",
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ],
+            "title": "Theme",
+            "type": "string"
           },
           "thumbnail_size": {
             "default": "medium",

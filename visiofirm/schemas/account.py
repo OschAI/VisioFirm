@@ -66,6 +66,9 @@ class Preferences(Schema):
         "What is approved waits for a save of your own.",
     )
     confirm_delete: bool = Field(default=False, description="Ask before the Delete key removes a shape.")
+    theme: Literal["light", "dark", "system"] = Field(
+        default="light", description="The look of every page; `system` follows the computer's own."
+    )
     browser_layout: Literal["grid", "list"] = Field(
         default="grid", description="How the image browser opens."
     )

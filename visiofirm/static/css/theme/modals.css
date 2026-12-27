@@ -19,7 +19,7 @@
     height: 56px;
     margin-bottom: 4px;
     font-size: 22px;
-    color: var(--vf-accent);
+    color: var(--vf-accent-ink);
     background: var(--vf-accent-soft);
     border-radius: var(--vf-r-lg);
 }
@@ -80,7 +80,7 @@
 }
 .modal-content .tab-btn:hover:not(.disabled) { color: var(--vf-ink) !important; }
 .modal-content .tab-btn.active {
-    color: var(--vf-accent) !important;
+    color: var(--vf-accent-ink) !important;
     border-bottom-color: var(--vf-accent) !important;
 }
 
@@ -116,7 +116,7 @@
 .modal-content > .close-btn:hover { background: var(--vf-surface-3) !important; color: var(--vf-ink) !important; }
 .modal-content { position: relative; }
 
-label .req { color: var(--vf-danger); font-weight: 600; }
+label .req { color: var(--vf-danger-ink); font-weight: 600; }
 
 /* ------------------------------------------------------- the class picker */
 /* This was an unstyled div: a flat blue block of 80 pills with no boundary,
@@ -177,7 +177,7 @@ label .req { color: var(--vf-danger); font-weight: 600; }
     transition: background var(--vf-fast), border-color var(--vf-fast), color var(--vf-fast);
 }
 .class-tags .class-suggestion:hover {
-    color: var(--vf-accent-hover);
+    color: var(--vf-accent-ink-strong);
     background: var(--vf-accent-soft);
     border-color: var(--vf-accent-border);
 }

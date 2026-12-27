@@ -37,7 +37,7 @@ export function table(headers: string[], rows: Array<Array<string | Node>>, empt
     const body = h('tbody', {});
     for (const cells of rows) body.append(h('tr', {}, ...cells.map((cell) => h('td', {}, cell))));
     if (!rows.length) body.append(h('tr', {}, h('td', { colspan: String(headers.length), class: 'adm-empty' }, empty)));
-    return h('div', { class: 'adm-panel adm-table' }, h('table', {}, h('thead', {}, h('tr', {}, ...headers.map((x) => h('th', {}, x)))), body));
+    return h('div', { class: 'adm-panel adm-table', role: 'region', tabindex: '0', 'aria-label': headers.filter(Boolean).join(', ') }, h('table', {}, h('thead', {}, h('tr', {}, ...headers.map((x) => h('th', {}, x)))), body));
 }
 
 /** A drop-down; `change` gets the value picked. */

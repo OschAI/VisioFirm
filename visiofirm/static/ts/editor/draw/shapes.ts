@@ -4,7 +4,7 @@ import type { Point } from '../../core/types.js';
 import { selection } from '../state/selection.js';
 import { inHand } from '../state/tool.js';
 import { ctx, toCanvasCoords, viewport } from '../state/view.js';
-import { strokeCurrentPath, styleOf } from './style.js';
+import { dashAs, strokeCurrentPath, styleOf } from './style.js';
 
 export function drawBox(anno: BoxShape): void {
     ctx.save();
@@ -20,7 +20,7 @@ export function drawBox(anno: BoxShape): void {
     ctx.beginPath();
     ctx.rect(topLeft.x, topLeft.y, size.width, size.height);
     ctx.globalAlpha = style.alpha;
-    ctx.setLineDash(style.dash);
+    dashAs(style);
     if (style.renderMode === 'fill' || style.renderMode === 'outline_fill') {
         ctx.fillStyle = style.fillColor;
         ctx.fill();
@@ -57,7 +57,7 @@ export function drawPolygon(anno: PathShape): void {
     const closed = anno.closed === true;
     const perimeter = tracePath(anno.points, closed);
     ctx.globalAlpha = style.alpha;
-    ctx.setLineDash(style.dash);
+    dashAs(style);
     if (closed && style.renderMode !== 'outline') {
         ctx.fillStyle = style.fillColor;
         ctx.fill();
@@ -85,7 +85,7 @@ export function drawPolyline(anno: PathShape): void {
     const style = styleOf(anno);
     const perimeter = tracePath(anno.points, false);
     ctx.globalAlpha = style.alpha;
-    ctx.setLineDash(style.dash);
+    dashAs(style);
     const selected = anno === selection.annotation;
     strokeCurrentPath(style, { selected, perimeter });
     if (selected || anno === inHand.draft) {
@@ -110,7 +110,7 @@ export function drawPoint(anno: PointShape): void {
     const style = styleOf(anno);
     ctx.save();
     ctx.globalAlpha = style.alpha;
-    ctx.setLineDash(style.dash);
+    dashAs(style);
     ctx.beginPath();
     ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
     ctx.fillStyle = style.strokeColor;

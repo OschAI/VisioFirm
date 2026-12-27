@@ -45,8 +45,7 @@ function summaryTable(task: TaskEvaluation, baseline: TaskEvaluation | null): HT
         h('td', {}, metric(primary, digits)),
         baseline ? h('td', {}, metric(other, digits)) : null,
         baseline ? h('td', {}, delta(primary, other)) : null));
-    return h('div', { class: 'vf-table-wrap eval-summary' },
-        h('table', { class: 'vf-table' }, h('thead', {}, head), h('tbody', {}, ...body)));
+    return scroller('Summary', 'eval-summary', h('table', { class: 'vf-table' }, h('thead', {}, head), h('tbody', {}, ...body)));
 }
 
 /** A table in a box of its own: it scrolls sideways there, with the keyboard too. */

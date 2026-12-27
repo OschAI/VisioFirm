@@ -114,7 +114,7 @@ function tokensPanel(tokens: AdminToken[]): HTMLElement {
     return panel('Admin tokens', null,
         h('p', { class: 'adm-note' }, 'A token with the admin scope reaches this console from scripts, the Python SDK, the CLI and MCP agents. It works only while its owner is an administrator.'),
         list, form, created,
-        h('pre', { class: 'adm-code' }, `from visiofirm import Client\nadmin = Client("${location.origin}", api_key="vfp_…").admin\nadmin.overview(days=30)\nadmin.users(search="maria")\nadmin.set_signup("invite", require_two_factor=True)`));
+        h('pre', { class: 'adm-code', tabindex: '0', 'aria-label': 'Example' }, `from visiofirm import Client\nadmin = Client("${location.origin}", api_key="vfp_…").admin\nadmin.overview(days=30)\nadmin.users(search="maria")\nadmin.set_signup("invite", require_two_factor=True)`));
 }
 
 export const access: Section = async (main) => {

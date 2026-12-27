@@ -1,6 +1,7 @@
 /** The Overview dialog of a project's card: how far it is, and how its classes are balanced. */
 import { api } from '../../core/api.js';
 import { errorText, h, plural, requireId } from '../../core/dom.js';
+import { colourNamed } from '../../core/theme.js';
 import { latest } from '../../core/latest.js';
 import { loadPart } from '../../core/loadPart.js';
 import type { ClassBalance, ClassBalanceRow, ProjectStatistics } from '../../core/types.js';
@@ -56,7 +57,7 @@ export async function showOverview(project: string, title: string): Promise<void
         type: 'pie', hole: 0.55, sort: false,
         values: [stats.annotated_images, stats.non_annotated_images],
         labels: ['Annotated', 'Not annotated'],
-        marker: { colors: ['#16a34a', '#e2e8f0'] },
+        marker: { colors: ['#16a34a', colourNamed('--vf-line')] },
     }] : null, 'Progress');
     void chart('annotations-per-image', 'No annotations yet.', stats.annotations_per_image.some((count) => count > 0) ? [{
         type: 'histogram', x: stats.annotations_per_image, marker: { color: '#64748b' },

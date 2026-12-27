@@ -125,6 +125,7 @@ step('Weather takes the picture\'s class, and leaves the shapes alone',
      now.task === 'weather' && now.annotations.length === 3
          && now.annotations.some((a) => a.task === 'weather' && a.type === 'classification' && a.label === 'rain'),
      JSON.stringify(now.annotations));
+await settled(page);
 const counts = await page.locator('#task-strip .task-chip__count').allTextContents();
 step('the chips count each task\'s objects, and show the class', JSON.stringify(counts) === '["1","1","rain"]',
      JSON.stringify(counts));

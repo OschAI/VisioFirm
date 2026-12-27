@@ -125,14 +125,27 @@ await run(async () => {
     await settled(page);
     const taskRows = await page.locator('.ma-cmp-tasks tbody tr').count();
     const fieldText = await page.locator('.ma-cmp-fields').innerText();
-    step('Compare adds per-task and per-field tables',
-        taskRows >= 1 && fieldText.includes('time_of_day') && fieldText.includes('day') && fieldText.includes('dusk'),
+    step('Compare adds a table of the fields, and none of the tasks where there is one',
+        taskRows === 0 && fieldText.includes('time_of_day') && fieldText.includes('day') && fieldText.includes('dusk'),
         fieldText.slice(0, 120));
     const todRow = await page.locator('.ma-cmp-fields tr[data-field="time_of_day"]').innerText();
     const roadRow = await page.locator('.ma-cmp-fields tr[data-field="road_type"]').innerText();
     step('Compare shows field agreement by type (choice exact)',
         todRow.includes('day') && todRow.includes('dusk') && /0%/.test(todRow) && /100%/.test(roadRow),
         `${todRow} | ${roadRow}`);
+    const twoTasks = /\/compare/;
+    await page.route(twoTasks, async (route) => {
+        const response = await route.fetch();
+        const compared = await response.json();
+        compared.tasks.push({ ...compared.tasks[0], task: 'signs', agreement: 0.5 });
+        await route.fulfill({ response, json: compared });
+    });
+    await page.locator('#annotation-tabs .ma-tab', { hasText: 'Final' }).click();
+    await settled(page);
+    await page.locator('#annotation-tabs .ma-tab', { hasText: 'Compare' }).click();
+    const signs = await page.locator('.ma-cmp-tasks tr[data-task="signs"]').innerText();
+    step('of several tasks, a table has the agreement on each', signs.includes('50%'), signs);
+    await page.unroute(twoTasks);
     await snap('fields-compare-tables', page.locator('#compare-panel'));
     await axe('the Compare tables', '#compare-panel');
     await mate.context().close();
@@ -150,7 +163,7 @@ await run(async () => {
     await call(page, 'PUT', `/projects/${PROJECT}/schema`, { document: schema, confirm: true });
     const r1 = (await call(page, 'GET', `/projects/${PROJECT}/items/${img1.id}/response?set=0`)).body;
     await call(page, 'PUT', `/projects/${PROJECT}/items/${img1.id}/response?set=0`, {
-        values: { ...r1.values, capture_date: todayIso },
+        values: { ...r1.values, capture_date: todayIso, scene_tags: 'indoor' },
     });
     const r2 = (await call(page, 'GET', `/projects/${PROJECT}/items/${img2.id}/response?set=0`)).body;
     await call(page, 'PUT', `/projects/${PROJECT}/items/${img2.id}/response?set=0`, {
@@ -164,6 +177,11 @@ await run(async () => {
     step('custom columns join the grid header',
         headText.includes('vehicles') && headText.includes('pedestrians') && headText.includes('weather')
         && headText.includes('camera') && headText.includes('capture date'), headText.replace(/\s+/g, ' ').slice(0, 120));
+    const answered = page.locator(`#image-grid .vb-cell[data-tip="${img1.filename}"]`);
+    const tags = await answered.locator('[data-col="tags"] .vb-chip--tag').allTextContents();
+    const day = await answered.locator('[data-col="time_of_day"] .vb-chip--tag').allTextContents();
+    step('the answers to choice fields are tags: in a column of their own, or in Tags',
+        tags.includes('indoor') && !tags.includes('day') && day.join() === 'day', `${tags} | ${day}`);
     await page.click('#columns-btn');
     const menuText = (await page.locator('#columns-list').innerText()).toLowerCase();
     step('the column picker has a Custom section with the N of 10 counter',

@@ -47,6 +47,12 @@ function runningDashes(style: DrawStyle, glow: number, neonRatio: number): Array
     ];
 }
 
+/** Take up the style's dashes. */
+export function dashAs({ dash, dashOffset }: DrawStyle): void {
+    ctx.setLineDash(dash);
+    ctx.lineDashOffset = dashOffset;
+}
+
 /** Stroke the path on the canvas; of a selected shape, glowing and with light running round its `perimeter`. */
 export function strokeCurrentPath(style: DrawStyle, { selected = false, perimeter = 0 } = {}): void {
     ctx.lineJoin = 'round';

@@ -103,9 +103,12 @@ try {
     await owner.click('#list-toggle-btn');
     await owner.waitForSelector('#image-grid-head');
     await settled(owner);
-    const head = (await owner.locator('#image-grid-head > *').allTextContents()).join('|');
-    step('a shared project shows Stage, Assignee, Editing and Issues',
-        ['Stage', 'Assignee', 'Editing', 'Issues'].every((c) => head.includes(c)), head);
+    const TEAM = ['stage', 'assignees', 'claims', 'issues'];
+    const columns = () => owner.locator('#image-grid-head > *').evaluateAll((all) => all.map((one) => one.dataset.col));
+    const ticked = await owner.locator('#columns-list input:checked').evaluateAll((all) => all.map((one) => one.dataset.key));
+    const empty = await columns();
+    step('a shared project has Stage, Assignee, Editing and Issues, shown once they say something',
+        TEAM.every((key) => ticked.includes(key) && !empty.includes(key)), empty.join('|'));
     for (const name of IMAGES.slice(0, 3)) {
         await owner.locator('#image-grid .vb-cell', { hasText: name }).locator('.vb-check').check();
     }
@@ -116,6 +119,7 @@ try {
     await shot(owner, 'grid-assign-popover');
     await owner.click('#assign-form button[type="submit"]');
     await owner.locator('#image-grid .vb-cell', { hasText: 'a.png' }).locator('.wf-person', { hasText: 'Mate' }).waitFor();
+    step('the first assignment brings the Assignee column', (await columns()).includes('assignees'), (await columns()).join('|'));
     const assigned = await call(owner, 'GET', `/projects/${PROJECT}/images?limit=10`);
     step('Assign gives the selected images to mate',
         assigned.filter((i) => i.assignees.some((a) => a.name === 'Mate Tester')).length === 3);

@@ -56,7 +56,9 @@ def test_every_answer_names_the_version_and_so_does_the_page(browser) -> None:
         assert (answer.status_code, answer.headers["X-VisioFirm-Version"]) == (status, __version__), path
     refused = client.get("/api/v1/me", headers={HEADER: ids["ppfirst"]})
     assert (refused.status_code, refused.headers["X-VisioFirm-Version"]) == (401, __version__)
-    assert f'<html lang="en" data-version="{__version__}">' in client.get("/dashboard/").text
+    assert (
+        f'<html lang="en" data-version="{__version__}" data-theme="light">' in client.get("/dashboard/").text
+    )
 
 
 def test_a_form_names_the_person_in_its_address(browser) -> None:

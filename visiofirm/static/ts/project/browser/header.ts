@@ -4,6 +4,7 @@ import type { AttributeDef } from '../../core/types.js';
 import { openColumnFilter } from './columnFilter.js';
 import { allColumns, type GridColumn } from './columns.js';
 import { cycleSort, filterColumn, filters, sortedColumn, type ColumnFilter } from './filters.js';
+import { columnsNow } from './fit.js';
 import { view } from './view.js';
 
 /** The project's item fields, which some columns show. */
@@ -40,13 +41,14 @@ function filterButton(column: GridColumn): HTMLElement | null {
 export function renderHeader(): void {
     const head = requireId('image-grid-head');
     const grid = requireId('image-grid');
-    head.replaceChildren(...view.columns.map((column) => (column.custom
+    const columns = columnsNow();
+    head.replaceChildren(...columns.map((column) => (column.custom
         ? h('span', { 'data-col': column.key, class: 'vb-head__custom' }, customTitle(column), filterButton(column))
         : h('span', { 'data-col': column.key }, column.label))));
     head.hidden = !view.list;
-    grid.style.setProperty('--vb-columns', view.columns.map((column) => column.width).join(' '));
+    grid.style.setProperty('--vb-columns', columns.map((column) => column.width).join(' '));
     // Every track at its narrowest (a column's first length), and the row's own padding and borders.
-    const narrowest = view.columns.reduce((sum, column) => sum + Number(/\d+/.exec(column.width)?.[0] ?? 0), 54);
+    const narrowest = columns.reduce((sum, column) => sum + Number(/\d+/.exec(column.width)?.[0] ?? 0), 54);
     grid.style.setProperty('--vb-width', `${narrowest}px`);
 }
 

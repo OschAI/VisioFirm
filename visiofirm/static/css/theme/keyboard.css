@@ -4,7 +4,7 @@
 dialog.vf-palette {
     width: min(620px, calc(100vw - 32px)); margin: 12vh auto auto; padding: 0; border: 0; background: none; color: var(--vf-ink);
 }
-dialog.vf-palette::backdrop { background: rgba(15, 23, 42, .35); }
+dialog.vf-palette::backdrop { background: var(--vf-backdrop); }
 .vf-palette__box {
     display: flex; flex-direction: column; max-height: min(480px, 70vh); overflow: hidden;
     border: 1px solid var(--vf-line); border-radius: var(--vf-r-lg); background: var(--vf-surface); box-shadow: var(--vf-shadow-lg);
@@ -46,7 +46,7 @@ dialog.vf-palette::backdrop { background: rgba(15, 23, 42, .35); }
 .vf-attr-mode__head .ma-object__dot { margin: 0; }
 .vf-attr-mode__head .ma-object__dot[hidden] { display: none; }
 .vf-attr-mode__tag {
-    padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--vf-accent-hover); background: var(--vf-accent-soft);
+    padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--vf-accent-ink-strong); background: var(--vf-accent-soft);
 }
 .vf-attr-mode__where, .vf-attr-mode__more { font-size: 12px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
 .vf-attr-mode__keys { margin-left: auto; padding-left: 12px; font-size: 11.5px; color: var(--vf-ink-3); white-space: nowrap; }
@@ -58,7 +58,7 @@ dialog.vf-palette::backdrop { background: rgba(15, 23, 42, .35); }
 }
 .vf-attr-mode__chip:hover { background: var(--vf-surface-2); }
 .vf-attr-mode__chip b { font-weight: 600; color: var(--vf-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vf-attr-mode__chip.is-active { border-color: var(--vf-accent); background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+.vf-attr-mode__chip.is-active { border-color: var(--vf-accent); background: var(--vf-accent-soft); color: var(--vf-accent-ink-strong); }
 
 /* ---- The labelling guide in the editor ---- */
 .vf-guide-btn { position: relative; }
@@ -78,7 +78,7 @@ dialog.vf-guide { width: min(680px, calc(100vw - 32px)); }
 .vf-guide__body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .93em; }
 .vf-guide a.vf-btn { text-decoration: none; }
 .vf-guide__body ul { margin: 0 0 10px; padding-left: 20px; }
-.vf-guide .vf-guide__new { padding: 8px 12px; border-radius: var(--vf-r); background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+.vf-guide .vf-guide__new { padding: 8px 12px; border-radius: var(--vf-r); background: var(--vf-accent-soft); color: var(--vf-accent-ink-strong); }
 .vf-dialog__spacer { flex: 1; }
 
 /* ---- The History pane: the undo stack, then the saves ---- */
@@ -90,7 +90,7 @@ dialog.vf-guide { width: min(680px, calc(100vw - 32px)); }
 .ma-step:hover { background: var(--vf-surface-2); }
 .ma-step__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ma-step__note { flex: none; font-size: 11.5px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
-.ma-step.is-now { border-left-color: var(--vf-accent); background: var(--vf-accent-soft); font-weight: 600; color: var(--vf-accent-hover); }
+.ma-step.is-now { border-left-color: var(--vf-accent); background: var(--vf-accent-soft); font-weight: 600; color: var(--vf-accent-ink-strong); }
 .ma-step.is-now .ma-step__note { color: inherit; }
 .ma-step.is-undone { border-left-color: var(--vf-line); font-style: italic; color: var(--vf-ink-3); }
 .ma-save {
@@ -101,7 +101,7 @@ button.ma-save { cursor: pointer; }
 button.ma-save:hover { background: var(--vf-surface-2); }
 .ma-save__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ma-save__what { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--vf-ink); }
-.ma-save__set { color: var(--vf-accent-hover); }
+.ma-save__set { color: var(--vf-accent-ink-strong); }
 .ma-save__meta { font-size: 11.5px; color: var(--vf-ink-3); }
 
 /* ---- Recording a key ---- */

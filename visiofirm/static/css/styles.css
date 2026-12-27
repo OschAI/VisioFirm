@@ -1,18 +1,3 @@
-:root {
-    --primary-color: #4361ee;
-    --primary-hover: #3a56d4;
-    --success-color: #4cc9f0;
-    --success-hover: #38b6db;
-    --danger-hover: #e5177b;
-    --text-color: #2b2d42;
-    --text-light: #8d99ae;
-    --card-bg: #ffffff;
-    --border-color: #e9ecef;
-    --shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
-    --shadow-hover: 0 8px 15px rgba(0, 0, 0, 0.1);
-    --transition: all 0.3s ease;
-}
-
 * {
     margin: 0;
     padding: 0;
@@ -61,7 +46,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: #f0f0f0;
+    background: var(--vf-canvas);
     overflow: hidden;
     position: relative;
     box-sizing: border-box;
@@ -133,9 +118,9 @@
 }
 
 .modal-content {
-    background: #fff;
+    background: var(--vf-surface);
     border-radius: 12px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: var(--vf-shadow-lg);
     padding: 20px;
     width: 100%;
     max-width: 600px;

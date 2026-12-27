@@ -1,266 +1,272 @@
 {
  "scripts": {
   "adminConsole": {
-   "file": "adminConsole-Z5GL3WTX.js",
+   "file": "adminConsole-7MNDNLOP.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-AOJ5HIAS.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-46TAJABH.js",
+    "chunk-6VH4LP2X.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
     "chunk-DGZUIBLF.js",
-    "chunk-HCOOVP4P.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-K4CGJHBI.js",
-    "chunk-PF4W5ULF.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-H4AO74R5.js",
+    "chunk-HX3GXPGP.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
+    "chunk-PP5JG2VY.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js",
     "chunk-STU7RQ45.js",
-    "chunk-WNBBOMJU.js",
     "chunk-WS7B4OJZ.js",
-    "chunk-X4NJZVHF.js",
-    "chunk-YUPT4EBQ.js"
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "assistantSettings": {
-   "file": "assistantSettings-C5BMD5SI.js",
+   "file": "assistantSettings-E3WZVJOF.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-BLM75SVM.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-K4CGJHBI.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-4AVLJIA3.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
+    "chunk-H4AO74R5.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js"
+    "chunk-YYWZKLNJ.js"
    ]
   },
   "dashboard": {
-   "file": "dashboard-6QTGOQKW.js",
+   "file": "dashboard-WQTY2GHV.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-CQHS763N.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-4V3AXXLM.js",
+    "chunk-CKA7QDAT.js",
     "chunk-DGZUIBLF.js",
-    "chunk-G7K76DNM.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-JMGYUAJJ.js",
-    "chunk-JSMQTQPZ.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-E4JIOJWV.js",
+    "chunk-H4AO74R5.js",
+    "chunk-HHOYLC4M.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-OXNEFRPI.js",
+    "chunk-PCEEIDUZ.js",
+    "chunk-QVZTMZCG.js",
     "chunk-RQQZLO7W.js",
     "chunk-STU7RQ45.js",
-    "chunk-T77AB6CO.js",
-    "chunk-U6I2ZWHE.js",
-    "chunk-X4NJZVHF.js"
+    "chunk-U5N5NETD.js",
+    "chunk-WA4TWYHR.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "everyPage": {
-   "file": "everyPage-LOR34DBN.js",
+   "file": "everyPage-SZEIL6GL.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-X4NJZVHF.js"
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "imageEditor": {
-   "file": "imageEditor-OOQCSVU5.js",
+   "file": "imageEditor-S2ZR3XP5.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-2PUQ6WJE.js",
+    "chunk-3QUOXXMI.js",
+    "chunk-46TAJABH.js",
     "chunk-4FUFZXLE.js",
-    "chunk-4MRBHBWY.js",
-    "chunk-4THADFMG.js",
-    "chunk-5C3FPPEX.js",
+    "chunk-4V3AXXLM.js",
     "chunk-7WBE7SCB.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-CQHS763N.js",
-    "chunk-G7K76DNM.js",
-    "chunk-HCOOVP4P.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-K4CGJHBI.js",
+    "chunk-CII3Z3L6.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
+    "chunk-E4JIOJWV.js",
+    "chunk-H4AO74R5.js",
+    "chunk-HHOYLC4M.js",
+    "chunk-HRXFLGSC.js",
+    "chunk-HX3GXPGP.js",
+    "chunk-I5P4HXF2.js",
+    "chunk-LOCGMT56.js",
+    "chunk-MU5CVAXV.js",
     "chunk-NNPSQOFA.js",
-    "chunk-PQ6EI2T3.js",
-    "chunk-PZH2RXH7.js",
-    "chunk-Q3V67PYI.js",
-    "chunk-RIC5L746.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js",
     "chunk-STU7RQ45.js",
-    "chunk-T77AB6CO.js",
     "chunk-TWOWEE2U.js",
-    "chunk-U6I2ZWHE.js",
-    "chunk-X4NJZVHF.js",
-    "chunk-YUJ2LRFB.js",
-    "chunk-YUPT4EBQ.js",
-    "chunk-ZMCVVVMM.js"
+    "chunk-U5N5NETD.js",
+    "chunk-V4C3NN6P.js",
+    "chunk-WA4TWYHR.js",
+    "chunk-XSILS2XO.js",
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "login": {
-   "file": "login-IDCAVXWC.js",
+   "file": "login-JMQYXSCM.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-A7J6T7CZ.js",
-    "chunk-JLYHTRGR.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-OHYO6OMG.js",
     "chunk-RQQZLO7W.js"
    ]
   },
   "projectAnalytics": {
-   "file": "projectAnalytics-BPWEF64B.js",
+   "file": "projectAnalytics-KXIAH7Y5.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
+    "chunk-2LLAR7F6.js",
     "chunk-4FUFZXLE.js",
-    "chunk-HCOOVP4P.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-K4CGJHBI.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-HX3GXPGP.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
     "chunk-STU7RQ45.js",
-    "chunk-X4NJZVHF.js"
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "projectNew": {
-   "file": "projectNew-ANK3D5DJ.js",
+   "file": "projectNew-4G7D6IRN.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-4MRBHBWY.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-JMGYUAJJ.js",
-    "chunk-K4CGJHBI.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-4V3AXXLM.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
+    "chunk-E4JIOJWV.js",
+    "chunk-H4AO74R5.js",
+    "chunk-HHOYLC4M.js",
+    "chunk-MU5CVAXV.js",
     "chunk-NNPSQOFA.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-OXNEFRPI.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js",
     "chunk-STU7RQ45.js",
-    "chunk-T77AB6CO.js",
     "chunk-TWOWEE2U.js",
-    "chunk-U6I2ZWHE.js",
+    "chunk-V4C3NN6P.js",
     "chunk-WS7B4OJZ.js",
-    "chunk-X4NJZVHF.js",
-    "chunk-XEQJVVHI.js"
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZMD4PEUO.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "projectRuns": {
-   "file": "projectRuns-T62IKQFF.js",
+   "file": "projectRuns-7ZXYK3DJ.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-K4CGJHBI.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-46TAJABH.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js",
     "chunk-STU7RQ45.js",
-    "chunk-X4NJZVHF.js",
-    "chunk-YUPT4EBQ.js"
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "projectSettings": {
-   "file": "projectSettings-UWVPJTMX.js",
+   "file": "projectSettings-ZYMPMSF7.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-4MRBHBWY.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-HXATMHJA.js",
-    "chunk-IDEMPXTA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-JMGYUAJJ.js",
-    "chunk-JSMQTQPZ.js",
-    "chunk-K4CGJHBI.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-46TAJABH.js",
+    "chunk-6VH4LP2X.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
+    "chunk-DARGUCFN.js",
+    "chunk-E4JIOJWV.js",
+    "chunk-H4AO74R5.js",
+    "chunk-HRXFLGSC.js",
+    "chunk-LOCGMT56.js",
+    "chunk-MU5CVAXV.js",
     "chunk-NNPSQOFA.js",
-    "chunk-PF4W5ULF.js",
-    "chunk-PZH2RXH7.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-OXNEFRPI.js",
+    "chunk-PCEEIDUZ.js",
+    "chunk-PP5JG2VY.js",
+    "chunk-QVZTMZCG.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js",
     "chunk-STU7RQ45.js",
     "chunk-TWOWEE2U.js",
-    "chunk-WNBBOMJU.js",
-    "chunk-X4NJZVHF.js",
-    "chunk-XEQJVVHI.js",
-    "chunk-YUJ2LRFB.js",
-    "chunk-YUPT4EBQ.js",
-    "chunk-ZMCVVVMM.js"
+    "chunk-V4C3NN6P.js",
+    "chunk-XSILS2XO.js",
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZMD4PEUO.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "security": {
-   "file": "security-4OGM445F.js",
+   "file": "security-S5D5SGVY.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-A7J6T7CZ.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-K4CGJHBI.js",
-    "chunk-PF4W5ULF.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-6VH4LP2X.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
+    "chunk-H4AO74R5.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-OHYO6OMG.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js",
-    "chunk-X4NJZVHF.js"
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "settingsPreferences": {
-   "file": "settingsPreferences-ZRKE6LEO.js",
+   "file": "settingsPreferences-AWEV77ZY.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-4MRBHBWY.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-JLYHTRGR.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-2PUQ6WJE.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-E4JIOJWV.js",
+    "chunk-H4AO74R5.js",
     "chunk-NNPSQOFA.js",
-    "chunk-Q3V67PYI.js",
-    "chunk-RIC5L746.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-YUJ2LRFB.js"
+    "chunk-V4C3NN6P.js",
+    "chunk-XSILS2XO.js"
    ]
   },
   "settingsShortcuts": {
-   "file": "settingsShortcuts-4S6JX473.js",
+   "file": "settingsShortcuts-B5D53ZE5.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-5C3FPPEX.js",
-    "chunk-AOJ5HIAS.js",
-    "chunk-HXATMHJA.js",
-    "chunk-IDEMPXTA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-CII3Z3L6.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-DARGUCFN.js",
+    "chunk-H4AO74R5.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-X4NJZVHF.js"
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "signedIn": {
-   "file": "signedIn-V67UY3TZ.js",
+   "file": "signedIn-3H6YWJV5.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-4MRBHBWY.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-4AVLJIA3.js",
+    "chunk-4V3AXXLM.js",
     "chunk-6V3ECNJT.js",
-    "chunk-AOJ5HIAS.js",
     "chunk-BATVRFI7.js",
-    "chunk-BLM75SVM.js",
+    "chunk-CKA7QDAT.js",
     "chunk-DGZUIBLF.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-JSMQTQPZ.js",
-    "chunk-K4CGJHBI.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-E4JIOJWV.js",
+    "chunk-GTMJN5EB.js",
+    "chunk-H4AO74R5.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
+    "chunk-QVZTMZCG.js",
     "chunk-RQQZLO7W.js",
     "chunk-STU7RQ45.js",
-    "chunk-T77AB6CO.js",
-    "chunk-VOJ4GKBJ.js",
-    "chunk-X4NJZVHF.js"
+    "chunk-V4C3NN6P.js",
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "signedInAgain": {
@@ -271,83 +277,84 @@
    ]
   },
   "videoEditor": {
-   "file": "videoEditor-AZSQABUJ.js",
+   "file": "videoEditor-TUOILVBW.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-2PUQ6WJE.js",
+    "chunk-3QUOXXMI.js",
+    "chunk-46TAJABH.js",
     "chunk-4FUFZXLE.js",
-    "chunk-4MRBHBWY.js",
-    "chunk-4THADFMG.js",
-    "chunk-5C3FPPEX.js",
     "chunk-7WBE7SCB.js",
-    "chunk-AOJ5HIAS.js",
     "chunk-BATVRFI7.js",
-    "chunk-G7K76DNM.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
+    "chunk-CII3Z3L6.js",
+    "chunk-CKA7QDAT.js",
+    "chunk-CLGA3TUR.js",
+    "chunk-E4JIOJWV.js",
+    "chunk-H4AO74R5.js",
+    "chunk-HRXFLGSC.js",
+    "chunk-I5P4HXF2.js",
+    "chunk-MU5CVAXV.js",
     "chunk-NNPSQOFA.js",
-    "chunk-PQ6EI2T3.js",
-    "chunk-PZH2RXH7.js",
-    "chunk-Q3V67PYI.js",
-    "chunk-RIC5L746.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
-    "chunk-SRBYXTXS.js",
     "chunk-STU7RQ45.js",
     "chunk-TWOWEE2U.js",
-    "chunk-X4NJZVHF.js",
-    "chunk-YUJ2LRFB.js",
-    "chunk-YUPT4EBQ.js"
+    "chunk-U5N5NETD.js",
+    "chunk-V4C3NN6P.js",
+    "chunk-XSILS2XO.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   },
   "workspaces": {
-   "file": "workspaces-QW426U5K.js",
+   "file": "workspaces-JMOZPP25.js",
    "chunks": [
-    "chunk-22J647N3.js",
-    "chunk-466Q6ZEC.js",
-    "chunk-AOJ5HIAS.js",
+    "chunk-2LLAR7F6.js",
+    "chunk-6VH4LP2X.js",
+    "chunk-CKA7QDAT.js",
     "chunk-DGZUIBLF.js",
-    "chunk-DRGGPBXF.js",
-    "chunk-HXATMHJA.js",
-    "chunk-JLYHTRGR.js",
-    "chunk-K4CGJHBI.js",
-    "chunk-PF4W5ULF.js",
-    "chunk-Q3V67PYI.js",
+    "chunk-H4AO74R5.js",
+    "chunk-MAY2JDIX.js",
+    "chunk-MU5CVAXV.js",
+    "chunk-OWVNRXCW.js",
+    "chunk-PCEEIDUZ.js",
     "chunk-RQQZLO7W.js",
     "chunk-STU7RQ45.js",
-    "chunk-X4NJZVHF.js"
+    "chunk-YYWZKLNJ.js",
+    "chunk-ZR3WVZ5P.js"
    ]
   }
  },
  "styles": {
   "admin": {
-   "file": "admin-YMUQ7D2U.css"
+   "file": "admin-7CIOPT22.css"
   },
   "assistant": {
-   "file": "assistant-SZIR2HGL.css"
+   "file": "assistant-5TXUAXHP.css"
   },
   "auth": {
-   "file": "auth-YNXNINNW.css"
+   "file": "auth-MOA65KVO.css"
   },
   "base": {
-   "file": "base-4YVAYELN.css"
+   "file": "base-3Z6TIBML.css"
   },
   "image_editor": {
-   "file": "image_editor-IXQE3CMK.css"
+   "file": "image_editor-7UH23UF6.css"
   },
   "new_project": {
-   "file": "new_project-SDSUY644.css"
+   "file": "new_project-SSILXK4R.css"
   },
   "settings": {
-   "file": "settings-2IRJLYWL.css"
+   "file": "settings-25IQPBTQ.css"
   },
   "setup": {
-   "file": "setup-EFDDYQJW.css"
+   "file": "setup-CQ2FO4MW.css"
   },
   "tour": {
-   "file": "tour-UT5IQBGG.css"
+   "file": "tour-N3RBCO6V.css"
   },
   "video": {
-   "file": "video-77U37AKW.css"
+   "file": "video-TOIV7EZ5.css"
   }
  }
 }

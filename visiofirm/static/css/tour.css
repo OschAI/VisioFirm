@@ -8,6 +8,8 @@
 
 .driver-popover.vf-tour {
     --driver-popover-font-family: var(--vf-font);
+    background: var(--vf-surface);
+    color: var(--vf-ink-2);
     width: min(18rem, calc(100vw - 2rem)); max-width: none; min-width: 0; padding: 1rem 1.125rem;
     background: var(--vf-surface); border-radius: var(--vf-r-lg); box-shadow: var(--vf-shadow-lg);
     color: var(--vf-ink-2);
@@ -19,7 +21,7 @@
 @media (max-width: 1100px) {
     .driver-popover.vf-tour { width: min(16.5rem, calc(100vw - 2rem)); padding: .75rem; }
 }
-.vf-tour__try { display: block; margin-top: .625rem; font-size: .8125rem; font-weight: 600; color: var(--vf-accent-hover); }
+.vf-tour__try { display: block; margin-top: .625rem; font-size: .8125rem; font-weight: 600; color: var(--vf-accent-ink-strong); }
 .vf-tour__own { display: block; margin-top: .625rem; font-size: .8125rem; color: var(--vf-ink-3); }
 .vf-tour__sample { margin-top: .75rem; }
 .vf-tour .driver-popover-footer { gap: .75rem; margin-top: .5rem; }

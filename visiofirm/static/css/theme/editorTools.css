@@ -92,7 +92,7 @@
 }
 .task-chip:hover { color: var(--vf-ink); background: var(--vf-surface-3); }
 .task-chip.is-active {
-    border-color: var(--vf-accent); color: var(--vf-accent); background: var(--vf-accent-soft);
+    border-color: var(--vf-accent); color: var(--vf-accent-ink); background: var(--vf-accent-soft);
     box-shadow: 0 0 0 1px var(--vf-accent);
 }
 .task-chip__count { font-size: 11px; color: var(--vf-ink-3); }

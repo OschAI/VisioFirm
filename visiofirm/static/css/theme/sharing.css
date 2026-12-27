@@ -1,7 +1,7 @@
 /* The members of a workspace and inviting more: on the workspace page and in the Share dialog. */
 .ws-badge { font-size: 11px; padding: 1px 8px; border-radius: var(--vf-r-pill); background: var(--vf-surface-3); color: var(--vf-ink-2); }
 .ws-members { list-style: none; margin: 10px 0 0; padding: 0; }
-.ws-member { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--vf-line); font-size: 14px; }
+.ws-member { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--vf-line); font-size: 14px; }
 .ws-member-name { font-weight: 600; min-width: 120px; }
 .ws-member-email { color: var(--vf-ink-3); flex: 1; }
 .ws-invite, .ws-create { display: flex; gap: 8px; margin-top: 12px; }

@@ -1,8 +1,8 @@
 /**
- * What a11y.mjs checks on every screen: its layout, axe, and a visible focus.
+ * What a11y.mjs checks on every screen: its layout, axe, the contrast in the dark theme, and a visible focus.
  *
  * VF_SHOTS names a folder for screenshots; VF_SIZES (1280x720,1440x900...) the
- * windows to check, 1280x720 by default; VF_ONLY a part of a screen's name.
+ * windows to check, a laptop's and a phone's by default; VF_ONLY a part of a screen's name.
  */
 import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
@@ -11,7 +11,7 @@ import { settled, visit } from './waits.mjs';
 
 const SHOTS = process.env.VF_SHOTS;
 const ONLY = process.env.VF_ONLY;
-const SIZES = (process.env.VF_SIZES ?? '1280x720').split(',').map((size) => size.split('x').map(Number));
+const SIZES = (process.env.VF_SIZES ?? '1280x720,390x844').split(',').map((size) => size.split('x').map(Number));
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 /** What is wrong with the page as it stands, as short texts. */
@@ -27,6 +27,23 @@ function layoutFaults() {
     const overflow = document.documentElement.scrollWidth - window.innerWidth;
     if (overflow > 0) faults.push(`the page scrolls sideways by ${overflow}px`);
     const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    // A page or a dialog scrolls down; what is wider has a box of its own to scroll in.
+    for (const el of [document.querySelector('main'), ...document.querySelectorAll('main > :not(.vf-sr-only), dialog:modal, .modal-content')]) {
+        if (!el?.checkVisibility()) continue;
+        const wider = el.scrollWidth - el.clientWidth;
+        if (wider > 1 && getComputedStyle(el).overflowX !== 'visible') {
+            const over = [...el.querySelectorAll('*')].filter((one) => one.getBoundingClientRect().right > innerWidth + 1 && seen(one)
+                && !one.parentElement.closest('.vf-table-wrap, .adm-table, pre'));
+            faults.push(`${name(el)} is wider than its place by ${wider}px: ${over.slice(0, 3).map(name).join(' > ')} ... ${over.length ? name(over.at(-1)) : ''}`);
+        }
+        const right = Math.round(el.getBoundingClientRect().right - innerWidth);
+        if (right > 1) faults.push(`${name(el)} leaves the window by ${right}px`);
+    }
+    // A menu or a panel that is open is whole, or scrolls.
+    for (const el of open ? [open] : []) {
+        const box = el.getBoundingClientRect();
+        if (box.bottom > innerHeight + 1 || box.top < -1 || box.right > innerWidth + 1 || box.left < -1) faults.push(`open and cut by the window: ${name(el)}`);
+    }
     const controls = [...root.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="tab"], [tabindex="0"]')]
         .filter((el) => seen(el) && !el.closest('[inert]'));
     for (const el of controls) {
@@ -105,6 +122,28 @@ async function unfocusable(page) {
     });
 }
 
+/** What axe finds, as one text; empty for nothing. */
+async function axeFaults(axe) {
+    const { violations } = await axe.analyze();
+    return violations.filter((v) => v.impact !== 'minor').map((v) =>
+        `\n        ${v.impact} ${v.id}: ${v.nodes.slice(0, 6).map((n) => n.target.join(' ')).join(', ')}${v.nodes.length > 6 ? ` +${v.nodes.length - 6}` : ''}`
+        + (v.id === 'color-contrast' ? ` (${/contrast of [\d.]+ \([^)]*\)/.exec(v.nodes[0].failureSummary ?? '')?.[0] ?? ''})` : '')).join('');
+}
+
+/** The page's texts in the dark theme, which the page has for as long as this takes. */
+async function darkFaults(page, name) {
+    const turn = (theme) => page.evaluate(async (next) => {
+        document.documentElement.dataset.theme = next;
+        await new Promise(requestAnimationFrame);
+        for (const animation of document.getAnimations()) if (animation instanceof CSSTransition) animation.finish();
+    }, theme);
+    await turn('dark');
+    if (SHOTS) await page.screenshot({ timeout: 120_000, path: `${SHOTS}/${name.replace(/[^\w]+/g, '-')}-dark.png` });
+    const faults = await axeFaults(new AxeBuilder({ page }).withRules(['color-contrast']));
+    await turn('light');
+    return faults;
+}
+
 async function check(page, name) {
     for (const [width, height] of SIZES) {
         await page.setViewportSize({ width, height });
@@ -116,12 +155,11 @@ async function check(page, name) {
         const shown = faults.length > 10 ? [...faults.slice(0, 10), `and ${faults.length - 10} more`] : faults;
         step(`layout: ${at}`, faults.length === 0, `\n        ${shown.join('\n        ')}`);
     }
-    const { violations } = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
-    const bad = violations.filter((v) => v.impact !== 'minor');
-    step(`axe: ${name}`, bad.length === 0, bad.map((v) =>
-        `\n        ${v.impact} ${v.id}: ${v.nodes.slice(0, 6).map((n) => n.target.join(' ')).join(', ')}${v.nodes.length > 6 ? ` +${v.nodes.length - 6}` : ''}`
-        + (v.id === 'color-contrast' ? ` (${/contrast of [\d.]+ \([^)]*\)/.exec(v.nodes[0].failureSummary ?? '')?.[0] ?? ''})` : '')).join(''));
+    const found = await axeFaults(new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']));
+    step(`axe: ${name}`, !found, found);
+    const dark = await darkFaults(page, name);
+    step(`dark: ${name}`, !dark, dark);
     const plain = await unfocusable(page);
     step(`focus shows: ${name}`, plain.length === 0, plain.slice(0, 12).join(', '));
 }

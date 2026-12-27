@@ -18,7 +18,8 @@ import { initModal } from '../../ui/modal.js';
 import { menuSays } from '../../ui/listState.js';
 import { refreshSelect } from '../../ui/select.js';
 import { asDecimal, bindSlider } from '../../ui/slider.js';
-import { NO_WORKER, describeOpenVocabulary, describePretrained, label, populateModelMenus, pretrainedTitle } from '../modelPicker.js';
+import { modelName } from '../../core/modelNames.js';
+import { NO_WORKER, describeOpenVocabulary, describePretrained, populateModelMenus, pretrainedTitle } from '../modelPicker.js';
 import { work } from '../state/task.js';
 import { startRun, type ProposalsPage, type StartRequest } from './preannotationJob.js';
 
@@ -212,7 +213,7 @@ function chosenRun(): { request: StartRequest; name: string } {
     }
     const mode = modeInput().value;
     const weight = model();
-    const file = weight.endsWith('.pt') ? weight.split(/[\\/]/).pop() ?? weight : label(weight);
+    const file = weight.endsWith('.pt') ? weight.split(/[\\/]/).pop() ?? weight : modelName(weight);
     return {
         request: {
             mode, model: weight, device: deviceInput().value,

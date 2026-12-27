@@ -14,7 +14,7 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { launch, settled, visit } from './waits.mjs';
+import { allowClipboard, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS ?? join(tmpdir(), 'visiofirm-shots', 'webhooks');
@@ -36,7 +36,7 @@ function step(name, ok, detail = '') {
 
 const browser = await launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true });
-await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+await allowClipboard(context, BASE);
 const page = await context.newPage();
 page.on('console', (msg) => {
     if (msg.type() === 'error') problems.push(`console: ${msg.text()} @ ${page.url()}`);

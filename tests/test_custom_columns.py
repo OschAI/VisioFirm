@@ -150,6 +150,30 @@ def test_each_column_source_materialises_its_values(client, measured):
     assert rows[ids[3]]["count_note"]["num"] == 4
 
 
+def test_a_page_has_the_final_answers_of_its_pictures(client, measured):
+    """The image browser shows them as tags, with no column made for them."""
+    project, images = measured
+    page = client.get(f"/projects/{project}/images/page", params={"columns": ""}).json()["items"]
+    assert [row["fields"]["time_of_day"] for row in page] == ["day", "dusk", "night", "day"]
+    asked = client.post("/agent/tools/query_images", json={"arguments": {"project": project}})
+    assert asked.status_code == 200, asked.text
+    items = json.loads(asked.json()["content"][0]["text"])["items"]
+    assert items[1]["fields"] == {"time_of_day": "dusk", "count_note": 2}
+
+    # What one person says in a pass of their own is not final.
+    filename, image_id = images[0]["filename"], images[0]["id"]
+    mine = client.post(f"/projects/{project}/images/{filename}/sets", json={"start": "blank"})
+    assert mine.status_code == 201, mine.text
+    said = client.put(
+        f"/projects/{project}/items/{image_id}/response",
+        params={"set": mine.json()["id"], "draft": True},
+        json={"values": {"time_of_day": "night"}},
+    )
+    assert said.status_code == 200, said.text
+    first = client.get(f"/projects/{project}/images").json()[0]
+    assert first["fields"]["time_of_day"] == "day"
+
+
 def test_columns_filter_the_pictures(client, measured):
     project, images = measured
     ids = [row["id"] for row in images]

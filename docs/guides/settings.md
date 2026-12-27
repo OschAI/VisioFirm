@@ -19,7 +19,7 @@ both editors, opens that project's settings.
 
 | Section | What is there |
 |---|---|
-| Annotation display | The display preferences below, with a live preview |
+| Display | The display preferences below, with a live preview |
 | Keyboard shortcuts | The editors' keys, [below](#keyboard-shortcuts) |
 | Account | Name, email, company (the old `/auth/profile` address lands here) |
 | Workspaces | Your workspaces, their members and roles; create a shared one, invite people, set its logo |
@@ -54,6 +54,7 @@ tune most often while labelling.
 | `initial_zoom` | `fit` | `fit`, `actual` | Open each image fitted to the view, or at 100% |
 | `autosave` | true | | Save your edits as a draft a second after the last one, and when you leave the image or the video; what is approved waits for *Save* |
 | `confirm_delete` | false | | Ask before *Delete* removes a shape |
+| `theme` | `light` | `light`, `dark`, `system` | The look of every page; `system` follows your computer's own |
 | `browser_layout` | `grid` | `grid`, `list` | How the image browser opens |
 | `thumbnail_size` | `medium` | `small`, `medium`, `large` | Thumbnail size in the grid |
 

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" data-version="{{ vf_version }}">
+{% set account = user or current_user %}
+<html lang="en" data-version="{{ vf_version }}" data-theme="{{ vf_preferences(account).theme if account else 'light' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,6 +9,10 @@
     <link rel="icon" href="/static/img/brand/favicon.ico" sizes="32x32">
     <link rel="apple-touch-icon" href="/static/img/brand/vf-180.png">
     <script>
+        // Before the first picture of the page: core/theme.ts keeps to it from then on.
+        if (document.documentElement.dataset.theme === 'system') {
+            document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
         // A script or a style of this page that did not arrive, as when the server is upgraded just now:
         // the page would look ready and answer nothing. Said here, as nothing else may have loaded.
         window.addEventListener('error', (event) => {
@@ -25,13 +30,6 @@
     </script>
     {{ style('base') }}
     <style>
-        :root {
-            --primary-color: #3498db;
-            --text-color: #333;
-            --card-bg: #fff;
-            --shadow: 0 2px 4px rgba(0,0,0,0.1);
-            --transition: all 0.3s ease;
-        }
         html, body {
             height: 100vh;
             margin: 0;
@@ -137,7 +135,6 @@
 <body>
     {% block skip %}<a class="vf-skip" href="#content">Skip to the content</a>{% endblock %}
     <header>
-        {% set account = user or current_user %}
         <nav class="top-bar" aria-label="Main">
             <button type="button" class="menu-icon" data-tour="menu" aria-label="Menu" aria-expanded="false" aria-controls="account-menu">
                 <i class="fa-solid fa-bars" aria-hidden="true"></i>

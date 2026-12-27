@@ -154,8 +154,9 @@
 
 <div class="modal" id="tracker-modal" role="dialog" aria-modal="true" aria-labelledby="tracker-title">
     <div class="modal-content vv-dialog">
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
         <h2 class="modal-title" id="tracker-title">Track through the range</h2>
-        <div class="vf-modal-body">
+        <div class="vf-modal-body" tabindex="0" role="region" aria-label="How to track">
             <p id="tracker-range" class="vv-muted"></p>
             <div id="tracker-state"></div>
             <div class="vv-methods" role="radiogroup" aria-label="Method">
@@ -209,6 +210,7 @@
 
 <div class="modal" id="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
     <div class="modal-content vv-dialog">
+        <button type="button" class="close-btn" aria-label="Close">&times;</button>
         <h2 class="modal-title" id="export-title">Export annotations</h2>
         <div class="vf-modal-body">
             <h3 class="vv-subhead">Videos</h3>

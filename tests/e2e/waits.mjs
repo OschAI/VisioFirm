@@ -10,7 +10,7 @@
  * `tools/guards` refuses any other wait in a suite.
  */
 import { setTimeout as pause } from 'node:timers/promises';
-import { chromium } from 'playwright';
+import * as engines from 'playwright';
 
 /** How long a page may be busy before that is the failure: a model may be loading, on a machine that has much else to do. */
 const BUSY_LIMIT = 120_000;
@@ -105,11 +105,16 @@ function follow(context) {
     });
 }
 
-/** A browser whose pages can be waited for. */
+/** A browser whose pages can be waited for: Chromium, or what VF_BROWSER names (`firefox`, `webkit`). */
 export async function launch(options) {
-    const browser = await chromium.launch(options);
+    const browser = await engines[process.env.VF_BROWSER ?? 'chromium'].launch(options);
     browser.on('context', follow);
     return browser;
+}
+
+/** Let the pages use the clipboard; the other browsers ask nobody, or never give it. */
+export async function allowClipboard(context, origin) {
+    if (context.browser().browserType().name() === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 }
 
 /**

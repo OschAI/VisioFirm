@@ -7,7 +7,7 @@
  */
 import { call, chipSays, finish, login, openEditor, press, session, step } from './keyboard-lib.mjs';
 import { onPage, openShapes } from './shapes-lib.mjs';
-import { eventually } from './waits.mjs';
+import { eventually, settled } from './waits.mjs';
 
 const page = await login('pwuser');
 const IMAGE = 'shot_1.png';
@@ -53,6 +53,7 @@ await session('one suggestion, by the buttons', async () => {
     await is('a click selects one', 'car? [van?] bus?');
     await accept.click();
     await is('Accept takes that one, and leaves the others', 'car? [van] bus?');
+    await settled(page);
     step('decided, it is not asked about again', await accept.isDisabled());
     await press(page, 'Control+z');
     await is('one undo takes it back', 'car? [van?] bus?');

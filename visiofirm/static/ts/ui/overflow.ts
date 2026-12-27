@@ -1,7 +1,16 @@
-/** Scroll a strip to what is picked in it: the selected object's class before the one in hand, or the open tab. */
+/** Room beside what is picked, for the ring of the focus. */
+const ROOM = 5;
+
+/**
+ * Scroll a strip to what is picked in it: the selected object's class before
+ * the one in hand, or the open tab. Not `scrollIntoView`, which scrolls the page as well.
+ */
 export function showPicked(strip: HTMLElement): void {
-    (strip.querySelector('.highlighted') ?? strip.querySelector('.selected, .is-active'))
-        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const picked = strip.querySelector('.highlighted') ?? strip.querySelector('.selected, .is-active');
+    if (!picked) return;
+    const [frame, box] = [strip.getBoundingClientRect(), picked.getBoundingClientRect()];
+    strip.scrollLeft += Math.min(box.left - ROOM - frame.left, 0) || Math.max(box.right + ROOM - frame.right, 0);
+    strip.scrollTop += Math.min(box.top - ROOM - frame.top, 0) || Math.max(box.bottom + ROOM - frame.bottom, 0);
 }
 
 /**

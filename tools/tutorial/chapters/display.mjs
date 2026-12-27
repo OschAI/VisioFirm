@@ -26,7 +26,7 @@ export default {
         await s.key('Escape');
         await s.say('It applies at once, and goes with your account to every computer.');
         await s.click(s.button('Menu'), { settle: 600 });
-        await s.follow(s.link('Settings'), s.page.getByRole('heading', { name: 'Annotation display' }));
+        await s.follow(s.link('Settings'), s.page.getByRole('heading', { name: 'Display' }));
         await s.say('The settings have the rest: names, handles, the crosshair, autosave.');
         await s.scroll(s.page.getByRole('heading', { name: 'Editing' }));
         await s.hold(1500);

@@ -115,6 +115,7 @@ export function initPopover(
         toggle.setAttribute('aria-expanded', String(open));
         if (open) keepInside(panel);
     };
+    window.addEventListener('resize', () => { if (!panel.hidden) keepInside(panel); });
     toggle.addEventListener('click', (event) => {
         setOpen(panel.hidden);
         // A click from the keyboard has no position: the menu takes the focus.

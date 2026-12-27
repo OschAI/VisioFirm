@@ -9,6 +9,7 @@
 
 import { call } from './api.js';
 import { readConfig } from './dom.js';
+import { showTheme, type Theme } from './theme.js';
 
 export interface Preferences {
     annotation_opacity: number;
@@ -25,6 +26,7 @@ export interface Preferences {
     initial_zoom: 'fit' | 'actual';
     autosave: boolean;
     confirm_delete: boolean;
+    theme: Theme;
     browser_layout: 'grid' | 'list';
     thumbnail_size: 'small' | 'medium' | 'large';
     /** The workspace the dashboard shows and new projects go to; null for all. */
@@ -36,12 +38,14 @@ export interface Preferences {
 }
 
 export let preferences = readConfig<Preferences>('vf-preferences');
+showTheme(preferences.theme);
 
 const listeners: Array<() => void> = [];
 const channel = new BroadcastChannel('vf-preferences');
 
 function apply(next: Preferences): void {
     preferences = next;
+    showTheme(next.theme);
     for (const listener of listeners) listener();
 }
 

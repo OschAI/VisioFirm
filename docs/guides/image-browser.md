@@ -102,7 +102,8 @@ each image shows. Tick a column to show it, drag it by its handle to move it,
 type in the box to find one, and *Reset to default* to start over. The list
 shows the columns in that order, under a header that stays at the top as you
 scroll; a card shows the same fields, in the same order, under its thumbnail,
-leaving out the ones that are empty. In the grid, *Cards per row* fixes how
+leaving out the ones that are empty. Until you choose columns, the list leaves
+out those that no image has a value for. In the grid, *Cards per row* fixes how
 many cards sit side by side (2 to 12) instead of following the thumbnail size.
 
 | Column | Shows |
@@ -110,12 +111,13 @@ many cards sit side by side (2 to 12) instead of following the thumbnail size.
 | *#* | The image's position in the list |
 | *Image*, *Filename* | Always shown |
 | *Status* | Annotated, With suggestions or Not annotated |
-| *Stage* · *Assignee* · *Editing* | Where the image is in the [team workflow](teams-and-review.md), who it is assigned to, and who has it open. Shown by default in a shared project |
+| *Stage* · *Assignee* · *Editing* | Where the image is in the [team workflow](teams-and-review.md), who it is assigned to, and who has it open. A stage that the status says already, new or done, is left out. Shown by default in a shared project |
 | *Annotators* | Who annotated the image on their own; see [Several annotators](multiple-annotators.md) |
 | *Pre-annotator* | The model or agent whose suggestions are on the image, and how many wait for review |
 | *Agreement* · *Agreement incl. AI* | How far those annotators agree, without and with the suggestions |
 | *Objects* | Human annotations |
-| *Classes* | The labels on the image |
+| *Classes* | The labels on the image, each with its colour |
+| *Tags* | The answers to choice fields that have [no column of their own](fields-columns.md#custom-columns-in-the-image-browser) |
 | *Comments* | Open comment threads |
 | *Suggestions* · *Max confidence* | Suggestions waiting for review, and the most confident |
 | *Issues* | Open issues and review flags |

@@ -12,7 +12,7 @@
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launch, settled, visit } from './waits.mjs';
+import { allowClipboard, launch, settled, visit } from './waits.mjs';
 
 const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.E2E_SHOTS ?? join(tmpdir(), 'visiofirm-shots', 'incidents');
@@ -30,7 +30,7 @@ function step(name, ok, detail = '') {
 
 const browser = await launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 1200 }, acceptDownloads: true });
-await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+await allowClipboard(context, BASE);
 const page = await context.newPage();
 page.on('console', (msg) => {
     // The session asks for a 404 and a 422 on purpose.

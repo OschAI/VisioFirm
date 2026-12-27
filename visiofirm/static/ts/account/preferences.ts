@@ -1,5 +1,5 @@
 /**
- * Settings > Annotation display: every preference, saved as it changes, with
+ * Settings > Display: every preference, saved as it changes, with
  * a preview drawn by the editor's own style code.
  */
 

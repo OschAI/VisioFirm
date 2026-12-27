@@ -112,6 +112,9 @@ export function imageAt(index: number): ImageSummary | undefined {
     return image;
 }
 
+/** The images in hand. */
+export const loadedImages = (): ImageSummary[] => [...listing?.pages.values() ?? []].flat();
+
 /** The image at an index, once its page is there. */
 export async function fetchImage(index: number): Promise<ImageSummary | undefined> {
     const from = listing;
@@ -122,10 +125,13 @@ export async function fetchImage(index: number): Promise<ImageSummary | undefine
 
 /** Change what is known of an image, without reading its page again; false when its status is known to stay what it was. */
 export function updateImage(filename: string, change: Partial<ImageSummary>): boolean {
-    const known = [...listing?.pages.values() ?? []].flatMap((items) => items.filter((image) => image.filename === filename));
+    const known = loadedImages().filter((image) => image.filename === filename);
     const before = known.map(statusOf);
-    for (const image of known) Object.assign(image, change);
-    return !known.length || known.some((image, i) => statusOf(image) !== before[i]);
+    // Another object, for whoever keeps something about the one before.
+    for (const items of listing?.pages.values() ?? []) {
+        items.forEach((image, at) => { if (image.filename === filename) items[at] = { ...image, ...change }; });
+    }
+    return !known.length || known.some((image, i) => statusOf({ ...image, ...change }) !== before[i]);
 }
 
 /** Images approved one after another are counted together. */

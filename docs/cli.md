@@ -385,7 +385,7 @@ visiofirm prefs shortcuts tool.rect=x,shift+x            # change one; tool.rect
 ```
 
 Your [display preferences](guides/settings.md#display-preferences), the same
-ones as **Settings > Annotation display**. A value is read as JSON when it
+ones as **Settings > Display**. A value is read as JSON when it
 parses (`0.6`, `true`) and as text otherwise (`dashed`). `shortcuts` lists and
 changes your [keyboard shortcuts](guides/settings.md#keyboard-shortcuts), which
 `reset` leaves alone.

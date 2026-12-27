@@ -12,11 +12,11 @@
 .vf-save__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vf-ink-4); }
 .vf-save small { font-weight: 500; }
 .vf-save--dirty .vf-save__dot { background: var(--vf-warning); }
-.vf-save--saving { color: var(--vf-accent-hover); border-color: var(--vf-accent-border); background: var(--vf-accent-soft); }
-.vf-save--saved { color: #166534; border-color: #bbf7d0; background: var(--vf-success-soft); }
+.vf-save--saving { color: var(--vf-accent-ink-strong); border-color: var(--vf-accent-border); background: var(--vf-accent-soft); }
+.vf-save--saved { color: var(--vf-success-ink); border-color: var(--vf-success-line); background: var(--vf-success-soft); }
 .vf-save--saved small { opacity: .85; }
-.vf-save--offline, .vf-save--silent, .vf-save--full, .vf-save--waiting { color: #92400e; border-color: #fde68a; background: var(--vf-warning-soft); }
-.vf-save--error, .vf-save--signedout { color: var(--vf-danger-ink); border-color: #fecaca; background: var(--vf-danger-soft); }
+.vf-save--offline, .vf-save--silent, .vf-save--full, .vf-save--waiting { color: var(--vf-warning-ink); border-color: var(--vf-warning-line); background: var(--vf-warning-soft); }
+.vf-save--error, .vf-save--signedout { color: var(--vf-danger-ink); border-color: var(--vf-danger-line); background: var(--vf-danger-soft); }
 .vf-save:focus-visible { outline: 2px solid var(--vf-accent); outline-offset: 2px; }
 .vf-spin {
     flex: none; width: 12px; height: 12px; box-sizing: border-box;
@@ -40,7 +40,7 @@
 .vf-save-log ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .vf-save-log li { display: flex; gap: 8px; }
 .vf-save-log time { flex: none; width: 64px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
-.vf-save-log .is-failed { color: var(--vf-danger); }
+.vf-save-log .is-failed { color: var(--vf-danger-ink); }
 
 /* ---------------------------------------------------------- activity tray */
 /* In the editors it stands over the canvas: ui/trayPlace.ts gives the three sizes. */
@@ -64,7 +64,7 @@ body:has(.vf-tray:not([hidden])) .modal.is-open > .modal-content { max-height: c
 }
 .vf-tray__head[hidden] { display: none; }
 .vf-tray__head b { color: var(--vf-ink-2); }
-.vf-tray__head button { margin-left: auto; padding: 2px 6px; font: 500 12px var(--vf-font); color: var(--vf-accent); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.vf-tray__head button { margin-left: auto; padding: 2px 6px; font: 500 12px var(--vf-font); color: var(--vf-accent-ink); background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .vf-tray__head button:hover { background: var(--vf-accent-soft); }
 .vf-note {
     position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px;
@@ -76,12 +76,12 @@ body:has(.vf-tray:not([hidden])) .modal.is-open > .modal-content { max-height: c
 @keyframes vf-note-in { from { opacity: 0; transform: translateY(8px); } }
 .vf-note__ico {
     grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px;
-    font-size: 13px; color: var(--vf-accent); background: var(--vf-accent-soft); border-radius: 8px;
+    font-size: 13px; color: var(--vf-accent-ink); background: var(--vf-accent-soft); border-radius: 8px;
 }
-.vf-note--ok .vf-note__ico { color: var(--vf-success); background: var(--vf-success-soft); }
-.vf-note--warn .vf-note__ico { color: var(--vf-warning); background: var(--vf-warning-soft); }
-.vf-note--error { border-color: #fecaca; }
-.vf-note--error .vf-note__ico { color: var(--vf-danger); background: var(--vf-danger-soft); }
+.vf-note--ok .vf-note__ico { color: var(--vf-success-ink); background: var(--vf-success-soft); }
+.vf-note--warn .vf-note__ico { color: var(--vf-warning-ink); background: var(--vf-warning-soft); }
+.vf-note--error { border-color: var(--vf-danger-line); }
+.vf-note--error .vf-note__ico { color: var(--vf-danger-ink); background: var(--vf-danger-soft); }
 .vf-note__title { align-self: center; font-size: 13px; font-weight: 600; color: var(--vf-ink); overflow-wrap: anywhere; }
 .vf-note__side { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
 .vf-note__x {
@@ -109,7 +109,7 @@ body:has(.vf-tray:not([hidden])) .modal.is-open > .modal-content { max-height: c
 @keyframes vf-note-timer { to { transform: scaleX(0); } }
 /* Read aloud, never shown. */
 /* The first Tab of a page: past the menus, and shown while it has the focus. */
-.vf-skip { position: absolute; top: 8px; left: 8px; z-index: 2000; padding: 8px 14px; border-radius: var(--vf-r); background: var(--vf-surface); color: var(--vf-accent); box-shadow: var(--vf-shadow-lg); }
+.vf-skip { position: absolute; top: 8px; left: 8px; z-index: 2000; padding: 8px 14px; border-radius: var(--vf-r); background: var(--vf-surface); color: var(--vf-accent-ink); box-shadow: var(--vf-shadow-lg); }
 .vf-skip:not(:focus) { opacity: 0; pointer-events: none; }
 body:has(#annotation-view.show) .vf-skip { display: none; }
 main:focus { outline: none; }

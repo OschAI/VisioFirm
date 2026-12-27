@@ -4,7 +4,7 @@
  */
 import { send } from '../core/http.js';
 import { cameBack } from '../core/session.js';
-import { CannotShow, PlaysOthers, video, type Picture, type Source } from './picture.js';
+import { CannotShow, isFirefox, PlaysOthers, video, type Picture, type Source } from './picture.js';
 import { beginningAt, isPictureOf, middleOf } from './state/clip.js';
 import { playedAfter } from './state/range.js';
 
@@ -19,10 +19,10 @@ const BESIDE = 0.001;
 const isAt = (time: number): boolean => Math.abs(video.currentTime - time) < BESIDE / 2;
 /** How often playing goes to a frame before others are taken to be shown there each time. */
 const TRIES = 5;
-/** Chromium has it not: there each jump lands on its frame. */
-const canLandNear = typeof video.fastSeek === 'function';
+/** Chromium has it not: there each jump lands on its frame. Firefox shows a frame beside the one it tells after such a jump. */
+const canLandNear = typeof video.fastSeek === 'function' && !isFirefox;
 /** Chromium alone says when the picture in hand begins: Safari always says 0, and Firefox says seconds as microseconds. */
-const tellsTimeInHand = !canLandNear;
+const tellsTimeInHand = typeof video.fastSeek !== 'function';
 
 const inMs = (ms: number): Promise<null> => new Promise((resolve) => { window.setTimeout(resolve, ms, null); });
 

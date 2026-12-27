@@ -196,7 +196,7 @@ and `add_comment`; see [MCP](mcp.md#tools).
 Below the object table, *Compare* adds two more tables when the project has
 tasks and item fields:
 
-- **By task**: each live task's metric (IoU, OKS, CER), its `agreement_weight` and its agreement; the bar also shows the
+- **By task**, in a project with more than one: each live task's metric (IoU, OKS, CER), its `agreement_weight` and its agreement; the bar also shows the
   weighted mean across tasks.
 - **By field**: each item field's type and `field_weights` value, every
   participant's value (`Final`, each submitted pass, and `AI` when shown) with

@@ -14,6 +14,8 @@ export const sideOf = (name: string | undefined): Side => SIDES.find((side) => s
 
 const OPPOSITE: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
 const MARGIN = 8;
+/** A panel that scrolls is never made lower than this: the page scrolls to the rest. */
+const LEAST_HEIGHT = 120;
 
 /** Position `floating` (position: fixed) next to `anchor`; returns the side used. */
 export function placeNear(floating: HTMLElement, anchor: Element, side: Side = 'bottom', gap = 6,
@@ -49,20 +51,32 @@ export function placeNear(floating: HTMLElement, anchor: Element, side: Side = '
 }
 
 /**
- * Slide a panel its stylesheet placed back into what shows it: the window, and
- * the boxes around it that cut what leaves them.
+ * Bring a panel its stylesheet placed back into what shows it: the window, and
+ * the boxes around it that cut what leaves them. It slides sideways, and is less
+ * high where it would reach below them; a box that scrolls shows it all, and so
+ * does the page a menu, whose items are all seen.
  */
 export function keepInside(panel: HTMLElement): void {
     panel.style.translate = '';
+    panel.style.maxHeight = '';
     let left = 0;
     let right = window.innerWidth;
+    let bottom = panel.matches('[role="menu"]') ? Infinity : window.innerHeight;
+    let scrolls = false;
     for (let up = panel.parentElement; up; up = up.parentElement) {
-        if (getComputedStyle(up).overflowX === 'visible') continue;
+        const { overflowX, overflowY } = getComputedStyle(up);
         const frame = up.getBoundingClientRect();
-        left = Math.max(left, frame.left);
-        right = Math.min(right, frame.right);
+        if (overflowX !== 'visible') {
+            left = Math.max(left, frame.left);
+            right = Math.min(right, frame.right);
+        }
+        scrolls ||= overflowY === 'auto' || overflowY === 'scroll';
+        if (!scrolls && overflowY !== 'visible') bottom = Math.min(bottom, frame.bottom);
     }
     const box = panel.getBoundingClientRect();
+    // Set though it fits now: a panel grows with what is added in it.
+    const most = parseFloat(getComputedStyle(panel).maxHeight) || Infinity;
+    if (bottom < Infinity) panel.style.maxHeight = `${Math.min(most, Math.max(bottom - MARGIN - box.top, LEAST_HEIGHT))}px`;
     const slide = Math.max(left + MARGIN - box.left, 0) || Math.min(right - MARGIN - box.right, 0);
     if (slide) panel.style.translate = `${slide}px`;
 }

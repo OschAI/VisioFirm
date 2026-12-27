@@ -14,6 +14,8 @@ video.playsInline = true;
 video.preload = 'auto';
 stage.append(video);
 
+export const isFirefox = CSS.supports('-moz-appearance', 'none');
+
 /** Not the video itself is drawn: while a seek decodes, it draws nothing, and the canvas would flash blank between frames. */
 const buffer = document.createElement('canvas');
 const bufferCtx = contextOf(buffer);
@@ -55,7 +57,27 @@ export function keepPicture(picture: Picture): void {
     letGoOf(picture);
     index = picture.index;
     requestDraw();
+    cancelAnimationFrame(again);
+    if (isFirefox && picture.image instanceof HTMLVideoElement) copyAgain(REFRESHES);
 }
+
+/** Firefox tells of a picture up to so many screen refreshes before the video has it. */
+const REFRESHES = 3;
+let again = 0;
+
+/** Copy what the video shows at the next refreshes too: by then it is the picture that was told. */
+function copyAgain(left: number): void {
+    again = requestAnimationFrame(() => {
+        // That is told a moment later.
+        if (video.seeking) return;
+        bufferCtx.drawImage(video, 0, 0, buffer.width, buffer.height);
+        requestDraw();
+        if (left > 1) copyAgain(left - 1);
+    });
+}
+
+// From then on it has another one, or none.
+video.addEventListener('seeking', () => cancelAnimationFrame(again));
 
 /** Where the pictures of a video come from: the browser, or the server. */
 export interface Source {

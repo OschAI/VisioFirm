@@ -124,6 +124,8 @@ await session('left before it is approved', async () => {
         && await said(page, 'Another tab was opened') === 1 && await said(page, 'Another image was opened') === 0);
     await page.locator('.vf-note .vf-note__x').first().click();
     await page.locator('#annotation-tabs .ma-tab', { hasText: 'Final' }).click();
+    await eventually(() => page.locator('#annotation-tabs .is-active').innerText(), (text) => /Final/.test(text));
+    await settled(page);
 
     // Approved; pressed again while the next one is on its way.
     const field = page.locator('#editor-fields input[type="text"]').first();

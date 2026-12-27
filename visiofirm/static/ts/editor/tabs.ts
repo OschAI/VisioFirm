@@ -310,7 +310,10 @@ function tab(label: string, active: boolean, onClick: () => void, ...extra: Arra
 }
 
 const state = (set: AnnotationSet): HTMLElement =>
-    h('span', { class: `ma-tab__state ma-tab__state--${set.status}` }, set.status === 'submitted' ? 'submitted' : 'draft');
+    set.status === 'submitted'
+        ? h('span', { class: 'ma-tab__state ma-tab__state--submitted', 'data-tip': 'Submitted' },
+            h('i', { class: 'fas fa-check', 'aria-hidden': 'true' }), h('span', { class: 'vf-sr-only' }, 'submitted'))
+        : h('span', { class: 'ma-tab__state ma-tab__state--draft' }, 'draft');
 
 async function show(next: View): Promise<void> {
     // Edits that could not be kept stay where they are, with the tab.

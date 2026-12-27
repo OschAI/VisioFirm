@@ -5691,6 +5691,17 @@
      "title": "Confirm Delete",
      "type": "boolean"
     },
+    "theme": {
+     "default": "light",
+     "description": "The look of every page; `system` follows the computer's own.",
+     "enum": [
+      "light",
+      "dark",
+      "system"
+     ],
+     "title": "Theme",
+     "type": "string"
+    },
     "browser_layout": {
      "default": "grid",
      "description": "How the image browser opens.",

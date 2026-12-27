@@ -45,6 +45,7 @@
     display: block;
     text-decoration: none;
     font-size: 14.5px;
+    line-height: 24px;
     font-weight: 600;
     color: var(--vf-ink);
     letter-spacing: -.01em;
@@ -144,7 +145,7 @@
 .project-settings:hover { background: var(--vf-surface-3); color: var(--vf-ink); }
 .project-archived {
     display: inline-block; margin: 6px 0 0 4px; padding: 1px 8px; font-size: 11px; font-weight: 500;
-    color: #92400e; background: var(--vf-warning-soft); border-radius: var(--vf-r-pill);
+    color: var(--vf-warning-ink); background: var(--vf-warning-soft); border-radius: var(--vf-r-pill);
 }
 .dashboard-tabs { margin-left: auto; margin-right: 12px; }
 .dashboard-tabs a {
@@ -153,7 +154,7 @@
 }
 .dashboard-tabs a + a { border-left: 1px solid var(--vf-line); }
 .dashboard-tabs a:hover { background: var(--vf-surface-2); }
-.dashboard-tabs a.is-active { background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+.dashboard-tabs a.is-active { background: var(--vf-accent-soft); color: var(--vf-accent-ink-strong); }
 .dashboard-tabs [data-count] { color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
 
 .project-org {
@@ -168,7 +169,7 @@
 .vf-emblem { width: 26px; height: 26px; flex: none; display: inline-grid; place-items: center; border-radius: 7px; overflow: hidden; }
 .vf-emblem svg, .vf-emblem img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .vf-emblem--personal { border-radius: 50%; }
-.vf-emblem--all { background: var(--vf-ink-2); color: #fff; font-size: 12px; }
+.vf-emblem--all { background: #334155; color: #fff; font-size: 12px; }
 
 .ws-switch { margin-left: 18px; }
 .ws-button {
@@ -197,7 +198,7 @@
     margin-left: auto; font-size: 11px; color: var(--vf-ink-3); background: var(--vf-surface-3);
     padding: 2px 7px; border-radius: var(--vf-r-pill);
 }
-.ws-item__tick { color: var(--vf-accent); }
+.ws-item__tick { color: var(--vf-accent-ink); }
 .ws-link { color: var(--vf-ink-2); font-weight: 500; }
 .ws-link i { width: 26px; text-align: center; color: var(--vf-ink-3); }
 .ws-menu hr { border: 0; border-top: 1px solid var(--vf-line); margin: 6px 4px; }

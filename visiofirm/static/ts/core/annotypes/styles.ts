@@ -50,11 +50,16 @@ export interface DrawStyle {
     strokeColor: string;
     strokeWidth: number;
     dash: number[];
+    /** Where in the dashes the outline starts. */
+    dashOffset: number;
     /** The fill colour with its opacity. */
     fillColor: string;
     /** The whole shape's opacity: the preference, lower still when dimmed. */
     alpha: number;
 }
+
+/** The length of each colour, in pixels, of an outline that shapes share. */
+const STRIPE = 12;
 
 const DEFAULT_STYLE_CONFIG: StyleConfig = {
     version: 1,
@@ -160,12 +165,15 @@ export function getResolvedAnnotationStyle(
     const width = selected ? currentStyleConfig.selected.stroke_width : base.strokeWidth;
     const thickness = proposal ? preferences.prediction_thickness : preferences.annotation_thickness;
     const opacity = proposal ? preferences.prediction_opacity : preferences.annotation_opacity;
+    const { tint, stripe } = annotation;
     return {
-        renderMode: base.renderMode,
-        strokeColor: annotation.tint ?? base.strokeColor,
+        // Passes over one another leave the picture in sight.
+        renderMode: tint ? 'outline' : base.renderMode,
+        strokeColor: tint ?? base.strokeColor,
         strokeWidth: width * thickness,
-        dash: proposal ? PREDICTION_DASH[preferences.prediction_outline] : [],
-        fillColor: hexToRgba(annotation.tint ?? base.fillColor, fillOpacity),
+        dash: stripe ? [STRIPE, STRIPE * (stripe.of - 1)] : proposal ? PREDICTION_DASH[preferences.prediction_outline] : [],
+        dashOffset: stripe ? -STRIPE * stripe.at : 0,
+        fillColor: hexToRgba(base.fillColor, fillOpacity),
         alpha: opacity * (dimmed ? DIMMED : 1),
     };
 }

@@ -166,5 +166,7 @@ export const SECONDS = {
         'nothing cut off at 1024 px': 9, 'a new object is selected': 6, 'the picture stays put': 14, 'the 3D box panel': 7, 'the 3D box panel in a small window': 10,
         'lists and menus say how they are': 6, 'model runs and passes say how they are': 6, 'no dark flash while the editor loads': 3,
     },
+    theme: { 'light, dark and as the computer': 6 },
+    openers: { 'the dashboard and a new project': 26, 'the pages of a project': 20, 'the images': 8, 'the image editor': 15, 'the video editor': 28, 'the own settings': 16, 'the admin console': 15 },
     'own-files': { 'what an export holds': 7, 'an own ZIP put into a new project': 9 },
 };

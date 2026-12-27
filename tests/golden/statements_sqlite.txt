@@ -1578,6 +1578,7 @@ SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignm
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (3 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
 SELECT * FROM column_value WHERE column_id IN (3 values) AND image_id IN (3 values)
+SELECT * FROM item_response WHERE image_id IN (3 values) AND set_id = ?
 
 ## Browse further
 (as in "See a project's classes", up to its last line)
@@ -1592,6 +1593,7 @@ SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignm
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (3 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
 SELECT * FROM column_value WHERE column_id IN (6 values) AND image_id IN (3 values)
+SELECT * FROM item_response WHERE image_id IN (3 values) AND set_id = ?
 
 ## Browse further, ordered by -name
 (as in "See a project's classes", up to its last line)
@@ -1606,6 +1608,7 @@ SELECT image_id, owner_id, status FROM annotation_set WHERE image_id IN (2 value
 SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignment.kind, users.first_name, users.last_name FROM review_assignment JOIN users ON users.id = review_assignment.assignee_id WHERE review_assignment.project_id = ? AND review_assignment.image_id IN (2 values) AND review_assignment.status = ? ORDER BY review_assignment.image_id, review_assignment.id
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (2 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
+SELECT * FROM item_response WHERE image_id IN (2 values) AND set_id = ?
 
 ## Browse further, ordered by col:cars
 (as in "See a project's classes", up to its last line)
@@ -1620,6 +1623,7 @@ SELECT image_id, owner_id, status FROM annotation_set WHERE image_id IN (2 value
 SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignment.kind, users.first_name, users.last_name FROM review_assignment JOIN users ON users.id = review_assignment.assignee_id WHERE review_assignment.project_id = ? AND review_assignment.image_id IN (2 values) AND review_assignment.status = ? ORDER BY review_assignment.image_id, review_assignment.id
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (2 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
+SELECT * FROM item_response WHERE image_id IN (2 values) AND set_id = ?
 
 ## Browse further, ordered by -updated
 (as in "See a project's classes", up to its last line)
@@ -1633,6 +1637,7 @@ SELECT image_id, owner_id, status FROM annotation_set WHERE image_id IN (2 value
 SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignment.kind, users.first_name, users.last_name FROM review_assignment JOIN users ON users.id = review_assignment.assignee_id WHERE review_assignment.project_id = ? AND review_assignment.image_id IN (2 values) AND review_assignment.status = ? ORDER BY review_assignment.image_id, review_assignment.id
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (2 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
+SELECT * FROM item_response WHERE image_id IN (2 values) AND set_id = ?
 
 ## Find an image's place in the list ordered by id
 (as in "See a project's classes", up to its last line)
@@ -1730,6 +1735,7 @@ SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignm
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (3 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
 SELECT * FROM column_value WHERE column_id IN (6 values) AND image_id IN (3 values)
+SELECT * FROM item_response WHERE image_id IN (3 values) AND set_id = ?
 
 ## Find an image among those chosen by being annotated
 (as in "See a project's classes", up to its last line)
@@ -4854,6 +4860,7 @@ SELECT image_id, owner_id, status FROM annotation_set WHERE image_id IN (2 value
 SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignment.kind, users.first_name, users.last_name FROM review_assignment JOIN users ON users.id = review_assignment.assignee_id WHERE review_assignment.project_id = ? AND review_assignment.image_id IN (2 values) AND review_assignment.status = ? ORDER BY review_assignment.image_id, review_assignment.id
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (2 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
+SELECT * FROM item_response WHERE image_id IN (2 values) AND set_id = ?
 SELECT * FROM users WHERE id IN (?)
 
 ## Let an assistant read a video's tracks
@@ -5034,6 +5041,7 @@ SELECT image_id, owner_id, status FROM annotation_set WHERE image_id IN (2 value
 SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignment.kind, users.first_name, users.last_name FROM review_assignment JOIN users ON users.id = review_assignment.assignee_id WHERE review_assignment.project_id = ? AND review_assignment.image_id IN (2 values) AND review_assignment.status = ? ORDER BY review_assignment.image_id, review_assignment.id
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (2 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
+SELECT * FROM item_response WHERE image_id IN (2 values) AND set_id = ?
 SELECT * FROM users WHERE id IN (?)
 
 ## Estimate the depth of an image
@@ -5428,6 +5436,7 @@ SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignm
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (2 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
 SELECT * FROM column_value WHERE column_id IN (?) AND image_id IN (2 values)
+SELECT * FROM item_response WHERE image_id IN (2 values) AND set_id = ?
 SELECT * FROM users WHERE id IN (?)
 
 ## Filter the images by likeness to a text
@@ -5444,6 +5453,7 @@ SELECT review_assignment.image_id, review_assignment.assignee_id, review_assignm
 SELECT image_claim.*, users.first_name, users.last_name FROM image_claim JOIN users ON users.id = image_claim.user_id WHERE image_claim.image_id IN (2 values) AND image_claim.claimed_at > ? ORDER BY image_claim.image_id, image_claim.claimed_at, image_claim.user_id
 SELECT id, "key" FROM project_column WHERE project_id = ? ORDER BY position
 SELECT * FROM column_value WHERE column_id IN (?) AND image_id IN (2 values)
+SELECT * FROM item_response WHERE image_id IN (2 values) AND set_id = ?
 SELECT * FROM users WHERE id IN (2 values)
 
 ## Try out a project.json that takes away what is in use

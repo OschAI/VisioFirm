@@ -62,22 +62,23 @@
 .ma-tab__state--draft { background: var(--vf-surface-3); color: var(--vf-ink-3); }
 /* Compare: the passes side by side, one row per object. */
 .ma-compare {
-    display: flex; flex-direction: column; max-height: 34vh; border-top: 1px solid var(--vf-line);
+    max-height: 38vh; overflow-y: auto; border-top: 1px solid var(--vf-line);
     background: var(--vf-surface); font-size: 12.5px;
 }
-.ma-compare[hidden] { display: none; }
-.ma-compare__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px 0; white-space: nowrap; }
+/* The picture gets the room of what is not used here: nothing is drawn, so no class is picked. */
+.image-workspace:has(~ .ma-compare:not([hidden])) ~ .control-panel :is(.label-search, .class-selector, .tag-bar) { display: none; }
+.ma-compare__bar { position: sticky; top: 0; z-index: 1; background: var(--vf-surface); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px 0; white-space: nowrap; }
 .ma-compare__note { margin: 4px 14px 6px; }
 .ma-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.ma-compare__scroll { overflow: auto; padding: 0 14px 10px; }
+.ma-compare__scroll { overflow-x: auto; padding: 0 14px 10px; }
 .ma-compare__table { width: 100%; border-collapse: collapse; }
 .ma-compare__table th {
-    position: sticky; top: 0; padding: 6px 8px; background: var(--vf-surface-2); text-align: left;
+    padding: 6px 8px; background: var(--vf-surface-2); text-align: left;
     font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--vf-ink-3);
 }
 .ma-compare__table td { padding: 5px 8px; border-top: 1px solid var(--vf-line); }
 .ma-compare__table tr:hover td { background: var(--vf-accent-soft); }
-.ma-compare__table td.is-different { color: var(--vf-danger); font-weight: 600; }
+.ma-compare__table td.is-different { color: var(--vf-danger-ink); font-weight: 600; }
 .ma-missing { color: var(--vf-ink-2); font-style: italic; }
 .ma-muted { color: var(--vf-ink-3); }
 .ma-spacer { flex: 1; }
@@ -104,7 +105,7 @@
     position: relative; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--vf-r-sm);
     background: none; color: var(--vf-ink-3); cursor: pointer;
 }
-.ma-rail-btn:hover, .ma-rail-btn.is-active { background: var(--vf-accent-soft); color: var(--vf-accent); }
+.ma-rail-btn:hover, .ma-rail-btn.is-active { background: var(--vf-accent-soft); color: var(--vf-accent-ink); }
 .ma-badge {
     position: absolute; top: -2px; right: -3px; min-width: 16px; padding: 0 4px; border-radius: var(--vf-r-pill);
     background: var(--vf-danger); color: #fff; font-size: 10px; line-height: 16px;
@@ -124,10 +125,10 @@
 .ma-comment--reply { margin: 8px 0 0 24px; }
 .ma-avatar {
     display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
-    background: var(--vf-accent-soft); color: var(--vf-accent); font-size: 10px; font-weight: 700;
+    background: var(--vf-accent-soft); color: var(--vf-accent-ink); font-size: 10px; font-weight: 700;
 }
-.ma-mention { color: var(--vf-accent); font-weight: 600; }
-.ma-link { padding: 0; border: 0; background: none; color: var(--vf-accent); font: inherit; font-size: 12px; cursor: pointer; }
+.ma-mention { color: var(--vf-accent-ink); font-weight: 600; }
+.ma-link { padding: 0; border: 0; background: none; color: var(--vf-accent-ink); font: inherit; font-size: 12px; cursor: pointer; }
 .ma-resolved summary { padding: 10px 0; color: var(--vf-ink-3); cursor: pointer; }
 .wf-reason { margin-bottom: 10px; padding: 10px 12px 0; border: 1px solid var(--vf-warning); border-radius: var(--vf-r); background: var(--vf-warning-soft); }
 .wf-reason .ma-thread { border-bottom: 0; }
@@ -160,8 +161,20 @@
     .ma-panel:not(.is-folded) { flex: 0 0 34%; }
     .ma-panel__rail { flex-direction: row; width: auto; padding: 4px 8px; border-right: 0; border-bottom: 1px solid var(--vf-line); }
     .ma-panel__body { min-height: 0; }
+    /* Beside Compare's table the picture still has the most of it. */
+    .ma-compare { max-height: 24vh; }
+    .annotation-container:has(.ma-compare:not([hidden])) .ma-panel:not(.is-folded) { flex-basis: 20%; }
     #side-panel-fold i { transform: rotate(90deg); }
     .ma-panel.is-folded #side-panel-fold i { transform: rotate(-90deg); }
+}
+
+/* In a window that is low as well, as a phone on its side, the page scrolls and the picture keeps its height. */
+@media (max-width: 800px) and (max-height: 560px) {
+    .annotation-container { overflow-y: auto; }
+    .annotation-container > :is(.images-list, .labeling-area, .ma-panel) { flex: none; }
+    .annotation-container .image-workspace { flex: none; height: 280px; }
+    /* The tools of a scene do not scroll: a flyout leaves them. */
+    .annotation-container .image-workspace:has(.view3d-stage:not(.hide)) { height: 400px; }
 }
 
 /* Someone else's pass, or an account that may only look: the tools that edit step aside. */

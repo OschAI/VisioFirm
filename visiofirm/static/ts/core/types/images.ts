@@ -1,4 +1,5 @@
 /** The images of a project, how they are listed, and what is done to many at once. */
+import type { JsonValue } from './base.js';
 import type { FilterGroup } from './filters.js';
 import type { ColumnValueOut } from './schema.js';
 import type { SetAnnotator } from './sets.js';
@@ -70,6 +71,8 @@ export interface ImageSummary {
     transcription?: string | null;
     /** Custom column values keyed by column key. */
     columns?: Record<string, ColumnValueOut>;
+    /** The final answers to the project's item fields. */
+    fields?: Record<string, JsonValue>;
 }
 
 /** One person's layout of one project's image browser. */

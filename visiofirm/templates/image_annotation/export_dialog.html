@@ -31,7 +31,7 @@
                     {% endif %}
                     {% if 'MASK' in export_formats and 'mask' in task_types %}
                     <button type="button" class="format-card" data-format="MASK">
-                        <video src="/static/img/semseg_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <i class="fas fa-fill-drip" aria-hidden="true"></i>
                         <strong>Class PNGs</strong>
                         <span>One indexed PNG per image, Pascal VOC style, and a classes.json.</span>
                     </button>
@@ -45,21 +45,21 @@
                     {% endif %}
                     {% if 'MASK' in export_formats and 'mask' not in task_types %}
                     <button type="button" class="format-card" data-format="MASK">
-                        <video src="/static/img/mask_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <i class="fas fa-fill-drip" aria-hidden="true"></i>
                         <strong>Mask PNG</strong>
                         <span>One mask image per image, for semantic segmentation.</span>
                     </button>
                     {% endif %}
                     {% if 'KITTI_3D' in export_formats %}
                     <button type="button" class="format-card" data-format="KITTI_3D">
-                        <video src="/static/img/box3d_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <i class="fas fa-cube" aria-hidden="true"></i>
                         <strong>KITTI 3D</strong>
                         <span>One text file per {% if media == "scene" %}scene{% else %}image{% endif %}: class, size, centre and yaw.</span>
                     </button>
                     {% endif %}
                     {% if 'NUSCENES' in export_formats %}
                     <button type="button" class="format-card" data-format="NUSCENES">
-                        <video src="/static/img/box3d_logo.mp4" aria-hidden="true" preload="none" loop muted playsinline></video>
+                        <i class="fas fa-cube" aria-hidden="true"></i>
                         <strong>nuScenes</strong>
                         <span>Sample annotations as JSON, with the full yaw, pitch and roll.</span>
                     </button>

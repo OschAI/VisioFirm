@@ -8158,6 +8158,7 @@ An annotation file that was skipped, wholly or in part, and why.
 | `open_issues` | integer | no | Open issues, the agents' review flags included. |
 | `transcription` | string | no | OCR: the image's transcription in reading order, joined by newlines. |
 | `columns` | object | no | Values of the project's custom columns, keyed by column key. |
+| `fields` | object | no | The final answers to the project's item fields, such as its tags. |
 | `split` | string | no | Dataset split assigned in bulk (train, val, test...); null when unassigned. |
 
 ### `ImagePage`
@@ -8996,6 +8997,7 @@ project's layout unchanged.
 | `initial_zoom` | `fit` | `actual` | no | Open each image fitted to the view, or at 100%. |
 | `autosave` | boolean | no | Save your edits as a draft a second after the last one, and when you leave the image or the video. What is approved waits for a save of your own. |
 | `confirm_delete` | boolean | no | Ask before the Delete key removes a shape. |
+| `theme` | `light` | `dark` | `system` | no | The look of every page; `system` follows the computer's own. |
 | `browser_layout` | `grid` | `list` | no | How the image browser opens. |
 | `thumbnail_size` | `small` | `medium` | `large` | no | Thumbnail size in the image browser's grid. |
 | `workspace` | string | no | The workspace (its slug) the dashboard shows and new projects go to; none for all of them. |

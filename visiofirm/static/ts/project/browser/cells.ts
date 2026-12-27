@@ -4,6 +4,7 @@ import { preferences, type Preferences } from '../../core/preferences.js';
 import { cameBack } from '../../core/session.js';
 import { setTip } from '../../ui/tooltip.js';
 import { statusOf, type GridColumn } from './columns.js';
+import { cardLines, columnsNow } from './fit.js';
 import { lastOpen } from './opening.js';
 import { isSelected } from './selection.js';
 import { imageAt } from './source.js';
@@ -18,33 +19,25 @@ const CARD_SIZE: Record<Preferences['thumbnail_size'], { minWidth: number; gap: 
 };
 const CARD_PADDING = 16;
 const FIELD_LINE = 20;
-/** Short fields share a line on a card, this many to a line. */
-const FIELDS_PER_LINE = 3;
 const LIST: GridLayout = { minWidth: 10_000, rowHeight: () => 56, gap: 0 };
 export const STRIP: GridLayout = { minWidth: 10_000, rowHeight: () => 76, gap: 6 };
 /** About two minutes in all, each wait twice the last. */
 const THUMBNAIL_TRIES = 8;
 
 /** The fields after the thumbnail, in the order a card or a row shows them. */
-const fields = (): GridColumn[] => view.columns.filter((column) => column.key !== 'thumbnail');
+const fields = (): GridColumn[] => columnsNow().filter((column) => column.key !== 'thumbnail');
 
 export function gridLayout(): GridLayout {
     if (view.list) return LIST;
     const size = CARD_SIZE[preferences.thumbnail_size];
-    // Lines as the fields flow: a wide one takes a line, short ones share one.
-    let lines = 0;
-    let onLine = 0;
-    for (const column of fields()) {
-        if (column.key === 'status') continue;
-        if (column.wide || onLine === FIELDS_PER_LINE) onLine = 0;
-        if (onLine === 0) lines += 1;
-        onLine = column.wide ? 0 : onLine + 1;
-    }
     return {
         ...size,
         columns: view.perRow ?? undefined,
-        // A 4:3 thumbnail across the card, then one line per row of fields.
-        rowHeight: (width) => Math.round((width - CARD_PADDING) * 0.75) + CARD_PADDING + lines * FIELD_LINE,
+        // A 4:3 thumbnail across the card, then as many lines of fields as the fullest card has.
+        rowHeight: (width) => {
+            const inside = width - CARD_PADDING;
+            return Math.round(inside * 0.75) + CARD_PADDING + cardLines(inside) * FIELD_LINE;
+        },
     };
 }
 
@@ -55,7 +48,7 @@ export function gridCell(): HTMLElement {
         h('button', { type: 'button', class: 'vf-btn vf-btn--sm vb-open' }, 'Open'));
     const thumb = thumbnailImage();
     if (!view.list) element.append(thumb);
-    for (const column of view.columns) {
+    for (const column of columnsNow()) {
         if (column.key === 'thumbnail') {
             if (view.list) element.append(thumb);
             continue;

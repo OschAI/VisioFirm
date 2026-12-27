@@ -18,6 +18,8 @@ import { enhanceSelect } from '../ui/select.js';
 const PALETTE = ['#2563eb', '#f97316', '#16a34a', '#db2777', '#7c3aed', '#0891b2'];
 const AI_COLOUR = '#64748b';
 const DROP = '';
+/** From this overlap on, shapes lie on one another: only the last drawn would be seen. */
+const COVERS = 0.95;
 
 let withAi = false;
 let runId: string | null = null;
@@ -129,7 +131,9 @@ function renderPanel(comparison: Comparison, canReview: boolean, onApprove: () =
 
     const withCer = comparison.objects.some((item) => item.cer !== undefined && item.cer !== null);
     const rows = comparison.objects.map((item, row) => objectRow(comparison, item, row, canReview, withCer));
-    const weighted = weightedTaskAgreement(comparison.tasks ?? []);
+    // Of one task alone they would say again what the bar says.
+    const tasks = (comparison.tasks ?? []).length > 1 ? comparison.tasks ?? [] : [];
+    const weighted = weightedTaskAgreement(tasks);
     const panelNodes = [
         h('div', { class: 'ma-compare__bar' },
             h('strong', {}, `Agreement ${percent(comparison.agreement)}`),
@@ -151,7 +155,7 @@ function renderPanel(comparison: Comparison, canReview: boolean, onApprove: () =
                 ...comparison.participants.map((p) => h('th', {}, h('i', { class: 'ma-dot', style: `background:${tint.get(p.key)}` }), p.name)),
                 h('th', {}, 'Min IoU'), withCer ? h('th', {}, 'CER') : null, h('th', {}, 'Final'))),
             h('tbody', {}, ...rows))),
-        taskTable(comparison.tasks ?? []),
+        taskTable(tasks),
         fieldTable(comparison),
     ].filter((node): node is HTMLElement => node !== null);
     requireId('compare-panel').replaceChildren(...panelNodes);
@@ -196,8 +200,10 @@ export async function showComparison(
         renderPanel(comparison, canReview, () => approve(kept(comparison), agreedFields(comparison)), refresh);
     };
     const tint = colours(comparison);
-    const shapes = comparison.objects.flatMap((item) =>
-        Object.entries(item.members).map(([key, annotation]) => ({ ...annotation, tint: tint.get(key) })));
+    const shapes = comparison.objects.flatMap(({ members, iou }) =>
+        Object.entries(members).map(([key, annotation], at, { length }) => ({
+            ...annotation, tint: tint.get(key), stripe: length > 1 && iou >= COVERS ? { at, of: length } : undefined,
+        })));
     return { shapes, show };
 }
 

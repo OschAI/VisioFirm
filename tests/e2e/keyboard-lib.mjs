@@ -9,7 +9,7 @@
 import { basename } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { SECONDS } from './suites.mjs';
-import { eventually, launch, settled, visit } from './waits.mjs';
+import { allowClipboard, eventually, launch, settled, visit } from './waits.mjs';
 
 export const BASE = process.env.VF_BASE ?? 'http://127.0.0.1:8940';
 const SHOTS = process.env.VF_SHOTS;
@@ -51,7 +51,7 @@ export async function session(name, run) {
 
 export async function login(username, from = browser) {
     const context = await from.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+    await allowClipboard(context, BASE);
     const page = await context.newPage();
     watch(page, username);
     await page.goto(`${BASE}/auth/login`);
@@ -66,7 +66,10 @@ export function watch(page, who) {
         // The browser logs every refusal; the ones asked for are checked by request below.
         if (m.type() === 'error' && !/status of 400/.test(m.text())) problems.push(`${who} console: ${m.text()}`);
     });
-    page.on('pageerror', (e) => problems.push(`${who} page error: ${e.message}`));
+    page.on('pageerror', (e) => {
+        // No error: see core/errorReporter.ts.
+        if (!e.message.startsWith('ResizeObserver loop')) problems.push(`${who} page error: ${e.message}`);
+    });
     page.on('dialog', (dialog) => {
         problems.push(`${who} native ${dialog.type()}`);
         // Leaving all the same, so one problem is not the end of every later step.
@@ -78,7 +81,10 @@ export function watch(page, who) {
     });
     page.on('requestfailed', (r) => {
         // A page left while it loads gives up its requests.
-        if (r.failure()?.errorText !== 'net::ERR_ABORTED') problems.push(`${who} failed ${r.url()} ${r.failure()?.errorText}`);
+        const why = r.failure()?.errorText;
+        if (['net::ERR_ABORTED', 'NS_BINDING_ABORTED', 'cancelled'].includes(why)) return;
+        // What Firefox and WebKit say of a request that a test stopped, in Chromium's words.
+        problems.push(`${who} failed ${r.url()} ${/^NS_ERROR|Web Inspector/.test(why) ? 'net::ERR_FAILED' : why}`);
     });
     page.on('response', (r) => {
         const path = r.url().replace(BASE, '');

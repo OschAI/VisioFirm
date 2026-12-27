@@ -1643,6 +1643,7 @@
    "initial_zoom": "str",
    "autosave": "bool",
    "confirm_delete": "bool",
+   "theme": "str",
    "browser_layout": "str",
    "thumbnail_size": "str",
    "workspace": "null",
@@ -4301,7 +4302,8 @@
      "uncertainty": "float",
      "agreement": "null",
      "updated_at": "str",
-     "columns": {}
+     "columns": {},
+     "fields": {}
     }
    ]
   }
@@ -4921,6 +4923,7 @@
    "initial_zoom": "str",
    "autosave": "bool",
    "confirm_delete": "bool",
+   "theme": "str",
    "browser_layout": "str",
    "thumbnail_size": "str",
    "workspace": "null",

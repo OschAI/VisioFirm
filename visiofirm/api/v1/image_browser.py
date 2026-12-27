@@ -162,9 +162,14 @@ PositionOrder = Annotated[
 def _images_out(repo: ProjectRepository, rows: Sequence[ImageRow], columns: str | None) -> list[ImageOut]:
     ids = [row.image_id for row in rows]
     values = stored_values(repo.project_scope, "image", ids, _requested_columns(columns))
+    answers = repo.answers.of_images(ids)
     people = [row.reviewer_id for row in rows] + [a.user_id for row in rows for a in row.annotators]
     initials = initials_of(people)
-    return [_image_out(repo, row, values.get(row.image_id, {}), initials) for row in rows]
+    out = [_image_out(repo, row, values.get(row.image_id, {}), initials) for row in rows]
+    for image in out:
+        if image.id in answers:
+            image.fields = dict(answers[image.id].values)
+    return out
 
 
 def _image_out(

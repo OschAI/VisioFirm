@@ -281,6 +281,7 @@ await fresh('video saves out of order', async () => {
         route.fulfill({ status: 422, json: { error: 'invalid', detail: 'Not this one' } }));
     await press(page, 'Control+z', 'ArrowRight');
     await eventually(async () => (await video(page)).frame === 1);
+    await settled(page);
     await draw();
     await press(page, 'Control+s');
     const second = await eventually(() => onServer(1), (n) => n === 1);

@@ -14,10 +14,11 @@ import { initColumnMenu, renderColumnMenu } from './columnMenu.js';
 import { PROJECT, setCustomColumns } from './columns.js';
 import { createFilterBuilder, type FilterBuilder } from './filterBuilder.js';
 import { changeFilters, filters, followFilters, isFilterGroup, setFilters, sortFrom } from './filters.js';
+import { fitTo, forgetFit } from './fit.js';
 import { renderFilterChips, renderHeader, setItemFields } from './header.js';
 import { lastOpen, openIn, showImage, type ImageEditor } from './opening.js';
 import { clearSelection, followSelection, selectImages, unselect } from './selection.js';
-import { followImages, imageAt, imageCounts, matching, nothingLoaded, recountImages, reloadImages, updateImage } from './source.js';
+import { followImages, imageAt, imageCounts, loadedImages, matching, nothingLoaded, recountImages, reloadImages, updateImage } from './source.js';
 import { initToolbar, readAddress, showFilters, writeAddress } from './toolbar.js';
 import { followView, keepView, showAsList, takeView, view } from './view.js';
 import { VirtualGrid } from './virtualGrid.js';
@@ -26,7 +27,12 @@ import { VirtualGrid } from './virtualGrid.js';
 let views: { grid: VirtualGrid; strip: VirtualGrid } | null = null;
 
 function refresh(): void {
-    views?.grid.refresh();
+    if (fitTo(loadedImages())) {
+        renderHeader();
+        views?.grid.rebuild(gridLayout());
+    } else {
+        views?.grid.refresh();
+    }
     views?.strip.refresh();
 }
 
@@ -154,9 +160,11 @@ export function initImageBrowser(editor: ImageEditor, selectionChanged: (count: 
         renderHeader();
         clearSelection();
         requireId('image-grid').scrollTop = 0;
+        forgetFit();
         return reloadImages();
     });
     const relayout = (): void => {
+        fitTo(loadedImages());
         requireId('image-grid').classList.toggle('is-list', view.list);
         setPicked(requireId('grid-toggle-btn'), !view.list);
         setPicked(requireId('list-toggle-btn'), view.list);

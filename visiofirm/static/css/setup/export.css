@@ -47,7 +47,7 @@
 
 .format-card.selected {
     border-color: var(--primary-color);
-    background: rgba(67, 97, 238, 0.1);
+    background: var(--vf-accent-soft);
 }
 
 .tab-link {
@@ -120,7 +120,7 @@
 .ratio-error {
     display: flex;
     align-items: center;
-    color: #e74c3c;
+    color: var(--vf-danger-ink);
     margin-top: 10px;
     gap: 5px;
 }

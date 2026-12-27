@@ -47,12 +47,24 @@ export class VirtualGrid {
         return this.columns;
     }
 
-    /** Lay out anew with cells built afresh, for when their markup or size changed. */
+    /** Lay out anew with cells built afresh, for when their markup or size changed; the first in view stays there. */
     rebuild(layout: GridLayout): void {
+        const scrolled = this.scroller.scrollTop - this.sizer.offsetTop;
+        const row = Math.floor(scrolled / this.pitch);
+        const first = row * this.columns;
+        const past = scrolled - row * this.pitch;
         this.layout = layout;
         for (const cell of this.cells) cell.remove();
         this.cells.length = 0;
         this.refresh();
+        if (scrolled <= 0) return;
+        this.scroller.scrollTop = Math.floor(first / this.columns) * this.pitch + past + this.sizer.offsetTop;
+        this.refresh();
+    }
+
+    /** From the top of a row to the top of the next. */
+    private get pitch(): number {
+        return this.layout.rowHeight(this.cellWidth) + this.layout.gap;
     }
 
     /** The index of the cell an event happened in, or -1. */

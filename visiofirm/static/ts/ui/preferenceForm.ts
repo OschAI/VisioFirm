@@ -86,6 +86,12 @@ function choice<K extends ChoiceKey>(
 
 export const PREFERENCE_GROUPS: ReadonlyArray<{ title: string; icon: string; fields: Field[] }> = [
     {
+        title: 'Appearance', icon: 'fa-circle-half-stroke', fields: [
+            choice('theme', 'Theme', 'The look of every page. Your computer may change it between day and night.',
+                   [['light', 'Light'], ['dark', 'Dark'], ['system', 'Like my computer']]),
+        ],
+    },
+    {
         title: 'Annotations', icon: 'fa-vector-square', fields: [
             range('annotation_opacity', 'Opacity', 'Fade your annotations to see the image under them.',
                   0.1, 1, 0.05, asPercent),
@@ -150,6 +156,7 @@ export function preferenceRows(fields: readonly Field[], status: HTMLElement): H
 
 /** The settings worth a click from inside the editor; the rest are on the settings page. */
 const QUICK: ReadonlyArray<keyof Preferences> = [
+    'theme',
     'annotation_opacity', 'annotation_thickness', 'prediction_opacity', 'prediction_outline',
     'show_labels', 'show_confidence', 'dim_unselected', 'crosshair',
 ];

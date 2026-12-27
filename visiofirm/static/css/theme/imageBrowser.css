@@ -20,7 +20,7 @@
     font-size: 13px; color: var(--vf-ink-2); cursor: pointer;
 }
 .vb-segmented {
-    display: inline-flex; border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r);
+    display: inline-flex; flex-wrap: wrap; flex-shrink: 0; max-width: 100%; border: 1px solid var(--vf-line-strong); border-radius: var(--vf-r);
     overflow: hidden; background: var(--vf-surface);
 }
 .vb-segmented button {
@@ -29,7 +29,7 @@
 }
 .vb-segmented button + button { border-left: 1px solid var(--vf-line); }
 .vb-segmented button:hover { background: var(--vf-surface-2); }
-.vb-segmented button.is-active { background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+.vb-segmented button.is-active { background: var(--vf-accent-soft); color: var(--vf-accent-ink-strong); }
 .vb-segmented [data-count] { color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
 .vb-search { flex: 1 1 140px; max-width: 220px; }
 .vb-order { width: auto; }
@@ -63,7 +63,14 @@
 #image-grid:not(.is-list) .vb-f { line-height: 18px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vf-ink-3); }
 #image-grid:not(.is-list) .vb-f--wide { flex-basis: 100%; }
 #image-grid:not(.is-list) .vb-f[data-unit]::after { content: " " attr(data-unit); }
-#image-grid:not(.is-list) .vb-f[data-col="index"]::before { content: "#"; }
+#image-grid:not(.is-list) .vb-f[data-col="reviewer"]::before { content: "\2713  "; color: var(--vf-success-ink); }
+/* The number lies on the corner of its thumbnail, where the box to tick it takes over. */
+#image-grid:not(.is-list) .vb-f[data-col="index"] {
+    position: absolute; top: 14px; left: 14px; padding: 0 5px; border-radius: var(--vf-r-sm); line-height: 16px;
+    background: var(--vf-surface); color: var(--vf-ink-2); font-size: 11px; font-variant-numeric: tabular-nums;
+    transition: opacity var(--vf-fast);
+}
+#image-grid:not(.is-list) .vb-cell:is(:hover, .is-selected, :has(.vb-check:focus-visible)) .vb-f[data-col="index"] { opacity: 0; }
 #image-grid:not(.is-list) .vb-f[data-col="filename"] { color: var(--vf-ink-2); }
 #image-grid:not(.is-list) .vb-f[data-col="status"] {
     position: absolute; top: 14px; right: 14px; line-height: normal;
@@ -77,22 +84,31 @@
 .vb-chip {
     display: inline-block; margin-right: 4px; padding: 0 7px; border-radius: var(--vf-r-pill);
     background: var(--vf-surface-3); color: var(--vf-ink-2); font-size: 11px; line-height: 17px;
+    max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom;
 }
+/* A long name leaves room for the one after it. */
+.vb-chip:not(:only-child) { max-width: 50%; }
+/* A class has its colour in the editor as a dot; a tag is filled with the colour of its option. */
+.vb-chip--class::before {
+    content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--chip);
+}
+.vb-chip--class { padding: 0 6px; }
+.vb-chip--tag { border-radius: var(--vf-r-sm); background: color-mix(in srgb, var(--chip) 16%, var(--vf-surface)); }
 /* An annotator's initials: filled once they submitted, outlined while in progress. */
 .vb-annotator {
     display: inline-grid; place-items: center; min-width: 26px; height: 20px; margin-right: 3px; padding: 0 4px;
     border: 1px solid var(--vf-accent); border-radius: var(--vf-r-pill);
-    color: var(--vf-accent); font-size: 10.5px; font-weight: 600;
+    color: var(--vf-accent-ink); font-size: 10.5px; font-weight: 600;
 }
 .vb-annotator--submitted { background: var(--vf-accent); color: #fff; }
 /* Team workflow: people on an image, its stage, and issues. See editor/panels/workflow.ts. */
-:root { --wf-review: #6d28d9; --wf-review-soft: #f5f3ff; --wf-editing: #b45309; }
-.vb-chip.wf-person { background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+:root { --wf-review: var(--vf-review-ink); --wf-review-soft: var(--vf-review-soft); --wf-editing: var(--vf-warning-ink); }
+.vb-chip.wf-person { background: var(--vf-accent-soft); color: var(--vf-accent-ink-strong); }
 .vb-chip.wf-person--review { background: var(--wf-review-soft); color: var(--wf-review); }
 .vb-chip.wf-person--editing { background: var(--vf-warning-soft); color: var(--wf-editing); }
 .wf-person--editing::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--vf-warning); vertical-align: 1px; }
 #image-grid .vb-f[data-stage="submitted"], #image-grid .vb-f[data-stage="in_review"] { color: var(--wf-review); }
-#image-grid .vb-f[data-stage="rework"] { color: var(--vf-danger); }
+#image-grid .vb-f[data-stage="rework"] { color: var(--vf-danger-ink); }
 #image-grid .vb-f[data-stage="done"] { color: var(--vf-success-ink); }
 .wf-chips { display: inline-flex; gap: 6px; flex-shrink: 0; }
 .wf-chip {
@@ -103,7 +119,7 @@
 .wf-chip[data-stage="rework"] { background: var(--vf-danger-soft); color: var(--vf-danger-ink); }
 .wf-chip[data-stage="done"] { background: var(--vf-success-soft); color: var(--vf-success-ink); }
 .wf-chip--editing { background: var(--vf-warning-soft); color: var(--wf-editing); }
-.wf-chip--queue { background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+.wf-chip--queue { background: var(--vf-accent-soft); color: var(--vf-accent-ink-strong); }
 .wf-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .wf-actions .vf-popover__panel { top: auto; bottom: calc(100% + 10px); }
 .wf-panel { display: flex; flex-direction: column; gap: 8px; width: 300px; }
@@ -120,10 +136,10 @@
 .wf-comment-kind { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .ma-comment-form .wf-comment-kind button, .ma-comment-form .wf-categories button { align-self: auto; }
 .wf-comment-kind .vb-segmented button { padding: 4px 10px; font-size: 12px; }
-#comment-pin.is-active { color: var(--vf-accent-hover); background: var(--vf-accent-soft); }
+#comment-pin.is-active { color: var(--vf-accent-ink-strong); background: var(--vf-accent-soft); }
 .wf-comment-tags { display: flex; gap: 6px; margin: 4px 0 0 32px; }
 .wf-issue-tag { padding: 0 7px; border-radius: var(--vf-r-pill); font-size: 11px; font-weight: 600; line-height: 18px; background: var(--vf-danger-soft); color: var(--vf-danger-ink); }
-.wf-pin-ref { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 10.5px; font-weight: 700; background: var(--vf-ink-2); color: #fff; }
+.wf-pin-ref { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 10.5px; font-weight: 700; background: #334155; color: #fff; }
 canvas.is-pinning { cursor: crosshair !important; }
 /* Agreement: the figure, and a bar that turns from red to green. */
 .vb-agree { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
@@ -158,7 +174,10 @@ canvas.is-pinning { cursor: crosshair !important; }
 .is-list .vb-cell:hover { box-shadow: none; background: var(--vf-surface-2); }
 .is-list .vb-cell.is-selected { box-shadow: none; background: var(--vf-accent-soft); }
 .is-list .vb-f { padding-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vf-ink-3); }
-.is-list .vb-f[data-col="filename"] { color: var(--vf-ink-2); }
+/* The filename stays in sight beside the columns that scroll sideways: the row clips without a scroller of its own. */
+.is-list .vb-cell { overflow: clip; }
+.is-list :is(.vb-f, .vb-head span)[data-col="filename"] { position: sticky; left: 0; z-index: 1; padding-left: 8px; margin-left: -8px; background: inherit; }
+.is-list .vb-f[data-col="filename"] { align-self: stretch; align-content: center; color: var(--vf-ink-2); }
 .is-list .vb-f[data-col="status"] { justify-self: start; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: var(--vf-r-pill); }
 .is-list .vb-f[data-col="index"] { font-variant-numeric: tabular-nums; }
 .is-list .vb-thumb { width: 56px; height: 42px; aspect-ratio: auto; }
@@ -168,8 +187,11 @@ canvas.is-pinning { cursor: crosshair !important; }
 /* The Columns menu */
 .vb-columns__count { color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
 .vb-columns__panel { right: 0; left: auto; width: 280px; padding: 8px; }
+/* In a low window the list gives way, not what is below it. */
+.vb-columns__panel:not([hidden]) { display: flex; flex-direction: column; }
+.vb-columns__panel > * { flex: none; }
 .vb-columns__panel > .vf-input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
-.vb-columns__list { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
+.vb-columns__panel > .vb-columns__list { flex: 0 1 auto; min-height: 64px; list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
 .vb-columns__list li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; font-size: 13px; cursor: grab; }
 .vb-columns__list li:hover { background: var(--vf-surface-2); }
 .vb-columns__list li[hidden] { display: none; }
@@ -205,7 +227,7 @@ canvas.is-pinning { cursor: crosshair !important; }
     background: var(--vf-surface); color: var(--vf-ink-2); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums;
 }
 .vb-strip .vb-cell.is-current { background: var(--vf-accent-soft); border-color: var(--vf-accent); }
-.vb-strip .vb-cell.is-current .vb-index { color: var(--vf-accent-hover); font-weight: 600; }
+.vb-strip .vb-cell.is-current .vb-index { color: var(--vf-accent-ink-strong); font-weight: 600; }
 .vb-strip .vb-cell.is-unsaved .vb-index::after {
     content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--vf-warning);
 }

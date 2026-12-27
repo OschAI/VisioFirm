@@ -1,0 +1,2 @@
+import{refreshSelect}from"./chunk-OWVNRXCW.js";import{h}from"./chunk-2LLAR7F6.js";function menuSays(select,text){select&&(select.replaceChildren(new Option(text,"")),refreshSelect(select))}var loadingLine=what=>h("p",{class:"vf-list-state",role:"status"},h("span",{class:"vf-spin","aria-hidden":"true"}),` Loading ${what}\u2026`),failedLine=(what,retry)=>h("p",{class:"vf-list-state"},`Could not load ${what}. `,h("button",{type:"button",class:"ma-link",onclick:retry},"Retry"));export{menuSays,loadingLine,failedLine};
+//# sourceMappingURL=chunk-CLGA3TUR.js.map

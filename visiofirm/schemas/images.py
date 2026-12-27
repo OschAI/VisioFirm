@@ -90,6 +90,9 @@ class ImageOut(Schema):
         default_factory=dict,
         description="Values of the project's custom columns, keyed by column key.",
     )
+    fields: dict[str, JsonValue] = Field(
+        default_factory=dict, description="The final answers to the project's item fields, such as its tags."
+    )
     split: str | None = Field(
         default=None,
         description="Dataset split assigned in bulk (train, val, test...); null when unassigned.",

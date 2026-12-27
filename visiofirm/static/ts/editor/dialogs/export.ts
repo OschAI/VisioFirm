@@ -48,8 +48,6 @@ export function initExportDialog(): void {
     for (const card of cards) card.addEventListener('click', () => pick(card));
     requireId('export-btn').addEventListener('click', () => {
         modal.open();
-        // The format clips load only now, not with every page that has the dialog.
-        for (const clip of queryAll<HTMLVideoElement>('video', dialog)) void clip.play().catch(() => {});
         scope.reset();
         pick(null);
         showStep('format-tab');

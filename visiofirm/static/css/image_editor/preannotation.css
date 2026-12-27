@@ -9,7 +9,7 @@
 }
 
 /* -------------------------------------------- AI pre-annotation dialog */
-.pa-modal { backdrop-filter: blur(3px); background: rgba(15, 23, 42, .45); }
+.pa-modal { background: var(--vf-backdrop); }
 .pa-modal .pa-card {
     width: min(640px, 94vw); max-height: 92vh; padding: 0; overflow: hidden auto;
     border: 1px solid var(--vf-line); border-radius: var(--vf-r-xl);
@@ -62,7 +62,7 @@
 .pa-source strong { font-size: 13.5px; font-weight: 650; color: var(--vf-ink); }
 .pa-source span { font-size: 12px; line-height: 1.4; color: var(--vf-ink-3); }
 .pa-source.active span { color: var(--vf-ink-2); }
-.pa-source em { margin-top: auto; padding-top: 4px; font-style: normal; font-size: 11px; font-weight: 600; color: var(--vf-accent); }
+.pa-source em { margin-top: auto; padding-top: 4px; font-style: normal; font-size: 11px; font-weight: 600; color: var(--vf-accent-ink); }
 .pa-source code { font-size: 11px; color: var(--vf-ink-2); background: var(--vf-surface-3); padding: 0 4px; border-radius: 4px; }
 .pa-input {
     width: 100%; box-sizing: border-box; height: 40px; padding: 0 12px;
@@ -74,7 +74,7 @@
 .pa-input:focus { outline: none; border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
 .pa-hint { margin: 7px 0 0; font-size: 12px; line-height: 1.45; color: var(--vf-ink-3); min-height: 1em; }
 .pa-hint:empty { display: none; }
-.pa-warn { color: #92400e; }  /* --vf-warning is too light for text on white */
+.pa-warn { color: var(--vf-warning-ink); }  /* --vf-warning is too light for text on white */
 .pa-classes { display: flex; flex-wrap: wrap; gap: 6px; }
 .pa-class {
     display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px;
@@ -82,7 +82,7 @@
     font-size: 12px; color: var(--vf-ink-2);
 }
 .pa-class::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--vf-ink-4)); }
-.pa-empty { font-size: 12px; color: var(--vf-danger); }
+.pa-empty { font-size: 12px; color: var(--vf-danger-ink); }
 .pa-settings { display: grid; grid-template-columns: auto 1fr; gap: 26px; }
 .pa-segmented {
     display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--vf-r);

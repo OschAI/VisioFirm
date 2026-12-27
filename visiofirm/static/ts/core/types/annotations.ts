@@ -80,6 +80,8 @@ export interface Annotation {
     closed?: boolean;
     /** Drawn in this colour instead of its class's: in Compare, the colour of who drew it. */
     tint?: string;
+    /** In Compare, its place among shapes that lie on one another: they share the outline, dash by dash. */
+    stripe?: { at: number; of: number };
     /** Key of the task it answers; unset until filed (see `claim` in editor/state/task.ts). */
     task?: string;
     /** OCR: the transcription. */

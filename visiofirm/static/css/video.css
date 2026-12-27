@@ -124,6 +124,27 @@ main { flex: 1 1 auto; overflow: hidden; }
 }
 .vv-waiting button { margin-left: 8px; pointer-events: auto; }
 
+/* On a phone they stand one under the other: the picture and its timeline, then the clips and the classes, a row of each. */
+@media (max-width: 800px) {
+    .vv-shell { flex-direction: column; }
+    .vv-main { min-height: 0; }
+    .vv-toolbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+    .vv-title { flex: 1 0 100%; }
+    .vv-group { flex-wrap: wrap; }
+    .vv-sidebar { order: 1; flex: 0 0 auto; max-height: 34%; overflow-y: auto; border-right: 0; border-top: 1px solid var(--vf-line); }
+    .vv-panel { flex: none; gap: 4px; padding: 6px 8px; }
+    .videos-list, .vv-panel .label-list { flex-flow: row nowrap; overflow: auto hidden; }
+    .videos-list .video-item, .vv-panel .class-tag { flex: none; }
+}
+
+/* In a window that is low as well, as a phone on its side, the page scrolls and the picture keeps its height. */
+@media (max-width: 800px) and (max-height: 560px) {
+    .vv-shell { overflow-y: auto; }
+    .vv-main { flex: none; }
+    .vv-stage { flex: none; height: 280px; }
+    .vv-sidebar { max-height: none; }
+}
+
 /* ----------------------------------------------------------- transport */
 .vv-transport {
     container: transport / inline-size;
@@ -138,7 +159,7 @@ main { flex: 1 1 auto; overflow: hidden; }
     display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--vf-r-sm);
     background: none; color: var(--vf-ink); font: inherit; text-align: left; cursor: pointer;
 }
-.vv-delete [role="menuitem"]:is(:hover, :focus-visible) { color: var(--vf-danger); background: var(--vf-danger-soft); }
+.vv-delete [role="menuitem"]:is(:hover, :focus-visible) { color: var(--vf-danger-ink); background: var(--vf-danger-soft); }
 /* A small window keeps the icons, and their names for a screen reader and the tooltip: one row. */
 @container transport (max-width: 960px) {
     .vv-transport__row { gap: 6px; padding: 6px 8px; }
@@ -151,8 +172,8 @@ main { flex: 1 1 auto; overflow: hidden; }
 .vv-clock { gap: 6px; font-size: 12.5px; color: var(--vf-ink-2); }
 .vv-range { gap: 4px; margin-left: auto; }
 .vv-range #range-label { margin-right: 4px; }
-.vv-danger { color: var(--vf-danger); }
-.vv-danger:hover:not(:disabled) { color: var(--vf-danger); background: var(--vf-danger-soft); }
+.vv-danger { color: var(--vf-danger-ink); }
+.vv-danger:hover:not(:disabled) { color: var(--vf-danger-ink); background: var(--vf-danger-soft); }
 .vv-icon {
     display: grid;
     place-items: center;
@@ -169,7 +190,7 @@ main { flex: 1 1 auto; overflow: hidden; }
 }
 .vv-icon:hover:not(:disabled) { background: var(--vf-surface-3); color: var(--vf-ink); }
 .vv-icon:disabled { opacity: .4; cursor: not-allowed; }
-.vv-icon[aria-pressed="true"] { color: var(--vf-accent); background: var(--vf-accent-soft); }
+.vv-icon[aria-pressed="true"] { color: var(--vf-accent-ink); background: var(--vf-accent-soft); }
 .vv-play { width: 36px; height: 36px; margin: 0 4px; color: #fff; background: var(--vf-accent); border-radius: 50%; }
 .vv-play:hover:not(:disabled) { color: #fff; background: var(--vf-accent-hover); }
 .vv-play[aria-pressed="true"] { color: #fff; background: var(--vf-accent-hover); }
@@ -196,7 +217,7 @@ main { flex: 1 1 auto; overflow: hidden; }
     border: 0; background: none; color: var(--vf-ink-2); font: 600 11px/18px var(--vf-font, inherit); text-align: left; white-space: nowrap;
 }
 button.vv-tracks__name { cursor: pointer; }
-button.vv-tracks__name:hover, .vv-tracks__row.is-selected .vv-tracks__name { background: var(--vf-accent-soft); color: var(--vf-accent-hover); }
+button.vv-tracks__name:hover, .vv-tracks__row.is-selected .vv-tracks__name { background: var(--vf-accent-soft); color: var(--vf-accent-ink-strong); }
 button.vv-tracks__name:focus-visible { outline: 2px solid var(--vf-accent); outline-offset: -2px; }
 .vv-tracks__row--items .vv-tracks__name { height: 22px; }
 .vv-tracks__dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
@@ -219,7 +240,7 @@ button.vv-tracks__name:focus-visible { outline: 2px solid var(--vf-accent); outl
     z-index: 1000;
     display: none;
     place-items: center;
-    background: rgba(15, 23, 42, .45);
+    background: var(--vf-backdrop);
 }
 .modal.is-open { display: grid; }
 .vv-dialog { width: min(640px, calc(100vw - 32px)); }
@@ -267,10 +288,10 @@ button.vv-tracks__name:focus-visible { outline: 2px solid var(--vf-accent); outl
     border-radius: var(--vf-r-lg);
     cursor: pointer;
 }
-.format-option i { font-size: 24px; color: var(--vf-accent); }
+.format-option i { font-size: 24px; color: var(--vf-accent-ink); }
 .format-option.selected { background: var(--vf-accent-soft); border-color: var(--vf-accent); box-shadow: var(--vf-ring); }
 
-.method-option__reason { font-size: 12px; font-style: normal; color: #92400e; }
+.method-option__reason { font-size: 12px; font-style: normal; color: var(--vf-warning-ink); }
 
 
 /* ------------------------------------------------------- object panel */

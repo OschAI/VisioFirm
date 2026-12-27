@@ -92,14 +92,26 @@ try {
     await owner.waitForSelector('#image-grid-head');
     await settled(owner);
     const head = () => owner.locator('#image-grid-head > *').allTextContents();
-    step('the list header shows the default columns',
-        (await head()).join('|').includes('Annotators|Pre-annotator|Agreement'), (await head()).join('|'));
+    step('the list has the default columns that some image has a value for',
+        (await head()).join('|') === '#|Image|Filename|Status|Stage|Annotators', (await head()).join('|'));
     step('the Annotators column lists who annotated',
         await owner.locator('.vb-cell .vb-annotator').nth(1).waitFor().then(() => true, () => false));
     await owner.click('#columns-btn');
     await owner.check('#columns-list input[data-key="agreement_ai"]');
     await owner.waitForFunction(() => document.getElementById('image-grid-head').textContent.includes('Agreement incl. AI'));
-    step('a column shown from the menu joins the header', (await head()).includes('Agreement incl. AI'));
+    const shown = await head();
+    step('a column shown from the menu joins the header, and those chosen stay without a value',
+        ['Annotators', 'Pre-annotator', 'Agreement', 'Agreement incl. AI'].every((one) => shown.includes(one)), (await head()).join('|'));
+    await owner.setViewportSize({ width: 900, height: 700 });
+    const left = () => owner.locator('#image-grid .vb-f[data-col="filename"]').first().evaluate((cell) => {
+        const list = document.getElementById('image-grid');
+        return Math.round(cell.getBoundingClientRect().left - list.getBoundingClientRect().left);
+    });
+    const before = await left();
+    await owner.locator('#image-grid').evaluate((list) => { list.scrollLeft = list.scrollWidth; });
+    await settled(owner);
+    step('the filename stays in sight while the list scrolls sideways', before > 0 && await left() === 0, `${before}, ${await left()}`);
+    await owner.setViewportSize({ width: 1440, height: 900 });
     await settled(owner);
     const saved = await call(owner, 'GET', `/projects/${PROJECT}/grid-view`);
     step('the choice of columns is saved for you', saved.columns.includes('agreement_ai'), saved.columns.join(','));
@@ -115,6 +127,11 @@ try {
     step('cards per row are saved too', Number.isInteger(perRow) && perRow >= 2, String(perRow));
     await owner.reload();
     await settled(owner);
+    const [card, last] = await owner.locator('#image-grid .vb-cell').first().evaluate((cell) => [
+        cell.getBoundingClientRect().bottom,
+        Math.max(...[...cell.querySelectorAll('.vb-f:not([hidden])')].map((field) => field.getBoundingClientRect().bottom)),
+    ]);
+    step('a card ends where the fields of the fullest do', card - last >= 0 && card - last < 40, `${Math.round(card - last)} px`);
     step('cards show the chosen fields',
         (await owner.locator('#image-grid .vb-cell').first().locator('.vb-f[data-col="agreement_ai"]').count()) === 1);
 
@@ -151,6 +168,7 @@ try {
     const bar = await owner.locator('.ma-compare__bar').textContent();
     step('Compare lists the matched objects', rows >= 1, `${rows} rows`);
     step('Compare shows the agreement', /Agreement \d+%/.test(bar), bar.trim().slice(0, 40));
+    step('nothing is drawn in Compare, so no class is offered', await owner.locator('.class-selector').isHidden());
     // Drawn by one of two people, an object is dropped by default: keep them all.
     const choices = owner.locator('.ma-compare__table select');
     for (let i = 0; i < await choices.count(); i++) {

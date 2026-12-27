@@ -192,7 +192,9 @@ def query_images(ctx: ToolContext, args: Arguments) -> ToolResult:
     keys = [str(c) for c in columns] if columns is not None else None
     rows = repo.browser.page(image_filter, order=order, offset=offset, limit=limit)
     total = repo.browser.count(image_filter)
-    values = stored_values(repo.project_scope, "image", [row.image_id for row in rows], keys)
+    ids = [row.image_id for row in rows]
+    values = stored_values(repo.project_scope, "image", ids, keys)
+    answers = repo.answers.of_images(ids)
     items = []
     for row in rows:
         items.append(
@@ -212,6 +214,7 @@ def query_images(ctx: ToolContext, args: Arguments) -> ToolResult:
                 "agreement": row.agreement,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
                 "columns": column_values(values.get(row.image_id, {})),
+                "fields": dict(answers[row.image_id].values) if row.image_id in answers else {},
             }
         )
     return ToolResult(data={"total": total, "items": items})

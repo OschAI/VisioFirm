@@ -9,6 +9,9 @@
     --vf-accent-hover:  #1d4ed8;
     --vf-accent-soft:   #eff4ff;
     --vf-accent-border: #bfd4fe;
+    /* Text in the accent, and a stronger one: on a dark page both are lighter than what is filled with it. */
+    --vf-accent-ink:        #2563eb;
+    --vf-accent-ink-strong: #1d4ed8;
 
     --vf-ink:           #0f172a;
     --vf-ink-2:         #334155;
@@ -25,16 +28,27 @@
 
     --vf-success:       #16a34a;
     /* Text in the success colour, dark enough to read on its soft background. */
-    --vf-success-ink:   #15803d;
+    --vf-success-ink:   #166534;
     --vf-success-soft:  #f0fdf4;
+    --vf-success-line:  #bbf7d0;
     --vf-warning:       #d97706;
     /* Text in the warning colour, dark enough to read on its soft background. */
-    --vf-warning-ink:   #b45309;
+    --vf-warning-ink:   #92400e;
     --vf-warning-soft:  #fffbeb;
+    --vf-warning-line:  #fde68a;
     --vf-danger:        #dc2626;
     /* Text in the danger colour, dark enough to read on its soft background. */
     --vf-danger-ink:    #b91c1c;
     --vf-danger-soft:   #fef2f2;
+    --vf-danger-line:   #fecaca;
+    --vf-review-ink:    #6d28d9;
+    --vf-review-soft:   #f5f3ff;
+    --vf-job-ink:       #0e7490;
+    --vf-job-soft:      #ecfeff;
+    /* Tooltips, dark on either. */
+    --vf-tip:           #0f172a;
+    /* Over the page, behind a dialog. */
+    --vf-backdrop:      rgba(15, 23, 42, .45);
 
     /* --- shape and depth ---------------------------------------------- */
     --vf-r-sm: 6px;
@@ -69,6 +83,53 @@
     --shadow-hover:  var(--vf-shadow-md);
     --transition:    all var(--vf-fast);
 }
+
+/* The dark theme: the same names, other values. The page says which it has: core/theme.ts. */
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --vf-accent-soft:   #1a2a4a;
+    --vf-accent-border: #34508a;
+    --vf-accent-ink:        #8ab0ff;
+    --vf-accent-ink-strong: #a9c5ff;
+
+    --vf-ink:           #e6ebf4;
+    --vf-ink-2:         #c3cddd;
+    --vf-ink-3:         #9aa8bd;
+    --vf-ink-4:         #6b7a91;
+
+    --vf-surface:       #161d2b;
+    --vf-surface-2:     #0f1521;
+    --vf-surface-3:     #232d3f;
+    --vf-canvas:        #0b101a;
+
+    --vf-line:          #2a3447;
+    --vf-line-strong:   #43516a;
+
+    --vf-success-ink:   #6ee7a0;
+    --vf-success-soft:  #12301f;
+    --vf-success-line:  #235c3a;
+    --vf-warning-ink:   #f7c36b;
+    --vf-warning-soft:  #33260f;
+    --vf-warning-line:  #6b4e16;
+    --vf-danger-ink:    #fca5a5;
+    --vf-danger-soft:   #3a1a1c;
+    --vf-danger-line:   #7a2e31;
+    --vf-review-ink:    #c4b5fd;
+    --vf-review-soft:   #2a2147;
+    --vf-job-ink:       #67d5ea;
+    --vf-job-soft:      #0f2f38;
+    --vf-tip:           #35425a;
+    --vf-backdrop:      rgba(0, 0, 0, .6);
+
+    --vf-shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+    --vf-shadow:    0 1px 3px rgba(0, 0, 0, .45);
+    --vf-shadow-md: 0 4px 12px rgba(0, 0, 0, .45);
+    --vf-shadow-lg: 0 16px 48px rgba(0, 0, 0, .6), 0 0 0 1px var(--vf-line);
+    --vf-ring: 0 0 0 3px rgba(96, 150, 255, .35);
+}
+/* Pictures drawn in black. */
+:root[data-theme="dark"] :is(.control-btn:not(.active, .selected) img) { filter: invert(.9); }
+:root[data-theme="dark"] .top-bar__brand img { filter: invert(1) hue-rotate(180deg) brightness(1.25); }
 
 body {
     font-family: var(--vf-font);

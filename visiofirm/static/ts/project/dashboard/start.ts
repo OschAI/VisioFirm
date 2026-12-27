@@ -33,6 +33,9 @@ function initCard(card: HTMLElement): void {
     const menu = requireQuery('.menu-dropdown', card);
     const toggle = requireQuery<HTMLButtonElement>('.menu-btn', card);
     const close = initPopover(card, toggle, menu);
+    const inSight = (): void => { if (!menu.hidden) menu.scrollIntoView({ block: 'nearest' }); };
+    toggle.addEventListener('click', inSight);
+    window.addEventListener('resize', inSight);
     for (const button of queryAll<HTMLButtonElement>('button', menu)) {
         button.addEventListener('click', () => {
             close();

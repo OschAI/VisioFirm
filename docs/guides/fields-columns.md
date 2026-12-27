@@ -261,6 +261,16 @@ section for the project's custom columns (with a **Manage** link to the
 schema settings), followed by cards-per-row and reset. Each person's visible
 set and order are stored in their own saved view.
 
+The answers to choice and multi-choice fields show as coloured **tags**: in the
+column made for the field, or else together in the built-in **Tags** column,
+which needs no setting up. They are the final answers, not those of one
+person's pass. `GET /projects/{name}/images/page` and the assistant's
+`query_images` give all final answers as `fields`.
+
+Until you choose columns yourself, the list leaves out built-in columns that
+no image loaded so far has a value for, and brings them back once one has. The
+filename stays in sight while you scroll sideways.
+
 In the list layout, clicking a custom column's header sorts by it (ascending,
 descending, off); the filter button opens a typed filter for that column:
 a min/max range for numbers, counts, ratios, percentages and booleans, option

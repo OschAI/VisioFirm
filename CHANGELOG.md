@@ -2,6 +2,16 @@
 
 ## 2.0.0
 
+- **A dark theme**: **Settings > Display > Theme**, and the editors' **Display** menu, have *Light*, *Dark* and *Like my computer*.
+  Every open tab follows at once. `PATCH /me/preferences` takes it as `theme`.
+- **An open menu or panel stays in the window** when the window changes, as when a phone is turned.
+- **Small windows**: the video editor, model runs, the admin console and the settings fit a phone and a page at 200 %, menus and panels stay
+  inside the window, and whatever scrolls can be scrolled with the keyboard. In Safari an open project menu lay under the next row.
+- **A long class name on a card** ends with "…" and leaves room for the next class, which was out of sight.
+- **The image browser shows what is there**: cards are as tall as the fullest one needs, classes have their colours, and the answers to choice
+  fields are coloured tags without a column made for them. The list leaves out built-in columns nobody has a value for until you choose
+  columns, and keeps the filename in sight. Models go by their names. Images and `query_images` have the final answers as `fields`.
+- **Compare has a larger picture**, and shapes that lie on one another share an outline in everybody's colours, where the last hid the others.
 - **Fields and tags belong to each person's own pass**: until a pass was first saved, the editor stored them in the final annotation, so that
   two people annotating one image were refused each other's saves and lost them from their pass. A merge fills the final fields that are
   empty with what most passes answered; `GET .../compare` gives it as `merged` for each field.

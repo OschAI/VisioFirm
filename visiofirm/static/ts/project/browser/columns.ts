@@ -1,3 +1,6 @@
+import { classColour } from '../../core/annotypes/styles.js';
+import { defaultClassColour } from '../../core/colour.js';
+import { modelName } from '../../core/modelNames.js';
 import { relativeTime } from '../../core/relativeTime.js';
 import { readConfig } from '../../core/dom.js';
 import { displayColumnValue, resolveFormat } from '../../ui/fields/schema.js';
@@ -84,22 +87,36 @@ function count(cell: HTMLElement, value: number, noun?: string): boolean {
     return value > 0;
 }
 
-/** "model:yolo11n" reads as "yolo11n", an agent session as "agent". */
-export function preAnnotatorName(origin: string): string {
+/** "model:yolo11n" reads as "YOLO11 nano", an agent session as "agent". */
+function preAnnotatorName(origin: string): string {
     const [kind, name] = origin.split(':', 2);
     if (kind === 'agent') return 'agent';
-    return name || kind;
+    return name ? modelName(name) : kind;
 }
 
-/** Labels as chips; ``modifiers`` gives each its own extra classes. */
-function chips(cell: HTMLElement, labels: string[], modifiers: (index: number) => string[] = () => []): boolean {
+/** Labels as chips; ``modifiers`` gives each its own extra classes, ``colour`` its own colour. */
+function chips(
+    cell: HTMLElement, labels: string[], modifiers: (index: number) => string[] = () => [], colour?: (index: number) => string,
+): boolean {
     cell.replaceChildren(...labels.map((label, index) => {
         const chip = document.createElement('span');
         chip.classList.add('vb-chip', ...modifiers(index));
+        if (colour) chip.style.setProperty('--chip', colour(index));
         chip.textContent = label;
         return chip;
     }));
     return labels.length > 0;
+}
+
+/** The fields whose answers are picked from a list: an image's tags. */
+const CHOICES: ReadonlySet<AttributeDef['type']> = new Set(['select', 'choice', 'multi']);
+
+/** What an image was answered in these fields, each answer as a chip in its option's colour. */
+function tags(cell: HTMLElement, image: ImageSummary, fields: readonly AttributeDef[]): boolean {
+    const given = fields.flatMap(({ key, options }) => [image.fields?.[key] ?? []].flat()
+        .filter((answer) => typeof answer === 'string').map((answer) => ({ answer, place: options?.indexOf(answer) ?? 0 })));
+    return chips(cell, given.map(({ answer }) => answer), () => ['vb-chip--tag'],
+        (index) => defaultClassColour(Math.max(0, given[index].place)));
 }
 
 /** "You", or someone's first name. */
@@ -156,7 +173,8 @@ export const COLUMNS: GridColumn[] = [
         key: 'stage', label: 'Stage', width: '110px', wide: false, shown: TEAM, locked: false,
         fill: (cell, image) => {
             cell.dataset.stage = image.stage;
-            return text(cell, STAGE_LABEL[image.stage]);
+            // Before the work and after it, the status says it all.
+            return text(cell, image.stage === 'new' || image.stage === 'done' ? null : STAGE_LABEL[image.stage]);
         },
     },
     {
@@ -205,7 +223,11 @@ export const COLUMNS: GridColumn[] = [
     },
     {
         key: 'classes', label: 'Classes', width: 'minmax(140px, 1fr)', wide: true, shown: true, locked: false,
-        fill: (cell, image) => chips(cell, image.classes),
+        fill: (cell, image) => chips(cell, image.classes, () => ['vb-chip--class'], (index) => classColour(image.classes[index])),
+    },
+    {
+        key: 'tags', label: 'Tags', width: 'minmax(140px, 1fr)', wide: true, shown: true, locked: false,
+        fill: (cell, image) => tags(cell, image, TAGS),
     },
     {
         key: 'text', label: 'Text', width: 'minmax(200px, 1.6fr)', wide: true, shown: OCR, locked: false,
@@ -244,22 +266,28 @@ export const COLUMNS: GridColumn[] = [
 /** Keys reserved by the built-in columns; custom columns may not take them. */
 export const BUILTIN_KEYS: ReadonlySet<string> = new Set(COLUMNS.map((column) => column.key));
 
+/** The choice fields without a column of their own, which the Tags column shows. */
+let TAGS: AttributeDef[] = [];
 /** The project's custom columns, rebuilt when the schema loads. */
 let CUSTOM: GridColumn[] = [];
 
+const fieldOf = ({ source }: ColumnDoc): string | null => (source.type === 'field' ? source.field : null);
+
 function customColumn(defn: ColumnDoc, fields: readonly AttributeDef[]): GridColumn {
     const format = defn.format ?? resolveFormat(defn, fields);
+    const choice = fields.find((field) => fieldOf(defn) === field.key && CHOICES.has(field.type));
     return {
         key: defn.key,
         label: defn.name || defn.key,
         width: 'minmax(96px, 1fr)',
-        wide: false,
+        wide: choice !== undefined,
         shown: defn.show_in_grid !== false,
         locked: false,
         custom: true,
         defn,
         format,
         fill(cell: HTMLElement, image) {
+            if (choice) return tags(cell, image, [choice]);
             const value = image.columns?.[defn.key];
             return text(cell, displayColumnValue(value, format) || null);
         },
@@ -269,6 +297,7 @@ function customColumn(defn: ColumnDoc, fields: readonly AttributeDef[]): GridCol
 /** Replace the custom columns (after GET /schema) and return every column in order. */
 export function setCustomColumns(defs: readonly ColumnDoc[], fields: readonly AttributeDef[] = []): GridColumn[] {
     CUSTOM = defs.map((defn) => customColumn(defn, fields));
+    TAGS = fields.filter(({ key, type }) => CHOICES.has(type) && !defs.some((defn) => fieldOf(defn) === key));
     return allColumns();
 }
 

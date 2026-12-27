@@ -7,7 +7,7 @@
  * The data is unkind on purpose: long names, sixty classes, an empty project.
  *
  * VF_SHOTS names a folder for screenshots; VF_SIZES (1280x720,1440x900...) the
- * windows to check, 1280x720 by default; VF_SESSION one session of the suite,
+ * windows to check, a laptop's and a phone's by default; VF_SESSION one session of the suite,
  * VF_ONLY a part of a screen's name.
  *
  * Expects tests/e2e/serve.py running, with `pwuser`, `mate` and `outsider`.

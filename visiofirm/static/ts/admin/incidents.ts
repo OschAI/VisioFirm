@@ -138,7 +138,7 @@ function listAndDetail(list: Incident[]): HTMLElement {
     // The list is there to use while its first incident loads.
     if (chosen) void select(chosen.id);
     return h('div', { class: 'inc' },
-        h('div', { class: 'adm-panel adm-table inc-list' }, h('table', { class: 'inc-tbl' },
+        h('div', { class: 'adm-panel adm-table inc-list', role: 'region', tabindex: '0', 'aria-label': 'Incidents' }, h('table', { class: 'inc-tbl' },
             h('thead', {}, h('tr', {}, ...['Incident', 'Source', 'Events', '14 days', 'People', 'Last seen'].map((x) => h('th', {}, x)))), rows)),
         aside);
 }
