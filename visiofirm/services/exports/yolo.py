@@ -30,10 +30,13 @@ def write_images(contents: Contents, archive: ZipFile) -> None:
     # A split that lost all its pictures has no folder in the archive, and a trainer would stop there.
     kept = {member.split("/")[0] for member in archive.namelist()}
     kept |= {name for name, records in contents.splits.items() if not records}
+    folders = {name: f"{name}/images" if name in kept else "" for name in ("train", "val", "test")}
+    # A trainer does not start without images to validate on.
+    folders["val"] = folders["val"] or folders["train"]
     manifest: dict[str, object] = {
         "names": names,
         "nc": len(names),
-        **{name: f"{name}/images" if name in kept else "" for name in ("train", "val", "test")},
+        **folders,
         "VisioFirm": about(contents.repo),
     }
     if contents.shape == "keypoints":

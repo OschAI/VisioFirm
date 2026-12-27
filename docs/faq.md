@@ -100,11 +100,17 @@ Everything lives in one cache directory:
 It holds `visiofirm.db` (accounts, projects, annotations), `projects/<name>/`
 (the images and videos), `weights/`, `visiofirm.env`, `secret.key` and
 `logs/visiofirm.jsonl`.
-`VISIOFIRM_CACHE_DIR` moves it, for example to a larger disk or a Docker
-volume. `visiofirm db status` prints the paths in use. A backup is a copy of
+Set `VISIOFIRM_CACHE_DIR` before the first start to have it elsewhere, for
+example on a larger disk or a Docker volume. `visiofirm db status` prints the
+paths in use. A backup is a copy of
 the whole directory, taken while the server is stopped; with PostgreSQL, a
 `pg_dump` plus a copy of `projects/`, and of the object storage if a plugin
 keeps the media there.
+
+Restore a backup to the place it was taken from: the database names each image
+and video by its whole path. A copy opened anywhere else still leads to the
+original files. To try another version, start it with an empty directory and
+import an export of the project.
 
 ### Someone forgot their password
 

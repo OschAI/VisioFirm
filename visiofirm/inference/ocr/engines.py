@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 
-from visiofirm.errors import ModelUnavailable
+from visiofirm.errors import NotInstalled
 from visiofirm.inference.failures import loading
 from visiofirm.inference.loaded import Shared
 from visiofirm.inference.ocr.reading import TextReader
@@ -17,8 +17,10 @@ def load_engine(name: str) -> TextReader:
     """The engine called ``name``, installed or refused with what is missing."""
     spec = next(spec for spec in OCR_ENGINES if spec.name == name)
     if spec.missing:
-        raise ModelUnavailable(
-            f"OCR engine {name!r} is not available", missing=spec.missing, hint=spec.hint()
+        raise NotInstalled(
+            f"OCR engine {name!r} is not installed here: {spec.hint()}",
+            missing=spec.missing,
+            hint=spec.hint(),
         )
     with loading(spec.label):
         if name == "rapidocr":

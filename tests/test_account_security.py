@@ -380,6 +380,21 @@ def test_an_account_api_key_never_reads_as_a_command_line_option():
     assert get_user_by_api_key(keys[-1]) is not None
 
 
+def test_a_page_that_cannot_be_opened_says_so_as_a_page(app):
+    """A browser used to show the API's JSON; a script, and a page's own requests, still get it."""
+    _account("lostway")
+    client = TestClient(app)
+    client.post("/auth/login", data={"identifier": "lostway", "password": PASSWORD})
+    for path in ("/annotation/Nothing", "/no/such/address"):
+        shown = client.get(path, headers={"Accept": "text/html"})
+        assert (shown.status_code, shown.headers["content-type"]) == (404, "text/html; charset=utf-8")
+        assert "Nothing is here" in shown.text and 'href="/dashboard/"' in shown.text
+        assert client.get(path).json()["error"] == "not_found"
+    assert (
+        client.get("/api/v1/projects/Nothing", headers={"Accept": "text/html"}).json()["error"] == "not_found"
+    )
+
+
 def test_a_page_without_a_session_leads_to_signing_in_and_back(app):
     """Opened without a session, a page used to answer a browser with the API's JSON."""
     _account("backagain")

@@ -102,6 +102,7 @@ Every failure has the same JSON body:
 | 429 | `quota_exceeded` | a limit is reached, such as the errors a page may report in a minute; `detail` says which |
 | 500 | `inference_failed` | a model could not load or run; `detail` says which |
 | 500 | `internal_error` | a bug; the body carries an `incident` id that matches a traceback in the server log |
+| 501 | `not_installed` | the packages of a model are not installed on the server; `detail` has the command that installs them |
 | 502 | `endpoint_failed` | the language model of an LLM endpoint did not answer, or not as one does; `detail` says why |
 | 503 | `database_busy` | another change held the database (SQLite) for over ten seconds: send the request again after `Retry-After` seconds |
 | 503 | `storage_unavailable` | the object storage that a plugin keeps the media in does not answer: try again after `Retry-After` seconds |

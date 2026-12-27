@@ -10,6 +10,7 @@ import { writable } from '../state/page.js';
 import { requestTimeline } from '../state/redraw.js';
 import { renderItemPanel, showItemIssues } from './itemPanel.js';
 import { hideHint } from './marking.js';
+import { FINAL_ANSWERS } from '../../editor/shared/itemResponse.js';
 import { beginSegment, followPicked, hasAnswers, itemStore, itemsOf, onPicked, pickItem, timelineTasks } from './store.js';
 
 let fieldRefs: ReturnType<typeof buildFieldGroups>['refs'] = new Map();
@@ -158,7 +159,7 @@ function sayNotLoaded(videoId: number, error: unknown): void {
 export async function loadFields(videoId: number): Promise<void> {
     try {
         await itemStore.ensureSchema();
-        if (await itemStore.load(videoId, 0, { writable })) renderAll();
+        if (await itemStore.load(videoId, FINAL_ANSWERS, { writable })) renderAll();
     } catch (error) {
         if (clip.id === videoId) sayNotLoaded(videoId, error);
     }

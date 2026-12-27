@@ -7925,6 +7925,7 @@ How the participants' values for one field agree.
 | `weight` | number | no |  |
 | `values` | object | no | Each participant's value, by key. |
 | `agreement` | number | no | Mean pairwise score, 0..1. |
+| `merged` | JsonValue | no | What most participants answered; null when no answer has a majority. |
 
 ### `FileAssembled`
 

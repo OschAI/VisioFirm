@@ -45,10 +45,16 @@ def _remove_files(repo: ProjectRepository, images: Mapping[int, Path]) -> None:
     from visiofirm.services.scenes.stored import converted_path, failure_path
 
     # Its name is free since the row is gone, and may have been given to another file. Or another project names it.
-    taken = {Path(path) for path in recorded(None, {str(path) for path in images.values()})}
+    kept_files = {Path(path) for path in recorded(None, {str(path) for path in images.values()})}
+    # Paths are recorded whole: in a copied data folder they lead to the pictures it was copied from.
+    root = repo.root.resolve()
+    elsewhere = {path for path in images.values() if not path.parent.resolve().is_relative_to(root)}
+    if elsewhere:
+        logger.warning("Left %s files outside %s, the first: %s", len(elsewhere), root, min(elsewhere))
+    kept_files |= elsewhere
     for image_id, path in images.items():
         try:
-            if path not in taken:
+            if path not in kept_files:
                 path.unlink(missing_ok=True)
             # The depth_map row cascades; the PNG beside it does not.
             for kept in (
@@ -60,7 +66,7 @@ def _remove_files(repo: ProjectRepository, images: Mapping[int, Path]) -> None:
                 kept.unlink(missing_ok=True)
         except OSError:
             logger.exception("Deleted image %s but not all its files (%s)", image_id, path)
-    gone = {str(path) for path in images.values() if path not in taken}
+    gone = {str(path) for path in images.values() if path not in kept_files}
     try:
         for name, reason in take_out(repo.root, gone).items():
             logger.error("The object storage did not delete %s: %s", name, reason)

@@ -1,6 +1,6 @@
 import { api } from '../../core/api.js';
 import { adopt, pushToUndoStack } from '../annotations.js';
-import { byId, h, query, queryAll, requireId, setPicked } from '../../core/dom.js';
+import { byId, h, plural, query, queryAll, requireId, setPicked } from '../../core/dom.js';
 import { lineDetail } from './ocrDetail.js';
 import { LOW_CONFIDENCE, lineRow, type LineActions } from './ocrRow.js';
 import { showPane } from './side.js';
@@ -182,7 +182,7 @@ export function refreshOcrPanel(): void {
     }
     const all = textLines();
     const accepted = all.filter((a) => !a.isPreannotation).length;
-    parts.summary.textContent = `${all.length} lines · ${accepted} accepted · ${all.length - accepted} to check`;
+    parts.summary.textContent = `${plural(all.length, 'line')} · ${accepted} accepted · ${all.length - accepted} to check`;
     showToCheck(all.length - accepted);
     for (const annotation of visibleLines()) rows.set(lineRow(annotation, all.indexOf(annotation) + 1, actions), annotation);
     parts.list.replaceChildren(...(rows.size ? rows.keys()
@@ -272,6 +272,7 @@ export async function readRegionFor(annotation: Annotation): Promise<void> {
     const key = inView.url;
     if (!key || inView.readOnly) return;
     annotation.readingOrder ??= Math.max(0, ...textLines().map((item) => item.readingOrder ?? 0)) + 1;
+    refreshOcrPanel();  // its line is there to type in while the model reads
     const before = annotation.text;
     try {
         const result = await api.images.ocr(projectName, filenameOf(key), {
@@ -285,7 +286,6 @@ export async function readRegionFor(annotation: Annotation): Promise<void> {
         annotationsChanged();
         refreshOcrPanel();
     } catch (error) {
-        refreshOcrPanel();
         notifyError('Could not read the region', error, { retry: () => {
             if (inView.url === key && inView.annotations.includes(annotation)) void readRegionFor(annotation);
             else notify({ tone: 'warn', title: 'That region is not in view any more', body: 'Type its text in its own image, or draw it there again.' });

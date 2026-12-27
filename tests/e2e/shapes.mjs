@@ -58,6 +58,20 @@ await session('a turned box', async () => {
     await chipSays(page, /^Saved/);
 });
 
+await session('a click with the rectangle tool', async () => {
+    await open('Clicked', 'Bounding Box', [{ label: 'van', bbox: [300, 300, 200, 100] }]);
+    await page.click('#rect-mode');
+    await page.evaluate(async () => (await import('/dev/js/editor.js')).editor.select(null));
+    await page.mouse.click(...await at(400, 350));
+    step('it selects the box there', await selected() === 'van', String(await selected()));
+    await page.mouse.click(...await at(100, 100));
+    step('beside it nothing is drawn, and the box stays selected', (await boxes()).length === 1 && await selected() === 'van', String(await selected()));
+    await drag([350, 330], [450, 370]);
+    step('a drag over it draws another', (await boxes()).length === 2, String((await boxes()).length));
+    await press(page, 'Control+Shift+S');
+    await chipSays(page, /^Saved/);
+});
+
 await session('a corner dragged past the opposite one', async () => {
     await open('Corner', 'Bounding Box', [{ label: 'car', bbox: [300, 300, 200, 100] }]);
     await page.click('#select-mode');

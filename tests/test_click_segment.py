@@ -132,6 +132,36 @@ def test_auto_prefers_sam2_and_falls_back_to_efficientsam3(monkeypatch) -> None:
     monkeypatch.setattr(spec_type, "is_available", property(lambda spec: spec.name != "sam2"))
     assert registry.resolve("auto") == "efficientsam3"
 
+    monkeypatch.setattr(spec_type, "is_available", property(lambda spec: False))
+    assert registry.resolve("auto") == "sam2", "the one to install"
+
+
+def test_without_its_packages_one_click_says_what_installs_them(client_and_project, monkeypatch) -> None:
+    from visiofirm.services.click_segment import SEGMENTER
+
+    client, project, _ = client_and_project
+    monkeypatch.setattr(SEGMENTER, "_model", None)
+    monkeypatch.setattr(type(registry._BY_NAME["sam2"]), "missing", property(lambda spec: ["torch"]))
+    image = f"/api/v1/projects/{project}/images/scene.png/segment"
+    for answer in (
+        client.post(f"{image}/prepare", json={}),
+        client.post(image, json={"points": [[50, 50]], "labels": [1]}),
+    ):
+        told = answer.json()
+        assert (answer.status_code, told["error"]) == (501, "not_installed")
+        assert "pip install 'visiofirm[inference]'" in told["detail"]
+        assert "incident" not in told, "nothing is wrong with the server"
+
+
+def test_models_that_cannot_run_are_not_listed(monkeypatch) -> None:
+    from visiofirm.inference import weights
+    from visiofirm.services import server_info
+
+    monkeypatch.setattr(server_info.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(weights, "known_models", frozenset)  # those of an installed Ultralytics
+    listed = server_info.models()
+    assert listed.open_vocabulary == [] and not any(listed.detectors.values())
+
 
 @pytest.fixture(scope="module")
 def client_and_project(cache_dir):

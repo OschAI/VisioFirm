@@ -138,6 +138,9 @@ class FieldComparison(Schema):
         default_factory=dict, description="Each participant's value, by key."
     )
     agreement: float | None = Field(default=None, description="Mean pairwise score, 0..1.")
+    merged: JsonValue = Field(
+        default=None, description="What most participants answered; null when no answer has a majority."
+    )
 
 
 class TaskAgreement(Schema):

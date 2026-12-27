@@ -21,6 +21,8 @@ const isAt = (time: number): boolean => Math.abs(video.currentTime - time) < BES
 const TRIES = 5;
 /** Chromium has it not: there each jump lands on its frame. */
 const canLandNear = typeof video.fastSeek === 'function';
+/** Chromium alone says when the picture in hand begins: Safari always says 0, and Firefox says seconds as microseconds. */
+const tellsTimeInHand = !canLandNear;
 
 const inMs = (ms: number): Promise<null> => new Promise((resolve) => { window.setTimeout(resolve, ms, null); });
 
@@ -79,8 +81,9 @@ async function revive(signal: AbortSignal): Promise<void> {
     if (!await Promise.race([loaded, inMs(JUMP_MS)])) throw new CannotShow('the browser does not get over an error');
 }
 
-/** The picture that the video has now, with its time; null where it has none, or the browser does not know VideoFrame. */
+/** The picture that the video has now, with its time; null where it has none, or the browser does not tell. */
 function inHand(): VideoFrame | null {
+    if (!tellsTimeInHand) return null;
     try {
         return new VideoFrame(video);
     } catch {

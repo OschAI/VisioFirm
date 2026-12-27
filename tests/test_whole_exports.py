@@ -355,7 +355,7 @@ def test_a_split_that_lost_every_picture_is_not_in_data_yaml(site, project, buck
 
     assert (described()["train"], described()["val"]) == ("train/images", "val/images")
     bucket.loses("b.png")
-    assert (described()["train"], described()["val"]) == ("train/images", "")
+    assert (described()["train"], described()["val"]) == ("train/images", "train/images")
 
 
 def test_a_mask_video_that_ends_early_is_named(site, clip, bucket):

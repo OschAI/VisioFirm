@@ -6,6 +6,7 @@ import { api } from '../core/api.js';
 import { query } from '../core/dom.js';
 import type { Annotation, AnnotationPage } from '../core/types.js';
 import { keepDraft } from './autosave.js';
+import { saveImageFields } from './panels/fields.js';
 import { endHistory, leaveForMerge, pushToUndoStack, redoable, undoable } from './annotations.js';
 import { showImageDetails } from './panels/side.js';
 import { askAndTurn, askWhose, isAsked } from './shared/conflict.js';
@@ -41,8 +42,10 @@ import { updateKeypointsHint } from './tools/keypoints.js';
 const keptCopies = new Map<string, Annotation[]>();
 
 /** Keep the current image's edits as a draft before it is shown in another tab, of a finished one in the page; false when they could not be. */
-export const keepCurrentEdits = async (): Promise<boolean> =>
-    !inView.editKey || !unsavedEdits(inView.editKey) || isFinished() || saveDraft();
+export async function keepCurrentEdits(): Promise<boolean> {
+    saveImageFields();
+    return !inView.editKey || !unsavedEdits(inView.editKey) || isFinished() || saveDraft();
+}
 
 /** Put these in place of an image's annotations, in view or not. */
 function putMerged(editKey: string, annotations: Annotation[]): void {

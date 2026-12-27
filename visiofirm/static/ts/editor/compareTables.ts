@@ -65,7 +65,7 @@ export function fieldTable(comparison: Comparison): HTMLElement | null {
             h('thead', {}, h('tr', {},
                 h('th', {}, 'Field'), h('th', {}, 'Type'), h('th', {}, 'Weight'),
                 ...orderedFieldKeys.map((key) => h('th', {}, namesAll.get(key) ?? key)),
-                h('th', {}, 'Agreement'))),
+                h('th', {}, 'Agreement'), h('th', {}, 'Most say'))),
             h('tbody', {}, ...fields.map((field) => {
                 const shown = orderedFieldKeys.map((key) => showValue(field.values[key]));
                 const distinct = new Set(shown);
@@ -75,6 +75,7 @@ export function fieldTable(comparison: Comparison): HTMLElement | null {
                     h('td', {}, field.weight.toFixed(1)),
                     ...orderedFieldKeys.map((key, at) => h('td', { class: distinct.size > 1 ? 'is-different' : '' },
                         shown[at])),
-                    h('td', {}, percent(field.agreement)));
+                    h('td', {}, percent(field.agreement)),
+                    h('td', {}, showValue(field.merged)));
             })))));
 }

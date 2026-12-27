@@ -13,6 +13,7 @@ leaving every traceback greppable in the logs.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
@@ -36,6 +37,7 @@ from visiofirm.schemas.base import ErrorResponse
 
 logger = logging.getLogger(__name__)
 Documented = dict[int | str, dict[str, object]]
+ErrorPage = Callable[[Request, int, str], Response]  # of a status and what to tell the person
 _FRAMEWORK_CODES = {404: NotFound.code, 405: "method_not_allowed"}
 _NO_ID = 2**31  # an id is an integer of PostgreSQL's, of four bytes
 
@@ -144,8 +146,8 @@ def _opens_a_page(request: Request) -> bool:
     )
 
 
-def install_error_handlers(app: FastAPI) -> None:
-    """Register the JSON renderers for :class:`VisioFirmError` and for bugs."""
+def install_error_handlers(app: FastAPI, page: ErrorPage) -> None:
+    """Register the renderers of failures: JSON, and ``page`` for a person whose browser opens an address."""
 
     @app.exception_handler(RequestValidationError)
     async def _handle_invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -178,7 +180,9 @@ def install_error_handlers(app: FastAPI) -> None:
             return await _answer_known(request, full)
         logger.warning("%s on %s %s: %s", exc.status_code, request.method, request.url.path, exc.detail)
         code = _FRAMEWORK_CODES.get(exc.status_code, ValidationFailed.code)
-        answer = error_response(request, exc.status_code, {"error": code, "detail": exc.detail})
+        answer: Response = error_response(request, exc.status_code, {"error": code, "detail": exc.detail})
+        if _opens_a_page(request):
+            answer = page(request, exc.status_code, exc.detail)
         answer.headers.update(exc.headers or {})
         return answer
 
@@ -189,7 +193,8 @@ def install_error_handlers(app: FastAPI) -> None:
             return RedirectResponse(f"/auth/login?next={quote(wanted, safe='/')}", status_code=303)
         if isinstance(exc, NumberTooLarge) and _names_nothing(request):
             exc = NotFound("Nothing has the number in this address")
-        return await _answer_known(request, exc)
+        answer = await _answer_known(request, exc)
+        return page(request, exc.status_code, exc.detail) if _opens_a_page(request) else answer
 
     # Also the request-id middleware's answer; this registration covers anything outside it.
     app.add_exception_handler(Exception, answer_unexpected)

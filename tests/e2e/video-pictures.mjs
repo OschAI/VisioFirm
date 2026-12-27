@@ -290,6 +290,22 @@ await session('a browser that does not tell its pictures', async () => {
     step('each frame has its own picture', wrong.length === 0, told(wrong));
 });
 
+await session('played where the time in hand is not told', async () => {
+    const page = await login('pwuser');
+    // As in Safari; Firefox says seconds as microseconds. Both can go to the nearest keyframe.
+    await page.addInitScript(() => {
+        const Real = window.VideoFrame;
+        window.VideoFrame = function (video) { return new Real(video, { timestamp: 0 }); };
+        HTMLMediaElement.prototype.fastSeek = function (time) { this.currentTime = time; };
+    });
+    await openClip(page, 'Untimed');
+    await goToFrame(page, 5);
+    await page.locator('#play-pause').click();
+    const seen = [];
+    await eventually(async () => { seen.push((await shownFrame(page)).index); return seen.at(-1); }, (index) => index > 15);
+    step('it plays on from the frame it was at', Math.min(...seen) >= 5 && seen.at(-1) > 15, told(seen));
+});
+
 await session('a jump that never ends', async () => {
     const page = await login('pwuser');
     await slowJumps(page);

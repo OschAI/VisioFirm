@@ -2,6 +2,18 @@
 
 ## 2.0.0
 
+- **Fields and tags belong to each person's own pass**: until a pass was first saved, the editor stored them in the final annotation, so that
+  two people annotating one image were refused each other's saves and lost them from their pass. A merge fills the final fields that are
+  empty with what most passes answered; `GET .../compare` gives it as `merged` for each field.
+- **A video plays in Firefox and Safari**: it jumped to its first frame there and stayed.
+- **One click boxes an object in a sparse 3D scan**, as from a car: it gave a box of one centimetre, or said that only the floor was there.
+- **A YOLO export that is not split can be trained**: `val` in its `data.yaml` is the training images then. It was empty, and Ultralytics stopped.
+- **What is not installed says how to install it**: one click without its model answers `501` with `not_installed` and the command, and files no
+  incident; the pre-annotation dialog offers Grounding DINO only where it can run.
+- **A text line just drawn** is in the list at once, to type in, not only once the model has read it.
+- **An address that shows nothing** (a project you cannot open, a mistyped address) answers a browser with a page and a way back, not with JSON.
+- **After an upgrade, a 3D scan that the browser had kept** no longer has each new tab say "VisioFirm was updated: reload".
+- **A click with the rectangle tool selects the shape under it**, as in a video.
 - **A project's own ZIP makes the project again**: a new project looks into ZIP and TAR archives, lists the classes and attributes of the
   COCO and YOLO files in them, and takes them with one click; classes keep their numbers. `GET /uploads/{id}/annotations` gives them as
   `classes`, and `POST /projects`, `create_project()` and the assistant's tool take `attributes`.
@@ -1466,6 +1478,8 @@
 
 ### Fixed
 
+- **A copied data folder deletes no pictures of the original**: the database names files by their whole path, so an image deleted in a
+  copy was removed from the folder it was copied from. Only files in the project's own folder are removed now.
 - **On Windows**: `visiofirm clone`, `pull`, `config set` and `support-bundle` failed with "Bad file descriptor". What a stopped server
   left half done in a project was put right only a day later if the first start could not, and each deleted project left a small file behind.
   An upload discarded while it was put together ended in an internal error, and what was left of it was anybody's. `visiofirm serve` took

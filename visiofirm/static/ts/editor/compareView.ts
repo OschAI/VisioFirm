@@ -3,7 +3,7 @@ import { fieldTable, percent, taskTable, weightedTaskAgreement } from './compare
 import { h, plural, requireId } from '../core/dom.js';
 import { projectName } from './state/page.js';
 import { select } from './state/selection.js';
-import type { Annotation, CompareObject, Comparison, PredictionRunOut } from '../core/types.js';
+import type { Annotation, CompareObject, Comparison, JsonValue, PredictionRunOut } from '../core/types.js';
 import { failedLine, loadingLine } from '../ui/listState.js';
 import { enhanceSelect } from '../ui/select.js';
 
@@ -174,10 +174,10 @@ function sayLoading(): () => void {
 
 /**
  * Fetch the comparison and lay it out; the shapes it returns go on the canvas.
- * ``approve`` is called with the objects the reviewer kept.
+ * ``approve`` is called with the objects the reviewer kept, and what most passes answered in the fields.
  */
 export async function showComparison(
-    filename: string, canReview: boolean, approve: (kept: Annotation[]) => void, refresh: () => void,
+    filename: string, canReview: boolean, approve: (kept: Annotation[], fields: Record<string, JsonValue>) => void, refresh: () => void,
 ): Promise<{ shapes: Annotation[]; show: () => void }> {
     // ``refresh`` shows the image again, after the AI was shown or hidden.
     const putBack = sayLoading();
@@ -193,7 +193,7 @@ export async function showComparison(
     const show = (): void => {
         choices = comparison.objects.map((item) => defaultChoice(item, comparison.participants.length));
         requireId('compare-panel').hidden = false;
-        renderPanel(comparison, canReview, () => approve(kept(comparison)), refresh);
+        renderPanel(comparison, canReview, () => approve(kept(comparison), agreedFields(comparison)), refresh);
     };
     const tint = colours(comparison);
     const shapes = comparison.objects.flatMap((item) =>
@@ -206,6 +206,10 @@ function kept(comparison: Comparison): Annotation[] {
     return comparison.objects.flatMap((item, row) =>
         choices[row] === DROP ? [] : [{ ...item.merged, label: choices[row] }]);
 }
+
+/** What most passes answered, by field. */
+const agreedFields = (comparison: Comparison): Record<string, JsonValue> =>
+    Object.fromEntries(comparison.fields.filter((field) => field.merged !== null).map((field) => [field.field, field.merged]));
 
 export function hideComparison(): void {
     requireId('compare-panel').hidden = true;

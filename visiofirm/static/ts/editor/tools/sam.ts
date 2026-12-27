@@ -61,7 +61,7 @@ export function prepareSegmentor(): void {
     startHeartbeat();
     void api.segment.prepare(projectName, filename, CLIENT).catch((error) => {
         preparedFor = null;
-        console.warn('One-click model could not be prepared:', error);
+        notifyError('One click cannot annotate now', error);
     });
 }
 

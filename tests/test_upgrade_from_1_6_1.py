@@ -109,6 +109,8 @@ INTENDED = {
     r"/projects/VideSegm/exports/MASK_SEQUENCE@main/masks/.*\.png": 3,
     # The masks of a project of boxes are its boxes, filled; 1.6.1 left them black.
     r"/projects/BounBox/exports/MASK@\w+/\w+/labels/.*\.png": 5,
+    # Without images to validate on, `val` was empty and Ultralytics did not start; it names those of `train`.
+    r"/projects/(BounBox|OrieBounBox|Segm)/exports/YOLO@\w+/data\.yaml": 6,
     # Edits save themselves for whoever has not turned that off since; only what differs from the default is stored.
     r"/preferences/autosave": 1,
 }

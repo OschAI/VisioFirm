@@ -1,4 +1,4 @@
-"""How far the participants of a comparison agree on an item's fields, field by field."""
+"""How far the participants of a comparison agree on an item's fields, field by field, and what most of them answered."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ def compare_fields(
             weight=weights.get(defn.key, 1.0),
             values={participant: values.get(defn.key) for participant, values in answers.items()},
             agreement=_agreement(defn, [values.get(defn.key) for values in answers.values()]),
+            merged=_merged(defn, [values.get(defn.key) for values in answers.values()]),
         )
         for defn in fields
     ]
@@ -36,3 +37,11 @@ def _agreement(defn: AttributeDef, values: Sequence[JsonValue]) -> float | None:
     if len(values) < 2:
         return None
     return round(fmean(field_score(defn, one, other) for one, other in combinations(values, 2)), 4)
+
+
+def _merged(defn: AttributeDef, values: Sequence[JsonValue]) -> JsonValue:
+    """What more than half of them answered, of several options each on its own; ``None`` without such an answer."""
+    if defn.type == "multi":
+        chosen = [value for value in values if isinstance(value, list)]
+        return [o for o in defn.options if 2 * sum(o in value for value in chosen) > len(values)] or None
+    return next((value for value in values if 2 * values.count(value) > len(values)), None)

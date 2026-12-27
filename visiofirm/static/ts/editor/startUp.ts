@@ -28,7 +28,7 @@ import { initSuggestions } from './suggestions.js';
 import { keepCurrentEdits, reloadCurrentImage, selectImage } from './imageLoading.js';
 import { initAnnotationInteraction, letGo } from './interaction.js';
 import { nameInAddress, openEditorForTour, startViews, switchToAnnotationView, switchToGridView } from './openAndClose.js';
-import { initImageFieldPanel } from './panels/fields.js';
+import { initImageFieldPanel, saveImageFields } from './panels/fields.js';
 import { initHistoryPanel } from './panels/history.js';
 import { initObjectPanel } from './panels/object.js';
 import { initOcrPanel, refreshOcrPanel, showOcrPane } from './panels/ocr.js';
@@ -41,7 +41,7 @@ import { initEditorSaves, onSaveState, unsavedEdits, unsavedKeys } from './share
 import { inView } from './state/image.js';
 import { config, filenameOf, media, projectName } from './state/page.js';
 import { work } from './state/task.js';
-import { initAnnotationTabs, responseSetId } from './tabs.js';
+import { initAnnotationTabs, answersInView } from './tabs.js';
 import { initTaskSwitcher } from './taskSwitcher.js';
 import { updateKeypointsHint } from './tools/keypoints.js';
 import { initMaskEditor } from './tools/mask.js';
@@ -86,7 +86,7 @@ function initPanels(): void {
         project: projectName,
         writable: config.canWrite !== false,
         shown: currentImageSummary,
-        responseSet: responseSetId,
+        answers: answersInView,
         showPane,
         onEdit,
     });
@@ -114,8 +114,8 @@ function initEditor(): void {
     initSaveHandling();
     initSuggestions();
     initAnnotationTabs({
-        keep: keepCurrentEdits, reload: reloadCurrentImage, approveLabel,
-        approveMerge: (filename, kept) => void approveMerge(filename, kept),
+        keep: keepCurrentEdits, reload: reloadCurrentImage, approveLabel, started: saveImageFields,
+        approveMerge: (filename, kept, fields) => void approveMerge(filename, kept, fields),
     });
     initPanels();
     initWorkflow();

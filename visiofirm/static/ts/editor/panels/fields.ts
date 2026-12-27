@@ -3,10 +3,11 @@ import type { KeyLayer } from '../../ui/keyboard/actions.js';
 import { byId, h, requireId } from '../../core/dom.js';
 import { applyColumnIssues, metadataChips, refreshColumnRefs, renderColumnsSection, type ColumnRefs } from '../shared/editorColumns.js';
 import { buildFieldGroups, fieldKeys, renderTagBar, updateValidationChip, type FieldRowRefs } from '../shared/itemFields.js';
-import { ItemResponseStore } from '../shared/itemResponse.js';
+import { ItemResponseStore, type AnswerSet } from '../shared/itemResponse.js';
 import { inView } from '../state/image.js';
 import { showIfMatches } from '../../ui/fields/field.js';
-import type { ColumnValueOut, ImageSummary } from '../../core/types.js';
+import { api } from '../../core/api.js';
+import type { ColumnValueOut, ImageSummary, JsonValue } from '../../core/types.js';
 import { latest, type IsLatest } from '../../core/latest.js';
 import { failedLine, loadingLine } from '../../ui/listState.js';
 import { notify, notifyError } from '../../ui/tray.js';
@@ -18,8 +19,8 @@ interface ImageHost {
     writable: boolean;
     /** The image in view. */
     shown: () => Promise<ImageSummary | undefined>;
-    /** The answer set of the tab in view. */
-    responseSet: () => number;
+    /** Whose answers the tab in view shows. */
+    answers: () => AnswerSet;
     showPane: (name: string) => void;
     onEdit: (listener: () => void) => void;
 }
@@ -155,13 +156,13 @@ async function loadFields(store: ItemResponseStore, options: ImageHost, isLatest
         await leaveFields(store, isLatest);
         return;
     }
-    const set = options.responseSet();
+    const of = options.answers();
     const writable = imageWritable();
-    const identity = `${summary.id}#${set}`;
+    const identity = `${summary.id}#${of.name}`;
     if (identity === loadedKey && store.itemId === summary.id) {
         store.voidLoad();
         const changed = store.writable !== writable;
-        store.open(writable);
+        store.open(of, writable);
         if (changed) renderEverything();
         return;
     }
@@ -170,7 +171,7 @@ async function loadFields(store: ItemResponseStore, options: ImageHost, isLatest
     if (!isLatest()) return;
     try {
         await store.ensureSchema();
-        if (isLatest()) await showFields(store, summary, { set, writable, identity }, isLatest);
+        if (isLatest()) await showFields(store, summary, { of, writable, identity }, isLatest);
     } catch (error) {
         if (isLatest()) sayNotLoaded(error, isLatest);
     }
@@ -188,9 +189,9 @@ function sayNotLoaded(error: unknown, isLatest: IsLatest): void {
 }
 
 /** Which answers are asked for: of the image, of which pass, and whether they may be changed. */
-interface Wanted { set: number; writable: boolean; identity: string }
+interface Wanted { of: AnswerSet; writable: boolean; identity: string }
 
-async function showFields(store: ItemResponseStore, summary: ImageSummary, { set, writable, identity }: Wanted, isLatest: IsLatest): Promise<void> {
+async function showFields(store: ItemResponseStore, summary: ImageSummary, { of, writable, identity }: Wanted, isLatest: IsLatest): Promise<void> {
     requireId('rail-fields').hidden = !store.hasFields;
     if (!store.hasFields) {
         emptyFields(store);
@@ -198,7 +199,7 @@ async function showFields(store: ItemResponseStore, summary: ImageSummary, { set
     }
     serverColumns = summary.columns ?? {};
     if (!fieldsHost?.childElementCount) fieldsHost?.replaceChildren(loadingLine('the fields'));
-    if (!(await store.load(summary.id, set, { writable })) || !isLatest()) return;
+    if (!(await store.load(summary.id, of, { writable })) || !isLatest()) return;
     loadedKey = identity;
     renderEverything();
 }
@@ -271,8 +272,18 @@ export async function saveImageFieldsForApprove(inView: () => boolean): Promise<
     throw imageStore.reason;
 }
 
-/** Save what the server lacks of the answers in view, however far they are filled in. */
-export const saveImageFields = (): void => void imageStore?.flush();
+/** Save what the server lacks of the answers in view, however far they are filled in; `byHand` also starts the pass they are of. */
+export const saveImageFields = (options?: { byHand: boolean }): void => void imageStore?.flush(options);
+
+/** Answer the image's final fields that are still empty with these. */
+export async function fillFinalFields(answers: Record<string, JsonValue>): Promise<void> {
+    const image = await imageOptions?.shown();
+    if (!imageOptions || !image || !Object.keys(answers).length) return;
+    const { values, schema_version, etag } = await api.responses.get(imageOptions.project, image.id);
+    await api.responses.save(imageOptions.project, image.id,
+                             { values: { ...answers, ...values }, events: [], segments: [], schema_version }, { draft: true, ifMatch: etag });
+    loadedKey = '';
+}
 
 export const imageFieldKeys: KeyLayer = (combo) => fieldKeys(imageStore, combo);
 

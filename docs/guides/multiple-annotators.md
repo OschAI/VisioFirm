@@ -35,6 +35,10 @@ The tab you pick stays picked as you move from image to image, so an
 annotator works through a filter in *Mine* and a reviewer in *Compare*.
 Unsaved edits are kept per tab.
 
+The item fields and tags you fill in under *Mine* belong to your pass too.
+While suggestions on the image are undecided, they stay in the page with your
+objects, until you submit or save.
+
 ### Blind mode
 
 On by default, blind mode keeps everyone else's pass from you until you
@@ -92,7 +96,9 @@ them gave it. A kept box is the average of the boxes that gave it that class;
 a polygon or a rotated box is the first one drawn with it.
 
 *Approve final* writes the objects kept as the image's final annotation and
-marks it reviewed, exactly as Approve does in *Final*. It needs the same
+marks it reviewed, exactly as Approve does in *Final*. Item fields that Final
+has no answer to get the one that more than half of the passes gave (*Most
+say* in the table by field; of a multi-choice field, each option on its own). It needs the same
 permission as approving an image.
 
 ## The right panel: info and comments

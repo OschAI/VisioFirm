@@ -9,9 +9,9 @@ from PIL import Image
 
 from visiofirm.core.arrays import Floats, Truths
 from visiofirm.domain import BBox
-from visiofirm.errors import ModelUnavailable, ValidationFailed
+from visiofirm.errors import NotInstalled, ValidationFailed
 from visiofirm.inference.failures import loading
-from visiofirm.inference.registry import INFERENCE_HINT, SEGMENTERS, resolve
+from visiofirm.inference.registry import SEGMENTERS, resolve
 
 
 class Segmenter(Protocol):
@@ -50,10 +50,10 @@ def load_segmenter(name: str = "auto", *, device: str = "auto") -> Segmenter:
             f"Unknown segmentation backend {name!r}", known=[spec.name for spec in SEGMENTERS]
         )
     if spec.missing:
-        raise ModelUnavailable(
-            f"Backend {name!r} is unavailable; install its dependencies",
+        raise NotInstalled(
+            f"The segmenter {name!r} needs packages that are not installed here: {spec.install}",
             missing=spec.missing,
-            hint=INFERENCE_HINT if "torch" in spec.missing else None,
+            hint=spec.install,
         )
     with loading("SAM 2.1" if name == "sam2" else "EfficientSAM3"):
         if name == "sam2":

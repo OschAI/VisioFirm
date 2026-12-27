@@ -6,7 +6,7 @@ import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from visiofirm.errors import InferenceFailed, ModelUnavailable, OutOfGpuMemory, VisioFirmError
+from visiofirm.errors import InferenceFailed, ModelUnavailable, NotInstalled, OutOfGpuMemory, VisioFirmError
 from visiofirm.inference.registry import INFERENCE_HINT
 
 # How torch, CUDA's libraries and Apple's Metal say that a card is full, where they have no class for it.
@@ -50,9 +50,9 @@ def _full(model: str, exc: Exception) -> OutOfGpuMemory:
     return OutOfGpuMemory(f"The GPU ran out of memory with {model}.", model=model)
 
 
-def _missing(model: str, exc: ModuleNotFoundError) -> ModelUnavailable:
-    return ModelUnavailable(
-        f"{model} needs the package {exc.name!r}, which is not installed",
+def _missing(model: str, exc: ModuleNotFoundError) -> NotInstalled:
+    return NotInstalled(
+        f"{model} needs the package {exc.name!r}, which is not installed: {INFERENCE_HINT}",
         model=model,
         missing=[exc.name],
         hint=INFERENCE_HINT,

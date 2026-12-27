@@ -11,7 +11,7 @@
         <div class="dash-title">
             <h1 id="dash-title">{{ ws_name or 'All projects' }}</h1>
             <p class="dash-sub" id="dash-sub">{{ projects|length }} project{{ '' if projects|length == 1 else 's' }}
-                {%- if workspace %} · you are {{ 'an' if role == 'owner' else 'a' }} {{ role }}{% else %} across {{ workspaces }} workspace{{ '' if workspaces == 1 else 's' }}{% endif %}</p>
+                {%- if workspace %} · you are {{ 'an' if role in ('owner', 'editor') else 'a' }} {{ role }}{% else %} across {{ workspaces }} workspace{{ '' if workspaces == 1 else 's' }}{% endif %}</p>
         </div>
         <nav class="vb-segmented dashboard-tabs" aria-label="Show">
             <a href="/dashboard/" class="{{ '' if archived else 'is-active' }}" {% if not archived %}aria-current="page"{% endif %}>Active</a>

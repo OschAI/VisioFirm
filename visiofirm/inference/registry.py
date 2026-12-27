@@ -26,6 +26,7 @@ class BackendSpec:
     name: str
     requires: tuple[str, ...]
     description: str
+    install: str  # the command that installs them
 
     @property
     def missing(self) -> list[str]:
@@ -36,16 +37,20 @@ class BackendSpec:
         return not self.missing
 
 
+INFERENCE_HINT = "pip install 'visiofirm[inference]'"
+
 SEGMENTERS: tuple[BackendSpec, ...] = (
     BackendSpec(
         name="sam2",
         requires=("torch", "transformers"),
         description="SAM 2.1 tiny (default)",
+        install=INFERENCE_HINT,
     ),
     BackendSpec(
         name="efficientsam3",
         requires=("torch", "sam3", "einops"),
         description="EfficientSAM3 distilled SAM3 (install from git)",
+        install='pip install "git+https://github.com/SimonZeng7108/efficientsam3.git" einops',
     ),
 )
 
@@ -78,7 +83,6 @@ SEMANTIC_MODELS = {
     "segformer-b0-ade": "nvidia/segformer-b0-finetuned-ade-512-512",
 }
 
-INFERENCE_HINT = "pip install 'visiofirm[inference]'"
 ULTRALYTICS_HINT = "pip install 'visiofirm[ultralytics]'"
 
 
@@ -169,10 +173,10 @@ def ultralytics_installed() -> bool:
 
 
 def resolve(name: str = "auto") -> str:
-    """The backend ``name`` stands for: ``auto`` is the best one installed."""
+    """The backend ``name`` stands for: ``auto`` is the best one installed, or to install."""
     if name != "auto":
         return name
     for candidate in PREFERENCE:
         if _BY_NAME[candidate].is_available:
             return candidate
-    return PREFERENCE[-1]
+    return PREFERENCE[0]

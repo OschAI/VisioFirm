@@ -14,9 +14,9 @@ import { reloadCurrentImage } from './imageLoading.js';
 import { approvableAgain, approved, shownStage } from './workflow.js';
 import { did } from '../core/tourHooks.js';
 import { blockApproveForMissingRequired } from './panels/object.js';
-import { blockApproveForFieldIssues, fieldsVersion, saveImageFields, saveImageFieldsForApprove } from './panels/fields.js';
+import { blockApproveForFieldIssues, fieldsVersion, fillFinalFields, saveImageFields, saveImageFieldsForApprove } from './panels/fields.js';
 import { notify, notifyError } from '../ui/tray.js';
-import type { Annotation, Stage } from '../core/types.js';
+import type { Annotation, JsonValue, Stage } from '../core/types.js';
 
 /** An image as it was approved, from the press until it is approved again. */
 interface Approval {
@@ -129,9 +129,10 @@ async function approve(): Promise<void> {
     if (!blocked) send(press, stage);
 }
 
-/** The reviewer's merge becomes the image's final annotation, approved. */
-export async function approveMerge(filename: string, kept: Annotation[]): Promise<void> {
+/** The reviewer's merge becomes the image's final annotation, approved; what most passes answered fills the fields it leaves empty. */
+export async function approveMerge(filename: string, kept: Annotation[], fields: Record<string, JsonValue>): Promise<void> {
     try {
+        await fillFinalFields(fields);
         // It replaces what the passes were merged beside, whoever wrote that.
         adoptEtag(filename, null);
         await saveFinal(filename, kept);
@@ -145,7 +146,7 @@ export async function approveMerge(filename: string, kept: Annotation[]): Promis
 
 /** Save stores the work as it stands: suggestions stay suggestions, and only Approve says the image is done. */
 function save(): void {
-    saveImageFields();
+    saveImageFields({ byHand: true });
     if (inView.readOnly || !unsavedEdits(inView.editKey)) return;
     box3DSaved();
     void saveDraft();

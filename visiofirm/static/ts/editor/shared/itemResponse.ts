@@ -26,6 +26,23 @@ import type {
 const VALIDATE_DELAY_MS = 250;
 const SAVE_DELAY_MS = 500;
 
+/** Whose answers of an item these are: its final ones, or those of a person's own pass. */
+export interface AnswerSet {
+    /** Tells them from the item's others. */
+    name: string;
+    /** What the server has them under; null for a pass that has not started. */
+    id: () => number | null;
+    /** Start the pass, unless it has. */
+    start: () => Promise<number>;
+    /** Whether a draft may start it. */
+    mayStart: () => boolean;
+}
+
+/** The answers kept under this id. */
+export const answerSet = (id: number): AnswerSet =>
+    ({ name: String(id), id: () => id, start: () => Promise.resolve(id), mayStart: () => true });
+export const FINAL_ANSWERS = answerSet(0);
+
 export interface StoreOptions {
     project: string;
     kind: 'image' | 'video';
@@ -49,7 +66,7 @@ const contentOf = ({ values, events = [], segments = [] }: ItemResponseSave): st
 export class ItemResponseStore {
     schema: ProjectSchemaDocument | null = null;
     itemId: number | null = null;
-    set = 0;
+    private of = FINAL_ANSWERS;
     values: Record<string, JsonValue> = {};
     meta: Record<string, JsonValue> = {};
     events: TimestampedEvent[] = [];
@@ -143,15 +160,15 @@ export class ItemResponseStore {
 
     /** Read the answers of an item; with `theirs` in place of the page's own, which stay until the server's are here. False when
      *  something else was asked for meanwhile; one that fails throws, for the page to say so where the fields stand. */
-    async load(itemId: number, set = 0, { writable = true, theirs = false }: { writable?: boolean; theirs?: boolean } = {}): Promise<boolean> {
+    async load(itemId: number, of: AnswerSet, { writable = true, theirs = false }: { writable?: boolean; theirs?: boolean } = {}): Promise<boolean> {
         const isLatest = this.loads.begin();
         if (!theirs) this.stopTimers();
         await this.ensureSchema();
-        const key = `answers:${itemId}#${set}`;
+        const key = `answers:${itemId}#${of.name}`;
         const asked = markOf(key);
         let response: ItemResponseOut;
         try {
-            response = await api.responses.get(this.options.project, itemId, set);
+            response = await this.read(itemId, of);
         } catch (error) {
             if (!isLatest()) return false;
             if (!theirs) {
@@ -174,7 +191,6 @@ export class ItemResponseStore {
             this.dropOwn(key);
         }
         this.itemId = itemId;
-        this.set = set;
         this.key = key;
         this.values = { ...(response.values ?? response.fields ?? {}) };
         this.meta = { ...(response.meta ?? {}) };
@@ -192,24 +208,32 @@ export class ItemResponseStore {
         this.serverErrors.clear();
         this.loaded = true;
         this.revision += 1;
-        this.open(writable);
+        this.open(of, writable);
         this.emit('load');
         this.options.onLoaded?.(this);
         void this.validateNow().catch(() => {});
         return true;
     }
 
-    /** The item loaded is in view: the save chip speaks of its answers too. */
-    open(writable: boolean): void {
+    /** What the server has of these answers. A pass that has not started has none: of the final ones it takes what is the item's own. */
+    private async read(itemId: number, of: AnswerSet): Promise<ItemResponseOut> {
+        const id = of.id();
+        const response = await api.responses.get(this.options.project, itemId, id ?? 0);
+        return id === null ? { ...response, values: {}, events: [], segments: [], etag: null, validation: [] } : response;
+    }
+
+    /** The item loaded is in view, with its passes as they are listed now: the save chip speaks of its answers too. */
+    open(of: AnswerSet, writable: boolean): void {
+        this.of = of;
         this.writable = writable;
-        const { key, set, itemId } = this;
+        const { key, itemId } = this;
         showAnswersOf(key, {
             name: `${this.hasFields ? 'the fields' : 'the timeline'} of ${this.options.itemName()}`,
             conflict: (refused) => ({
                 actions: whoseStays(refused, {
                     expect: (tag) => this.expectEtag(key, tag),
                     takeTheirs: () => {
-                        if (this.key === key && itemId !== null) void this.load(itemId, set, { writable, theirs: true });
+                        if (this.key === key && itemId !== null) void this.load(itemId, of, { writable, theirs: true });
                         else this.dropOwn(key);
                     },
                 }),
@@ -333,7 +357,7 @@ export class ItemResponseStore {
         }, VALIDATE_DELAY_MS);
         this.saveTimer = window.setTimeout(() => {
             this.saveTimer = 0;
-            if (!this.writable || this.itemId === null) return;
+            if (!this.writable || this.itemId === null || this.waits) return;
             void this.save({ draft: true });
         }, SAVE_DELAY_MS);
     }
@@ -344,7 +368,7 @@ export class ItemResponseStore {
         const generation = this.generation;
         const revision = this.revision;
         try {
-            const result = await api.responses.validate(this.options.project, this.itemId, this.body(), this.set);
+            const result = await api.responses.validate(this.options.project, this.itemId, this.body(), this.of.id() ?? 0);
             if (generation !== this.generation || revision !== this.revision) return this.issues;
             this.issues = result.issues;
             this.emit('validation');
@@ -363,7 +387,7 @@ export class ItemResponseStore {
      * is told, and sent again, as any other save.
      */
     async save({ draft = false }: { draft?: boolean } = {}): Promise<boolean> {
-        const { itemId, set, key, revision } = this;
+        const { itemId, of, key, revision } = this;
         if (itemId === null || !this.writable) return true;
         window.clearTimeout(this.saveTimer);
         window.clearTimeout(this.validateTimer);
@@ -373,10 +397,11 @@ export class ItemResponseStore {
         this.emit('saving');
         const stored = trackSave(key, draft ? 'Draft, fields' : 'Fields', draft, async () => {
             try {
+                const set = of.id() ?? await of.start();
                 const saved = await overOwn(key, () => contentOf(body),
                     () => api.responses.save(this.options.project, itemId, body, { set, draft, ifMatch: this.etagOf(key) }),
                     async () => {
-                        const there = await api.responses.get(this.options.project, itemId, set);
+                        const there = await this.read(itemId, of);
                         return { content: contentOf(there), adopt: () => { if (there.etag) this.expectEtag(key, there.etag); } };
                     });
                 this.take(key, revision, saved);
@@ -429,10 +454,15 @@ export class ItemResponseStore {
         this.emit('issues');
     }
 
-    /** Save what the server lacks as a draft: true once there is nothing it lacks. */
-    async flush(): Promise<boolean> {
+    /** They are of a pass that is not to start yet: they stay in the page, as what is drawn in it does. */
+    private get waits(): boolean {
+        return this.of.id() === null && !this.of.mayStart();
+    }
+
+    /** Save what the server lacks as a draft: true once there is nothing it lacks, or that waits for its pass, unless `byHand`. */
+    async flush({ byHand = false }: { byHand?: boolean } = {}): Promise<boolean> {
         const { key, revision, sending } = this;
-        if (!key || !unsavedEdits(key)) return true;
+        if (!key || !unsavedEdits(key) || (this.waits && !byHand)) return true;
         return sending?.key === key && sending.revision === revision ? sending.stored : this.save({ draft: true });
     }
 

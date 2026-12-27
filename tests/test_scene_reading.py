@@ -231,6 +231,27 @@ def test_one_click_boxes_the_object_and_not_the_floor(room_frame, solid) -> None
 
 
 @needs_extra
+@pytest.mark.parametrize("points", [6_000, 30_000])
+@pytest.mark.parametrize("solid", SOLIDS)
+def test_one_click_boxes_an_object_whose_points_are_far_apart(solid, points) -> None:
+    """A scan from a car has centimetres between its points: one click gave a box of one centimetre."""
+    sparse = room(points)[0] @ UP_Z.T
+    centre, sides = _expected(solid)
+    box = fitting.click_box(sparse.astype(np.float32), centre - [0, solid.size[2] / 2, 0])
+    assert np.allclose([box.cx, box.cy, box.cz], centre, atol=0.05)
+    assert np.allclose(sorted((box.width, box.length)), sides, atol=0.08)
+    assert box.height == pytest.approx(solid.size[2], abs=0.08)
+
+
+@needs_extra
+def test_a_few_points_on_their_own_get_no_box(room_frame) -> None:
+    alone = np.array([2.0, -1.5, -2.0])
+    beside = alone + np.array([[0, 0, 0], [0.004, 0, 0], [0, 0.004, 0]])
+    with pytest.raises(NothingThere):
+        fitting.click_box(np.vstack([room_frame, beside]).astype(np.float32), alone)
+
+
+@needs_extra
 def test_one_click_levels_the_box_on_a_tilted_scan(room_frame) -> None:
     """A scan whose floor is 20 degrees off the file's up still gets an upright box."""
     from scipy.spatial.transform import Rotation

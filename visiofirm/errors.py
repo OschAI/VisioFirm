@@ -271,6 +271,14 @@ class ModelUnavailable(InferenceFailed):
     """A model cannot run here at all: its package or its weights are missing."""
 
 
+class NotInstalled(ModelUnavailable):
+    """The packages of a model are not installed. This server is well: ``detail`` has the command."""
+
+    status_code = 501
+    code = "not_installed"
+    is_ours = False
+
+
 class OutOfGpuMemory(InferenceFailed):
     """The graphics card is full. The same work can go on on the CPU."""
 

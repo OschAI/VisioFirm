@@ -141,6 +141,28 @@ await session('a page from before an upgrade', async () => {
     await page.close();
 });
 
+await session('what the browser kept from before an upgrade', async () => {
+    const page = await login('pwuser');
+    const older = (pattern) => page.route(pattern, async (route) => {
+        const answer = await route.fetch();
+        await route.fulfill({ response: answer, headers: { ...answer.headers(), 'x-visiofirm-version': '1.0' } });
+    });
+    await older('**/scenes/*/data*');
+    const open = async () => {
+        await visit(page, `${BASE}/annotation/Room3D`);
+        const [read] = await Promise.all([page.waitForResponse(/\/scenes\/[^/]+\/data/), page.locator('#image-grid .vb-cell').first().click()]);
+        await read.finished();
+        await settled(page);
+    };
+    await open();
+    step('a scan it kept does not say that VisioFirm was updated', await note(page, 'VisioFirm was updated').count() === 0);
+    await older('**/annotations');
+    await open();
+    await note(page, 'VisioFirm was updated').waitFor();
+    step('an answer of now does', true);
+    await page.close();
+});
+
 await session('a scene whose viewer is gone', async () => {
     const page = await login('pwuser');
     await visit(page, `${BASE}/annotation/Room3D`);

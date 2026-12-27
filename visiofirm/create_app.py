@@ -147,7 +147,7 @@ def create_app() -> FastAPI:
         dependencies=[Depends(check_deletion)],
     )
     lead_only_who_looks(app)
-    install_error_handlers(app)
+    install_error_handlers(app, refusal_page)
     app.add_middleware(PagePersonMiddleware)
     app.add_middleware(RequestIdMiddleware, on_error=answer_unexpected)
     exporters.install(app, get_settings())
@@ -181,6 +181,13 @@ def _add_routes(app: FastAPI) -> None:
         setup(app)
     app.include_router(entry_router)
     app.include_router(files_router)  # a catch-all
+
+
+def refusal_page(request: Request, status_code: int, detail: str) -> Response:
+    """Why an address that a person opened shows nothing, with a way back."""
+    headings = {403: "You cannot open this", 404: "Nothing is here"}
+    context = {"heading": headings.get(status_code, "This did not work"), "detail": detail}
+    return TEMPLATES.TemplateResponse(request, "refused.html", context, status_code=status_code)
 
 
 async def two_factor_first(request: Request, exc: Exception) -> Response:

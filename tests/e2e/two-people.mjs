@@ -284,6 +284,53 @@ await session('text still being typed', async () => {
     step('a comment being written stays as it is', await comment.inputValue() === 'half a comment');
 });
 
+await session('each one\'s own pass', async () => {
+    const answers = (who, set) => call(who, 'GET', `/projects/${name}/items/${id}/response?set=${set}`).then(({ values }) => told(values));
+    const name = await openShapes(page, 'TwoPasses', 'Bounding Box', [], ['car'], 2, { org });
+    await call(page, 'PUT', `/projects/${name}/images/shot_1.png/predictions`,
+        { predictions: [{ label: 'car', bbox: [200, 150, 100, 80], confidence: 0.9 }], origin: 'model:x', replace: false });
+    const doc = await call(page, 'GET', `/projects/${name}/schema`);
+    delete doc.version;
+    await call(page, 'PUT', `/projects/${name}/schema`, { document: { ...doc, fields: [{ key: 'tags', type: 'multi', group: 'Tags', options: ['indoor', 'blurry'] }] } });
+    const { id } = (await call(page, 'GET', `/projects/${name}/images/page?limit=2`)).items.find((one) => one.filename === 'shot_1.png');
+    const sets = () => call(page, 'GET', `/projects/${name}/images/shot_1.png/sets`).then((found) => found.sets);
+    const tag = (who, value) => who.locator(`#tag-bar .tag-chip[data-value="${value}"]`);
+    const isOn = (who, value) => tag(who, value).evaluate((chip) => chip.getAttribute('aria-pressed') === 'true');
+    const both = [page, mate];
+    for (const who of both) {
+        await openEditor(who, name);
+        await who.locator('.ma-tab', { hasText: 'My annotation' }).click();
+        await settled(who);
+        await tag(who, 'indoor').click();
+    }
+    await tag(mate, 'blurry').click();
+    await press(mate, 'ArrowRight', 'ArrowLeft');
+    await settled(mate);
+    step('tags wait in the page while suggestions are undecided', (await sets()).length === 0 && await isOn(mate, 'blurry'), told(await sets()));
+    for (const who of both) {
+        await who.locator('#approve-btn').click();
+        await who.locator('.ma-tab.is-active', { hasText: 'submitted' }).waitFor();
+        await settled(who);
+    }
+    const [mine, theirs] = await sets();
+    step('both submit, and neither is asked about the other\'s', await question.count() + await mate.locator('.vf-note', { hasText: 'someone changed' }).count() === 0);
+    step('each pass has its own tags', await answers(page, mine.id) === '{"tags":["indoor"]}' && await answers(mate, theirs.id) === '{"tags":["indoor","blurry"]}',
+        `${await answers(page, mine.id)} ${await answers(mate, theirs.id)}`);
+    step('and the final annotation none', await answers(page, 0) === '{}', await answers(page, 0));
+    step('one\'s own are still in view', await isOn(page, 'indoor'));
+    await page.locator('.ma-tab', { hasText: 'Compare' }).click();
+    await page.locator('#compare-approve').click();
+    await eventually(() => answers(page, 0), (values) => values !== '{}');
+    step('the merge answers what most of them did', await answers(page, 0) === '{"tags":["indoor"]}', await answers(page, 0));
+
+    await press(page, 'ArrowRight');
+    await page.locator('.ma-tab', { hasText: 'My annotation' }).click();
+    await settled(page);
+    await tag(page, 'blurry').click();
+    await page.locator('.ma-tab.is-active', { hasText: 'draft' }).waitFor();
+    step('without suggestions a tag starts the pass', true);
+});
+
 await session('the label schema', async () => {
     const from = problems.length;
     const { name } = await videoProject(page, 'TwoSchema', { org });

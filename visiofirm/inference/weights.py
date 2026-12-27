@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from visiofirm.config import WEIGHTS_FOLDER
-from visiofirm.errors import ModelUnavailable, ValidationFailed
+from visiofirm.errors import ModelUnavailable, NotInstalled, ValidationFailed
 from visiofirm.inference.registry import ULTRALYTICS_HINT, ultralytics_installed
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,9 @@ logger = logging.getLogger(__name__)
 
 def require_ultralytics() -> None:
     if not ultralytics_installed():
-        raise ModelUnavailable("YOLO models need the Ultralytics extra", hint=ULTRALYTICS_HINT)
+        raise NotInstalled(
+            f"YOLO models need the Ultralytics extra: {ULTRALYTICS_HINT}", hint=ULTRALYTICS_HINT
+        )
 
 
 def known_models() -> set[str]:

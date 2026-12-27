@@ -52,6 +52,8 @@ export interface FieldComparison {
     weight: number;
     values: Record<string, JsonValue>;
     agreement: number | null;
+    /** What most participants answered; null when no answer has a majority. */
+    merged: JsonValue;
 }
 
 /** One task's agreement, with its weight in the project's weighted mean. */

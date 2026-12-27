@@ -154,8 +154,10 @@ with `kpt_shape: [N, 3]` and, when the skeleton has flip pairs, `flip_idx` in
 `data.yaml`.
 
 `data.yaml` carries `names`, `nc`, the `train` / `val` / `test` image
-directories (blank for splits you did not ask for) and a `VisioFirm` block of
-provenance.
+directories and a `VisioFirm` block of provenance. `test` is blank for a split
+you did not ask for. `val` is the training images then, as a trainer does not
+start without any: it trains, but its scores say nothing about new images. Split
+the dataset for scores that do.
 
 ### `PASCAL_VOC`
 

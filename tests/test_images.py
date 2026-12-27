@@ -40,6 +40,37 @@ def test_adding_images_tells_which_are_new(repo: ProjectRepository) -> None:
     assert [record.path for record in repo.images.all()] == [first, second]
 
 
+def test_a_copied_server_deletes_no_picture_of_the_original(repo: ProjectRepository, tmp_path: Path) -> None:
+    """The records name whole paths, so those of a copied data folder still lead to the pictures it was copied from."""
+    original = Path(repo.images.path("a.png"))
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(b"picture")
+    repo.images.add(_entries(repo, "a.png"))
+    copied = ProjectRepository(repo.project_id, tmp_path / "copy" / repo.folder)
+
+    assert deletion.delete_images(copied, [repo.images.named("a.png").image_id]) == ["a.png"]
+
+    assert original.read_bytes() == b"picture"
+    assert repo.images.all() == []
+
+
+def test_a_picture_is_deleted_through_a_linked_projects_folder(
+    repo: ProjectRepository, tmp_path: Path
+) -> None:
+    picture = Path(repo.images.path("a.png"))
+    picture.parent.mkdir(parents=True, exist_ok=True)
+    picture.write_bytes(b"picture")
+    repo.images.add(_entries(repo, "a.png"))
+    linked = tmp_path / "linked"
+    linked.symlink_to(repo.root.parent, target_is_directory=True)
+
+    deletion.delete_images(
+        ProjectRepository(repo.project_id, linked / repo.folder), [repo.images.named("a.png").image_id]
+    )
+
+    assert not picture.exists()
+
+
 # -------------------------------------------------------------------- metadata
 def _patch(repo: ProjectRepository, item_id: int, **meta: str) -> None:
     metadata.patch_meta(repo, item_id, ItemMetaPatch.model_validate({"meta": meta}))

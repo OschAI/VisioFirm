@@ -4,13 +4,14 @@ import { hideComparison, showComparison } from './compareView.js';
 import { h, plural, requireId, requireQuery } from '../core/dom.js';
 import { forgetLost, overOwn } from './shared/lostAnswers.js';
 import { recognise } from './shared/matching.js';
+import { answerSet, FINAL_ANSWERS, type AnswerSet } from './shared/itemResponse.js';
 import { trackSave } from './shared/saves.js';
 import { inView, setReadOnly } from './state/image.js';
 import { config, filenameOf, projectName } from './state/page.js';
 import { showOverflow, showPicked } from '../ui/overflow.js';
 import { setTip } from '../ui/tooltip.js';
 import { patchImage } from '../project/browser/images.js';
-import type { Annotation, AnnotationPage, AnnotationSet, AnnotationSets, Stage } from '../core/types.js';
+import type { Annotation, AnnotationPage, AnnotationSet, AnnotationSets, JsonValue, Stage } from '../core/types.js';
 
 /**
  * The editor's tabs, in a project where several people annotate each image.
@@ -55,8 +56,10 @@ export interface TabActions {
     reload: (options?: ReloadOptions) => Promise<unknown>;
     /** The words on the approve button, outside a pass of one's own. */
     approveLabel: () => string;
+    /** Your pass has started: what else waited for it can be saved. */
+    started: () => void;
     /** The reviewer's merge becomes the image's final annotation. */
-    approveMerge: (filename: string, kept: Annotation[]) => void;
+    approveMerge: (filename: string, kept: Annotation[], fields: Record<string, JsonValue>) => void;
 }
 
 let actions: TabActions;
@@ -122,7 +125,7 @@ export async function readTab(url: string, tab: View = view): Promise<TabRead> {
     if (next.kind === 'compare') {
         const { shapes, show: showPanel } = await showComparison(
             filename, available.can_review,
-            (kept) => actions.approveMerge(filename, kept),
+            (kept, fields) => actions.approveMerge(filename, kept, fields),
             () => void actions.reload());
         return { page: { annotations: shapes, preannotations: [], reviewed: false }, editKey, adopt: () => { adopt(); showPanel(); } };
     }
@@ -198,6 +201,34 @@ async function startSet(filename: string): Promise<AnnotationSet> {
     }
 }
 
+/** The passes being started: what is drawn and what is answered may both ask for the same one. */
+const starting = new WeakMap<AnnotationSets, Promise<AnnotationSet>>();
+
+/** Your pass on an image, started when there is none in `sets`. */
+function ownSet(filename: string, sets: AnnotationSets): Promise<AnnotationSet> {
+    const there = sets.sets.find((set) => set.mine);
+    if (there) return Promise.resolve(there);
+    const begun = starting.get(sets) ?? beginOwn(filename, sets).finally(() => starting.delete(sets));
+    starting.set(sets, begun);
+    return begun;
+}
+
+/** Known from then on: a second save writes it, rather than start another. */
+async function beginOwn(filename: string, sets: AnnotationSets): Promise<AnnotationSet> {
+    const set = await startSet(filename);
+    sets.sets.push(set);
+    showOwn(sets);
+    if (sets === listed) actions.started();
+    return set;
+}
+
+/** The tabs tell of your pass as it is now, if they are still those of its image. */
+function showOwn(sets: AnnotationSets): void {
+    if (sets !== listed) return;
+    shown = shownBy(view, listed);
+    renderTabs();
+}
+
 /**
  * Writes your pass on the image in view, started on its first save, whatever
  * is in view by the time it is sent.
@@ -205,15 +236,10 @@ async function startSet(filename: string): Promise<AnnotationSet> {
 function mySaver(filename: string): (items: Annotation[], submit: boolean) => Promise<void> {
     const sets = listed;
     return async (items, submit) => {
-        const at = sets.sets.findIndex((set) => set.mine);
-        const set = at < 0 ? await startSet(filename) : sets.sets[at];
-        // Known from here on: a second save writes it, rather than start another.
-        if (at < 0) sets.sets.push(set);
+        const set = await ownSet(filename, sets);
         const stored = await api.sets.save(projectName, set.id, items.filter((item) => !item.isPreannotation), submit);
         sets.sets[sets.sets.indexOf(set)] = stored;
-        if (sets !== listed) return;
-        shown = shownBy(view, listed);
-        renderTabs();
+        showOwn(sets);
     };
 }
 
@@ -262,8 +288,19 @@ export function submitter(filename: string, items: Annotation[]): (() => Promise
 /** Your own pass is in view, where the approve button submits it. */
 export const showingMine = (): boolean => shown.kind === 'mine';
 
-/** The annotation set whose item response the fields pane edits: 0 for Final, a pass's set id otherwise. */
-export const responseSetId = (): number => shown.set?.id ?? 0;
+/** Whose answers the fields pane edits: those of the pass in view, else the final ones. */
+export function answersInView(): AnswerSet {
+    if (shown.kind !== 'mine') return shown.set ? answerSet(shown.set.id) : FINAL_ANSWERS;
+    const filename = filenameOf(inView.url);
+    const sets = listed;
+    return {
+        name: 'mine',
+        id: () => sets.sets.find((set) => set.mine)?.id ?? null,
+        start: async () => (await ownSet(filename, sets)).id,
+        // A pass that has started no longer offers the suggestions.
+        mayStart: () => sets === listed && !isFinished(),
+    };
+}
 
 function tab(label: string, active: boolean, onClick: () => void, ...extra: Array<Node | string>): HTMLButtonElement {
     return h('button', {

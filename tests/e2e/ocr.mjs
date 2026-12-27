@@ -344,10 +344,16 @@ await page.locator('#labeling-canvas').waitFor({ state: 'visible' });
 const canvasBox = await page.locator('#labeling-canvas').boundingBox();
 await page.keyboard.press('t');
 step('T picks the text box tool', await page.evaluate(async () => (await import('/dev/js/editor.js')).editor.tool === 'rect'));
+let read;
+const reading = new Promise((done) => { read = done; });
+await page.route('**/images/sign1.png/ocr', async (route) => { await reading; await route.continue(); });
 await page.mouse.move(canvasBox.x + canvasBox.width * 0.35, canvasBox.y + canvasBox.height * 0.35);
 await page.mouse.down();
 await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.62, { steps: 8 });
 await page.mouse.up();
+const drawnLine = await eventually(() => page.locator('#ocr-summary').textContent(), (text) => text?.startsWith('1 line ·'), 3000);
+step('its line is in the panel while the model still reads', drawnLine?.startsWith('1 line ·'), drawnLine);
+read();
 const readValue = await eventually(
     () => page.locator('#ocr-list .ocr-input').first().inputValue().catch(() => ''),
     (value) => value === 'Read 60606',

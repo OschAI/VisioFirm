@@ -229,6 +229,9 @@
     .ws-button { max-width: 150px; padding-right: 8px; }
     .nav-links { display: none; }
     .ws-switch .ws-menu { position: fixed; top: 60px; left: 8px; right: 8px; width: auto; }
+    .dashboard .header { flex-wrap: wrap; gap: 12px; }
+    .dashboard .header .dash-title { flex-basis: 100%; }
+    .dashboard-tabs { margin: 0; }
     .ws-banner { flex-wrap: wrap; margin: 12px 12px 0; }
     .ws-banner__members { margin-left: 0; }
 }

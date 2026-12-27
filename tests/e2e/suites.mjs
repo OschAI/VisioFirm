@@ -12,12 +12,12 @@ export const SECONDS = {
     workspaces: 9, semantic: 11, multiannot: 8, incidents: 6, feedback: 21, 'component-kit': 18, 'every-page': 12, assignment: 9, tasks: 10, ocr: 9, w5: 8,
     w5v: 17, fields: 12, 'schema-builder': 8, 'video-fields': 12, model: 11, analytics: 17, webhooks: 15, keyboard: 11,
     bundle: {
-        'what a visit asks for': 9, 'where an error comes from': 2, 'a page from before an upgrade': 3, 'a scene whose viewer is gone': 2,
+        'what a visit asks for': 9, 'where an error comes from': 2, 'a page from before an upgrade': 3, 'what the browser kept from before an upgrade': 4, 'a scene whose viewer is gone': 2,
         'a connection that is lost': 3, 'a page that arrives without its script': 1,
     },
     approvals: { 'approved twice': 5, 'left before it is approved': 3, 'answers that are not stored': 10, 'the next task of a queue': 3 },
     shapes: {
-        'a turned box': 2, 'a corner dragged past the opposite one': 2, 'a copy on another page': 2, 'an image that opens when asked again': 3,
+        'a turned box': 2, 'a click with the rectangle tool': 2, 'a corner dragged past the opposite one': 2, 'a copy on another page': 2, 'an image that opens when asked again': 3,
         'a joint, dragged and then hidden': 2, 'the Export button': 2, 'a 3D box pressed on its photograph': 2, 'a project without classes': 2,
         'a shape half drawn on the image before': 2, 'a brush stroke held to the next image': 2, 'a shape half drawn in the task before': 2,
         'one click, answered after another task is taken': 7, 'a paste of something else': 2, 'a box pasted where boxes turn': 2, 'a box dragged flat': 9, 'a small object, seen from near': 4,
@@ -103,7 +103,7 @@ export const SECONDS = {
         'a video left while it is read, and a change refused': 6,
     },
     'no-answer': { 'a video whose saves are not answered': 10, 'a picture whose saves are not answered': 3 },
-    'two-people': { 'the shapes of a picture': 7, 'a video': 26, 'a picture': 7, 'text still being typed': 7, 'the label schema': 5, 'the attributes of a class': 5 },
+    'two-people': { 'the shapes of a picture': 7, 'a video': 26, 'a picture': 7, 'text still being typed': 7, 'each one\'s own pass': 7, 'the label schema': 5, 'the attributes of a class': 5 },
     updated: { 'the server is another version by now': 6, 'servers of two versions answer in turn': 6 },
     'guide-first': { 'a guide that is not read yet': 5 },
     'signed-out': {
@@ -128,7 +128,7 @@ export const SECONDS = {
     'video-pictures': {
         'pictures stored after a keyframe and shown before it': 15, 'a video that the browser shows rightly': 9, 'a seek that shows another picture': 6, 'a picture that is there before it is told of': 7,
         'a file whose pictures the browser fails at': 9, 'a hole in the file': 9, 'a damaged beginning that the browser passes over': 7, 'a damaged beginning': 8,
-        'no picture is presented at all': 5, 'a browser that does not tell its pictures': 3, 'keys pressed while a video opens': 25, 'a video that does not load again after an error': 9, 'a part of the file that is not here yet': 8,
+        'no picture is presented at all': 5, 'a browser that does not tell its pictures': 3, 'played where the time in hand is not told': 4, 'keys pressed while a video opens': 25, 'a video that does not load again after an error': 9, 'a part of the file that is not here yet': 8,
         'a picture that comes once its frame was left': 5, 'a jump that never ends': 8, 'a jump that ends late': 13, 'pixels that are not square': 3,
     },
     'video-player': {

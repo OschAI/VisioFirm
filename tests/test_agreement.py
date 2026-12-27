@@ -150,6 +150,29 @@ def test_field_agreement_per_type_and_weights():
     assert scores["multi"] == 0.5 and scores["text"] == pytest.approx(0.8)
 
 
+def test_the_merged_answer_is_what_more_than_half_gave():
+    fields = parse_field_schema(
+        [
+            {"key": "sky", "type": "select", "options": ["clear", "cloudy"]},
+            {"key": "tags", "type": "multi", "options": ["indoor", "blurry", "night"]},
+            {"key": "note", "type": "text"},
+        ]
+    )
+    answers = {
+        "set:1": {"sky": "clear", "tags": ["indoor", "night"], "note": "a"},
+        "set:2": {"sky": "cloudy", "tags": ["blurry", "indoor"], "note": "b"},
+        "set:3": {"sky": "clear"},
+    }
+    merged = {row.field: row.merged for row in compare_fields(fields, answers, {})}
+    assert merged == {"sky": "clear", "tags": ["indoor"], "note": None}
+    two = {key: answers[key] for key in ("set:1", "set:2")}
+    assert {row.field: row.merged for row in compare_fields(fields, two, {})} == {
+        "sky": None,
+        "tags": ["indoor"],
+        "note": None,
+    }
+
+
 def test_compare_returns_field_table_and_task_agreement(client):
     project = _image_project(client, "Cmp")
     _import(client, project, {"a.png": _png(8), "b.png": _png(9)})

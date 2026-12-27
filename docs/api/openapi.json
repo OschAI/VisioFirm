@@ -6946,6 +6946,10 @@
             "title": "Field",
             "type": "string"
           },
+          "merged": {
+            "$ref": "#/components/schemas/JsonValue",
+            "description": "What most participants answered; null when no answer has a majority."
+          },
           "type": {
             "title": "Type",
             "type": "string"

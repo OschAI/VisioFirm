@@ -97,6 +97,8 @@ def test_yolo_normalises_against_image_size(bbox_project, tmp_path):
 
     manifest = entries["data.yaml"].decode()
     assert "car" in manifest and "nc: 2" in manifest
+    # Ultralytics does not start without images to validate on.
+    assert "train: train/images" in manifest and "val: train/images" in manifest
 
 
 def test_pascal_voc_emits_corner_coordinates(bbox_project, tmp_path):

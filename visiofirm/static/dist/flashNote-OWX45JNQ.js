@@ -1,0 +1,2 @@
+import{notify}from"./chunk-HXATMHJA.js";import"./chunk-X4NJZVHF.js";import"./chunk-466Q6ZEC.js";import"./chunk-JLYHTRGR.js";import"./chunk-22J647N3.js";import"./chunk-RQQZLO7W.js";var TONES={success:"ok",error:"error"},url=new URL(location.href),kind=url.searchParams.get("flash"),message=url.searchParams.get("message");kind&&message&&notify({tone:TONES[kind]??"info",title:message});url.searchParams.delete("flash");url.searchParams.delete("message");history.replaceState(history.state,"",url);
+//# sourceMappingURL=flashNote-OWX45JNQ.js.map

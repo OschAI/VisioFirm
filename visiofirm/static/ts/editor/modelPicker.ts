@@ -7,6 +7,7 @@ import type { ModelCatalog } from '../core/types.js';
 
 /** Said where models would stand, while nobody is there to run them. */
 export const NO_WORKER = 'No worker is running';
+const NONE_INSTALLED = 'No model installed for this task';
 
 /**
  * Fills the pre-annotation model menus from `/api/v1/models`.
@@ -156,10 +157,10 @@ export function pretrainedTitle(task: ModelTask): string {
     return 'Pretrained';
 }
 
-/** Why a job can use no model of a kind. */
-function whyNone(catalog: ModelCatalog): string {
-    if (catalog.workers === null) return 'None installed: needs visiofirm[ultralytics]';
-    return catalog.workers ? 'Not on every worker: needs visiofirm[ultralytics] there' : NO_WORKER;
+/** Why a job can use no model of a kind, which an extra of VisioFirm installs. */
+function whyNone(catalog: ModelCatalog, extra: 'inference' | 'ultralytics'): string {
+    if (catalog.workers === null) return `None installed: needs visiofirm[${extra}]`;
+    return catalog.workers ? `Not on every worker: needs visiofirm[${extra}] there` : NO_WORKER;
 }
 
 /** The families a source card advertises: only what a job can run. */
@@ -193,7 +194,7 @@ export async function populateModelMenus(task: ModelTask): Promise<number | null
 
         if (pretrained) {
             const weights = catalog.detectors[task] ?? [];
-            advertise('pa-pretrained-families', weights, whyNone(catalog));
+            advertise('pa-pretrained-families', weights, whyNone(catalog, task === 'detect' || task === 'semantic' ? 'inference' : 'ultralytics'));
             const [previous] = picked;
             // Grouped by training set first (COCO, then Objects365 …), then
             // by family, so the COCO models come first.
@@ -204,7 +205,7 @@ export async function populateModelMenus(task: ModelTask): Promise<number | null
                 }
             }
             fill(pretrained, groups);
-            if (!weights.length) menuSays(pretrained, catalog.workers === 0 ? NO_WORKER : 'No model installed for this task');
+            if (!weights.length) menuSays(pretrained, catalog.workers === 0 ? NO_WORKER : NONE_INSTALLED);
             pretrained.value = weights.includes(previous)
                 ? previous : preferred(weights.filter((w) => dataset(w, task).startsWith('COCO')
                                                          || task === 'obb' || task === 'classify'
@@ -213,9 +214,9 @@ export async function populateModelMenus(task: ModelTask): Promise<number | null
         }
         if (open) {
             const [, previous] = picked;
-            advertise('pa-open-families', catalog.open_vocabulary, whyNone(catalog));
+            advertise('pa-open-families', catalog.open_vocabulary, whyNone(catalog, 'inference'));
             fill(open, grouped(catalog.open_vocabulary, family));
-            if (!catalog.open_vocabulary.length) menuSays(open, NO_WORKER);
+            if (!catalog.open_vocabulary.length) menuSays(open, catalog.workers === 0 ? NO_WORKER : NONE_INSTALLED);
             open.value = catalog.open_vocabulary.includes(previous) ? previous : (catalog.open_vocabulary[0] ?? '');
         }
         for (const select of [pretrained, open]) if (select) refreshSelect(select);

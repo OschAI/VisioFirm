@@ -6,8 +6,8 @@ One click is three steps, each a library call where one exists:
    point of that surface connects them to everything else on it. The largest
    roughly level plane *below* the click is found by RANSAC and set aside
    (and with it everything under it), unless the click was on it.
-2. **The object.** The points still connected to the click -- each within
-   a few point spacings of the next -- are the object: a radius graph from a
+2. **The object.** The points still connected to the click -- each no further
+   from the next than points of this scan are apart -- are the object: a radius graph from a
    k-d tree, split into connected components by scipy.
 3. **The box.** The smallest level box round those points, its footprint
    OpenCV's minimum-area rectangle, levelled on the plane it was found on:
@@ -43,8 +43,19 @@ EDGE_SHARE = 0.85
 VOXELS_PER_RADIUS = 100
 # Two voxels belong together when nearer than this many voxels.
 LINK_VOXELS = 2.5
+# In a sparse scan, as from a car, points are further apart than that: there, as
+# far as a point's this many-th neighbour. Along a scan line they are close, and
+# the next line is far: on simulated scans fewer broke cars into lines, and more
+# joined cars parked side by side.
+LINK_NEIGHBOURS = 24
+# The points nearest to the click, which say how far apart that is.
+SPACING_SAMPLE = 64
+# The neighbourhood searched first is at least this many links wide.
+LINKS_PER_RADIUS = 4
 # The click's nearest voxels, whose commonest group is the object.
 SEED_NEIGHBOURS = 16
+# Fewer points than this are no object to put a box round.
+LEAST_POINTS = 8
 
 # A support plane leans at most this far from the scene's up, and holds at
 # least this share of the neighbourhood. Generous, because a scan's up is
@@ -169,6 +180,18 @@ def _support_plane(points: Floats, seed: Doubles, threshold: float) -> _Plane | 
     return _Plane(normal, float(-normal @ centre), min(threshold, max(MIN_BAND, BAND_SPREADS * spread)))
 
 
+def _spacing(points: Floats, seed: Doubles) -> float:
+    """How far the points at the click are from their :data:`LINK_NEIGHBOURS`-th neighbours."""
+    from scipy.spatial import cKDTree
+
+    if len(points) <= LINK_NEIGHBOURS:
+        return 0.0
+    tree = cKDTree(points)
+    _, nearest = tree.query(seed, k=min(SPACING_SAMPLE, len(points)))
+    distances, _ = tree.query(points[nearest], k=[LINK_NEIGHBOURS + 1])  # the first is the point itself
+    return float(np.median(distances))
+
+
 def _connected(points: Floats, seed: Doubles, link: float) -> Truths:
     """Which points are joined to the click by steps shorter than ``link``.
 
@@ -194,7 +217,7 @@ def _connected(points: Floats, seed: Doubles, link: float) -> Truths:
 def _joined(voxels: Floats, at: Doubles, link: float, keep: Truths) -> Truths:
     """Which of the ``keep`` voxels are joined to the click."""
     chosen = np.flatnonzero(keep)
-    if len(chosen) < 8:
+    if len(chosen) < LEAST_POINTS:
         raise NothingThere("Only the floor is there: click on an object", point=at.tolist())
     joined = np.zeros(len(voxels), dtype=bool)
     joined[chosen[_connected(voxels[chosen], at, link)]] = True
@@ -219,7 +242,7 @@ def _holds_up(
     centre = voxels[joined].mean(axis=0)
     foot = centre - (normal @ centre + offset) * normal
     on_plane = np.abs(voxels @ normal + offset) <= threshold
-    if on_plane.sum() < 8:
+    if on_plane.sum() < LEAST_POINTS:
         return True
     patch = voxels[on_plane][_connected(voxels[on_plane], foot, link)]
     patch_reach = float(np.max(np.linalg.norm(patch - foot, axis=1)))
@@ -235,16 +258,19 @@ def click_box(points: Floats, seed: Doubles, scene_points: int | None = None) ->
     """
     at = seed.astype(np.float64)
     distance = np.linalg.norm(points - at, axis=1)
+    spacing = _spacing(points, at)
     radius = FIRST_RADIUS
+    while radius < min(LINKS_PER_RADIUS * spacing, LAST_RADIUS):
+        radius *= 2
     while True:
         nearby = points[distance <= radius].astype(np.float64)
-        if len(nearby) < 8:
+        if len(nearby) < LEAST_POINTS:
             raise NothingThere(
                 "There are no points there to fit a box to: click on an object", point=at.tolist()
             )
         size = radius / VOXELS_PER_RADIUS
         threshold = max(2.0 * size, 0.01)
-        link = LINK_VOXELS * size
+        link = max(LINK_VOXELS * size, spacing)
         voxel, voxels = _voxels(nearby, size)
         everything = np.ones(len(voxels), dtype=bool)
         plane = support = _support_plane(voxels, at, threshold)
@@ -258,6 +284,12 @@ def click_box(points: Floats, seed: Doubles, scene_points: int | None = None) ->
         if reach < EDGE_SHARE * radius or radius >= LAST_RADIUS:
             break
         radius *= 2
+    if len(members) < LEAST_POINTS:
+        raise NothingThere(
+            "Too few points there belong together: draw the box by hand",
+            points=len(members),
+            point=at.tolist(),
+        )
     if reach >= EDGE_SHARE * radius:
         raise NothingThere(
             "No separate object there, the points run on: draw the box by hand",
@@ -296,13 +328,13 @@ def fit_to_points(points: Floats, box: Box3D) -> Box3D:
     # It is a sliver of what the box holds, so it is looked for in the box's
     # bottom slab (+y is down), where it is most of what there is.
     bottom = inside[:, 1] >= half[1] * (1 - 2 * REFIT_FLOOR_SHARE)
-    if bottom.sum() >= 8:
+    if bottom.sum() >= LEAST_POINTS:
         world = centre + inside @ rotation.T
         threshold = max(0.01, float(np.linalg.norm(half)) / 50)
         plane = _support_plane(world[bottom], centre, threshold)
         if plane is not None:
             inside = inside[plane.above(world)]
-    if len(inside) < 8:
+    if len(inside) < LEAST_POINTS:
         raise NothingThere(
             "Too few points inside the box to fit it: draw it round an object", points=len(inside)
         )

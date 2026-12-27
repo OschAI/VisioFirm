@@ -77,7 +77,7 @@ def models() -> ModelCatalog:
             for task in ("detect", "segment", "obb", "classify", "pose", "semantic")
         },
         # Grounding DINO is addressed by size, the rest by weight name.
-        open_vocabulary=["tiny", "base", *catalogue("open_vocabulary")],
+        open_vocabulary=[*(("tiny", "base") if transformers_ok else ()), *catalogue("open_vocabulary")],
         ocr=[
             OcrEngineInfo(
                 name=spec.name,

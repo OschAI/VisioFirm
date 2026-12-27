@@ -18,9 +18,12 @@ export function onUpdate(says: () => void): void {
     tell = says;
 }
 
+/** Whether a browser may keep an answer: then it names the version that gave it, which may have been long ago. */
+const isKept = (answer: Response): boolean => /max-age=[1-9]/.test(answer.headers.get('Cache-Control') ?? '');
+
 /** Look at the version that an answer names. */
 export function compareVersion(answer: Response): void {
-    if (isTold || !tell) return;
+    if (isTold || !tell || isKept(answer)) return;
     const now = answer.headers.get('X-VisioFirm-Version');
     const { version } = document.documentElement.dataset;
     if (!version || !now || now === version) return;
