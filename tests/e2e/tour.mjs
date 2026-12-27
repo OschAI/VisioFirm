@@ -23,7 +23,7 @@ const now = (page) => page.evaluate(() => {
     // Just past the light's own margin, on every side the window has room for.
     const around = [[box.x - 14, middle[1]], [box.right + 14, middle[1]], [middle[0], box.y - 14], [middle[0], box.bottom + 14]]
         .filter(([x, y]) => x > 0 && y > 0 && x < innerWidth && y < innerHeight);
-    const free = target.id === 'video-canvas' ? 24 : 0; // above and below a video shown whole: the bubble may lie there
+    const free = target.matches('#video-canvas, [data-tour="scene"]') ? 24 : 0; // a strip above and below, empty or not needed: the bubble may lie there
     return {
         title: bubble.querySelector('.driver-popover-title').textContent,
         count: bubble.querySelector('.driver-popover-progress-text').textContent,

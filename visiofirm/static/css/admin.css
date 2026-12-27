@@ -147,7 +147,7 @@
 .inc-spark { display: flex; align-items: flex-end; gap: 1px; height: 22px; width: 70px; border-bottom: 1px dashed var(--vf-line); }
 .inc-spark i { flex: 1; background: var(--vf-danger); opacity: .55; border-radius: 1px; }
 .inc-detail { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.inc-tags { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.inc-tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .inc-title-big { margin: 0; font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-word; }
 .inc-where { margin: 6px 0 0; word-break: break-word; }
 .inc-detail .adm-kv { grid-template-columns: auto minmax(0, 1fr); }
@@ -193,6 +193,6 @@
     .adm-who, .adm-foot { display: none; }
     .adm-nav { padding: 7px 10px; font-size: 13px; }
     .adm-main { padding: 18px 14px 60px; }
-    .inc-ref { white-space: normal; overflow-wrap: anywhere; }
+    .inc-ref { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
     .adm-kpis { grid-template-columns: repeat(2, 1fr); }
 }

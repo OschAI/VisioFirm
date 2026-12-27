@@ -130,6 +130,7 @@ label .req { color: var(--vf-danger-ink); font-weight: 600; }
 }
 .class-suggestions__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     padding: 9px 12px;

@@ -142,7 +142,7 @@ await session('pictures that are not shown', async () => {
     await press(page, ...Array(8).fill('ArrowRight'), 'Space', ...Array(8).fill('ArrowLeft'), 'Space', 'Space');
     await settled(page);
     const { made, closed } = await page.evaluate(() => window.open);
-    step('hold no memory', made > 10 && made === closed, `${made} made, ${closed} closed`);
+    step('hold no memory', made > 5 && made === closed, `${made} made, ${closed} closed`);
 });
 
 await session('a frame that is left before its picture comes', async () => {

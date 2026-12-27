@@ -11,17 +11,19 @@ import { settled, visit } from './waits.mjs';
 
 const SHOTS = process.env.VF_SHOTS;
 const ONLY = process.env.VF_ONLY;
-const SIZES = (process.env.VF_SIZES ?? '1280x720,390x844').split(',').map((size) => size.split('x').map(Number));
+const SIZES = (process.env.VF_SIZES ?? '1280x720,360x844').split(',').map((size) => size.split('x').map(Number));
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
+/** What floats over the page for now: a menu, a panel, a list, the assistant. */
+const FLOATS = ':popover-open, .sidebar.open, .vf-popover__panel, .menu-dropdown, .vf-float, #vf-assistant';
+
 /** What is wrong with the page as it stands, as short texts. */
-function layoutFaults() {
+function layoutFaults(floats) {
     const faults = [];
     const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')}`
         + ` "${(el.getAttribute('aria-label') ?? el.innerText ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)}"`;
     const modal = [...document.querySelectorAll('dialog:modal, .modal')].filter((m) => m.checkVisibility()).at(-1);
-    // What floats over the page for now: a menu, a panel, a list, the assistant.
-    const open = [...document.querySelectorAll(':popover-open, .sidebar.open, .vf-popover__panel, .menu-dropdown, .vf-float, #vf-assistant')]
+    const open = [...document.querySelectorAll(floats)]
         .filter((panel) => panel.checkVisibility()).at(-1);
     const root = modal ?? document.body;
     const overflow = document.documentElement.scrollWidth - window.innerWidth;
@@ -81,6 +83,8 @@ function layoutFaults() {
         if (gone === 'cut') faults.push(`out of sight: ${name(el)}`);
         if (gone || (open && !open.contains(el))) continue;
         const top = document.elementFromPoint(x, y);
+        // A phone has no room beside a note, which can be dismissed.
+        if (innerWidth < 640 && top?.closest('.vf-tray')) continue;
         const label = el.closest('label') ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
         // A dialog's buttons stay in view over the form that scrolls under them.
         const bar = top?.closest('.pa-foot, .vf-modal-actions');
@@ -122,10 +126,21 @@ async function unfocusable(page) {
     });
 }
 
+/** Whether a control only looks small because of what is open over it for now: its own size is checked while nothing is. */
+const isCovered = (page, target) => page.evaluate(([floats, selector]) => {
+    const open = [...document.querySelectorAll(floats)].filter((panel) => panel.checkVisibility()).at(-1);
+    return open !== undefined && !open.contains(document.querySelector(selector));
+}, [FLOATS, target]);
+
 /** What axe finds, as one text; empty for nothing. */
-async function axeFaults(axe) {
+async function axeFaults(page, axe) {
     const { violations } = await axe.analyze();
-    return violations.filter((v) => v.impact !== 'minor').map((v) =>
+    for (const v of violations) {
+        if (v.id !== 'target-size') continue;
+        const covered = await Promise.all(v.nodes.map((n) => isCovered(page, n.target[0])));
+        v.nodes = v.nodes.filter((_, i) => !covered[i]);
+    }
+    return violations.filter((v) => v.impact !== 'minor' && v.nodes.length).map((v) =>
         `\n        ${v.impact} ${v.id}: ${v.nodes.slice(0, 6).map((n) => n.target.join(' ')).join(', ')}${v.nodes.length > 6 ? ` +${v.nodes.length - 6}` : ''}`
         + (v.id === 'color-contrast' ? ` (${/contrast of [\d.]+ \([^)]*\)/.exec(v.nodes[0].failureSummary ?? '')?.[0] ?? ''})` : '')).join('');
 }
@@ -139,7 +154,7 @@ async function darkFaults(page, name) {
     }, theme);
     await turn('dark');
     if (SHOTS) await page.screenshot({ timeout: 120_000, path: `${SHOTS}/${name.replace(/[^\w]+/g, '-')}-dark.png` });
-    const faults = await axeFaults(new AxeBuilder({ page }).withRules(['color-contrast']));
+    const faults = await axeFaults(page, new AxeBuilder({ page }).withRules(['color-contrast']));
     await turn('light');
     return faults;
 }
@@ -151,11 +166,11 @@ async function check(page, name) {
         await settled(page);
         const at = `${name} at ${width}x${height}`;
         if (SHOTS) await page.screenshot({ timeout: 120_000, path: `${SHOTS}/${name.replace(/[^\w]+/g, '-')}-${width}.png` });
-        const faults = [...new Set(await page.evaluate(layoutFaults))];
+        const faults = [...new Set(await page.evaluate(layoutFaults, FLOATS))];
         const shown = faults.length > 10 ? [...faults.slice(0, 10), `and ${faults.length - 10} more`] : faults;
         step(`layout: ${at}`, faults.length === 0, `\n        ${shown.join('\n        ')}`);
     }
-    const found = await axeFaults(new AxeBuilder({ page })
+    const found = await axeFaults(page, new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']));
     step(`axe: ${name}`, !found, found);
     const dark = await darkFaults(page, name);

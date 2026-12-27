@@ -226,8 +226,8 @@
     /* All of the bar in the window: the page hides what is past its edge. */
     header .top-bar { padding: 0 12px; }
     header .menu-icon { margin-right: 0; }
-    .ws-switch { margin-left: 8px; position: static; }
-    .ws-button { max-width: 150px; padding-right: 8px; }
+    .vf-popover.ws-switch { flex: 0 1 auto; min-width: 0; margin-left: 8px; }
+    .ws-button { width: 100%; max-width: 150px; padding-right: 8px; }
     .nav-links { display: none; }
     .ws-switch .ws-menu { position: fixed; top: 60px; left: 8px; right: 8px; width: auto; }
     .dashboard .header { flex-wrap: wrap; gap: 12px; }

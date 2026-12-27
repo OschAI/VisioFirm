@@ -90,7 +90,7 @@ main { flex: 1 1 auto; overflow: hidden; }
 /* On one line: a wrap when the chip says more would move the picture under a drag. */
 .vv-title { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
 .vv-title strong { overflow: hidden; font-size: 14px; color: var(--vf-ink); text-overflow: ellipsis; white-space: nowrap; }
-.vv-actions { display: flex; align-items: center; gap: 6px; }
+.vv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .vv-muted { font-size: 12.5px; color: var(--vf-ink-3); font-variant-numeric: tabular-nums; }
 
 .vv-stage { position: relative; flex: 1 1 auto; min-height: 0; background: var(--vf-canvas); }
@@ -137,11 +137,11 @@ main { flex: 1 1 auto; overflow: hidden; }
     .videos-list .video-item, .vv-panel .class-tag { flex: none; }
 }
 
-/* In a window that is low as well, as a phone on its side, the page scrolls and the picture keeps its height. */
-@media (max-width: 800px) and (max-height: 560px) {
+/* The picture takes the room there is, and never less than it needs: then the page scrolls. */
+@media (max-width: 800px) {
     .vv-shell { overflow-y: auto; }
-    .vv-main { flex: none; }
-    .vv-stage { flex: none; height: 280px; }
+    .vv-main { flex: 1 0 auto; }
+    .vv-stage { flex: 1 0 280px; }
     .vv-sidebar { max-height: none; }
 }
 

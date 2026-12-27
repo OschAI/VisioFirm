@@ -168,13 +168,14 @@
     .ma-panel.is-folded #side-panel-fold i { transform: rotate(-90deg); }
 }
 
-/* In a window that is low as well, as a phone on its side, the page scrolls and the picture keeps its height. */
-@media (max-width: 800px) and (max-height: 560px) {
+/* The picture takes the room there is, and never less than it needs: then the page scrolls. */
+@media (max-width: 800px) {
     .annotation-container { overflow-y: auto; }
-    .annotation-container > :is(.images-list, .labeling-area, .ma-panel) { flex: none; }
-    .annotation-container .image-workspace { flex: none; height: 280px; }
+    .annotation-container > :is(.images-list, .ma-panel) { flex: none; }
+    .annotation-container > .labeling-area { flex: 1 0 auto; }
+    .annotation-container .image-workspace { flex: 1 0 280px; }
     /* The tools of a scene do not scroll: a flyout leaves them. */
-    .annotation-container .image-workspace:has(.view3d-stage:not(.hide)) { height: 400px; }
+    .annotation-container .image-workspace:has(.view3d-stage:not(.hide)) { flex-basis: 390px; }
 }
 
 /* Someone else's pass, or an account that may only look: the tools that edit step aside. */
