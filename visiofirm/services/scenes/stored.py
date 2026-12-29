@@ -38,7 +38,8 @@ class SceneHeader(SceneLayout):
 
     def levelled(self, positions: Floats) -> Doubles:
         """Stored points (offsets from the origin) in the levelled frame."""
-        return positions.astype(np.float64) @ self.levelling.T
+        turned: Doubles = positions.astype(np.float64) @ self.levelling.T
+        return turned
 
     def levelled_near(self, positions: Floats, at: Doubles, radius: float) -> Doubles:
         """The stored points within ``radius`` of ``at`` (levelled), in the levelled frame.
@@ -50,7 +51,8 @@ class SceneHeader(SceneLayout):
 
     def level_point(self, point: tuple[float, float, float]) -> Doubles:
         """A point in the file's frame, in the levelled frame."""
-        return self.levelling @ (np.asarray(point, dtype=np.float64) - self.origin)
+        turned: Doubles = self.levelling @ (np.asarray(point, dtype=np.float64) - self.origin)
+        return turned
 
     def level_box(self, box: Box3D) -> Box3D:
         """A box in the file's frame, in the levelled frame."""
@@ -96,7 +98,7 @@ def write_scene(target: Path, data: SceneData, rotation: Doubles) -> tuple[Scene
     """
     low, high = data.points.min(axis=0), data.points.max(axis=0)
     centre = (low + high) / 2
-    origin = np.rint(centre) if np.abs(centre).max() > LARGE_COORDINATE else np.zeros(3)
+    origin = np.rint(centre) if np.max(np.abs(centre)) > LARGE_COORDINATE else np.zeros(3)
     points = (data.points - origin).astype(np.float32)
 
     count = len(points)

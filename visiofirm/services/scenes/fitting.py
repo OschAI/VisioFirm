@@ -138,7 +138,8 @@ class _Plane:
     band: float
 
     def above(self, points: Floats) -> Truths:
-        return points @ self.normal + self.offset > self.band
+        higher: Truths = points @ self.normal + self.offset > self.band
+        return higher
 
 
 def _support_plane(points: Floats, seed: Doubles, threshold: float) -> _Plane | None:

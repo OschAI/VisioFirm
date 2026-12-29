@@ -31,7 +31,8 @@ class PointCloud:
 
     def levelled(self) -> NDArray[np.float64]:
         """The points standing on their floor, -y up: how the viewer shows them."""
-        return self.points @ self.rotation.T
+        standing: NDArray[np.float64] = self.points @ self.rotation.T
+        return standing
 
 
 def image_cloud(data: bytes) -> PointCloud:

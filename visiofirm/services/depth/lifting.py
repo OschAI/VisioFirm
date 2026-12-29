@@ -89,7 +89,9 @@ def _guessed_length(patch: Floats, width: float, distance: float) -> float:
         int(patch.shape[1] * 0.25) : int(patch.shape[1] * 0.75) or None,
     ]
     middle = core[np.isfinite(core) & (core > 0)]
-    spread = float(np.percentile(middle, 80) - np.percentile(middle, 20)) if middle.size >= 4 else 0.0
+    spread = (
+        float(np.subtract(np.percentile(middle, 80), np.percentile(middle, 20))) if middle.size >= 4 else 0.0
+    )
     # Clamped twice. Against the object's own width, because a single view
     # cannot tell a lorry from a car boot; and against the distance, because
     # perspective magnifies the near face by cz / (cz - length/2) -- let the

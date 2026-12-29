@@ -110,7 +110,7 @@ def split(
     With ``confidences`` the masks are predictions, each with its class's.
     """
     found = []
-    for index in np.unique(label_map):
+    for index in np.unique(label_map).tolist():
         if not 0 < index <= len(labels):
             continue
         label = labels[index - 1]
@@ -170,7 +170,7 @@ def from_instances(
     painted = np.zeros((height, width), dtype=np.uint16)
     classes = list(dict.fromkeys(labels))
     confidences: dict[str, float] = {}
-    for index in np.argsort(scores):
+    for index in np.argsort(scores).tolist():
         label = labels[index]
         painted[masks[index] > 0] = classes.index(label) + 1
         confidences[label] = max(confidences.get(label, 0.0), float(scores[index]))
