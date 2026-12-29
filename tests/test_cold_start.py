@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -64,6 +65,35 @@ def test_the_first_saves_of_a_new_server_all_succeed(install, tmp_path):
             return answer.status_code, "" if answer.is_success else answer.text
 
         assert Counter(_together(save)) == {(200, ""): AT_ONCE}
+    finally:
+        server.terminate()
+        server.wait(30)
+
+
+def test_the_last_thing_a_server_says_is_an_address_that_opens(tmp_path):
+    with socket.socket() as free:
+        free.bind(("0.0.0.0", 0))
+        port = free.getsockname()[1]
+    command = [
+        sys.executable,
+        "-m",
+        "visiofirm",
+        "serve",
+        "--no-browser",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        str(port),
+    ]
+    with (tmp_path / "server.log").open("w") as log:
+        server = subprocess.Popen(command, env=dict(os.environ), stdout=log, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 90
+        while "VisioFirm running on" not in (said := Path(log.name).read_text()):
+            assert server.poll() is None and time.monotonic() < deadline, said
+            time.sleep(0.1)
+        assert re.findall(r"http://\S+", said.partition("github.com")[0])[-1] == f"http://localhost:{port}"
+        assert httpx.get(f"http://localhost:{port}/api/v1/health", timeout=10).status_code == 200
     finally:
         server.terminate()
         server.wait(30)

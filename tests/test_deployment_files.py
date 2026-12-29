@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -70,6 +71,13 @@ def test_the_image_without_a_target_is_the_platform_and_has_the_licence() -> Non
     assert re.findall(r"^FROM .* AS (\S+)$", dockerfile, re.M)[-1] == "platform"
     assert re.search(r"^COPY .*\bLICENSE\b.* \./$", dockerfile, re.M)
     assert "LICENSE" not in (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
+
+
+def test_the_image_starts_the_server_that_names_an_address_to_open() -> None:
+    command = re.findall(r"^CMD (\[.*\])$", (ROOT / "Dockerfile").read_text(encoding="utf-8"), re.M)
+    assert [json.loads(one) for one in command] == [
+        ["visiofirm", "serve", "--no-browser", "--host", "0.0.0.0", "--port", "8000"]
+    ]
 
 
 @pytest.mark.parametrize("file", ["deploy/nginx.conf", "docs/deployment/nginx.md"])

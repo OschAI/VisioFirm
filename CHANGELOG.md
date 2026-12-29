@@ -1489,6 +1489,8 @@
 
 ### Fixed
 
+- **Docker names an address that opens**: the last line at the start was `http://0.0.0.0:8000`, which Safari refuses. `http://localhost:8000`
+  now stands there, once the server answers, and `visiofirm serve` opens the browser at that moment instead of after 1.5 seconds.
 - **A copied data folder deletes no pictures of the original**: the database names files by their whole path, so an image deleted in a
   copy was removed from the folder it was copied from. Only files in the project's own folder are removed now.
 - **On Windows**: `visiofirm clone`, `pull`, `config set` and `support-bundle` failed with "Bad file descriptor". What a stopped server

@@ -137,18 +137,23 @@ def run(
 
     import visiofirm
 
+    class Announced(uvicorn.Server):
+        """Says last, once it answers, where to open it: uvicorn names the bind address, and no browser opens 0.0.0.0."""
+
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets)
+            if self.started:
+                print(BANNER.format(version=visiofirm.__version__, url=_url(host, port)), flush=True)
+                if open_browser:
+                    threading.Thread(target=webbrowser.open, args=[_url(host, port)], daemon=True).start()
+
     app = visiofirm.create_app()
-    print(BANNER.format(version=visiofirm.__version__, url=_url(host, port)))
-
-    if open_browser:
-        threading.Timer(1.5, lambda: webbrowser.open(_url(host, port))).start()
-
     # No reload option: uvicorn's reloader needs an import string, and
     # passing it a built app silently does nothing at all.
     config = uvicorn.Config(app=app, host=host, port=port, access_log=False, log_level=log_level)
     _end_when_the_terminal_is_closed()
     with contextlib.suppress(KeyboardInterrupt):  # how a server is stopped, not a failure
-        uvicorn.Server(config).run()
+        Announced(config).run()
     return 0
 
 

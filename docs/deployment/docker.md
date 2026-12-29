@@ -91,7 +91,7 @@ and `tests/test_opencv_build.py` asserts the result.
 | | |
 |---|---|
 | Port | `8000` — `EXPOSE 8000`, and the default command passes `--host 0.0.0.0 --port 8000` |
-| Command | `uvicorn visiofirm:create_app --factory --host 0.0.0.0 --port 8000` |
+| Command | `visiofirm serve --no-browser --host 0.0.0.0 --port 8000` |
 | Data | `/data` — the image sets `VISIOFIRM_CACHE_DIR=/data` |
 | User | `visiofirm`, uid `10001`, created with a home directory |
 | Baked-in environment | `VISIOFIRM_HOST=0.0.0.0`, `VISIOFIRM_CACHE_DIR=/data`, `PYTHONUNBUFFERED=1`, `PYTHONDONTWRITEBYTECODE=1`, `PATH=/opt/venv/bin:$PATH` |

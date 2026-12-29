@@ -41,7 +41,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD curl -fsS http://localhost:8000/api/v1/health || exit 1
 
-CMD ["uvicorn", "visiofirm:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["visiofirm", "serve", "--no-browser", "--host", "0.0.0.0", "--port", "8000"]
 
 # --------------------------------------------------------- platform build
 FROM python:${PYTHON_VERSION}-slim AS build-platform

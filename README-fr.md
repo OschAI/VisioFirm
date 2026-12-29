@@ -21,7 +21,7 @@ corrigez au lieu de tout dessiner. Il tourne sur un ordinateur portable avec
 une seule commande, ou en serveur multi-utilisateur derrière nginx et
 PostgreSQL, à partir du même code.
 
-![VisioFirm en 25 secondes : tracer une boîte, les propositions de l'IA, la segmentation en un clic et une boîte 3D à partir d'une seule photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/overview.webp)
+![VisioFirm en 25 secondes : tracer une boîte, les propositions de l'IA, la segmentation en un clic et une boîte 3D à partir d'une seule photo](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0/docs/media/overview.webp)
 
 > [!NOTE]
 > **Nouveautés de la 2.0 bêta**
@@ -249,31 +249,31 @@ vous, ou pour utiliser PostgreSQL.
 **Pré-annotation par IA** : des modèles à vocabulaire ouvert ou pré-entraînés
 proposent, vous décidez.
 
-![Pré-annotation par IA : lancer un modèle sur le projet, filtrer par confiance et accepter les prédictions](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/pre-annotation.webp)
+![Pré-annotation par IA : lancer un modèle sur le projet, filtrer par confiance et accepter les prédictions](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0/docs/media/pre-annotation.webp)
 
 **Segmentation en un clic** : un clic, un polygone modifiable.
 
-![Segmentation en un clic : cliquer sur un objet renvoie son contour sous forme de polygone](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/one-click.webp)
+![Segmentation en un clic : cliquer sur un objet renvoie son contour sous forme de polygone](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0/docs/media/one-click.webp)
 
 **Boîtes 3D** : la profondeur à partir d'une seule photo, une boîte métrique
 en un clic, et un nuage de points à faire tourner.
 
-![Annotation 3D : estimation de la profondeur, une boîte 3D en un clic, le nuage de points et ses dimensions en mètres](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/three-d.webp)
+![Annotation 3D : estimation de la profondeur, une boîte 3D en un clic, le nuage de points et ses dimensions en mètres](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0/docs/media/three-d.webp)
 
 **Nuages de points et maillages 3D** : PLY, PCD, LAS, OBJ, glTF ou STL tels
 quels, avec des boîtes posées sur la surface et ajustées dans les vues de
 dessus, de côté et de face.
 
-![Scènes 3D : un clic sur un objet d'un nuage de points donne une boîte, avec ses vues de dessus, de côté et de face, puis la scène tourne](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/three-d-scenes.webp)
+![Scènes 3D : un clic sur un objet d'un nuage de points donne une boîte, avec ses vues de dessus, de côté et de face, puis la scène tourne](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0/docs/media/three-d-scenes.webp)
 
 **Segmentation sémantique** : une classe pour chaque pixel, peinte au pinceau,
 au remplissage ou d'un clic SAM, ou proposée par un modèle de scène.
 
-![Segmentation sémantique : la carte d'un modèle de scène approuvée, puis corrigée par des remplissages en un clic, au remplissage et au pinceau](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/semantic-segmentation.webp)
+![Segmentation sémantique : la carte d'un modèle de scène approuvée, puis corrigée par des remplissages en un clic, au remplissage et au pinceau](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0/docs/media/semantic-segmentation.webp)
 
 **Suivi vidéo** : annotez une image ou deux, suivez le reste.
 
-![Annotation vidéo : dessiner sur deux images et laisser un traqueur suivre la voiture entre les deux](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0b1/docs/media/tracking.webp)
+![Annotation vidéo : dessiner sur deux images et laisser un traqueur suivre la voiture entre les deux](https://raw.githubusercontent.com/OschAI/VisioFirm/v2.0.0/docs/media/tracking.webp)
 
 [Vingt-quatre courts films](https://oshai.dev/docs/getting-started/video-tutorials/)
 (en anglais), avec des sous-titres que vous pouvez masquer, montrent le reste : de
