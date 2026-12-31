@@ -10,12 +10,12 @@
  *
  * Expects `tests/e2e/serve.py` running with its `Room3D` project.
  */
-import { inflateRawSync } from 'node:zlib';
 import { BASE, call, chipSays, finish, session, step } from './keyboard-lib.mjs';
 import {
     PROJECT, atCrate, backAt, boxCount, boxedCrate, cameraUp, canvas, centreOf, degreesApart, distance, drafts, drawn, field, isCrate, movedFrom, onScreen, oneClick,
     page, savesSince, settle, shot, size, snap, stored, storedBoxes,
 } from './scene-lib.mjs';
+import { unzip } from './unzip.mjs';
 import { eventually, hold, settled } from './waits.mjs';
 
 // Its modules are those of /dev/js/, which scene-lib.mjs looks into.
@@ -314,18 +314,6 @@ await session('other scenes and files', async () => {
     step('and the grid shows it once it is drawn', await eventually(() => imported.locator('.vb-thumb').evaluate((img) =>
         img.complete && img.naturalWidth > 1 && !img.parentElement.classList.contains('is-converting'))));
 
-    /** One file out of a ZIP: walk its local headers, which carry the sizes when the archive is not streamed. */
-    const unzip = (zip, wanted) => {
-        for (let at = 0; zip.readUInt32LE(at) === 0x04034b50;) {
-            const method = zip.readUInt16LE(at + 8), size = zip.readUInt32LE(at + 18);
-            const nameLength = zip.readUInt16LE(at + 26), extra = zip.readUInt16LE(at + 28);
-            const name = zip.toString('utf8', at + 30, at + 30 + nameLength);
-            const body = zip.subarray(at + 30 + nameLength + extra, at + 30 + nameLength + extra + size);
-            if (name === wanted) return (method === 8 ? inflateRawSync(body) : body).toString('utf8');
-            at += 30 + nameLength + extra + size;
-        }
-        return null;
-    };
     const archive = await page.request.post(`${BASE}/api/v1/projects/${PROJECT}/exports`, {
         data: { format: 'KITTI_3D', split_choices: ['train'], split_ratios: { train: 100 } },
     });

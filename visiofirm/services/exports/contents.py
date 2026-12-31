@@ -16,6 +16,7 @@ from visiofirm.services import semantic
 from visiofirm.services.exports.archive import note_name
 from visiofirm.services.exports.picture_names import shared_names
 from visiofirm.services.exports.splits import Splits
+from visiofirm.services.media import sizes_before
 from visiofirm.services.versions.tasks import with_labels
 
 logger = logging.getLogger(__name__)
@@ -63,10 +64,10 @@ def read_contents(
     chosen = [record for of_split in records.values() for record in of_split]
     found = repo.annotations.by_image([record.image_id for record in chosen])
     shape = repo.tasks.current().type_key
-    if settle and shape == "mask":
+    if shape == "mask":
         for record in chosen:
-            held = found.get(record.image_id, [])
-            found[record.image_id] = semantic.disjoint(held, record.height, record.width)
+            held = sizes_before.masks_as_seen(record, found.get(record.image_id, []))
+            found[record.image_id] = semantic.disjoint(held, record.height, record.width) if settle else held
     schemas = with_labels(repo.classes.schemas(), (a.label for held in found.values() for a in held))
     return Contents(repo, shape, records, found, schemas, shared_names(lookup.values()), unannotated)
 

@@ -117,6 +117,17 @@ def test_a_branch_deleted_and_made_again_has_nothing_of_the_first(repo: ProjectR
     assert reading.annotations_at(repo, first, "work") == []
 
 
+def test_what_is_saved_on_a_branch_with_a_confidence_is_kept(repo: ProjectRepository) -> None:
+    [first, _second] = _images(repo)
+    committing.commit(repo, "One", allow_empty=True)
+    branches.create_branch(repo, "work")
+    branches.write_branch(repo, "work", first, [_box("car"), replace(_box("bus"), confidence=0.7)])
+    found = reading.annotations_at(repo, first, "work")
+    assert {(a.label, a.confidence) for a in found} == {("car", None), ("bus", None)}, (
+        "as a save on main does"
+    )
+
+
 def test_who_may_write_a_branch_or_move_a_tag(
     repo: ProjectRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:

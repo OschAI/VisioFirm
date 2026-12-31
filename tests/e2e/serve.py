@@ -11,7 +11,7 @@ import httpx
 import own_folders  # noqa: F401 - sets the folders before visiofirm is imported
 import uvicorn
 from fastapi import Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from visiofirm import preferences
 from visiofirm.accounts.user import create_user, generate_api_key, get_user_by_username, init_db
@@ -43,6 +43,7 @@ from tests.e2e.fixed_ocr import FixedOcr  # noqa: E402
 from tests.e2e.inspected import create_app  # noqa: E402
 from tests.e2e.pictures import photo, yard  # noqa: E402
 from tests.fake_llm import FakeLLM  # noqa: E402
+from tests.turned_pictures import turned  # noqa: E402
 
 fake_llm = FakeLLM(port=FAKE_LLM_PORT).__enter__()
 
@@ -69,6 +70,12 @@ app = create_app(os.environ.get("E2E_DIST"))
 def component_kit() -> HTMLResponse:
     """Every VisioFirm component on one page, for tests/e2e/component-kit.mjs; served by this test server only."""
     return HTMLResponse(Path(__file__).with_name("ui_kit.html").read_text(encoding="utf-8"))
+
+
+@app.get("/dev/turned/{orientation}/{file}", include_in_schema=False)
+def turned_photo(orientation: int, file: str) -> Response:
+    kind = {"jpg": "jpeg"}.get(ending := file.rpartition(".")[2], ending)
+    return Response(turned(orientation, kind.upper()), media_type=f"image/{kind}")
 
 
 app.include_router(stand_in_plugin.router)

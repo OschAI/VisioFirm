@@ -111,6 +111,11 @@ INTENDED = {
     r"/projects/BounBox/exports/MASK@\w+/\w+/labels/.*\.png": 5,
     # Without images to validate on, `val` was empty and Ultralytics did not start; it names those of `train`.
     r"/projects/(BounBox|OrieBounBox|Segm)/exports/YOLO@\w+/data\.yaml": 6,
+    # KITTI counts a box's angle from +x; 1.6.1 wrote the one from +z.
+    r"/projects/3DBounBox/exports/KITTI_3D@\w+/(README|train/label_2/\w+)\.txt": 7,
+    r"/projects/3DScen/exports/KITTI_3D@\w+/(README|train/label_2/\w+)\.txt": 0
+    if support.missing_modules()
+    else 5,
     # Edits save themselves for whoever has not turned that off since; only what differs from the default is stored.
     r"/preferences/autosave": 1,
 }
@@ -122,15 +127,15 @@ UNCOMMITTED = {"SemaSegm": (2, 4), "VideDete": (1, 3), "VideSegm": (1, 3)}
 def test_every_question_gets_the_answer_1_6_1_gave(answers: dict[str, JSON]) -> None:
     asked = {key: value for key, value in EXPECTED.items() if key != "generated"}
     found = list(_differences(asked, answers))
-    for pattern, count in INTENDED.items():
-        matching = [line for line in found if re.fullmatch(pattern, line.split(": ", 1)[0])]
-        assert len(matching) == count, (pattern, matching)
-        found = [line for line in found if line not in matching]
     if support.missing_modules():
         # Reading a scene takes the scenes extra: without it, each of its exports says so.
         exports = answers["projects"]["3DScen"]["exports"]  # type: ignore[index,call-overload]
         assert all("scenes" in str(export["refused"]) for export in exports.values())
         found = [line for line in found if not line.startswith("/projects/3DScen/exports/")]
+    for pattern, count in INTENDED.items():
+        matching = [line for line in found if re.fullmatch(pattern, line.split(": ", 1)[0])]
+        assert len(matching) == count, (pattern, matching)
+        found = [line for line in found if line not in matching]
     assert found == []
 
 

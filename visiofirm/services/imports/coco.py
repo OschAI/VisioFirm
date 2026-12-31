@@ -43,6 +43,7 @@ class CocoFile:
 
     categories: dict[object, str]
     images: dict[object, str]
+    sizes: dict[object, tuple[object, object]]
     annotations: dict[object, list[Entry]] = field(default_factory=dict)
     skipped: dict[str, int] = field(default_factory=dict)
     total: int = 0
@@ -52,6 +53,10 @@ class CocoFile:
 
     def category(self, annotation: Entry) -> str:
         return self.categories.get(annotation.get("category_id"), "unknown")
+
+    def size(self, annotation: Entry) -> tuple[object, object]:
+        """The width and height that the file gives the annotation's image."""
+        return self.sizes.get(annotation["image_id"], (None, None))
 
     def __iter__(self) -> Iterator[tuple[str | None, Entry]]:
         """Every annotation that has an image and a category, with the image's name."""
@@ -71,7 +76,10 @@ def read_file(path: Path) -> CocoFile:
         if key in data and not isinstance(data[key], list):
             raise Unreadable(f"not a COCO file: {key} is not a list")
     entries = items(data.get("annotations"))
-    held = CocoFile(names_in(_named(data.get("categories"), "name")), _named(data.get("images"), "file_name"))
+    images = data.get("images")
+    held = CocoFile(
+        names_in(_named(data.get("categories"), "name")), _named(images, "file_name"), _sizes(images)
+    )
     held.total = len(entries)
     held.captions = not held.categories and any("caption" in mapping(entry) for entry in entries)
     for entry in entries:
@@ -111,6 +119,14 @@ def _named(entries: object, key: str) -> dict[object, str]:
     return found
 
 
+def _sizes(images: object) -> dict[object, tuple[object, object]]:
+    return {
+        entry["id"]: (entry.get("width"), entry.get("height"))
+        for entry in map(mapping, items(images))
+        if "id" in entry and isinstance(entry["id"], Hashable)
+    }
+
+
 def _fault(entry: object) -> str | None:
     if not isinstance(entry, dict):
         return MALFORMED
@@ -138,7 +154,7 @@ def read(files: list[Path], target: Target) -> Iterator[Reading]:
                 reading.empty.add(found.image_id)
         for name, entry in held:
             shape = partial(_shape, kind=target.kind, entry=entry)
-            picture = reading.picture(name or "", reading.target.pictures.named)
+            picture = reading.picture(name or "", reading.target.pictures.named, size=held.size(entry))
             if picture is None:
                 continue
             kept = reading.put(held.category(entry), picture, shape, entry.get("attributes"))

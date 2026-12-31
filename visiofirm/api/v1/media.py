@@ -9,13 +9,13 @@ from urllib.parse import quote
 from fastapi import APIRouter, File, Query, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
-from PIL import Image, ImageOps
+from PIL import Image
 
 from visiofirm.api.deps import CurrentUser, MediaProject, Picture, ReadableProject
 from visiofirm.api.v1.uploads import save_new
 from visiofirm.config import VALID_IMAGE_EXTENSIONS, VALID_SCENE_EXTENSIONS
 from visiofirm.core.filenames import safe_filename
-from visiofirm.core.pictures import UNREADABLE
+from visiofirm.core.pictures import UNREADABLE, upright
 from visiofirm.errors import NotFound, ValidationFailed
 from visiofirm.schemas.base import Deleted
 from visiofirm.schemas.images import DeleteImagesRequest
@@ -96,7 +96,7 @@ def _make_thumbnail(source: Path, target: Path) -> None:
     try:
         with Image.open(source) as image:
             image.draft("RGB", (THUMBNAIL_SIDE * 2, THUMBNAIL_SIDE * 2))
-            preview = ImageOps.exif_transpose(image)
+            preview = upright(image)
             preview.thumbnail((THUMBNAIL_SIDE, THUMBNAIL_SIDE))
             if preview.mode not in ("RGB", "RGBA"):
                 preview = preview.convert("RGBA" if "A" in preview.getbands() else "RGB")

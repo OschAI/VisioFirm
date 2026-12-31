@@ -26,7 +26,7 @@ const LANES = Number(process.env.VF_LANES ?? Math.min(3, Math.ceil(availablePara
 const FIRST_PORT = Number(process.env.E2E_PORT ?? 9000);
 const SUITE_LIMIT = 300_000;
 /** Not suites: this runner, what they share, and two measurements, scale.mjs and perf.mjs. */
-const OTHERS = ['run', 'server', 'suites', 'keyboard-lib', 'edges-lib', 'feedback-lib', 'fields-lib', 'scene-lib', 'late-lib', 'settings-lib', 'shapes-lib', 'video-lib', 'two-videos-lib', 'page-checks', 'pixels', 'png', 'waits',
+const OTHERS = ['run', 'server', 'suites', 'keyboard-lib', 'edges-lib', 'feedback-lib', 'fields-lib', 'scene-lib', 'late-lib', 'settings-lib', 'shapes-lib', 'video-lib', 'two-videos-lib', 'page-checks', 'pixels', 'png', 'unzip', 'waits',
      'scale', 'perf'];
 
 function stop(message) {

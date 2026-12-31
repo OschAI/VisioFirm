@@ -40,6 +40,7 @@ from visiofirm.services.exports.selection import Selection, select_images
 from visiofirm.services.exports.splits import split_images
 from visiofirm.services.exports.table import UNIFIED_FORMATS
 from visiofirm.services.exports.video_frames import get_videos_and_frames
+from visiofirm.services.media import sizes_before
 from visiofirm.services.versions.snapshots import Snapshot
 
 logger = logging.getLogger(__name__)
@@ -210,6 +211,8 @@ class VFExporter:
         """Write the ZIP and return its path; ``missing_files.txt`` in it names files that are gone."""
         suffix = "_video" if self.is_video else ""
         zip_path = self.path / f"{filename_of(self.project_name)}_{self.format}{suffix}.zip"
+        if not self.is_video:
+            sizes_before.settle(self.repo.live.project_id)
         with exporting(self.path) as files:
             payload = self._generate_export()
             if self._media and files.missing.keys() >= set(self._media):

@@ -1,5 +1,16 @@
 # Upgrading
 
+## From 2.0.0 to 2.0.1
+
+There is no change of the database's schema. After the first start VisioFirm looks once at the header of every
+picture and corrects the size of photos that are stored on their side (EXIF orientation); the server answers
+meanwhile. An export or import corrects its own project first. Stopped, it goes on at the next start, and of
+several servers one does it. **With media in object storage each picture is fetched once for it**, one after
+another, unless the server has it: expect the traffic. The log names the projects that had such photos:
+run models on them again, and export them again.
+
+Upgrade all servers and workers together: 2.0.0 would go on adding wrong sizes.
+
 ## From 1.6 to 2.0
 
 Start 2.0 on the same cache folder and database: the first start brings the

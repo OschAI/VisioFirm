@@ -34,7 +34,13 @@ def test_kitti_orders_dimensions_hwl_and_anchors_y_at_the_bottom_face() -> None:
 
     # +y is down, so the base of the box is below its centre.
     assert float(fields[12]) == pytest.approx(BOX.cy + BOX.height / 2)
-    assert kitti_to_box(kitti_line(annotation)) == BOX
+    # The benchmark's own corners: long along +x at rotation_y 0, and turned about +y from there.
+    turn = float(fields[14])
+    ahead = (math.cos(turn), 0.0, -math.sin(turn))
+    assert ahead == pytest.approx([row[2] for row in BOX.rotation()], abs=1e-4)
+
+    back = kitti_to_box(kitti_line(annotation))
+    assert back.as_values() == pytest.approx(BOX.as_values(), abs=1e-4)
 
 
 @pytest.mark.parametrize(
@@ -177,7 +183,8 @@ def test_kitti_export_writes_one_label_file_per_image(project, tmp_path) -> None
     )
     entries = _archive(project, "KITTI_3D", tmp_path)
     assert "train/label_2/scene.txt" in entries
-    assert kitti_to_box(entries["train/label_2/scene.txt"].decode().strip()) == BOX
+    back = kitti_to_box(entries["train/label_2/scene.txt"].decode().strip())
+    assert back.as_values() == pytest.approx(BOX.as_values(), abs=1e-4)
 
 
 def test_nuscenes_export_writes_one_table_per_split(project, tmp_path) -> None:

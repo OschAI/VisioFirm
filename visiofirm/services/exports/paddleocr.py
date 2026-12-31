@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from visiofirm.core.pictures import UNREADABLE
+from visiofirm.core.pictures import UNREADABLE, upright
 from visiofirm.domain import ImageRecord
 from visiofirm.services.exports.archive import file_if_there, note_missing
 from visiofirm.services.exports.contents import Contents
@@ -46,7 +46,7 @@ def _crops(
     """The part of the picture under each region that is on it, with the region's number from 1."""
     try:
         with Image.open(file_if_there(record.path) or record.path) as opened:
-            picture = opened.convert("RGB")
+            picture = upright(opened).convert("RGB")
     except UNREADABLE:
         note_missing(f"text crops of {Path(record.path).name}")
         return

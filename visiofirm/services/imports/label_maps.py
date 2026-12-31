@@ -118,7 +118,7 @@ def _read_masks(path: Path, reading: Reading) -> None:
         if not label:
             reading.skip_unlisted(held.category(entry))
             continue
-        picture = reading.picture(name or "", target.pictures.named)
+        picture = reading.picture(name or "", target.pictures.named, size=held.size(entry))
         if picture is None:
             continue
         try:

@@ -2725,6 +2725,8 @@ commit
 (as in "See a project's classes", up to its last line)
 SELECT * FROM project WHERE id = ?
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT path, split FROM image WHERE project_id = ? AND split IS NOT NULL
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id
@@ -2741,6 +2743,8 @@ SELECT * FROM project WHERE id = ?
 (as in "See a project's classes", up to its last line)
 SELECT * FROM project WHERE id = ?
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT path, split FROM image WHERE project_id = ? AND split IS NOT NULL
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id
@@ -2756,6 +2760,8 @@ SELECT * FROM project WHERE id = ?
 ## Export everything a project holds
 (as in "See a project's classes", up to its last line)
 SELECT * FROM project WHERE id = ?
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT path, split FROM image WHERE project_id = ? AND split IS NOT NULL
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id
@@ -2798,6 +2804,8 @@ transaction
   SELECT task_id, name, attributes, skeleton, hotkey FROM project_class WHERE project_id = ? ORDER BY position, id
 commit
 SELECT * FROM project WHERE id = ?
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id  [2 times]
 commit
@@ -2814,6 +2822,8 @@ transaction
   SELECT task_id, name, attributes, skeleton, hotkey FROM project_class WHERE project_id = ? ORDER BY position, id
 commit
 SELECT * FROM project WHERE id = ?
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id  [2 times]
 commit
@@ -3438,6 +3448,8 @@ SELECT id, path FROM image WHERE project_id = ? AND path IN (3 values)
 SELECT path FROM image WHERE id IN (3 values) AND project_id = ? ORDER BY id
 SELECT * FROM project WHERE id = ?
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT path, split FROM image WHERE project_id = ? AND split IS NOT NULL
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id
@@ -3522,6 +3534,8 @@ transaction
 commit
 SELECT org_id FROM project WHERE id = ?
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT id, name, attributes, skeleton, hotkey FROM project_class WHERE task_id = ? ORDER BY position, id
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
 SELECT * FROM image WHERE project_id = ? ORDER BY id
@@ -6511,6 +6525,8 @@ SELECT id FROM project WHERE folder = ?
 SELECT path FROM image WHERE path IN (3 values) AND project_id = ?
 SELECT path FROM video WHERE path IN (3 values) AND project_id = ?
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT id, name, attributes, skeleton, hotkey FROM project_class WHERE task_id = ? ORDER BY position, id
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
 SELECT * FROM image WHERE project_id = ? ORDER BY id
@@ -6572,6 +6588,8 @@ commit
 ## Export a project from Python
 SELECT * FROM project WHERE id = ?
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT path, split FROM image WHERE project_id = ? AND split IS NOT NULL
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id
@@ -6719,6 +6737,8 @@ commit
 (as in "See a project's classes", up to its last line)
 SELECT * FROM project WHERE id = ?
 SELECT * FROM project_task WHERE project_id = ? AND archived_at IS NULL ORDER BY position, id
+SELECT value FROM platform_setting WHERE scope = ? AND scope_id = ? AND key = ?
+SELECT image.id, image.path FROM image WHERE image.id > ? AND image.width > ? AND NOT (EXISTS (SELECT * FROM frame WHERE frame.image_id = image.id)) AND image.project_id = ? ORDER BY image.id LIMIT ?  [2 times]
 SELECT path, split FROM image WHERE project_id = ? AND split IS NOT NULL
 transaction
   SELECT * FROM image WHERE project_id = ? ORDER BY id

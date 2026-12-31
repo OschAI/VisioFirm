@@ -22,7 +22,7 @@ from test_click_segment import FakeModel
 from visiofirm.annotypes import get_type
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import SetupType
-from visiofirm.errors import InferenceFailed, ModelUnavailable, OutOfGpuMemory, ValidationFailed
+from visiofirm.errors import InferenceFailed, ModelUnavailable, NotInstalled, OutOfGpuMemory, ValidationFailed
 from visiofirm.inference import depth, detection, segmentation
 from visiofirm.inference.depth import DepthMap
 from visiofirm.inference.failures import loading, running
@@ -396,3 +396,17 @@ for load, weight in zip(loads, ("yolo26n.pt", "yolo26n-sem.pt", "yolo26n-depth.p
 """
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert done.stdout.splitlines() == [ULTRALYTICS_HINT] * 4, done.stderr
+
+
+def test_a_package_that_a_library_misses_is_named() -> None:
+    """RapidOCR raises an error of its own for Arabic, without the name of the package."""
+    with pytest.raises(NotInstalled, match="needs the package 'bidi'"), loading("RapidOCR"):
+        try:
+            raise ModuleNotFoundError("No module named 'bidi'", name="bidi")
+        except ImportError as exc:
+            raise ModuleNotFoundError("RTL recognition requires python-bidi") from exc
+
+
+def test_the_package_that_arabic_needs_is_installed_with_the_reader() -> None:
+    setup = (Path(__file__).parent.parent / "setup.py").read_text(encoding="utf-8")
+    assert "python-bidi" in setup[setup.index("OCR_REQUIRES = [") :].split("]")[0]

@@ -27,6 +27,7 @@ from visiofirm.services.imports.store import store_empty, store_objects, store_t
 from visiofirm.services.imports.table import READERS, reader_of
 from visiofirm.services.imports.values import Unreadable, rows_of
 from visiofirm.services.imports.whose import Pictures
+from visiofirm.services.media import sizes_before
 from visiofirm.services.media.frames_in_file import frames_in_file
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ def import_annotations(
     if not task.type.importers:
         logger.info("%s tasks do not import from dataset files; skipping", task.type.label)
         return 0
+    if repo.setup_type.media != "video":
+        sizes_before.settle(repo.project_id)
     classes = ClassesSince(repo)
     target = Target(
         folder=Path(source_dir),

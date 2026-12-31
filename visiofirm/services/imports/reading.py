@@ -131,11 +131,20 @@ class Reading:
             self.skipped[reason] = self.skipped.get(reason, 0) + times
 
     def picture(
-        self, name: str, find: Callable[[str], ImageRecord | None], times: int = 1
+        self,
+        name: str,
+        find: Callable[[str], ImageRecord | None],
+        times: int = 1,
+        size: tuple[object, object] = (None, None),
     ) -> ImageRecord | None:
-        """What ``find`` gives for the name; its ``times`` entries are left out when there is none, and counted."""
+        """What ``find`` gives for the name; its ``times`` entries are left out when there is none, and counted.
+
+        ``size`` is the width and height that the file gives the picture, if it does.
+        """
         try:
             record = find(name)
+            if record is not None:
+                self.target.pictures.check_size(record, *size)
         except Unsure as exc:
             self.skip(exc.why, times)
             if times:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import replace
 
 from visiofirm import events
 from visiofirm.core.actor import current as current_actor
@@ -28,7 +29,10 @@ from visiofirm.services.versions.refs import (
 def write_branch(
     repo: ProjectRepository, branch: str, image_id: int, annotations: Sequence[Annotation]
 ) -> str:
-    """Save one image's annotations on a branch's overlay."""
+    """Save one image's annotations on a branch's overlay.
+
+    A branch holds no suggestions: one sent with a confidence is an annotation, as in a save on main.
+    """
     if branch == MAIN:
         raise ValidationFailed("main is written through the normal annotation endpoints")
     with atomic(), transaction() as conn:
@@ -44,6 +48,7 @@ def write_branch(
             on_main = carried(repo, image_ids).get(image_id, [])
             return {image_id: [*of_image(repo, found, key), *on_main]}
 
+        annotations = [replace(a, confidence=None) for a in annotations]
         check_whole(repo, {image_id: annotations}, there=there)
         if (bound := repo.bound_task) is not None:
             # The image's other tasks keep what the branch holds for them.

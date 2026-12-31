@@ -12,8 +12,8 @@ way, and they disagree with each other, so both conversions live here:
   real part first -- the opposite of almost every library's ``x, y, z, w``.
   Its yaw also runs the other way, because the axis it turns about is the
   camera's down axis inverted. The quaternion carries pitch and roll too.
-* KITTI's only angle is ``rotation_y``, so a KITTI export keeps the yaw and
-  drops any pitch or roll; its README says so.
+* KITTI's only angle is ``rotation_y``, 0 where a box is long along +x and not
+  along +z as ours, so a KITTI export drops any pitch or roll; its README says so.
 * A 3D scene's boxes are stored in its file's own frame, whichever way up
   that is. Both formats want a camera frame with a known up, so they get the
   scene's levelled frame, and ``scenes.json`` the transform back to the file.
@@ -68,7 +68,8 @@ def kitti_line(annotation: Annotation) -> str:
             round(box.cx, 3),
             round(box.cy + box.height / 2, 3),
             round(box.cz, 3),
-            round(box.yaw, 4),
+            # Its length is along +x at 0; ours is along +z.
+            round(math.remainder(box.yaw - math.pi / 2, 2 * math.pi), 4),
         )
     )
 
@@ -208,8 +209,9 @@ Coordinates are the camera frame: +x right, +y down, +z forward, in metres.
 `location` is the centre of the BOTTOM face, which is KITTI's convention.
 `alpha` is -10 (unset): VisioFirm does not compute the observation angle.
 The 2D bbox is the footprint drawn on the image, or zeros when none was.
-`rotation_y` is the yaw. KITTI has no field for pitch or roll, so a box
-tilted in VisioFirm is written level here; export nuScenes to keep the tilt.
+`rotation_y` is the box's turn about +y, 0 where its length is along +x. KITTI
+has no field for pitch or roll, so a box tilted in VisioFirm is written level
+here; export nuScenes to keep the tilt.
 """
 
 

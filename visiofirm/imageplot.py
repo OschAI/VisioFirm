@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from visiofirm.core.pictures import upright
 from visiofirm.db.repository import ProjectRepository
 from visiofirm.domain import Annotation, AnnotationKind, ImageRecord
 from visiofirm.errors import NotFound, ValidationFailed
@@ -131,7 +132,7 @@ class VFImagePlot:
 
         figure, axis = plt.subplots(1, figsize=(self.record.width / 100, self.record.height / 100))
         with PILImage.open(local_path(self.record.path)) as image:
-            axis.imshow(image)
+            axis.imshow(upright(image))
         axis.set_title(f"{self.project_name} - {os.path.basename(self.record.path)}")
 
         palette = plt.get_cmap("tab10")

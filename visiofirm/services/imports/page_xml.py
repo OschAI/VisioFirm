@@ -58,6 +58,7 @@ def _read_page(path: Path, reading: Reading) -> None:
     if picture is None:
         reading.skip(NO_MATCHING_IMAGE)
         return
+    reading.target.pictures.check_size(picture, page.get("imageWidth"), page.get("imageHeight"))
     given = _places(page)
     places = count(max(given.values(), default=0) + 1)  # of those that the file gives none, after the others
     for element in _all(page, "TextRegion"):

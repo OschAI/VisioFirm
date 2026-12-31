@@ -12,9 +12,11 @@ from collections.abc import Collection, Iterable, Mapping
 from copy import copy
 from pathlib import Path
 
+from visiofirm.core.pictures import swaps_sides, turn_of
 from visiofirm.domain import ImageRecord
 from visiofirm.services.imports.report import NO_MATCHING_IMAGE
-from visiofirm.services.imports.values import Unreadable
+from visiofirm.services.imports.values import Unreadable, number
+from visiofirm.storage import BorrowedFiles
 
 SEVERAL = "several pictures have this name"
 
@@ -29,6 +31,12 @@ class Absent(Unsure):
     """One picture would fit but for the suffix or the case, and another of the upload is just that one."""
 
     why = NO_MATCHING_IMAGE
+
+
+class OnItsSide(Unsure):
+    """The file was written for the stored pixels of a picture that is seen turned."""
+
+    why = "the file gives the size of a picture on its side, and it is shown upright (EXIF orientation)"
 
 
 def base_name(path: str) -> str:
@@ -76,6 +84,7 @@ class Pictures:
             self._alike.setdefault(Path(name).stem.lower(), []).append(name)
         self._stems: Counter[str] = Counter()
         self._names: Counter[str] = Counter()
+        self._on_side: dict[str, bool] = {}
 
     def __bool__(self) -> bool:
         return bool(self._by_name)
@@ -118,6 +127,22 @@ class Pictures:
         if any(name in self._by_name for name in same):
             return self._only(same, stem, self._stems, exact=True)
         return self._only(alike, stem, self._stems)
+
+    def check_size(self, record: ImageRecord, width: object, height: object) -> None:
+        """Refuse a file that says that the picture is as wide as it is high, where it is stored on its side.
+
+        Its coordinates would land elsewhere. Of a picture that is stored upright such a file mixed the two up.
+        """
+        try:
+            stated = number(width), number(height)
+        except ValueError:  # it says nothing
+            return
+        if record.width != record.height and stated == (record.height, record.width):
+            if record.path not in self._on_side:
+                with BorrowedFiles() as files:
+                    self._on_side[record.path] = swaps_sides(turn_of(files.path(record.path)))
+            if self._on_side[record.path]:
+                raise OnItsSide(f"{OnItsSide.why}: {base_name(record.path)}")
 
     def _only(
         self, alike: list[str], name: str, claims: Counter[str], *, exact: bool = False

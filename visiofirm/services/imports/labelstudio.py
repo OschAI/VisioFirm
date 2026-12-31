@@ -79,10 +79,18 @@ def _read_tasks(path: Path, reading: Reading, *, pictures: Pictures) -> None:
                 regions = mapping(entry).get("result")
                 if not isinstance(regions, list):
                     reading.skip(MALFORMED)
-                elif picture := reading.picture(address, reading.target.pictures.named, times=len(regions)):
+                elif picture := reading.picture(
+                    address, reading.target.pictures.named, times=len(regions), size=_size(regions)
+                ):
                     score = mapping(entry).get("score")
                     for region in regions:
                         _put(reading, picture, region, score, proposed=key == "predictions")
+
+
+def _size(regions: list[object]) -> tuple[object, object]:
+    """The width and height that the first region with them gives the picture."""
+    sizes = ((held.get("original_width"), held.get("original_height")) for held in map(mapping, regions))
+    return next((size for size in sizes if None not in size), (None, None))
 
 
 def _put(reading: Reading, picture: ImageRecord, region: object, score: object, *, proposed: bool) -> None:

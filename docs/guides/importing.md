@@ -220,6 +220,26 @@ archive. They are matched to images [by filename](#filenames), and they are impo
 [image browser](image-browser.md) but are not marked reviewed. The one
 exception is Label Studio `predictions`, which stay suggestions for review.
 
+### Photos stored on their side
+
+A phone often stores a photo lying on its side or upside down, and writes into the file
+how to turn it (the EXIF orientation). VisioFirm works on the picture **as you see it**: its width and
+height, every coordinate and what a model gets are those of the upright picture. The
+file is not changed. A WebP is taken as it is stored, as Chrome and Firefox show it.
+
+Some programs ignore the orientation, and their labels are for the picture on its side.
+
+- COCO, COCO-Text, CVAT, LabelMe, Label Studio and PAGE-XML files give the size of
+  each picture. Where it is that of the picture on its side, its labels are left out, and the import names
+  the picture. A label PNG of that size is refused too.
+- **YOLO, DOTA, ICDAR and PaddleOCR files give no size**, and the size does not tell of a
+  photo that is upside down, mirrored or square. VisioFirm takes these labels as made for the upright
+  picture. Look at a few after the import.
+
+To import such labels, turn the pixels of the pictures the way that the program saw them:
+save copies without the orientation, for instance with
+`exiftool -Orientation= -overwrite_original *.jpg`, and import those with the labels.
+
 ### COCO
 
 A `.json` file is read as COCO unless its content identifies it as Label

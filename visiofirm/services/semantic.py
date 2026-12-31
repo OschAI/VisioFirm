@@ -52,6 +52,12 @@ def decode(mask: Mask) -> NDArray[np.bool_]:
     return np.repeat(values, mask.counts).reshape(mask.width, mask.height).T
 
 
+def turned(mask: Mask, turn: Image.Transpose) -> Mask:
+    """The mask of a picture that is turned so."""
+    pixels = Image.fromarray(decode(mask).astype(np.uint8)).transpose(turn)
+    return encode(np.asarray(pixels) > 0)
+
+
 def _annotation(pixels: NDArray[np.bool_], label: str, confidence: float | None) -> Annotation | None:
     if not pixels.any():
         return None

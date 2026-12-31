@@ -1,9 +1,9 @@
 Cats & 'dogs', é_KITTI_3D.zip
 ==== train/label_2/=1+1..é🚗.txt (text)
-=2+3 0.0 0 -10.0 1.0 20.0 9.0 26.0 1.25 1.0 2.0 -0.5 -5.375 1.0 -1.5708
+=2+3 0.0 0 -10.0 1.0 20.0 9.0 26.0 1.25 1.0 2.0 -0.5 -5.375 1.0 -3.1416
 ==== val/label_2/a & b, 'c'.txt (text)
-R&D_<x>,_"1" 0.0 0 -10.0 3.25 5.0 13.75 12.0 1.5 1.8 4.2 0.512 -0.45 -8.0 2.8416
-two_lines_🚗 0.0 0 -10.0 0.0 0.0 0.0 0.0 3.2 2.5 11.0 -2.0 0.6 -14.0 -2.0416
+R&D_<x>,_"1" 0.0 0 -10.0 3.25 5.0 13.75 12.0 1.5 1.8 4.2 0.512 -0.45 -8.0 1.2708
+two_lines_🚗 0.0 0 -10.0 0.0 0.0 0.0 0.0 3.2 2.5 11.0 -2.0 0.6 -14.0 2.6708
 ==== README.txt (text)
 KITTI 3D object labels exported from VisioFirm.
 
@@ -14,8 +14,9 @@ Coordinates are the camera frame: +x right, +y down, +z forward, in metres.
 `location` is the centre of the BOTTOM face, which is KITTI's convention.
 `alpha` is -10 (unset): VisioFirm does not compute the observation angle.
 The 2D bbox is the footprint drawn on the image, or zeros when none was.
-`rotation_y` is the yaw. KITTI has no field for pitch or roll, so a box
-tilted in VisioFirm is written level here; export nuScenes to keep the tilt.
+`rotation_y` is the box's turn about +y, 0 where its length is along +x. KITTI
+has no field for pitch or roll, so a box tilted in VisioFirm is written level
+here; export nuScenes to keep the tilt.
 
 These boxes were drawn in 3D scenes, and VisioFirm keeps them in each scene
 file's own frame. Here they are in the scene's levelled frame, its up axis

@@ -9,14 +9,14 @@ from pathlib import Path
 
 from PIL import Image
 
-from visiofirm.core.pictures import UNREADABLE, why_unreadable
+from visiofirm.core.pictures import UNREADABLE, upright_size, why_unreadable
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
 class Measured:
-    """``(absolute_path, width, height)`` of each readable image, and why each of the others is none."""
+    """``(absolute_path, width, height)`` of each readable image as it is seen, and why each of the others is none."""
 
     images: list[tuple[str, int, int]] = field(default_factory=list)
     refused: dict[Path, str] = field(default_factory=dict)
@@ -29,7 +29,7 @@ def measure(paths: Iterable[str | Path]) -> Measured:
             with Image.open(path) as image:
                 image.verify()
             with Image.open(path) as image:
-                width, height = image.size
+                width, height = upright_size(image)
         except UNREADABLE as exc:
             reason = measured.refused[Path(path)] = why_unreadable(exc)
             logger.warning("Skipping %s: %s (%s)", path, reason, exc)

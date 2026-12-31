@@ -96,7 +96,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     saved_addresses.settle_later()
 
     from visiofirm.services import columns, kept_exports
-    from visiofirm.services.media import broken_off
+    from visiofirm.services.media import broken_off, sizes_before
     from visiofirm.services.webhooks import running
 
     kept_exports.sweep()
@@ -106,6 +106,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         with plugins_running(app), columns.refreshed_in_jobs(app.state.jobs):
             broken_off.settle()  # with the object storage that a plugin brings
             columns.refresh_left(app.state.jobs)
+            sizes_before.settle_later()
             try:
                 yield
             finally:

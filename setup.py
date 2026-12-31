@@ -69,7 +69,8 @@ INFERENCE_REQUIRES = [
 # OCR: local, permissively licensed recognition. RapidOCR runs PP-OCRv5 ONNX
 # models through onnxruntime (Apache-2.0 code and models); Tesseract is used
 # when its system binary is on PATH. EasyOCR and Surya are not shipped.
-OCR_REQUIRES = ["rapidocr>=3", "onnxruntime>=1.20"]
+# RapidOCR leaves python-bidi out and fails without it on Arabic.
+OCR_REQUIRES = ["rapidocr>=3", "onnxruntime>=1.20", "python-bidi>=0.4.2"]
 
 # The second OCR engine, for documents. An extra of its own, not part of [all]: it requires
 # `opencv-python`, with which VisioFirm does not start on a Linux without a desktop.

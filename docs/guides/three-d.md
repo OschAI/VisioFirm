@@ -83,7 +83,8 @@ roll               radians about the box's own length axis, after pitch
 ```
 
 The frame is OpenCV's — **+x right, +y down, +z forward** — which is also
-KITTI's camera frame, so exporting is a relabelling rather than a rotation.
+KITTI's camera frame. Its angle starts elsewhere: `rotation_y` is 0 where a box
+is long along +x, our yaw where it is long along +z, so `rotation_y = yaw - 90°`.
 The rotation is `Ry(yaw) · Rx(pitch) · Rz(roll)`. A box from before pitch and
 roll existed reads back with both at zero. nuScenes' quaternion carries all
 three; KITTI's only angle is `rotation_y`, so a KITTI export keeps the yaw and
@@ -203,7 +204,7 @@ which is what to do when you know the lens.
 
 | Format | Layout | Notes |
 |---|---|---|
-| `KITTI_3D` | `<split>/label_2/<image>.txt` | 15 fields per object. Dimensions are **height, width, length**, and `location` is the centre of the **bottom** face — KITTI's conventions, not ours. `alpha` is `-10` (unset). |
+| `KITTI_3D` | `<split>/label_2/<image>.txt` | 15 fields per object. Dimensions are **height, width, length**, and `location` is the centre of the **bottom** face — KITTI's conventions, not ours. `alpha` is `-10` (unset). `rotation_y` is the yaw less 90°. |
 | `NUSCENES` | `<split>/sample_annotation.json` | Global frame (+x forward, +y left, +z up). `size` is **width, length, height**, and `rotation` is a quaternion with the **real part first**. |
 | `CSV` | one file per split | The 2D footprint only — useful as a sanity check, not as 3D data. |
 

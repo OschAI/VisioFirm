@@ -7,6 +7,7 @@ known boxes to click on.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -100,6 +101,5 @@ def kitti_to_box(line: str) -> Box3D:
     fields = line.split()
     height, width, length = (float(v) for v in fields[8:11])
     cx, base_y, cz = (float(v) for v in fields[11:14])
-    return Box3D(
-        cx=cx, cy=base_y - height / 2, cz=cz, length=length, width=width, height=height, yaw=float(fields[14])
-    )
+    yaw = math.remainder(float(fields[14]) + math.pi / 2, 2 * math.pi)  # KITTI's 0 is long along +x
+    return Box3D(cx=cx, cy=base_y - height / 2, cz=cz, length=length, width=width, height=height, yaw=yaw)

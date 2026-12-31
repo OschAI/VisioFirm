@@ -32,6 +32,7 @@ export const SECONDS = {
         'with a thousand shapes': 7, 'the images beside the one in view': 5, 'walking fast through the images': 3 },
     redraw: { 'every change shows, a few shapes': 7, 'every change shows, hundreds of shapes': 13, 'a shape dragged, then clicked': 3, 'the view at rest after a pan': 3 },
     cloud: { 'drawn when something changes': 31, 'the memory of the GPU': 4, 'another class while a box is fitted': 3, 'a box held to the next scene': 7, 'a drag while the page moves': 9, 'a box let go in a side view': 8, 'a number still being typed': 4 },
+    turned: { 'a box drawn on a turned jpg': 3, 'a box drawn on a turned png': 3, 'a box drawn on a turned webp': 3 },
     'label-maps': { 'painted after Approve': 9, 'a mask sent without its box': 3, 'a mask that comes during a stroke': 3 },
     late: {
         'another project\'s overview': 4, 'charts gone after an upgrade': 2, 'another image': 2, 'the view chosen stays': 4, 'the boxes of another image': 3,

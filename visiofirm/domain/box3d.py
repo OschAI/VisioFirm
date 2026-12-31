@@ -14,7 +14,7 @@ class Box3D:
     """An oriented 3D box, in metres, in the camera frame.
 
     The frame is OpenCV's -- +x right, +y down, +z forward -- which is also
-    KITTI's camera frame, so an export is a relabelling rather than a rotation.
+    KITTI's camera frame; only its angle starts elsewhere, see ``services.exports.scenes``.
     A box drawn in a 3D scene is in that scene's file's own frame instead,
     whatever way up it is: the scene keeps its coordinates, and only its view
     is levelled. Only a box lifted from a photograph has to be in front of the
@@ -27,8 +27,8 @@ class Box3D:
     width axis, then roll about its length axis -- ``R = Ry(yaw) Rx(pitch)
     Rz(roll)``. With pitch and roll at zero that is the plain yaw it used to
     be, and a box stored before they existed reads back with both at zero.
-    nuScenes' quaternion carries all three; KITTI has only ``rotation_y``, so
-    a KITTI export keeps the yaw and drops the tilt.
+    nuScenes' quaternion carries all three; KITTI has only ``rotation_y``, a
+    quarter turn from the yaw, so a KITTI export drops the tilt.
     """
 
     cx: float

@@ -33,8 +33,10 @@ def _read_regions(path: Path, reading: Reading) -> None:
     categories = _by_id(document.get("categories"))
     places: defaultdict[int, Places] = defaultdict(Places)
     for entry in map(mapping, items(document.get("annotations"))):
-        name = images.get(_id(entry.get("image_id")), entry).get("file_name")
-        picture = reading.picture(str(name or ""), reading.target.pictures.named)
+        image = images.get(_id(entry.get("image_id")), {"file_name": entry.get("file_name")})
+        size = image.get("width"), image.get("height")
+        name = str(image.get("file_name") or "")
+        picture = reading.picture(name, reading.target.pictures.named, size=size)
         if picture is None:
             continue
         text = entry.get("utf8_string", entry.get("text"))

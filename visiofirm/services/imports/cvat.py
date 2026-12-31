@@ -63,7 +63,8 @@ def _read_images(path: Path, reading: Reading) -> None:
     pictures, kind = reading.target.pictures, reading.target.kind.key
     for image in root.iterfind("image"):
         drawn = [element for element in image if element.tag in _HOLDERS]
-        picture = reading.picture(image.get("name") or "", pictures.find, times=len(drawn))
+        size = image.get("width"), image.get("height")
+        picture = reading.picture(image.get("name") or "", pictures.find, times=len(drawn), size=size)
         if picture is None:
             continue
         for element in drawn:

@@ -73,6 +73,21 @@ the header `X-Export-Contents`. It is also the comment of the ZIP file, and in
 the result of a bulk export and of the assistant's `export_dataset` (`contents`).
 A project of videos has no such count.
 
+### Photos stored on their side
+
+Sizes and coordinates in every format are those of the picture as you see it. The
+picture in the archive is the file you added, byte for byte: a phone's photo may
+have its pixels on their side there, with the EXIF orientation that says how to turn it. OpenCV's
+`cv2.imread` and Ultralytics turn it by themselves. **Pillow does not**, nor do readers built on it:
+
+```python
+from PIL import Image, ImageOps
+
+picture = ImageOps.exif_transpose(Image.open("train/images/photo.jpg"))
+```
+
+Without it the labels do not fit the picture. A WebP is taken as it is stored, so do not turn one.
+
 ### Files that are gone
 
 An annotated image whose file is neither on the server nor in its storage

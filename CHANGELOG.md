@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.1
+
+- **Photos that a phone stores on their side are upright everywhere.** A camera writes into the file how it is to be turned (the EXIF
+  orientation), and browsers do so. VisioFirm did not: it gave a photo of 3000 x 4000 pixels as 4000 x 3000, models got it lying on its side and
+  put their boxes elsewhere, and exports divided by the wrong side. Size, models, one click, text reading, depth, search, what the assistant sees,
+  crops, masks and the numbers in every export are now those of the picture as you see it. The files themselves stay as they are.
+- **The sizes of pictures already in a project are corrected by themselves** after the upgrade, while VisioFirm runs. What people drew was right
+  and stays. What models found on such photos before was for the picture on its side, and nothing tells it from what people drew: the log names
+  the projects, run the model on them again. Label maps are turned with their picture; depth maps of such photos are made again when asked for.
+- **Export again what has such photos in it**: YOLO and Label Studio files, masks, and the sizes in COCO, Pascal VOC, CVAT, LabelMe and PAGE-XML were wrong.
+- **An import refuses labels made for the picture on its side**, where the file gives its size, and says so. They were put in the wrong place.
+  This holds for exports of 2.0.0 and before too: export those again.
+- WebP pictures stay as they are stored: Chrome and Firefox do not turn them.
+- **Saving on a branch keeps every annotation.** One sent with a confidence, by the API, the SDK or an AI agent, was counted as saved and left out.
+- **The angle in KITTI exports was 90° off**, for photographs and 3D scans: `rotation_y` counts from +x, and VisioFirm wrote its yaw, which counts
+  from +z. Export again what was exported before, or take 1.5708 (π/2) from the last number of each line. nuScenes exports were right.
+- **Arabic text is read again.** RapidOCR needs the package `python-bidi` for it, which was not installed. If you do not install VisioFirm anew,
+  add it: `pip install python-bidi`. A package that a model misses is now named in the message.
+
 ## 2.0.0
 
 - **A dark theme**: **Settings > Display > Theme**, and the editors' **Display** menu, have *Light*, *Dark* and *Like my computer*.

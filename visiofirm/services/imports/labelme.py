@@ -61,6 +61,8 @@ def _read_shapes(path: Path, reading: Reading) -> None:
     picture = pictures.find(named)
     if picture is None and not pictures.is_told(named):  # the picture was renamed, and its file with it
         picture = pictures.of_stem(path.name)
+    if picture is not None:
+        pictures.check_size(picture, document.get("imageWidth"), document.get("imageHeight"))
     for shape in drawn:
         if not isinstance(shape, dict):
             reading.skip(MALFORMED)

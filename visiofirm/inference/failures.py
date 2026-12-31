@@ -51,10 +51,12 @@ def _full(model: str, exc: Exception) -> OutOfGpuMemory:
 
 
 def _missing(model: str, exc: ModuleNotFoundError) -> NotInstalled:
+    # A library may raise its own error for the one that names the package.
+    name = next((one.name for one in _chain(exc) if isinstance(one, ImportError) and one.name), str(exc))
     return NotInstalled(
-        f"{model} needs the package {exc.name!r}, which is not installed: {INFERENCE_HINT}",
+        f"{model} needs the package {name!r}, which is not installed: {INFERENCE_HINT}",
         model=model,
-        missing=[exc.name],
+        missing=[name],
         hint=INFERENCE_HINT,
     )
 
